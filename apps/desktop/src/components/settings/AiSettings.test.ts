@@ -31,10 +31,34 @@ describe('AiSettings', () => {
     expect(source).toContain('已获取 ${models.length} 个模型')
   })
 
-  it('主模型与识图模型都用可自定义的模型选择器', () => {
-    expect(source.match(/<ModelPicker/g)).toHaveLength(3)
+  it('模型选择器覆盖服务商主模型与四个默认模型槽位', () => {
+    expect(source.match(/<ModelPicker/g)).toHaveLength(5)
     expect(source).not.toContain('keyLocation')
     expect(source).not.toContain('loadProviderKey')
+  })
+
+  it('默认模型卡片提供基础/高级模式切换，即时保存', () => {
+    expect(source).toContain('id="defaultModels"')
+    expect(source).toContain('const advancedMode = ref(false)')
+    expect(source).toContain('async function saveAdvancedMode')
+    expect(source).toContain("ai.saveSettings({ advancedMode: value })")
+    // 高级模式才显示记忆与动态模型
+    expect(source).toContain('<template v-if="advancedMode">')
+    expect(source).toContain('label="记忆模型"')
+    expect(source).toContain('label="动态模型"')
+    // 设置导航里登记锚点
+    expect(source).toContain("id=\"defaultModels\"")
+  })
+
+  it('默认模型槽位是服务商加模型的组合，清空任一即取消', () => {
+    expect(source).toContain("type ModelSlotKind = 'default' | 'vision' | 'memory' | 'moments'")
+    expect(source).toContain('async function saveModelSlot')
+    expect(source).toContain('function onSlotProvider')
+    expect(source).toContain('function onSlotModel')
+    expect(source).toContain("{ value: '', label: '不设置' }")
+    // 识图模型迁到全局默认模型后，服务商配置里不再出现识图选择
+    expect(source).not.toContain('provider-vision')
+    expect(source).not.toContain('saveVisionModel')
   })
 
   it('存量本机密钥不迁移，界面提示重新填写', () => {

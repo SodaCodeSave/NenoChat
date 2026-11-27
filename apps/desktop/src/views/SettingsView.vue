@@ -116,6 +116,7 @@ const allSections: SettingsSection[] = [
     description: '服务商、模型与回复方式',
     anchors: [
       { id: 'providers', label: '服务商', keywords: '模型 api key 端点 余额 识图 上下文窗口' },
+      { id: 'defaultModels', label: '默认模型', keywords: '默认 主模型 识图 记忆 动态 高级 基础' },
       { id: 'reply', label: '回复与调试', keywords: '流式 分段 调试 token' },
     ],
   },

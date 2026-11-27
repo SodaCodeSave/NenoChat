@@ -484,6 +484,20 @@ export interface AiGlobalSettings {
   streamEnabled: boolean
   /** 关系系统总闸：开着时 AI 总结记忆会更新关系，关系也会注入提示词 */
   relationshipEnabled: boolean
+  /** 全局默认主模型：角色没指定服务商与模型时，聊天回复用它兜底 */
+  defaultModelProviderId: string | null
+  defaultModel: string | null
+  /** 全局识图模型：把聊天图片转成文字描述；不设置时回落到服务商上的识图模型 */
+  visionModelProviderId: string | null
+  visionModel: string | null
+  /** 记忆压缩专用的模型；不设置时跟随角色与主模型链 */
+  memoryModelProviderId: string | null
+  memoryModel: string | null
+  /** 动态生成专用的模型；不设置时跟随角色配置 */
+  momentsModelProviderId: string | null
+  momentsModel: string | null
+  /** 默认模型设置的展示模式：基础只显示主模型与识图模型，高级额外显示记忆与动态 */
+  advancedMode: boolean
   /** 调试模式：显示 token 消耗、缓存命中率、群聊成员决策过程等信息 */
   debugMode: boolean
   updatedAt: number

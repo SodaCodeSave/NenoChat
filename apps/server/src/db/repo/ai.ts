@@ -625,6 +625,15 @@ export interface GlobalSettingsRow {
   stream_enabled: number
   relationship_enabled: number
   debug_mode: number
+  default_model_provider_id: string | null
+  default_model: string | null
+  vision_model_provider_id: string | null
+  vision_model: string | null
+  memory_model_provider_id: string | null
+  memory_model: string | null
+  moments_model_provider_id: string | null
+  moments_model: string | null
+  advanced_mode: number
   updated_at: number
 }
 
@@ -663,6 +672,15 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     streamEnabled: false,
     relationshipEnabled: true,
     debugMode: false,
+    defaultModelProviderId: null,
+    defaultModel: null,
+    visionModelProviderId: null,
+    visionModel: null,
+    memoryModelProviderId: null,
+    memoryModel: null,
+    momentsModelProviderId: null,
+    momentsModel: null,
+    advancedMode: false,
     updatedAt: 0,
   }
   if (!row) return fallback
@@ -699,6 +717,15 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     streamEnabled: row.stream_enabled === 1,
     relationshipEnabled: row.relationship_enabled === 1,
     debugMode: row.debug_mode === 1,
+    defaultModelProviderId: row.default_model_provider_id ?? null,
+    defaultModel: row.default_model ?? null,
+    visionModelProviderId: row.vision_model_provider_id ?? null,
+    visionModel: row.vision_model ?? null,
+    memoryModelProviderId: row.memory_model_provider_id ?? null,
+    memoryModel: row.memory_model ?? null,
+    momentsModelProviderId: row.moments_model_provider_id ?? null,
+    momentsModel: row.moments_model ?? null,
+    advancedMode: row.advanced_mode === 1,
     updatedAt: row.updated_at,
   }
 }
@@ -719,8 +746,10 @@ export async function writeGlobalSettings(
         moments_comments_per_day, moments_likes_per_day, group_enabled, group_replies_per_day,
         group_replies_per_message, group_reply_probability, group_reply_cooldown_minutes,
         group_autonomy_per_day, segment_enabled, segment_pattern, stream_enabled,
-        relationship_enabled, debug_mode, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        relationship_enabled, debug_mode, default_model_provider_id, default_model,
+        vision_model_provider_id, vision_model, memory_model_provider_id, memory_model,
+        moments_model_provider_id, moments_model, advanced_mode, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        proactive_enabled = excluded.proactive_enabled,
        proactive_config = excluded.proactive_config,
@@ -739,6 +768,15 @@ export async function writeGlobalSettings(
        stream_enabled = excluded.stream_enabled,
        relationship_enabled = excluded.relationship_enabled,
        debug_mode = excluded.debug_mode,
+       default_model_provider_id = excluded.default_model_provider_id,
+       default_model = excluded.default_model,
+       vision_model_provider_id = excluded.vision_model_provider_id,
+       vision_model = excluded.vision_model,
+       memory_model_provider_id = excluded.memory_model_provider_id,
+       memory_model = excluded.memory_model,
+       moments_model_provider_id = excluded.moments_model_provider_id,
+       moments_model = excluded.moments_model,
+       advanced_mode = excluded.advanced_mode,
        updated_at = excluded.updated_at`,
     [
       userId,
@@ -768,6 +806,15 @@ export async function writeGlobalSettings(
       next.streamEnabled ? 1 : 0,
       next.relationshipEnabled ? 1 : 0,
       next.debugMode ? 1 : 0,
+      next.defaultModelProviderId ?? null,
+      next.defaultModel ?? null,
+      next.visionModelProviderId ?? null,
+      next.visionModel ?? null,
+      next.memoryModelProviderId ?? null,
+      next.memoryModel ?? null,
+      next.momentsModelProviderId ?? null,
+      next.momentsModel ?? null,
+      next.advancedMode ? 1 : 0,
       ts,
     ],
   )

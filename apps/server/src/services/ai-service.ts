@@ -18,6 +18,7 @@ import {
   type AiMemoryFact,
   type AiMemorySummary,
   type AiDebugSummary,
+  type AiGlobalSettings,
   type AiGroupDecision,
   type AiPersona,
   type AiProvider,
@@ -587,11 +588,16 @@ export async function openConversation(
   const persona = await aiRepo.findPersona(db, input.personaId)
   if (!persona || persona.owner_id !== userId) throw err.notFound('角色不存在')
 
-  // 共享模式开启时无视显式指定与角色 pin，一律服务器供应商
+  // 共享模式开启时无视显式指定与角色 pin，一律服务器供应商；
+  // 否则角色没指定服务商时，先试全局默认模型的服务商，再兜底默认服务商
   const sharedOn = await aiRepo.isSharedModeEnabled(db)
-  const providerId = sharedOn
+  let providerId = sharedOn
     ? (await aiRepo.defaultProvider(db, aiRepo.SYSTEM_AI_OWNER_ID))?.id
-    : (input.providerId ?? persona.provider_id ?? (await aiRepo.defaultProvider(db, userId))?.id)
+    : (input.providerId ?? persona.provider_id ?? undefined)
+  if (!providerId && !sharedOn) {
+    const settings = await aiRepo.readGlobalSettings(db, userId)
+    providerId = settings.defaultModelProviderId ?? (await aiRepo.defaultProvider(db, userId))?.id
+  }
   if (!providerId) throw err.validation('请先配置 AI 服务商')
 
   const provider = await aiRepo.findProvider(db, providerId)
@@ -932,7 +938,15 @@ async function compactMemoryAfterGeneration(
 
     const personaEntity = aiRepo.mapPersona(input.persona)
     const settings = await aiRepo.readGlobalSettings(db, input.userId)
-    const model = input.persona.model_override ?? input.provider.model
+    // 设置了记忆模型就优先用它；否则沿用角色的模型链
+    const scenario = await resolveScenarioModel(
+      db,
+      input.provider,
+      settings.memoryModelProviderId,
+      settings.memoryModel,
+    )
+    const model = scenario?.model ?? input.persona.model_override ?? input.provider.model
+    const memProvider = scenario?.provider ?? input.provider
 
     const prompt = buildCompactionPrompt({
       previousSummary: summaries[0]?.summary ?? null,
@@ -944,8 +958,8 @@ async function compactMemoryAfterGeneration(
     })
 
     const result = await callUpstream({
-      baseUrl: input.provider.base_url,
-      apiKey: resolveServerApiKey(input.provider),
+      baseUrl: memProvider.base_url,
+      apiKey: resolveServerApiKey(memProvider),
       model,
       temperature: 0.2,
       maxTokens: 900,
@@ -955,7 +969,7 @@ async function compactMemoryAfterGeneration(
         ownerId: input.userId,
         conversationId: input.conversationId,
         personaId: input.persona.id,
-        providerId: input.provider.id,
+        providerId: memProvider.id,
         kind: 'summary',
         refId: input.conversationId,
       },
@@ -1081,21 +1095,30 @@ async function runGenerationOnServer(
   const persona = await aiRepo.findPersona(db, personaId)
   if (!persona) throw err.notFound('角色不存在')
 
-  // 共享模式开启 = 自定义供应商整体禁用，无视会话/角色的旧 pin，一律服务器供应商
+  // 共享模式开启 = 自定义供应商整体禁用，无视会话/角色的旧 pin，一律服务器供应商；
+  // 会话与角色都没 pin 服务商时，全局默认模型兜底，最后才是默认服务商
   const sharedOn = await aiRepo.isSharedModeEnabled(db)
-  const providerId = sharedOn
+  const settings = await aiRepo.readGlobalSettings(db, input.userId)
+  let usingDefaultModel = false
+  let providerId = sharedOn
     ? (await aiRepo.defaultProvider(db, aiRepo.SYSTEM_AI_OWNER_ID))?.id
-    : (input.providerId ??
-      session?.provider_id ??
-      persona.provider_id ??
-      (await aiRepo.defaultProvider(db, input.userId))?.id)
+    : (input.providerId ?? session?.provider_id ?? persona.provider_id ?? undefined)
+  if (!providerId && !sharedOn) {
+    if (settings.defaultModelProviderId) {
+      providerId = settings.defaultModelProviderId
+      usingDefaultModel = true
+    } else {
+      providerId = (await aiRepo.defaultProvider(db, input.userId))?.id
+    }
+  }
   if (!providerId) throw err.validation('请先配置 AI 服务商')
 
   const provider = await aiRepo.findProvider(db, providerId)
   if (!provider) throw err.notFound('服务商不存在')
 
   // 关闭的模型不可被选用：角色指定的模型或供应商主模型被停用时直接拒绝这轮回复
-  const requestedModel = persona.model_override ?? provider.model
+  const requestedModel =
+    persona.model_override ?? (usingDefaultModel ? settings.defaultModel ?? provider.model : provider.model)
   if (!isModelEnabled(provider, requestedModel)) {
     throw err.validation(`模型 ${requestedModel} 已在 AI 设置里停用，请改用其它模型`)
   }
@@ -1148,7 +1171,8 @@ async function runGenerationOnServer(
   )
 
   // 图片上下文：配了识图模型就先转文字描述，没配就转成 data URL 直传主模型
-  const imageInput = await prepareImageInput(db, provider, apiKey, userRow, recent)
+  const vision = await resolveVisionModel(db, provider, settings)
+  const imageInput = await prepareImageInput(db, vision, userRow, recent)
 
   // 角色日程：客户端打开会话时会确保已生成；这里只读，不阻塞回复
   const scheduleRow = await scheduleRepo.findSchedule(
@@ -1192,9 +1216,7 @@ async function runGenerationOnServer(
     },
   })
 
-  // 全局设置提前读：关系开关要参与 prompt 组装，分段/流式规则在后面用
-  const settings = await aiRepo.readGlobalSettings(db, input.userId)
-
+  // 全局设置在服务商解析时已读出：关系开关要参与 prompt 组装，分段/流式规则在后面用
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
     facts,
@@ -1595,6 +1617,49 @@ const VISION_PROMPT =
   '不超过 120 字，这段描述会交给另一个无法看图的 AI 用于回复用户。' +
   '直接输出描述正文，不要任何开场白或解释。'
 
+/** 解析出的识图调用参数：服务商、密钥与模型名 */
+export interface VisionBundle {
+  provider: aiRepo.ProviderRow
+  apiKey: string
+  model: string
+}
+
+/**
+ * 解析识图模型：全局设置优先（可指定服务商），未设置时回落到服务商上的识图模型。
+ * 返回 null 表示没配识图模型，图片改为直传主模型。
+ */
+export async function resolveVisionModel(
+  db: DB,
+  provider: aiRepo.ProviderRow,
+  settings: AiGlobalSettings,
+): Promise<VisionBundle | null> {
+  let row = provider
+  let model: string | null = provider.vision_model
+  if (settings.visionModel) {
+    model = settings.visionModel
+    if (settings.visionModelProviderId) {
+      row = (await aiRepo.findProvider(db, settings.visionModelProviderId)) ?? provider
+    }
+  }
+  if (!model) return null
+  return { provider: row, apiKey: resolveServerApiKey(row), model }
+}
+
+/**
+ * 场景专用模型解析：设置里配了（可指定服务商）就用它，否则返回 null 表示沿用原有解析链。
+ * 记忆压缩、动态生成这类场景模型都走这里。
+ */
+export async function resolveScenarioModel(
+  db: DB,
+  fallback: aiRepo.ProviderRow,
+  providerId: string | null | undefined,
+  model: string | null | undefined,
+): Promise<{ provider: aiRepo.ProviderRow; model: string } | null> {
+  if (!model) return null
+  const provider = providerId ? ((await aiRepo.findProvider(db, providerId)) ?? fallback) : fallback
+  return { provider, model }
+}
+
 /** 把落盘的附件读成 base64 data URL，供识图模型或多模态主模型直接消费 */
 function imageDataUrl(row: attachmentsRepo.AttachmentRow): string | null {
   try {
@@ -1608,11 +1673,9 @@ function imageDataUrl(row: attachmentsRepo.AttachmentRow): string | null {
 /** 用识图模型描述一张图片；结果按 sha256 缓存，同图不重复调用上游 */
 async function describeAttachment(
   db: DB,
-  provider: aiRepo.ProviderRow,
-  apiKey: string,
+  vision: VisionBundle,
   attachmentId: string,
 ): Promise<string | null> {
-  if (!provider.vision_model) return null
   const row = await attachmentsRepo.findById(db, attachmentId)
   if (!row || !IMAGE_MIME.has(row.mime)) return null
 
@@ -1624,9 +1687,9 @@ async function describeAttachment(
 
   const description = (
     await callUpstream({
-      baseUrl: provider.base_url,
-      apiKey,
-      model: provider.vision_model,
+      baseUrl: vision.provider.base_url,
+      apiKey: vision.apiKey,
+      model: vision.model,
       temperature: 0.2,
       maxTokens: 400,
       messages: [
@@ -1640,8 +1703,8 @@ async function describeAttachment(
       ],
       record: {
         db,
-        ownerId: provider.owner_id,
-        providerId: provider.id,
+        ownerId: vision.provider.owner_id,
+        providerId: vision.provider.id,
         kind: 'vision',
         refId: attachmentId,
       },
@@ -1651,7 +1714,7 @@ async function describeAttachment(
     .slice(0, 1000)
   if (!description) return null
 
-  await aiRepo.saveImageDescription(db, row.sha256, description, provider.vision_model)
+  await aiRepo.saveImageDescription(db, row.sha256, description, vision.model)
   return description
 }
 
@@ -1695,14 +1758,13 @@ function imageRefsOf(message: Message | null | undefined): string[] {
  */
 async function prepareImageInput(
   db: DB,
-  provider: aiRepo.ProviderRow,
-  apiKey: string,
+  vision: VisionBundle | null,
   userRow: messagesRepo.MessageRow | null | undefined,
   recent: Message[],
 ): Promise<{ userImages: TurnImage[]; includeImages: boolean }> {
   const userMessage = userRow ? messagesRepo.mapMessage(userRow) : null
 
-  if (provider.vision_model) {
+  if (vision) {
     // 待识图的图片：当前消息优先，其次近窗历史里还没有描述的
     const pending = new Map<string, { message: Message; attachmentId: string }>()
     for (const message of [userMessage, ...recent]) {
@@ -1714,7 +1776,7 @@ async function prepareImageInput(
       }
     }
     for (const { message, attachmentId } of pending.values()) {
-      const description = await describeAttachment(db, provider, apiKey, attachmentId).catch(
+      const description = await describeAttachment(db, vision, attachmentId).catch(
         () => null,
       )
       if (!description) continue

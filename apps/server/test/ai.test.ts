@@ -355,6 +355,55 @@ describe('角色自动进入消息与通讯录', () => {
     expect(on.json.settings.relationshipEnabled).toBe(true)
   })
 
+  it('默认模型设置可往返读写：主模型/识图/记忆/动态与高级模式', async () => {
+    const provider = await api<{ provider: { id: string } }>('POST', '/ai/providers', {
+      token,
+      body: { name: '默认模型测试', baseUrl: 'https://example.com/v1', model: 'base-model', apiKey: 'sk-x' },
+    })
+    const providerId = provider.json.provider.id
+
+    const read = await api<{ settings: { advancedMode: boolean; defaultModel: string | null } }>(
+      'GET',
+      '/ai/settings',
+      { token },
+    )
+    expect(read.status).toBe(200)
+    expect(read.json.settings.advancedMode).toBe(false)
+    expect(read.json.settings.defaultModel).toBeNull()
+
+    const patch = await api<{ settings: Record<string, unknown> }>('PATCH', '/ai/settings', {
+      token,
+      body: {
+        defaultModelProviderId: providerId,
+        defaultModel: 'main-model',
+        visionModelProviderId: providerId,
+        visionModel: 'vision-model',
+        memoryModel: 'memory-model',
+        momentsModelProviderId: providerId,
+        momentsModel: 'moments-model',
+        advancedMode: true,
+      },
+    })
+    expect(patch.status).toBe(200)
+    expect(patch.json.settings.defaultModel).toBe('main-model')
+    expect(patch.json.settings.visionModel).toBe('vision-model')
+    expect(patch.json.settings.memoryModel).toBe('memory-model')
+    expect(patch.json.settings.momentsModel).toBe('moments-model')
+    expect(patch.json.settings.advancedMode).toBe(true)
+
+    // 模型或服务商清空都视为取消该项；高级模式开关独立保存
+    const cleared = await api<{ settings: Record<string, unknown> }>('PATCH', '/ai/settings', {
+      token,
+      body: { defaultModel: null, visionModelProviderId: null, advancedMode: false },
+    })
+    expect(cleared.status).toBe(200)
+    expect(cleared.json.settings.defaultModel).toBeNull()
+    expect(cleared.json.settings.defaultModelProviderId).toBe(providerId)
+    expect(cleared.json.settings.visionModelProviderId).toBeNull()
+    expect(cleared.json.settings.visionModel).toBe('vision-model')
+    expect(cleared.json.settings.advancedMode).toBe(false)
+  })
+
   it('inContacts=false 不建会话', async () => {
     const created = await api<{ persona: { id: string } }>('POST', '/ai/personas', {
       token,

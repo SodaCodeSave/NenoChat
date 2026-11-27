@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { AiProvider, AiProviderModel } from '@nenochat/shared'
+import type { AiGlobalSettings, AiProvider, AiProviderModel } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
@@ -61,7 +61,6 @@ const providerForm = ref<ProviderInput>({
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o-mini',
   apiKey: '',
-  visionModel: '',
   contextWindow: null,
   models: [],
 })
@@ -91,6 +90,29 @@ const debugSaved = ref(false)
 const debugError = ref<string | null>(null)
 let debugTimer: ReturnType<typeof setTimeout> | null = null
 
+/* ------------------------------ 默认模型设置 ------------------------------ */
+
+/** 默认模型槽位：服务商 + 模型，空串表示未设置 */
+interface ModelSlot {
+  providerId: string
+  model: string
+}
+
+type ModelSlotKind = 'default' | 'vision' | 'memory' | 'moments'
+
+/** 基础模式只展示主模型与识图模型，高级模式额外展示记忆与动态 */
+const advancedMode = ref(false)
+const modelSlots = ref<Record<ModelSlotKind, ModelSlot>>({
+  default: { providerId: '', model: '' },
+  vision: { providerId: '', model: '' },
+  memory: { providerId: '', model: '' },
+  moments: { providerId: '', model: '' },
+})
+const modelSlotSaving = ref(false)
+const modelSlotError = ref<string | null>(null)
+const modelSlotSaved = ref(false)
+let modelSlotTimer: ReturnType<typeof setTimeout> | null = null
+
 watch(
   () => ai.globalSettings,
   (value) => {
@@ -98,6 +120,13 @@ watch(
     segmentPattern.value = value?.segmentPattern ?? SEGMENT_FALLBACK.pattern
     streamEnabled.value = value?.streamEnabled ?? STREAM_FALLBACK
     debugMode.value = value?.debugMode ?? DEBUG_FALLBACK
+    advancedMode.value = value?.advancedMode ?? false
+    modelSlots.value = {
+      default: { providerId: value?.defaultModelProviderId ?? '', model: value?.defaultModel ?? '' },
+      vision: { providerId: value?.visionModelProviderId ?? '', model: value?.visionModel ?? '' },
+      memory: { providerId: value?.memoryModelProviderId ?? '', model: value?.memoryModel ?? '' },
+      moments: { providerId: value?.momentsModelProviderId ?? '', model: value?.momentsModel ?? '' },
+    }
   },
   { immediate: true },
 )
@@ -226,7 +255,6 @@ async function saveProvider(): Promise<void> {
     name: form.name,
     baseUrl: form.baseUrl,
     model: form.model,
-    visionModel: form.visionModel?.trim() || null,
     contextWindow: form.contextWindow && form.contextWindow >= 256 ? form.contextWindow : null,
     models: form.models ?? [],
     ...(form.apiKey ? { apiKey: form.apiKey } : {}),
@@ -340,7 +368,6 @@ function startEditProvider(provider: AiProvider): void {
     baseUrl: provider.baseUrl,
     model: provider.model,
     apiKey: '',
-    visionModel: provider.visionModel ?? '',
     contextWindow: provider.contextWindow ?? null,
     models: (provider.models ?? []).map((m) => ({ ...m })),
   }
@@ -386,7 +413,6 @@ function resetProviderForm(): void {
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     apiKey: '',
-      visionModel: '',
     contextWindow: null,
     models: [],
   }
@@ -461,21 +487,6 @@ async function removeProvider(): Promise<void> {
   }
 }
 
-/** 识图模型即时保存：留空表示清掉，发图时改走直传 */
-async function saveVisionModel(provider: AiProvider, value: string): Promise<void> {
-  const visionModel = value.trim() || null
-  if ((provider.visionModel ?? null) === visionModel) return
-  try {
-    const result = await aiApi.updateProvider(provider.id, { visionModel })
-    const updated = result.provider
-    providers.value = providers.value.map((p) => (p.id === updated.id ? updated : p))
-    ai.providers = ai.providers.map((p) => (p.id === updated.id ? updated : p))
-    notice.value = visionModel ? `识图模型已设为 ${visionModel}` : '已清除识图模型'
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存识图模型失败'
-  }
-}
-
 /** 上下文窗口即时保存：留空表示未配置，水位条就不显示 */
 async function saveContextWindow(provider: AiProvider, value: number | null): Promise<void> {
   const contextWindow = value && value >= 256 ? value : null
@@ -493,6 +504,72 @@ async function saveContextWindow(provider: AiProvider, value: number | null): Pr
   }
 }
 
+/** 服务商下拉选项：第一项「不设置」用于取消该项默认模型 */
+const slotProviderOptions = computed(() => [
+  { value: '', label: '不设置' },
+  ...providers.value.map((p) => ({ value: p.id, label: p.name })),
+])
+
+function providerById(id: string | null | undefined): AiProvider | null {
+  return id ? (providers.value.find((p) => p.id === id) ?? null) : null
+}
+
+/** 切换基础 / 高级模式，即时保存 */
+async function saveAdvancedMode(value: boolean): Promise<void> {
+  if (advancedMode.value === value) return
+  advancedMode.value = value
+  try {
+    await ai.saveSettings({ advancedMode: value })
+  } catch (e) {
+    advancedMode.value = !value
+    modelSlotError.value = e instanceof Error ? e.message : '保存失败'
+  }
+}
+
+/** 默认模型槽位即时保存：服务商或模型任一清空都视为取消该项 */
+async function saveModelSlot(kind: ModelSlotKind, slot: ModelSlot): Promise<void> {
+  modelSlotError.value = null
+  modelSlotSaving.value = true
+  const providerId = slot.providerId || null
+  const model = slot.model.trim() || null
+  const patch: Partial<AiGlobalSettings> =
+    kind === 'default'
+      ? { defaultModelProviderId: providerId, defaultModel: model }
+      : kind === 'vision'
+        ? { visionModelProviderId: providerId, visionModel: model }
+        : kind === 'memory'
+          ? { memoryModelProviderId: providerId, memoryModel: model }
+          : { momentsModelProviderId: providerId, momentsModel: model }
+
+  try {
+    await ai.saveSettings(patch)
+    modelSlotSaved.value = true
+    if (modelSlotTimer) clearTimeout(modelSlotTimer)
+    modelSlotTimer = setTimeout(() => {
+      modelSlotSaved.value = false
+    }, 1600)
+  } catch (e) {
+    modelSlotError.value = e instanceof Error ? e.message : '保存默认模型失败'
+  } finally {
+    modelSlotSaving.value = false
+  }
+}
+
+/** 槽位换服务商：原模型不在新服务商的列表里就清掉，等用户重选 */
+function onSlotProvider(kind: ModelSlotKind, value: string | number | null): void {
+  const slot = modelSlots.value[kind]
+  slot.providerId = value == null ? '' : String(value)
+  const models = selectableModels(providerById(slot.providerId))
+  if (slot.model && models.length > 0 && !models.includes(slot.model)) slot.model = ''
+  void saveModelSlot(kind, slot)
+}
+
+/** 槽位换模型，即时保存 */
+function onSlotModel(kind: ModelSlotKind, value: string): void {
+  modelSlots.value[kind].model = value
+  void saveModelSlot(kind, modelSlots.value[kind])
+}
+
 onMounted(() => {
   void load().then(() => {
     void probeMissingBalances()
@@ -507,6 +584,7 @@ onBeforeUnmount(() => {
   if (segmentTimer) clearTimeout(segmentTimer)
   if (streamTimer) clearTimeout(streamTimer)
   if (debugTimer) clearTimeout(debugTimer)
+  if (modelSlotTimer) clearTimeout(modelSlotTimer)
 })
 </script>
 
@@ -663,28 +741,22 @@ onBeforeUnmount(() => {
           />
         </Field>
 
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="识图模型" for-id="provider-vision" optional>
-            <ModelPicker
-              id="provider-vision"
-              :model-value="providerForm.visionModel ?? ''"
-              :models="formSelectableModels()"
-              placeholder="选择或输入识图模型名"
-              @update:model-value="providerForm.visionModel = $event"
-            />
-          </Field>
-          <Field label="上下文窗口" for-id="provider-context" optional hint="调试模式的上下文水位按它计算">
-            <NumberInput
-              id="provider-context"
-              v-model="providerForm.contextWindow"
-              :min="256"
-              :step="1000"
-              allow-empty
-              placeholder="如 128000"
-              suffix="token"
-            />
-          </Field>
-        </div>
+        <Field
+          label="上下文窗口"
+          for-id="provider-context"
+          optional
+          hint="调试模式的上下文水位按它计算"
+        >
+          <NumberInput
+            id="provider-context"
+            v-model="providerForm.contextWindow"
+            :min="256"
+            :step="1000"
+            allow-empty
+            placeholder="如 128000"
+            suffix="token"
+          />
+        </Field>
 
         <div>
           <div class="mb-1.5 flex items-center justify-between">
@@ -847,14 +919,6 @@ onBeforeUnmount(() => {
             </p>
           </div>
 
-          <ModelPicker
-            class="w-36"
-            :model-value="provider.visionModel ?? ''"
-            :models="selectableModels(provider)"
-            placeholder="识图模型（可选）"
-            size="sm"
-            @update:model-value="saveVisionModel(provider, $event)"
-          />
           <NumberInput
             class="w-28"
             size="sm"
@@ -897,6 +961,127 @@ onBeforeUnmount(() => {
         </div>
       </div>
       </template>
+    </SettingsCard>
+
+    <SettingsCard
+      id="defaultModels"
+      title="默认模型"
+      description="角色没有单独指定模型时按这里调用，识别图片、记记忆、发动态也可以各用各的模型"
+      icon="memory"
+    >
+      <div class="mb-3 flex w-fit items-center gap-1 rounded-lg border border-line bg-surface-2 p-1">
+        <button
+          v-for="mode in [
+            { value: false, label: '基础' },
+            { value: true, label: '高级' },
+          ]"
+          :key="String(mode.value)"
+          type="button"
+          class="rounded-md px-3 py-1 text-[12px] transition-colors"
+          :class="advancedMode === mode.value ? 'bg-accent/10 font-medium text-accent' : 'text-muted hover:text-text'"
+          @click="saveAdvancedMode(mode.value)"
+        >
+          {{ mode.label }}
+        </button>
+      </div>
+
+      <SettingRow
+        stacked
+        label="主模型"
+        description="角色没单独指定服务商和模型时，聊天回复用它"
+      >
+        <div class="flex w-full flex-wrap items-center gap-1.5">
+          <Select
+            class="w-44 shrink-0"
+            :model-value="modelSlots.default.providerId || null"
+            :options="slotProviderOptions"
+            placeholder="服务商"
+            @update:model-value="onSlotProvider('default', $event)"
+          />
+          <ModelPicker
+            class="min-w-0 flex-1"
+            :model-value="modelSlots.default.model"
+            :models="selectableModels(providerById(modelSlots.default.providerId))"
+            placeholder="选择或输入模型名"
+            @update:model-value="onSlotModel('default', $event)"
+          />
+        </div>
+      </SettingRow>
+
+      <SettingRow
+        stacked
+        label="识图模型"
+        description="把聊天图片转成文字描述，帮不支持看图的模型理解图片"
+      >
+        <div class="flex w-full flex-wrap items-center gap-1.5">
+          <Select
+            class="w-44 shrink-0"
+            :model-value="modelSlots.vision.providerId || null"
+            :options="slotProviderOptions"
+            placeholder="服务商"
+            @update:model-value="onSlotProvider('vision', $event)"
+          />
+          <ModelPicker
+            class="min-w-0 flex-1"
+            :model-value="modelSlots.vision.model"
+            :models="selectableModels(providerById(modelSlots.vision.providerId))"
+            placeholder="选择或输入识图模型名"
+            @update:model-value="onSlotModel('vision', $event)"
+          />
+        </div>
+      </SettingRow>
+
+      <template v-if="advancedMode">
+        <SettingRow
+          stacked
+          label="记忆模型"
+          description="对话记忆压缩用的模型，可以选个便宜快速的"
+        >
+          <div class="flex w-full flex-wrap items-center gap-1.5">
+            <Select
+              class="w-44 shrink-0"
+              :model-value="modelSlots.memory.providerId || null"
+              :options="slotProviderOptions"
+              placeholder="服务商"
+              @update:model-value="onSlotProvider('memory', $event)"
+            />
+            <ModelPicker
+              class="min-w-0 flex-1"
+              :model-value="modelSlots.memory.model"
+              :models="selectableModels(providerById(modelSlots.memory.providerId))"
+              placeholder="选择或输入模型名"
+              @update:model-value="onSlotModel('memory', $event)"
+            />
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          stacked
+          label="动态模型"
+          description="角色自动发动态、评论动态用的模型"
+        >
+          <div class="flex w-full flex-wrap items-center gap-1.5">
+            <Select
+              class="w-44 shrink-0"
+              :model-value="modelSlots.moments.providerId || null"
+              :options="slotProviderOptions"
+              placeholder="服务商"
+              @update:model-value="onSlotProvider('moments', $event)"
+            />
+            <ModelPicker
+              class="min-w-0 flex-1"
+              :model-value="modelSlots.moments.model"
+              :models="selectableModels(providerById(modelSlots.moments.providerId))"
+              placeholder="选择或输入模型名"
+              @update:model-value="onSlotModel('moments', $event)"
+            />
+          </div>
+        </SettingRow>
+      </template>
+
+      <p v-if="modelSlotError" class="mt-1 text-[11px] text-danger">{{ modelSlotError }}</p>
+      <p v-else-if="modelSlotSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
+      <p v-else-if="modelSlotSaved" class="mt-1 text-[11px] text-success">已保存</p>
     </SettingsCard>
 
     <SettingsCard id="reply" title="回复与调试" description="即时生效，无需保存" icon="message">

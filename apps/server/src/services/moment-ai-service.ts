@@ -14,7 +14,7 @@ import * as conversationsRepo from '../db/repo/conversations'
 import * as momentRepo from '../db/repo/moment-ai'
 import * as postsRepo from '../db/repo/posts'
 import { buildMemoryDigest } from './ai-shared'
-import { callUpstream, resolveServerApiKey, isModelEnabled } from './ai-service'
+import { callUpstream, resolveServerApiKey, isModelEnabled, resolveScenarioModel } from './ai-service'
 import { createComment, createPost } from './post-service'
 import {
   formatLocalTime,
@@ -67,6 +67,28 @@ async function resolveProvider(db: DB, persona: aiRepo.PersonaRow): Promise<aiRe
   return aiRepo.defaultProvider(db, persona.owner_id)
 }
 
+/**
+ * 解析动态生成的调用对象：全局设置了动态模型就优先用它（可指定服务商），
+ * 否则沿用角色的服务商与模型。模型被停用时返回 undefined，本轮动作跳过。
+ */
+async function resolveMomentCall(
+  db: DB,
+  ctx: PersonaContext,
+): Promise<{ provider: aiRepo.ProviderRow; model: string } | undefined> {
+  const provider = ctx.provider
+  if (!provider) return undefined
+  const scenario = await resolveScenarioModel(
+    db,
+    provider,
+    ctx.settings.momentsModelProviderId,
+    ctx.settings.momentsModel,
+  )
+  const used = scenario?.provider ?? provider
+  const model = scenario?.model ?? ctx.persona.model_override ?? provider.model
+  if (!isModelEnabled(used, model)) return undefined
+  return { provider: used, model }
+}
+
 /** 记忆摘要放在角色的专属会话里；还没开过会话就当没有记忆 */
 async function buildPersonaMemoryDigest(db: DB, personaId: string): Promise<string> {
   const conversation = await conversationsRepo.findByPersonaId(db, personaId)
@@ -74,8 +96,7 @@ async function buildPersonaMemoryDigest(db: DB, personaId: string): Promise<stri
   return buildMemoryDigest(db, conversation.id)
 }
 
-/** 模型偶尔会带上引号或换行，落库前统一收敛成一句话 */
-function cleanReply(text: string, maxChars: number): string {
+/** 模型偶尔会带上引号或换行，落库前统一收敛成一句话 */function cleanReply(text: string, maxChars: number): string {
   return text
     .trim()
     .replace(/^["'「『（(]+/, '')
@@ -131,10 +152,11 @@ async function commentOnPost(
   ctx: PersonaContext,
   target: postsRepo.AiPostCandidate,
 ): Promise<void> {
-  const { userId, persona, provider, dayKey, now } = ctx
+  const { userId, persona, dayKey, now } = ctx
 
-  // 关闭的模型不可被选用：不动用量额度，直接跳过
-  if (provider && !isModelEnabled(provider, persona.model_override ?? provider.model)) return
+  // 设置了动态模型就优先用它；关闭的模型不可被选用：不动用量额度，直接跳过
+  const momentCall = await resolveMomentCall(db, ctx)
+  if (!momentCall) return
 
   const reserved = await momentRepo.recordAction(db, {
     personaId: persona.id,
@@ -157,9 +179,9 @@ async function commentOnPost(
   try {
     const reply = (
       await callUpstream({
-        baseUrl: provider.base_url,
-        apiKey: resolveServerApiKey(provider),
-        model: persona.model_override ?? provider.model,
+        baseUrl: momentCall.provider.base_url,
+        apiKey: resolveServerApiKey(momentCall.provider),
+        model: momentCall.model,
         temperature: 0.95,
         maxTokens: 120,
         messages: buildMomentCommentPrompt({
@@ -176,7 +198,7 @@ async function commentOnPost(
           ownerId: userId,
           conversationId: null,
           personaId: persona.id,
-          providerId: provider.id,
+          providerId: momentCall.provider.id,
           kind: 'moment',
         },
       })
@@ -217,10 +239,11 @@ async function publishMoment(
   log: FastifyBaseLogger,
   ctx: PersonaContext,
 ): Promise<void> {
-  const { userId, persona, provider, dayKey, now } = ctx
+  const { userId, persona, dayKey, now } = ctx
 
-  // 关闭的模型不可被选用：不动用量额度，直接跳过
-  if (provider && !isModelEnabled(provider, persona.model_override ?? provider.model)) return
+  // 设置了动态模型就优先用它；关闭的模型不可被选用：不动用量额度，直接跳过
+  const momentCall = await resolveMomentCall(db, ctx)
+  if (!momentCall) return
 
   const reserved = await momentRepo.recordAction(db, {
     personaId: persona.id,
@@ -241,9 +264,9 @@ async function publishMoment(
   try {
     const reply = (
       await callUpstream({
-        baseUrl: provider.base_url,
-        apiKey: resolveServerApiKey(provider),
-        model: persona.model_override ?? provider.model,
+        baseUrl: momentCall.provider.base_url,
+        apiKey: resolveServerApiKey(momentCall.provider),
+        model: momentCall.model,
         temperature: 1,
         maxTokens: 200,
         messages: buildMomentPostPrompt({
@@ -257,7 +280,7 @@ async function publishMoment(
           ownerId: userId,
           conversationId: null,
           personaId: persona.id,
-          providerId: provider.id,
+          providerId: momentCall.provider.id,
           kind: 'moment',
         },
       })

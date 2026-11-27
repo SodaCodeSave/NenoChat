@@ -142,6 +142,16 @@ export const AiGlobalSettingsSchema = z.object({
   streamEnabled: z.boolean(),
   relationshipEnabled: z.boolean(),
   debugMode: z.boolean(),
+  /** 默认模型槽位都是 服务商 + 模型 的组合，模型或服务商任一为空视为未设置 */
+  defaultModelProviderId: z.string().min(1).nullable().optional(),
+  defaultModel: z.string().trim().min(1).max(200).nullable().optional(),
+  visionModelProviderId: z.string().min(1).nullable().optional(),
+  visionModel: z.string().trim().min(1).max(200).nullable().optional(),
+  memoryModelProviderId: z.string().min(1).nullable().optional(),
+  memoryModel: z.string().trim().min(1).max(200).nullable().optional(),
+  momentsModelProviderId: z.string().min(1).nullable().optional(),
+  momentsModel: z.string().trim().min(1).max(200).nullable().optional(),
+  advancedMode: z.boolean().optional(),
 })
 
 export const AiGlobalSettingsPatchSchema = AiGlobalSettingsSchema.partial()
