@@ -173,6 +173,11 @@ export const useUiStore = defineStore('ui', () => {
   function setAccent(next: string): void {
     accent.value = next
     localStorage.setItem(ACCENT_KEY, next)
+    // 手动点主题色即明确要手动档：随背景开关自动关掉，否则选了不生效，容易被当成切换坏了
+    if (accentFollowBg.value) {
+      accentFollowBg.value = false
+      localStorage.setItem(ACCENT_FOLLOW_BG_KEY, 'false')
+    }
     applyTheme()
   }
 

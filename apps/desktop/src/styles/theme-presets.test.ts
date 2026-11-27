@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import uiStore from '@/stores/ui?raw'
 import appearance from '@/components/settings/sections/AppearanceSettings.vue?raw'
@@ -10,6 +10,18 @@ function block(source: string, selector: string): string {
   const start = source.indexOf(`${selector} {`)
   if (start === -1) return ''
   return source.slice(start, source.indexOf('}', start))
+}
+
+/** sRGB 亮度：只用来比较各层明暗顺序 */
+function luminance(hex: string): number {
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+function value(source: string, name: string): string {
+  return new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(source)?.[1] ?? ''
 }
 
 describe('Claude 预设', () => {
@@ -35,18 +47,6 @@ describe('Claude 预设', () => {
 })
 
 describe('背景随主题色染色', () => {
-  /** sRGB 亮度：只用来比较各层明暗顺序 */
-  function luminance(hex: string): number {
-    const r = parseInt(hex.slice(1, 3), 16)
-    const g = parseInt(hex.slice(3, 5), 16)
-    const b = parseInt(hex.slice(5, 7), 16)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-  }
-
-  function value(source: string, name: string): string {
-    return new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(source)?.[1] ?? ''
-  }
-
   it('彩色预设各有一套浅色底，Claude 保持中性暖灰', () => {
     for (const key of ['blue', 'violet', 'green', 'orange', 'pink']) {
       const tint = block(styles, `:root:not(.dark)[data-accent='${key}']`)
@@ -86,6 +86,91 @@ describe('背景随主题色染色', () => {
     expect(custom).toContain('--selected: var(--selected-custom, #ddd9d1)')
     expect(uiStore).toContain("['--surface-custom', 'surface']")
     expect(uiStore).toContain('surfaceTints(bgAccent)')
+  })
+})
+
+describe('反色预设', () => {
+  it('设置里能选到，色板用当前主题色变量随深浅模式取色', () => {
+    expect(appearance).toContain("{ key: 'mono', label: '反色', color: 'var(--accent)' }")
+  })
+
+  it('浅色档主题色是黑，深色档是白，accent-text 跟着翻转', () => {
+    const light = block(styles, ":root[data-accent='mono']")
+    const dark = block(styles, ".dark[data-accent='mono']")
+    expect(light).toContain('--accent: #16160f')
+    expect(light).toContain('--accent-text: #fcfcfb')
+    expect(dark).toContain('--accent: #f2f0ea')
+    expect(dark).toContain('--accent-text: #16160f')
+    expect(luminance(value(light, 'accent'))).toBeLessThan(80)
+    expect(luminance(value(dark, 'accent'))).toBeGreaterThan(200)
+  })
+
+  it('两档都有 soft 底与气泡底，深色 soft 底比画布亮', () => {
+    const light = block(styles, ":root[data-accent='mono']")
+    const dark = block(styles, ".dark[data-accent='mono']")
+    expect(light).toContain('--accent-soft:')
+    expect(light).toContain('--bubble-own:')
+    expect(dark).toContain('--accent-soft:')
+    expect(dark).toContain('--bubble-own:')
+    const styles2 = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
+    const darkSurface = value(block(styles2, '.dark'), 'surface')
+    expect(luminance(value(dark, 'accent-soft'))).toBeGreaterThan(luminance(darkSurface))
+  })
+
+  it('底色换成纯中性灰：R=G=B 不带暖调，且不参与彩色染色', () => {
+    const light = block(styles, ":root:not(.dark)[data-accent='mono']")
+    const dark = block(styles, ".dark[data-accent='mono']")
+    const isNeutral = (hex: string) => hex.slice(1, 3) === hex.slice(3, 5) && hex.slice(3, 5) === hex.slice(5, 7)
+    for (const name of ['surface', 'surface-2', 'surface-3', 'selected']) {
+      expect(isNeutral(value(light, name)), `light --${name}`).toBe(true)
+    }
+    expect(isNeutral(value(dark, 'selected')), 'dark --selected').toBe(true)
+  })
+
+  it('浅色底色变量只写在 :not(.dark) 档，防止漏进深色把页面变白', () => {
+    // :root[data-accent] 在深色下同样命中且优先级高于 .dark，底色写进去会覆盖深色画布
+    expect(block(styles, ":root[data-accent='mono']")).not.toMatch(/--surface|--rail|--selected|--border|--field-ring/)
+    expect(block(styles, ".dark[data-accent='mono']")).not.toContain('--surface:')
+  })
+
+  it('中性灰保持明度阶梯：surface 最亮、selected 最暗', () => {
+    const light = block(styles, ":root:not(.dark)[data-accent='mono']")
+    const surface = value(light, 'surface')
+    const surface2 = value(light, 'surface-2')
+    const surface3 = value(light, 'surface-3')
+    const selected = value(light, 'selected')
+    expect(luminance(surface)).toBeGreaterThan(luminance(surface2))
+    expect(luminance(surface2)).toBeGreaterThan(luminance(surface3))
+    expect(luminance(surface3)).toBeGreaterThan(luminance(selected))
+  })
+})
+
+describe('accent 底色上的文字对比度', () => {
+  /** 递归收集目录下所有 .vue 源码 */
+  function collectVue(dir: URL): string[] {
+    const out: string[] = []
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const child = new URL(`${entry.name}${entry.isDirectory() ? '/' : ''}`, dir)
+      if (entry.isDirectory()) out.push(...collectVue(child))
+      else if (entry.name.endsWith('.vue')) out.push(readFileSync(child, 'utf8'))
+    }
+    return out
+  }
+
+  it('bg-accent 的类串里不许再硬编码 text-white，统一走 text-accent-text', () => {
+    const sources = [
+      ...collectVue(new URL('../components/', import.meta.url)),
+      ...collectVue(new URL('../views/', import.meta.url)),
+    ]
+    for (const source of sources) {
+      // 按单引号类串切片，避免三元分支里不同元素的类被拼到一起误报
+      const classStrings = source.match(/'[^']*'/g) ?? []
+      for (const cls of classStrings) {
+        if (/bg-accent(?![-\w])/.test(cls)) {
+          expect(cls, cls).not.toMatch(/text-white(?![-\w])/)
+        }
+      }
+    }
   })
 })
 

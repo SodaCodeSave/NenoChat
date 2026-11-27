@@ -271,7 +271,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
           </button>
           <button
             type="button"
-            class="rounded-lg bg-accent px-2.5 py-1 text-[11.5px] font-medium text-white disabled:opacity-60"
+            class="rounded-lg bg-accent px-2.5 py-1 text-[11.5px] font-medium text-accent-text disabled:opacity-60"
             :disabled="saving"
             @click="saveEdit"
           >

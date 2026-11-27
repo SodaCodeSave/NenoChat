@@ -26,6 +26,8 @@ const accents = [
   { key: 'orange', label: '落日橙', color: '#ea7317' },
   { key: 'pink', label: '莓果粉', color: '#db2f85' },
   { key: 'claude', label: 'Claude', color: '#d97757' },
+  // 反色预设的色板随深浅模式取当前文字色：浅色显示黑圆点，深色显示白圆点
+  { key: 'mono', label: '反色', color: 'var(--accent)' },
 ]
 
 const themeOptions = [
@@ -141,7 +143,8 @@ async function removeBackground(): Promise<void> {
             />
             <span
               v-if="ui.accent === accent.key"
-              class="absolute inset-0 grid place-items-center text-white"
+              class="absolute inset-0 grid place-items-center"
+              :class="accent.key === 'mono' ? 'text-accent-text' : 'text-white'"
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 12.5 9 17.5 20 6.5" />

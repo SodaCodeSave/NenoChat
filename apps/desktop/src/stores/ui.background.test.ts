@@ -92,6 +92,23 @@ describe('聊天背景与主题色跟随', () => {
     expect(ui.chatBgUrl).toBe('/files/bg.png')
   })
 
+  it('手动选主题色自动关掉随背景开关，让新主题色立即生效', async () => {
+    const { useUiStore } = await freshUi()
+    const ui = useUiStore()
+
+    ui.setChatBackground('/files/bg.png', '#7c5cff')
+    expect(root.dataset.accent).toBe('custom')
+
+    ui.setAccent('mono')
+
+    expect(ui.accent).toBe('mono')
+    expect(ui.accentFollowBg).toBe(false)
+    expect(storage.get('nenochat.accentFollowBg')).toBe('false')
+    expect(root.dataset.accent).toBe('mono')
+    // 背景图本身保留
+    expect(ui.chatBgUrl).toBe('/files/bg.png')
+  })
+
   it('清除背景恢复手动主题色并删掉镜像', async () => {
     const { useUiStore } = await freshUi()
     const ui = useUiStore()

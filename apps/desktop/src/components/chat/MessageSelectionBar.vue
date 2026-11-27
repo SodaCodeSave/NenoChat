@@ -51,7 +51,7 @@ const ui = useUiStore()
     </button>
     <button
       type="button"
-      class="flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-[12.5px] font-medium text-white hover:opacity-90 disabled:opacity-40"
+      class="flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-[12.5px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
       :disabled="count === 0"
       @click="emit('forward')"
     >

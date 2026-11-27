@@ -119,7 +119,7 @@ async function submit(): Promise<void> {
         </span>
         <span
           class="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-full border transition-colors"
-          :class="selected.has(conversation.id) ? 'border-accent bg-accent text-white' : 'border-muted/60 text-transparent'"
+          :class="selected.has(conversation.id) ? 'border-accent bg-accent text-accent-text' : 'border-muted/60 text-transparent'"
           aria-hidden="true"
         >
           <Icon name="check" :size="10" />
@@ -139,7 +139,7 @@ async function submit(): Promise<void> {
       </button>
       <button
         type="button"
-        class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-white hover:opacity-90 disabled:opacity-40"
+        class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
         :disabled="selected.size === 0 || submitting"
         @click="submit"
       >

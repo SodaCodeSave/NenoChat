@@ -22,7 +22,7 @@ const model = defineModel<boolean>({ default: false })
     :class="size === 'sm' ? 'h-[18px] w-8' : 'h-[22px] w-10'"
   >
     <SwitchThumb
-      class="block rounded-full bg-white shadow-sm transition-transform will-change-transform data-[state=unchecked]:translate-x-0.5"
+      class="block rounded-full bg-white shadow-sm transition-transform will-change-transform data-[state=unchecked]:translate-x-0.5 data-[state=checked]:bg-accent-text"
       :class="size === 'sm' ? 'h-3.5 w-3.5 data-[state=checked]:translate-x-[15px]' : 'h-[18px] w-[18px] data-[state=checked]:translate-x-[20px]'"
     />
   </SwitchRoot>

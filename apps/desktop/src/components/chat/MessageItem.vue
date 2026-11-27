@@ -403,7 +403,7 @@ const liveConnectorLabel = computed(() => {
       class="check-pop absolute left-2.5 top-1/2 z-10 flex h-[18px] w-[18px] items-center justify-center rounded-full [translate:0_-50%]"
       :class="
         selected
-          ? 'scale-100 bg-accent text-white'
+          ? 'scale-100 bg-accent text-accent-text'
           : 'scale-90 bg-surface-3 text-transparent'
       "
       aria-hidden="true"
@@ -453,7 +453,7 @@ const liveConnectorLabel = computed(() => {
             :class="[
               bubbleNeeded ? '' : 'mt-1 mb-0.5',
               inOwnBubble
-                ? 'border-white/60 bg-white/15 text-white/80 hover:bg-white/25 hover:text-white'
+                ? 'border-accent-text/60 bg-accent-text/15 text-accent-text/80 hover:bg-accent-text/25 hover:text-accent-text'
                 : 'border-accent/40 bg-surface-3/70 text-muted hover:bg-surface-3 hover:text-text',
             ]"
             @click="emit('jump', message.replyToId)"
@@ -462,11 +462,11 @@ const liveConnectorLabel = computed(() => {
               name="reply"
               :size="12"
               class="shrink-0"
-              :class="inOwnBubble ? 'text-white' : 'text-accent'"
+              :class="inOwnBubble ? 'text-accent-text' : 'text-accent'"
             />
             <span
               class="shrink-0"
-              :class="inOwnBubble ? 'text-white' : 'text-accent'"
+              :class="inOwnBubble ? 'text-accent-text' : 'text-accent'"
               >{{ reply?.senderName ?? '某条消息' }}</span
             >
             <span class="min-w-0 truncate">{{ reply?.preview ?? '原消息不在当前记录里' }}</span>
@@ -484,10 +484,10 @@ const liveConnectorLabel = computed(() => {
               <div
                 v-if="connectorHints.length > 0"
                 class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]"
-                :class="qqOwn ? 'text-white/75' : 'text-muted'"
+                :class="qqOwn ? 'text-accent-text/75' : 'text-muted'"
               >
                 <template v-for="(hint, index) in connectorHints" :key="hint.kind">
-                  <span v-if="index > 0" :class="qqOwn ? 'text-white/40' : 'text-muted/50'">·</span>
+                  <span v-if="index > 0" :class="qqOwn ? 'text-accent-text/40' : 'text-muted/50'">·</span>
                   <span class="flex items-center gap-1">
                     <SvgIcon v-if="hint.icon" :source="hint.icon" class="h-3 w-3" />
                     <Icon v-else :name="hint.kind === 'web_search' ? 'search' : 'globe'" :size="12" />
@@ -500,7 +500,7 @@ const liveConnectorLabel = computed(() => {
               <div
                 v-if="liveConnectorLabel"
                 class="mt-1 flex items-center gap-1 text-[11px]"
-                :class="qqOwn ? 'text-white/75' : 'text-muted'"
+                :class="qqOwn ? 'text-accent-text/75' : 'text-muted'"
               >
                 <Icon name="refresh" :size="12" class="animate-spin" />
                 {{ liveConnectorLabel }}
@@ -509,9 +509,9 @@ const liveConnectorLabel = computed(() => {
               <p
                 class="text-pretty text-[13.5px] leading-[1.6] whitespace-pre-wrap break-words"
                 :class="[
-                  qqOwn ? 'text-white' : 'text-text',
+                  qqOwn ? 'text-accent-text' : 'text-text',
                   message.type === 'system' ? 'text-[12px] text-muted' : '',
-                  thinking ? (qqOwn ? 'text-white/70 italic' : 'text-muted italic') : '',
+                  thinking ? (qqOwn ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
                 ]"
               >
                 <!-- 出字中：逐字从虚到实，结构文本（链接、提及）等出完再解析 -->
@@ -540,13 +540,13 @@ const liveConnectorLabel = computed(() => {
                       target="_blank"
                       rel="noreferrer"
                       class="hover:underline"
-                      :class="qqOwn ? 'text-white underline decoration-white/50' : 'text-accent'"
+                      :class="qqOwn ? 'text-accent-text underline decoration-accent-text/50' : 'text-accent'"
                       >{{ segment.text }}</a
                     >
                     <span
                       v-else-if="segment.kind === 'mention'"
                       class="rounded px-1 font-medium"
-                      :class="qqOwn ? 'bg-white/25 text-white' : 'bg-accent-soft text-accent'"
+                      :class="qqOwn ? 'bg-accent-text/25 text-accent-text' : 'bg-accent-soft text-accent'"
                       >{{ segment.text }}</span
                     >
                     <span v-else>{{ segment.text }}</span>
@@ -570,7 +570,7 @@ const liveConnectorLabel = computed(() => {
             <button
               type="button"
               class="flex items-center gap-2 rounded-full bg-surface-2 py-2 pl-3 pr-4 transition-colors hover:bg-surface-3"
-              :class="qqOwn ? 'bg-white/15 text-white hover:bg-white/25' : 'text-text'"
+              :class="qqOwn ? 'bg-accent-text/15 text-accent-text hover:bg-accent-text/25' : 'text-text'"
               :aria-label="isVoicePlaying ? '停止播放' : '播放语音'"
               @click="playVoice"
             >
@@ -579,7 +579,7 @@ const liveConnectorLabel = computed(() => {
                 :size="16"
                 :class="[
                   isVoiceLoading ? 'animate-pulse text-accent' : isVoicePlaying ? 'text-accent' : '',
-                  qqOwn && !isVoicePlaying && !isVoiceLoading ? 'text-white' : '',
+                  qqOwn && !isVoicePlaying && !isVoiceLoading ? 'text-accent-text' : '',
                 ]"
               />
               <span class="flex items-end gap-[2px]" aria-hidden="true">
@@ -587,7 +587,7 @@ const liveConnectorLabel = computed(() => {
                   v-for="bar in [10, 16, 7]"
                   :key="bar"
                   class="w-[2px] rounded-full"
-                  :class="isVoicePlaying ? 'bg-accent voice-bar' : qqOwn ? 'bg-white/50' : 'bg-muted/60'"
+                  :class="isVoicePlaying ? 'bg-accent voice-bar' : qqOwn ? 'bg-accent-text/50' : 'bg-muted/60'"
                   :style="{ height: `${bar}px`, animationDelay: `${bar % 3 * 120}ms` }"
                 />
               </span>
@@ -598,7 +598,7 @@ const liveConnectorLabel = computed(() => {
             <p
               v-if="message.content"
               class="mt-1 text-[12.5px] leading-relaxed"
-              :class="qqOwn ? 'text-white/85' : 'text-muted'"
+              :class="qqOwn ? 'text-accent-text/85' : 'text-muted'"
             >
               {{ message.content }}
             </p>

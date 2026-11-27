@@ -310,7 +310,7 @@ async function save(): Promise<void> {
       <button
         v-if="phase === 'ready'"
         type="button"
-        class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-white hover:opacity-90 disabled:opacity-40"
+        class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
         :disabled="saving"
         @click="save"
       >

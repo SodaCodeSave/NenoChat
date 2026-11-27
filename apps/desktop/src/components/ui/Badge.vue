@@ -17,8 +17,8 @@ withDefaults(
   />
   <span
     v-else-if="count > 0"
-    class="inline-grid min-w-[18px] place-items-center rounded-full px-1.5 text-[11px] leading-[18px] font-medium text-white"
-    :class="tone === 'mention' ? 'bg-mention' : tone === 'muted' ? 'bg-muted' : 'bg-accent'"
+    class="inline-grid min-w-[18px] place-items-center rounded-full px-1.5 text-[11px] leading-[18px] font-medium"
+    :class="tone === 'mention' ? 'bg-mention text-accent-text' : tone === 'muted' ? 'bg-muted text-white' : 'bg-accent text-accent-text'"
   >
     {{ count > 99 ? '99+' : count }}
   </span>

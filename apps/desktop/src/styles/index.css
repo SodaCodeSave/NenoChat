@@ -203,6 +203,44 @@
 }
 
 /*
+ * 反色预设：主题色在浅色下是黑（白里有黑），深色下是白。
+ * accent-text 必须跟着翻转，否则黑底白字 / 白底黑字会看不清。
+ * 两档都只写主题色相关变量，底色中性化单独走 :not(.dark) 浅色档——
+ * :root 带 attribute 的选择器在深色下同样命中，底色写进去会漏进暗色把页面变白。
+ */
+:root[data-accent='mono'] {
+  --accent: #16160f;
+  --accent-soft: #e6e6e6;
+  --accent-text: #fcfcfb;
+  --bubble-own: #e6e6e6;
+}
+.dark[data-accent='mono'] {
+  --accent: #f2f0ea;
+  --accent-soft: #2c2c2c;
+  --accent-text: #16160f;
+  --bubble-own: #2c2c2c;
+  /* 深色底里的暖调也压成纯中性，明度阶梯与 .dark 逐档对应 */
+  --surface-2: #1a1a1a;
+  --surface-3: #202020;
+  --rail: #0b0b0b;
+  --rail-active: #202020;
+  --selected: #2c2c2c;
+  --border: #232323;
+  --field-ring: #343434;
+}
+/* 中性灰底只盖浅色：明度阶梯与 :root 的暖灰逐档对应，深色沿用 .dark 的中性画布 */
+:root:not(.dark)[data-accent='mono'] {
+  --surface: #fbfbfb;
+  --surface-2: #f4f4f4;
+  --surface-3: #ebebeb;
+  --rail: #eeeeee;
+  --rail-active: #e4e4e4;
+  --selected: #dadada;
+  --border: #efefef;
+  --field-ring: #e1e1e1;
+}
+
+/*
  * 背景随主题色染色（只染浅色）。
  * 明度阶梯与上面 :root 的中性暖灰逐档对应（surface 0.99 → selected 0.89），
  * 只换色相、彩度压到 1% 上下，所以层级差仍是 1%–3%，正文对比度不变。
@@ -404,17 +442,21 @@ a {
   background: transparent;
 }
 
-button {
-  font-family: inherit;
-  font-size: inherit;
-  color: inherit;
-}
+/* 元素级重置必须放进 base 层：未分层规则会压过 utilities 层，
+   导致按钮上的 text-accent-text 等文字色工具类全部失效 */
+@layer base {
+  button {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
 
-input,
-textarea {
-  font-family: inherit;
-  font-size: inherit;
-  color: inherit;
+  input,
+  textarea {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
 }
 
 ::selection {
