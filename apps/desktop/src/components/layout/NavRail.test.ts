@@ -37,6 +37,56 @@ describe('导航栏菜单文字开关', () => {
   })
 })
 
+describe('头像位置设置', () => {
+  it('位置偏好写进 UI store 并持久化到 localStorage，默认在上方', () => {
+    expect(uiStore).toContain("const AVATAR_POSITION_KEY = 'nenochat.avatarPosition'")
+    expect(uiStore).toContain("function readAvatarPosition(raw: string | null): AvatarPosition {")
+    expect(uiStore).toContain("AVATAR_POSITIONS.includes(raw as AvatarPosition) ? (raw as AvatarPosition) : 'top'")
+    expect(uiStore).toContain('function setAvatarPosition(next: AvatarPosition): void {')
+    expect(uiStore).toContain('localStorage.setItem(AVATAR_POSITION_KEY, next)')
+  })
+
+  it('顶部头像只在「上方」模式渲染', () => {
+    expect(navRail).toContain('v-if="ui.avatarPosition === \'top\'"')
+  })
+
+  it('「下方」模式：底部头像替代搜索、主题与设置图标', () => {
+    expect(navRail).toContain('<template v-if="ui.avatarPosition === \'top\'">')
+    expect(navRail).toContain('v-else ref="avatarButton"')
+    // 三个工具图标收进上方分支，下方模式不再渲染
+    const topBranch = navRail.split('<template v-if="ui.avatarPosition === \'top\'">')[1]?.split('</template>')[0] ?? ''
+    expect(topBranch).toContain('搜索（Ctrl+K）')
+    expect(topBranch).toContain('ui.toggleTheme()')
+    expect(topBranch).toContain("activeKey === 'settings'")
+  })
+
+  it('「下方」模式点击头像弹出账号信息小窗，显示名称与 ID', () => {
+    expect(navRail).toContain('function toggleProfile(): void {')
+    expect(navRail).toContain('<Teleport to="body">')
+    expect(navRail).toContain('{{ auth.user?.displayName ?? \'我\' }}')
+    expect(navRail).toContain('{{ auth.user?.id }}')
+    // 弹窗挂在 body 上，避免被布局的 overflow-hidden 裁切
+    expect(navRail).toContain('class="animate-rise-in fixed z-50 w-[176px]')
+  })
+
+  it('弹窗里提供搜索与设置入口，点击后先收起弹窗', () => {
+    expect(navRail).toContain('function openSearch(): void {')
+    expect(navRail).toContain('function openSettings(): void {')
+    expect(navRail).toContain('ui.commandOpen = true')
+    expect(navRail).toContain("router.push('/settings')")
+    expect(navRail).toContain('@click="openSearch"')
+    expect(navRail).toContain('@click="openSettings"')
+    // 两个入口都先把弹窗关掉：openSearch/openSettings 内各有一次 profileOpen 置 false
+    expect(navRail.match(/profileOpen\.value = false/g)?.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('外观设置里提供头像位置选项', () => {
+    expect(appearance).toContain('label="头像位置"')
+    expect(appearance).toContain(':model-value="ui.avatarPosition"')
+    expect(appearance).toContain('@update:model-value="ui.setAvatarPosition($event as AvatarPosition)"')
+  })
+})
+
 describe('导航栏选中态', () => {
   it('不再用投影抬升选中项，改成灰色填充底', () => {
     expect(navRail).not.toContain('shadow-sm')

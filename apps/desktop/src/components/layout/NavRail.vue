@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -63,6 +63,73 @@ const connectionTone = computed(() => {
       return { color: 'bg-muted', label: '未连接' }
   }
 })
+
+/* --------------------- 底部头像的账号信息小弹窗 --------------------- */
+
+const profileOpen = ref(false)
+const avatarButton = ref<HTMLElement | null>(null)
+const popup = ref<HTMLElement | null>(null)
+const popupStyle = ref<{ left: string; top: string }>({ left: '0px', top: '0px' })
+
+/** 弹窗尺寸固定，JS 定位时按中心对齐头像 */
+const POPUP_WIDTH = 176
+const POPUP_HEIGHT = 128
+
+function placePopup(): void {
+  const rect = avatarButton.value?.getBoundingClientRect()
+  if (!rect) return
+  const half = POPUP_HEIGHT / 2
+  const centerY = rect.top + rect.height / 2
+  popupStyle.value = {
+    left: `${Math.min(rect.right + 8, window.innerWidth - POPUP_WIDTH - 12)}px`,
+    top: `${Math.min(Math.max(centerY - half, 12), window.innerHeight - POPUP_HEIGHT - 12)}px`,
+  }
+}
+
+function toggleProfile(): void {
+  if (!profileOpen.value) placePopup()
+  profileOpen.value = !profileOpen.value
+}
+
+/** 弹窗里的搜索入口：关弹窗再开命令面板，和底部搜索按钮同一入口 */
+function openSearch(): void {
+  profileOpen.value = false
+  ui.commandOpen = true
+}
+
+/** 弹窗里的设置入口 */
+function openSettings(): void {
+  profileOpen.value = false
+  router.push('/settings')
+}
+
+function onDocumentPointerDown(event: PointerEvent): void {
+  const target = event.target as Node
+  // 点在头像按钮上时交给 click 切换，避免「关掉又立刻打开」
+  if (avatarButton.value?.contains(target) || popup.value?.contains(target)) return
+  profileOpen.value = false
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') profileOpen.value = false
+}
+
+watch(
+  () => ui.avatarPosition,
+  (next) => {
+    if (next !== 'bottom') profileOpen.value = false
+  },
+)
+
+onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown)
+  document.addEventListener('keydown', onKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
+  document.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
@@ -70,8 +137,9 @@ const connectionTone = computed(() => {
     class="flex shrink-0 flex-col items-center gap-1 border-r border-line bg-rail py-3 transition-[width] duration-200 ease-out"
     :class="ui.showNavLabels ? 'w-[64px]' : 'w-[56px]'"
   >
-    <!-- 头像入口 -->
+    <!-- 头像入口：位置可在设置里切换为顶部或底部 -->
     <button
+      v-if="ui.avatarPosition === 'top'"
       type="button"
       class="relative mb-2"
       title="我的账号"
@@ -142,37 +210,109 @@ const connectionTone = computed(() => {
       >
         <Icon name="panelRight" :size="18" />
       </button>
-      <button
-        type="button"
-        class="grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
-        title="搜索（Ctrl+K）"
-        @click="ui.commandOpen = true"
-      >
-        <Icon name="search" :size="18" />
-      </button>
-      <button
-        type="button"
-        class="grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
-        :title="ui.resolvedTheme === 'dark' ? '切换到浅色' : '切换到深色'"
-        @click="ui.toggleTheme()"
-      >
-        <Icon :name="ui.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="18" />
-      </button>
-      <button
-        type="button"
-        class="grid h-9 w-9 place-items-center rounded-xl transition-colors"
-        :class="
-          activeKey === 'settings'
-            ? 'bg-selected text-accent'
-            : 'text-muted hover:bg-rail-active hover:text-text'
-        "
-        title="设置"
-        aria-label="设置"
-        :aria-current="activeKey === 'settings' ? 'page' : undefined"
-        @click="router.push('/settings')"
-      >
-        <Icon name="settings" :size="18" :filled="activeKey === 'settings'" />
-      </button>
+
+      <!-- 头像在顶部时保留底部工具区图标 -->
+      <template v-if="ui.avatarPosition === 'top'">
+        <button
+          type="button"
+          class="grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
+          title="搜索（Ctrl+K）"
+          @click="ui.commandOpen = true"
+        >
+          <Icon name="search" :size="18" />
+        </button>
+        <button
+          type="button"
+          class="grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
+          :title="ui.resolvedTheme === 'dark' ? '切换到浅色' : '切换到深色'"
+          @click="ui.toggleTheme()"
+        >
+          <Icon :name="ui.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="18" />
+        </button>
+        <button
+          type="button"
+          class="grid h-9 w-9 place-items-center rounded-xl transition-colors"
+          :class="
+            activeKey === 'settings'
+              ? 'bg-selected text-accent'
+              : 'text-muted hover:bg-rail-active hover:text-text'
+          "
+          title="设置"
+          aria-label="设置"
+          :aria-current="activeKey === 'settings' ? 'page' : undefined"
+          @click="router.push('/settings')"
+        >
+          <Icon name="settings" :size="18" :filled="activeKey === 'settings'" />
+        </button>
+      </template>
+
+      <!-- 头像在底部：点击弹账号信息小窗，替代搜索 / 主题 / 设置图标 -->
+      <div v-else ref="avatarButton" class="relative mb-1">
+        <button
+          type="button"
+          class="relative block"
+          title="我的账号"
+          :aria-expanded="profileOpen"
+          @click="toggleProfile"
+        >
+          <Avatar
+            :name="auth.user?.displayName ?? '我'"
+            :src="auth.user?.avatarUrl ?? null"
+            :seed="auth.user?.id"
+            :size="38"
+            ring
+          />
+          <span
+            class="absolute -right-0.5 -bottom-0.5 h-3 w-3 rounded-full border-2 border-rail"
+            :class="connectionTone.color"
+            :title="connectionTone.label"
+          />
+        </button>
+      </div>
     </div>
+
+    <!-- 账号信息小窗：Teleport 到 body，避免被布局的 overflow-hidden 裁切 -->
+    <Teleport to="body">
+      <div
+        v-if="profileOpen"
+        ref="popup"
+        class="animate-rise-in fixed z-50 w-[176px] rounded-xl bg-surface p-3 shadow-[var(--shadow-soft)]"
+        :style="popupStyle"
+      >
+        <div class="flex items-center gap-2.5">
+          <Avatar
+            :name="auth.user?.displayName ?? '我'"
+            :src="auth.user?.avatarUrl ?? null"
+            :seed="auth.user?.id"
+            :size="34"
+          />
+          <div class="min-w-0">
+            <p class="truncate text-[13px] font-medium text-text-strong">
+              {{ auth.user?.displayName ?? '我' }}
+            </p>
+            <p class="truncate font-mono text-[11px] text-muted">{{ auth.user?.id }}</p>
+          </div>
+        </div>
+
+        <!-- 快捷入口：头像搬到底部后，搜索与设置从这里进 -->
+        <button
+          type="button"
+          class="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          @click="openSearch"
+        >
+          <Icon name="search" :size="14" class="text-muted" />
+          搜索
+          <span class="ml-auto text-[10.5px] text-muted">Ctrl+K</span>
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          @click="openSettings"
+        >
+          <Icon name="settings" :size="14" class="text-muted" />
+          设置
+        </button>
+      </div>
+    </Teleport>
   </nav>
 </template>

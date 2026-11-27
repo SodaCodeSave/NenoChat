@@ -19,6 +19,7 @@ const AI_BADGE_KEY = 'nenochat.showAiBadge'
 const CHAT_BG_URL_KEY = 'nenochat.chatBgUrl'
 const CHAT_BG_ACCENT_KEY = 'nenochat.chatBgAccent'
 const ACCENT_FOLLOW_BG_KEY = 'nenochat.accentFollowBg'
+const AVATAR_POSITION_KEY = 'nenochat.avatarPosition'
 
 /** data-accent='custom' 时派生变量写进 <html> 内联 style，CSS 里按深浅模式取用 */
 const CUSTOM_ACCENT_VARS = [
@@ -55,6 +56,8 @@ export type RightPanel = 'none' | 'members' | 'memory' | 'detail'
 export type MessageStyle = 'discord' | 'qq'
 /** 链接展示样式：card 正文后追加信息卡片，logo 正文链接替换为 LOGO + 标题 */
 export type LinkDisplay = 'card' | 'logo'
+/** 侧边栏头像位置：top 导航栏顶部入口，bottom 底部工具区 */
+export type AvatarPosition = 'top' | 'bottom'
 /** 字体预设：sans 系统无衬线，serif 衬线（宋体系），kai 楷体，custom 用户自填 font-family */
 export type FontPreset = 'sans' | 'serif' | 'kai' | 'custom'
 
@@ -62,6 +65,12 @@ const FONT_PRESETS: readonly FontPreset[] = ['sans', 'serif', 'kai', 'custom']
 
 function readFontPreset(raw: string | null): FontPreset {
   return FONT_PRESETS.includes(raw as FontPreset) ? (raw as FontPreset) : 'sans'
+}
+
+const AVATAR_POSITIONS: readonly AvatarPosition[] = ['top', 'bottom']
+
+function readAvatarPosition(raw: string | null): AvatarPosition {
+  return AVATAR_POSITIONS.includes(raw as AvatarPosition) ? (raw as AvatarPosition) : 'top'
 }
 
 /** 自定义字族只剥掉会打断声明的字符，引号是合法写法（带空格的字体名必须加引号） */
@@ -106,6 +115,8 @@ export const useUiStore = defineStore('ui', () => {
   const showConnectorHints = ref(localStorage.getItem(CONNECTOR_HINTS_KEY) !== 'false')
   /** 是否显示 AI 角标（会话列表、聊天标题、朋友圈、成员列表等处的 AI 标），纯本地偏好 */
   const showAiBadge = ref(localStorage.getItem(AI_BADGE_KEY) !== 'false')
+  /** 侧边栏头像位置，纯本地偏好 */
+  const avatarPosition = ref<AvatarPosition>(readAvatarPosition(localStorage.getItem(AVATAR_POSITION_KEY)))
 
   /**
    * 聊天背景图（服务端 /files/... 相对 URL）与随图提取的主色。
@@ -234,6 +245,11 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(AI_BADGE_KEY, String(next))
   }
 
+  function setAvatarPosition(next: AvatarPosition): void {
+    avatarPosition.value = next
+    localStorage.setItem(AVATAR_POSITION_KEY, next)
+  }
+
   /** 设置/清除聊天背景（null 表示清除），同步镜像到 localStorage 供下次启动免闪 */
   function setChatBackground(url: string | null, accentHex: string | null): void {
     chatBgUrl.value = url
@@ -299,6 +315,7 @@ export const useUiStore = defineStore('ui', () => {
     showNavLabels,
     showConnectorHints,
     showAiBadge,
+    avatarPosition,
     chatBgUrl,
     chatBgAccent,
     accentFollowBg,
@@ -326,6 +343,7 @@ export const useUiStore = defineStore('ui', () => {
     setShowNavLabels,
     setShowConnectorHints,
     setShowAiBadge,
+    setAvatarPosition,
     setChatBackground,
     setAccentFollowBg,
     applyServerBackground,

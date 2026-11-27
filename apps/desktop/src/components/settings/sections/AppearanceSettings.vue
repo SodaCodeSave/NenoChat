@@ -8,6 +8,7 @@ import Switch from '@/components/ui/form/Switch.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import {
   useUiStore,
+  type AvatarPosition,
   type FontPreset,
   type LinkDisplay,
   type MessageStyle,
@@ -205,6 +206,19 @@ async function removeBackground(): Promise<void> {
           :model-value="ui.showNavLabels"
           aria-label="显示菜单文字"
           @update:model-value="ui.setShowNavLabels"
+        />
+      </SettingRow>
+
+      <SettingRow label="头像位置" description="头像放底部后，点击显示账号信息小窗" stacked>
+        <Segmented
+          :model-value="ui.avatarPosition"
+          full
+          :options="[
+            { value: 'top', label: '上方' },
+            { value: 'bottom', label: '下方' },
+          ]"
+          aria-label="头像位置"
+          @update:model-value="ui.setAvatarPosition($event as AvatarPosition)"
         />
       </SettingRow>
     </SettingsCard>
