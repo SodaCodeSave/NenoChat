@@ -2631,6 +2631,8 @@ version = "0.1.0"
 dependencies = [
  "if-addrs",
  "keyring",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tauri",

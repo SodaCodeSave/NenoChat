@@ -34,6 +34,9 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 # 自动更新与重启，updater 不支持移动端
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# 更新清单与镜像探测要绕过 WebView 的 CORS，TLS 后端与 updater 共用同一套 rustls
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 # Windows 系统通知：开发模式没有安装身份，需要自己登记 AUMID 才能正常弹出
 [target.'cfg(windows)'.dependencies]

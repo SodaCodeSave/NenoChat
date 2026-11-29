@@ -187,7 +187,8 @@ const allSections: SettingsSection[] = [
     icon: 'message',
     description: '版本信息与数据存储方式',
     anchors: [
-      { id: 'version', label: '版本信息', keywords: '版本 客户端 服务端' },
+      { id: 'version', label: '版本信息', keywords: '版本 客户端 服务端 更新 检查' },
+      { id: 'update-source', label: '更新源', keywords: '镜像 加速 github 测速 下载源' },
       { id: 'storage-mode', label: '数据模式', keywords: 'sqlite 本地 离线' },
     ],
   },

@@ -4,7 +4,6 @@ import {
   compareSemver,
   readLastCheck,
   shouldCheckNow,
-  updateSupported,
   writeLastCheck,
 } from './update-check'
 
@@ -42,18 +41,6 @@ describe('shouldCheckNow', () => {
     const now = 2_000_000
     expect(shouldCheckNow(now - 3_599_999, now, 3_600_000)).toBe(false)
     expect(shouldCheckNow(now - 3_600_000, now, 3_600_000)).toBe(true)
-  })
-})
-
-describe('updateSupported', () => {
-  it('只在 Tauri 桌面端生效', () => {
-    expect(updateSupported(true, 'win32')).toBe(true)
-    expect(updateSupported(true, 'linux')).toBe(true)
-    expect(updateSupported(true, 'darwin')).toBe(true)
-    expect(updateSupported(false, 'win32')).toBe(false)
-    expect(updateSupported(true, 'android')).toBe(false)
-    expect(updateSupported(true, 'ios')).toBe(false)
-    expect(updateSupported(false, 'web')).toBe(false)
   })
 })
 

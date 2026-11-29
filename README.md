@@ -63,7 +63,7 @@ docker compose up -d
 
 ### 3. 安装客户端并连接
 
-1. 到 [Releases](https://github.com/SodaCodeSave/NenoChat/releases) 下载对应平台的客户端（Windows exe/MSI、Linux AppImage/deb），客户端内置自动更新
+1. 到 [Releases](https://github.com/SodaCodeSave/NenoChat/releases) 下载对应平台的客户端（Windows exe/MSI、Linux AppImage/deb、Android APK），桌面端与手机端都内置自动更新；国内网络可在「设置 → 关于 → 更新源」里切换加速镜像，点一行即固定使用
 2. 打开客户端，添加服务器地址（如 `http://你的服务器地址:8787`）
 3. 注册账号（取决于服务端的注册模式），进入聊天
 4. 在设置 → AI 中配置供应商与密钥，创建 AI 角色，开始聊天

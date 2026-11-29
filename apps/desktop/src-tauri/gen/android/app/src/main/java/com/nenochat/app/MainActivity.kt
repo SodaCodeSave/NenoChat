@@ -94,6 +94,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(MediaBridge(), "NenoMediaBridge")
     // 消息通知与后台保活走原生层，插件渠道的重要性不够、也拿不到通知栏角标
     webView.addJavascriptInterface(NotificationBridge(), "NenoNotify")
+    // 应用内更新：清单请求、APK 下载校验与安装器跳转都在原生侧完成
+    webView.addJavascriptInterface(UpdateBridge(), "NenoUpdater")
   }
 
   private fun supportsLocalNetwork() = Build.VERSION.SDK_INT >= MIN_LOCAL_NETWORK_API
@@ -363,6 +365,19 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun requestIgnoreBatteryOptimizations() {
       runOnUiThread { MobileNotifications.requestIgnoreBatteryOptimizations(this@MainActivity) }
+    }
+  }
+
+  /* ------------------------------ 应用内更新 ------------------------------ */
+
+  /** 暴露给页面的更新桥，具体实现在 UpdateInstaller 里 */
+  private inner class UpdateBridge {
+    @JavascriptInterface
+    fun call(id: Int, method: String, args: String) {
+      UpdateInstaller.handle(this@MainActivity, id, method, args) { script ->
+        val target = webView
+        if (target != null) target.post { target.evaluateJavascript(script, null) }
+      }
     }
   }
 

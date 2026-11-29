@@ -3,8 +3,10 @@ import { computed } from 'vue'
 import Dialog from '@/components/ui/form/Dialog.vue'
 import Button from '@/components/ui/form/Button.vue'
 import {
+  cancelDownload,
   dismissUpdateDialog,
   installUpdate,
+  requestInstallPermission,
   updaterState,
 } from '@/composables/use-updater'
 import { CLIENT_VERSION } from '@/version'
@@ -17,8 +19,12 @@ const title = computed(() => {
       return '正在下载更新'
     case 'installing':
       return '正在安装更新'
+    case 'needs-permission':
+      return '需要安装授权'
     case 'error':
       return '更新失败'
+    case 'up-to-date':
+      return '已是最新版本'
     default:
       return '发现新版本'
   }
@@ -28,6 +34,22 @@ const title = computed(() => {
 const dismissible = computed(() => state.status !== 'downloading' && state.status !== 'installing')
 
 const percent = computed(() => Math.round(state.progress * 100))
+
+/** 只有发现新版本或可以补装时才给主按钮 */
+const primaryLabel = computed(() => {
+  if (state.status === 'needs-permission') return '去授权'
+  if (state.status === 'error') return '重试'
+  return '立即更新'
+})
+
+const showPrimary = computed(
+  () => state.status === 'available' || state.status === 'error' || state.status === 'needs-permission',
+)
+
+function runPrimary(): void {
+  if (state.status === 'needs-permission') void requestInstallPermission()
+  else void installUpdate()
+}
 </script>
 
 <template>
@@ -39,12 +61,19 @@ const percent = computed(() => Math.round(state.progress * 100))
     @update:open="(open: boolean) => !open && dismissUpdateDialog()"
   >
     <div class="space-y-3">
-      <p class="text-[13px] text-text">
+      <p v-if="state.version" class="text-[13px] text-text">
         新版本
         <span class="mx-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] text-text-strong">
           {{ state.version }}
         </span>
         <span class="text-muted">（当前 {{ CLIENT_VERSION }}）</span>
+      </p>
+      <p v-else class="text-[13px] text-text">
+        当前版本
+        <span class="mx-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] text-text-strong">
+          {{ CLIENT_VERSION }}
+        </span>
+        <span class="text-muted">已是最新</span>
       </p>
 
       <p
@@ -65,22 +94,31 @@ const percent = computed(() => Math.round(state.progress * 100))
       </div>
 
       <p v-if="state.status === 'error'" class="text-[12.5px] text-danger">{{ state.error }}</p>
+      <p v-else-if="state.status === 'needs-permission'" class="text-[12.5px] text-muted">
+        {{ state.error }}
+        <br />
+        打开授权后回到这里再点「立即更新」即可。
+      </p>
     </div>
 
     <template #footer>
       <Button
+        v-if="state.status === 'downloading' && state.host === 'android'"
+        variant="ghost"
+        @click="cancelDownload"
+      >
+        取消下载
+      </Button>
+      <Button
+        v-else
         variant="ghost"
         :disabled="state.status === 'downloading' || state.status === 'installing'"
         @click="dismissUpdateDialog"
       >
-        {{ state.status === 'error' ? '关闭' : '暂不更新' }}
+        {{ state.status === 'error' || state.status === 'needs-permission' || state.status === 'up-to-date' ? '关闭' : '暂不更新' }}
       </Button>
-      <Button
-        v-if="state.status === 'available' || state.status === 'error'"
-        variant="primary"
-        @click="installUpdate"
-      >
-        立即更新
+      <Button v-if="showPrimary" variant="primary" @click="runPrimary">
+        {{ primaryLabel }}
       </Button>
     </template>
   </Dialog>

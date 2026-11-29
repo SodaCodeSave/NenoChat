@@ -21,8 +21,15 @@
 - `INTEGER` 列在 PG 里是 32 位，毫秒时间戳必须用 `BIGINT`；pg 的 int8 已在 db/index.ts 统一解析回 number。
 
 ## 安卓工程
-- `apps/desktop/src-tauri/gen/android` 大部分由 Tauri 生成后忽略，只有四个文件手工维护并纳入版本管理：`app/build.gradle.kts`、`app/src/main/AndroidManifest.xml`、`app/src/main/java/com/nenochat/app/MainActivity.kt`、`app/src/main/java/com/nenochat/app/MobileNotifications.kt`（后三个因位于被忽略的深层目录，用 `git add -f` 跟踪）。
-- 任何 `tauri android init` 都会重建整个工程并覆盖上面四个文件，执行后必须从 git 还原，否则会丢掉局域网权限声明、权限桥、边到边布局、通知渠道与后台保活服务。`release-build.yml` 里的还原清单要同步更新。
+- `apps/desktop/src-tauri/gen/android` 大部分由 Tauri 生成后忽略，只有五个文件手工维护并纳入版本管理：`app/build.gradle.kts`、`app/src/main/AndroidManifest.xml`、`app/src/main/java/com/nenochat/app/MainActivity.kt`、`app/src/main/java/com/nenochat/app/MobileNotifications.kt`、`app/src/main/java/com/nenochat/app/UpdateInstaller.kt`（后四个因位于被忽略的深层目录，用 `git add -f` 跟踪）。
+- 任何 `tauri android init` 都会重建整个工程并覆盖上面五个文件，执行后必须从 git 还原，否则会丢掉局域网权限声明、权限桥、边到边布局、通知渠道、后台保活服务与应用内更新能力。`release-build.yml` 里的还原清单要同步更新。
 - 手机端通知不走 `tauri-plugin-notification`：插件建的是低重要性渠道（无横幅、无声音），拿不到角标，也无法自定义渠道。通知一律经 `NenoNotify` 桥交给 `MobileNotifications` 用 NotificationCompat 发；JS 侧在 `platform/system-notification.ts` 里按 `NenoNotify` 是否存在分流，桌面端仍走插件。
 - 后台保活是 `NotificationKeepAliveService`（`foregroundServiceType="specialUse"`）。用 specialUse 而不是 dataSync，是因为 Android 15 给 dataSync 加了每天 6 小时的配额；本应用不上 Play，无需审核理由。
 - 前台/后台判定必须看 Activity 生命周期（`onResume`/`onPause` 推给 `window.__nenoAppState`），不能信 WebView 的 `isFocused()`：退到后台它仍可能返回 true，会把后台消息误判成「正在看」而吞掉通知。
+
+## 应用内更新
+- 更新流程是自研的：清单拉取、镜像测速、URL 改写都在 `apps/desktop/src/platform/update/` 里，桌面端的签名校验与安装仍交给 `tauri-plugin-updater`（`Updater::restore_update` 吃改写后的清单），Android 端由 `UpdateInstaller.kt` 下载 APK 校验 SHA-256 后拉起系统安装器。
+- 镜像形如 `https://gh-proxy.com/`，拼接在原始 GitHub 地址前面；`gh-proxy` 的响应带 `Access-Control-Allow-Origin: *`，GitHub 直连不带，所以清单请求一律走原生侧（Rust reqwest / Android HttpURLConnection），**不要改成 WebView 的 fetch**。
+- 桌面清单 `latest.json` 是 updater 静态格式（`platforms[target] = { url, signature }`），键必须与 `desktopTarget()` 一致（如 `windows-x86_64`）；Android 清单 `latest-android.json` 单独一份，只有 `apk.url / sha256 / size`，混进桌面清单会让桌面端反序列化失败。
+- Android 覆盖安装依赖签名一致：CI 必须配好 `ANDROID_KEY_*` secrets，否则 debug key 每次构建都变，新包装不上去。
+- 新增的镜像要在 `mirrors.ts` 的 `BUILTIN_MIRRORS` 里登记，测速失败会自动回退直连，直连永远排在候选最后。

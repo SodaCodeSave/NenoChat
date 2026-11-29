@@ -61,11 +61,3 @@ export function writeLastCheck(nowMs: number): void {
     // 存不了就存不了，下次多检查一次而已
   }
 }
-
-/**
- * 当前环境是否支持自动更新：只在 Tauri 桌面端生效。
- * 浏览器没有原生侧；updater 插件也不支持 Android/iOS。
- */
-export function updateSupported(isTauriEnv: boolean, platform: string): boolean {
-  return isTauriEnv && platform !== 'android' && platform !== 'ios'
-}

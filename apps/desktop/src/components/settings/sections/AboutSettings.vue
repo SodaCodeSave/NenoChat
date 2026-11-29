@@ -6,11 +6,13 @@ import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Button from '@/components/ui/form/Button.vue'
 import { useServersStore, normalizeServerUrl } from '@/stores/servers'
 import { isTauri, platformName } from '@/platform/device'
-import { updateSupported } from '@/platform/update-check'
+import { updateHost } from '@/platform/update/bridge'
 import {
   checkForUpdates,
+  mirrorLabel,
   updaterState,
 } from '@/composables/use-updater'
+import UpdateSourceSection from '@/components/settings/UpdateSourceSection.vue'
 import {
   nativeBridgeAvailable,
   nativeDiagnostics,
@@ -23,10 +25,15 @@ const servers = useServersStore()
 const diagnostics = ref<NativeDiagnostics | null>(null)
 const updates = updaterState()
 
-/** 是否支持自动更新，不支持时检查按钮隐藏 */
-const updateAvailable = computed(() =>
-  updateSupported(isTauri(), platformName()),
-)
+/** 是否支持应用内更新，不支持时检查按钮隐藏 */
+const updateAvailable = computed(() => updateHost() !== 'unsupported')
+
+/** 版本行下面那句提示：失败时给错误，平时给当前更新源 */
+const updateHint = computed(() => {
+  if (updates.status === 'error') return updates.error
+  if (updates.mirror) return `当前更新源：${mirrorLabel(updates.mirror)}`
+  return '启动时也会自动检查，每日最多一次'
+})
 
 /** 检查按钮的文案与状态随全局更新状态走 */
 const checkLabel = computed(() => {
@@ -55,10 +62,9 @@ const checkDisabled = computed(
     updates.status === 'installing',
 )
 
-/** 手动检查结果无论新旧都弹窗反馈，发现新版本直接打开更新弹窗 */
+/** 手动检查：结果由状态机统一弹窗反馈，这里只负责触发 */
 function checkNow(): void {
   void checkForUpdates(false)
-  updates.dialogOpen = true
 }
 
 /** Android App 里理应有原生桥，缺了说明安装包没带上原生定制 */
@@ -125,7 +131,7 @@ onMounted(() => {
       <SettingRow
         v-if="updateAvailable"
         label="软件更新"
-        :description="updates.status === 'error' ? updates.error : '启动时也会自动检查，每日最多一次'"
+        :description="updateHint"
       >
         <Button size="sm" variant="secondary" :disabled="checkDisabled" @click="checkNow">
           {{ checkLabel }}
@@ -144,6 +150,8 @@ onMounted(() => {
         </span>
       </SettingRow>
     </SettingsCard>
+
+    <UpdateSourceSection v-if="updateAvailable" />
 
     <SettingsCard id="storage-mode" title="数据模式" icon="folder">
       <SettingRow

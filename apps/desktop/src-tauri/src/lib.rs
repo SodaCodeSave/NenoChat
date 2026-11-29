@@ -3,6 +3,7 @@ mod db;
 mod localserver;
 mod notification;
 mod secrets;
+mod update;
 
 use tauri::Manager;
 use tauri_plugin_sql::{Builder as SqlBuilder};
@@ -59,6 +60,10 @@ fn build_app(context: tauri::Context<tauri::Wry>) -> tauri::Result<tauri::App<ta
             secrets::secret_get,
             secrets::secret_delete,
             notification::show_system_notification,
+            update::update_variant,
+            update::update_fetch,
+            update::update_probe,
+            update::update_install,
         ])
         .setup(|app| {
             // Windows 通知平台要求 AUMID 带显示名，否则 toast 只入库不弹出
