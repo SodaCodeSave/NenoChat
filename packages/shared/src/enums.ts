@@ -137,6 +137,38 @@ export const MemoryFactSubject = {
 } as const
 export type MemoryFactSubject = (typeof MemoryFactSubject)[keyof typeof MemoryFactSubject]
 
+/** 记忆作用域：全局用户档案 / 角色私有 / 会话内 */
+export const MemoryScope = {
+  Global: 'global',
+  Persona: 'persona',
+  Conversation: 'conversation',
+} as const
+export type MemoryScope = (typeof MemoryScope)[keyof typeof MemoryScope]
+
+/**
+ * 记忆类型：影响重要度默认值与提示词的措辞。
+ * profile 是身份属性、preference 是偏好、event 是发生过的事、
+ * plan 是还没做完的事、relation 是相处状态、world 是外部世界的常识。
+ */
+export const MemoryKind = {
+  Profile: 'profile',
+  Preference: 'preference',
+  Event: 'event',
+  Plan: 'plan',
+  Relation: 'relation',
+  World: 'world',
+} as const
+export type MemoryKind = (typeof MemoryKind)[keyof typeof MemoryKind]
+
+export const MEMORY_KIND_LABELS: Record<MemoryKind, string> = {
+  profile: '身份',
+  preference: '偏好',
+  event: '经历',
+  plan: '计划',
+  relation: '关系',
+  world: '见闻',
+}
+
 /** AI 角色与用户的关系阶段 */
 export const RelationshipStage = {
   Stranger: 'stranger',

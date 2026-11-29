@@ -98,7 +98,7 @@ interface ModelSlot {
   model: string
 }
 
-type ModelSlotKind = 'default' | 'vision' | 'memory' | 'moments'
+type ModelSlotKind = 'default' | 'vision' | 'memory' | 'embedding' | 'moments'
 
 /** 基础模式只展示主模型与识图模型，高级模式额外展示记忆与动态 */
 const advancedMode = ref(false)
@@ -106,6 +106,7 @@ const modelSlots = ref<Record<ModelSlotKind, ModelSlot>>({
   default: { providerId: '', model: '' },
   vision: { providerId: '', model: '' },
   memory: { providerId: '', model: '' },
+  embedding: { providerId: '', model: '' },
   moments: { providerId: '', model: '' },
 })
 const modelSlotSaving = ref(false)
@@ -125,6 +126,10 @@ watch(
       default: { providerId: value?.defaultModelProviderId ?? '', model: value?.defaultModel ?? '' },
       vision: { providerId: value?.visionModelProviderId ?? '', model: value?.visionModel ?? '' },
       memory: { providerId: value?.memoryModelProviderId ?? '', model: value?.memoryModel ?? '' },
+      embedding: {
+        providerId: value?.embeddingModelProviderId ?? '',
+        model: value?.embeddingModel ?? '',
+      },
       moments: { providerId: value?.momentsModelProviderId ?? '', model: value?.momentsModel ?? '' },
     }
   },
@@ -539,7 +544,9 @@ async function saveModelSlot(kind: ModelSlotKind, slot: ModelSlot): Promise<void
         ? { visionModelProviderId: providerId, visionModel: model }
         : kind === 'memory'
           ? { memoryModelProviderId: providerId, memoryModel: model }
-          : { momentsModelProviderId: providerId, momentsModel: model }
+          : kind === 'embedding'
+            ? { embeddingModelProviderId: providerId, embeddingModel: model }
+            : { momentsModelProviderId: providerId, momentsModel: model }
 
   try {
     await ai.saveSettings(patch)
@@ -1051,6 +1058,29 @@ onBeforeUnmount(() => {
               :models="selectableModels(providerById(modelSlots.memory.providerId))"
               placeholder="选择或输入模型名"
               @update:model-value="onSlotModel('memory', $event)"
+            />
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          stacked
+          label="向量模型"
+          description="记忆检索用的 embedding 模型，留空则按关键词与重要度检索"
+        >
+          <div class="flex w-full flex-wrap items-center gap-1.5">
+            <Select
+              class="w-44 shrink-0"
+              :model-value="modelSlots.embedding.providerId || null"
+              :options="slotProviderOptions"
+              placeholder="服务商"
+              @update:model-value="onSlotProvider('embedding', $event)"
+            />
+            <ModelPicker
+              class="min-w-0 flex-1"
+              :model-value="modelSlots.embedding.model"
+              :models="selectableModels(providerById(modelSlots.embedding.providerId))"
+              placeholder="例如 text-embedding-3-small"
+              @update:model-value="onSlotModel('embedding', $event)"
             />
           </div>
         </SettingRow>

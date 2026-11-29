@@ -3,8 +3,7 @@ import {
   type AiDebugSummary,
   type AiGlobalSettings,
   type AiGroupDecision,
-  type AiMemoryFact,
-  type AiMemorySummary,
+  type AiMemoryItem,
   type AiPersona,
   type AiProvider,
   type AiProviderModel,
@@ -19,6 +18,14 @@ import {
 import { http } from './http'
 
 const p = (path: string): string => `${API_PREFIX}${path}`
+
+/** 记忆面板数据：长期画像 + 近期摘要 + 已沉淀的记忆条目 */
+export interface MemoryPanelResponse {
+  profile: string | null
+  summaries: Array<{ id: string; summary: string; kind: string; toSeq: number; createdAt: number }>
+  items: AiMemoryItem[]
+  vectorEnabled: boolean
+}
 
 export interface ProviderInput {
   name: string
@@ -141,11 +148,17 @@ export const aiApi = {
     http.post<{ conversation: Conversation }>(p('/ai/conversations'), body),
 
   memory: (conversationId: string) =>
-    http.get<{ summaries: AiMemorySummary[]; facts: AiMemoryFact[] }>(
-      p(`/ai/conversations/${conversationId}/memory`),
-    ),
+    http.get<MemoryPanelResponse>(p(`/ai/conversations/${conversationId}/memory`)),
   deleteFact: (conversationId: string, factId: string) =>
     http.delete<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/memory/facts/${factId}`)),
+  deleteMemoryItem: (conversationId: string, itemId: string) =>
+    http.delete<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/memory/items/${itemId}`)),
+  updateMemoryItem: (
+    conversationId: string,
+    itemId: string,
+    patch: { content?: string; kind?: string; importance?: number },
+  ) =>
+    http.patch<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/memory/items/${itemId}`), patch),
   startGeneration: (body: {
     conversationId: string
     content: string

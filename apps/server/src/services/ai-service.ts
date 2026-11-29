@@ -6,7 +6,6 @@ import {
   RELATIONSHIP_STAGE_LABELS,
   RelationshipStage,
   buildChatMessages,
-  buildCompactionPrompt,
   cutStreamingSegments,
   estimateTokens,
   extractStickerMarker,
@@ -15,7 +14,7 @@ import {
   stripStickerMarkers,
   stripVoiceMarkers,
   renderVoiceBlock,
-  type AiMemoryFact,
+  type AiMemoryItem,
   type AiMemorySummary,
   type AiDebugSummary,
   type AiGlobalSettings,
@@ -54,9 +53,12 @@ import * as conversationsRepo from '../db/repo/conversations'
 import * as debugRepo from '../db/repo/debug'
 import * as membersRepo from '../db/repo/members'
 import * as messagesRepo from '../db/repo/messages'
+import * as memoryRepo from '../db/repo/memory'
 import * as scheduleRepo from '../db/repo/schedule'
 import * as stickersRepo from '../db/repo/stickers'
 import * as billing from './ai-billing-service'
+import * as memoryService from './memory-service'
+import type { EmbeddingTarget } from './embedding-service'
 import { localDayKey, minutesOfDay, serverTzOffsetMinutes } from './proactive-rules'
 import { buildConnectorContext } from './connector-context'
 import * as connectorService from './connector-service'
@@ -850,25 +852,53 @@ export async function appendAiSegment(
 
 /* ------------------------------- 记忆 ------------------------------- */
 
+/** 会话归属校验：同时把 persona 一起带回来，记忆作用域要靠它 */
+async function ownedConversation(db: DB, userId: string, conversationId: string) {
+  const conv = await conversationsRepo.findById(db, conversationId)
+  if (!conv || conv.type !== 'ai') throw err.notFound('AI 会话不存在')
+  if (conv.ai_owner_user_id !== userId) throw err.forbidden('无权访问该 AI 会话')
+  return conv
+}
+
 export async function listMemory(
   db: DB,
   userId: string,
   conversationId: string,
-): Promise<{ summaries: AiMemorySummary[]; facts: AiMemoryFact[] }> {
-  await assertOwned(db, userId, conversationId)
-  return {
-    summaries: await aiRepo.listSummaries(db, conversationId),
-    facts: (await aiRepo.listFacts(db, conversationId)).map(aiRepo.mapFact),
-  }
+): Promise<memoryService.MemoryPanelData> {
+  const conv = await ownedConversation(db, userId, conversationId)
+  return memoryService.listMemoryForPanel(db, {
+    ownerId: userId,
+    personaId: conv.ai_persona_id,
+    conversationId,
+  })
 }
 
 export async function deleteFact(db: DB, userId: string, conversationId: string, factId: string): Promise<void> {
-  await assertOwned(db, userId, conversationId)
-  await withTx(db, async (tx) => aiRepo.rejectFact(tx, conversationId, factId))
+  await ownedConversation(db, userId, conversationId)
+  await memoryService.rejectMemoryItem(db, { ownerId: userId, itemId: factId })
+}
+
+export async function updateMemoryItem(
+  db: DB,
+  userId: string,
+  conversationId: string,
+  itemId: string,
+  patch: { content?: string; kind?: string; importance?: number },
+): Promise<void> {
+  await ownedConversation(db, userId, conversationId)
+  await memoryService.updateMemoryItem(db, { ownerId: userId, itemId, patch })
 }
 
 export interface MemoryWritePayload {
   summary?: { fromSeq: number; toSeq: number; text: string; model?: string | null }
+  items?: Array<{
+    scope?: 'global' | 'persona' | 'conversation'
+    kind?: string
+    content: string
+    importance?: number
+    confidence?: number
+  }>
+  /** 旧的扁平事实入参，服务端映射成条目后落库 */
   facts?: Array<{
     subject: 'user' | 'persona' | 'relation' | 'world'
     key: string
@@ -877,39 +907,93 @@ export interface MemoryWritePayload {
   }>
 }
 
-/** 客户端压缩完成后回传结果，服务端负责落库与滚动链维护 */
-export async function writeMemory(db: DB, userId: string, conversationId: string, payload: MemoryWritePayload): Promise<void> {
-  await assertOwned(db, userId, conversationId)
+const FACT_SUBJECT_KIND: Record<string, string> = {
+  user: 'profile',
+  persona: 'persona',
+  relation: 'relation',
+  world: 'world',
+}
+
+/** 客户端压缩完成后回传结果，服务端负责落库与摘要滚动链维护 */
+export async function writeMemory(
+  db: DB,
+  userId: string,
+  conversationId: string,
+  payload: MemoryWritePayload,
+): Promise<void> {
+  const conv = await ownedConversation(db, userId, conversationId)
+  const personaId = conv.ai_persona_id
+
+  const items = [
+    ...(payload.items ?? []).map((item) => ({
+      scope: item.scope ?? 'persona',
+      kind: item.kind ?? 'profile',
+      content: item.content.trim(),
+      importance: item.importance ?? 0.6,
+      confidence: item.confidence ?? 0.7,
+    })),
+    ...(payload.facts ?? []).map((fact) => ({
+      scope: 'conversation' as const,
+      kind: FACT_SUBJECT_KIND[fact.subject] ?? 'profile',
+      content: `${fact.key}：${fact.value}`,
+      importance: 0.6,
+      confidence: fact.confidence ?? 0.7,
+    })),
+  ].filter((item) => item.content.length > 0)
 
   await withTx(db, async (tx) => {
     if (payload.summary) {
-      await aiRepo.insertSummary(tx, {
+      await memoryRepo.insertSummary(tx, {
         conversationId,
         fromSeq: payload.summary.fromSeq,
         toSeq: payload.summary.toSeq,
         summary: payload.summary.text,
         tokenEstimate: estimateTokens(payload.summary.text),
         model: payload.summary.model ?? null,
+        kind: 'rolling',
       })
       await aiRepo.markCompacted(tx, conversationId, payload.summary.toSeq)
     }
 
-    for (const fact of payload.facts ?? []) {
-      await aiRepo.upsertFact(tx, {
-        conversationId,
-        subject: fact.subject,
-        key: fact.key,
-        value: fact.value,
-        confidence: fact.confidence ?? 0.7,
+    for (const item of items) {
+      const scopeId =
+        item.scope === 'global' ? userId : item.scope === 'conversation' ? conversationId : (personaId ?? conversationId)
+      // 客户端可能重复回传同一批结果，内容完全相同的就不再重复落库
+      if (await memoryRepo.hasActiveContent(tx, userId, scopeId, item.content.slice(0, 500))) continue
+      await memoryRepo.insertItem(tx, {
+        ownerId: userId,
+        scope: item.scope,
+        scopeId,
+        personaId,
+        kind: item.kind,
+        content: item.content.slice(0, 500),
+        importance: item.importance,
+        confidence: item.confidence,
+        sourceConversationId: conversationId,
       })
     }
   })
 }
 
+/** 向量模型：没配就返回 null，记忆链路自动退回关键词打分 */
+export async function resolveEmbeddingTarget(
+  db: DB,
+  ownerId: string,
+  fallback: aiRepo.ProviderRow | null,
+): Promise<EmbeddingTarget | null> {
+  const settings = await aiRepo.readGlobalSettings(db, ownerId)
+  if (!settings.embeddingModel) return null
+  const provider = settings.embeddingModelProviderId
+    ? ((await aiRepo.findProvider(db, settings.embeddingModelProviderId)) ?? fallback)
+    : fallback
+  if (!provider) return null
+  return { provider, model: settings.embeddingModel }
+}
+
 /**
- * 生成结束后的服务端记忆压缩：未压缩的 AI 发言攒够阈值，就把旧对话压成
- * 摘要 + 事实落库（滚动链与覆盖链都走 writeMemory）；关系系统开着时顺带
- * 让模型更新与用户的关系并写回角色。整个函数自吞错误，失败等下次生成再试。
+ * 生成结束后的记忆整理：未压缩的发言攒够阈值，就把这段对话交给模型
+ * 产出「近期摘要 + 长期画像 + 记忆操作」，关系系统开着时顺带更新关系。
+ * 整个函数自吞错误，失败等下次生成再试。
  */
 async function compactMemoryAfterGeneration(
   db: DB,
@@ -925,14 +1009,13 @@ async function compactMemoryAfterGeneration(
     const session = await aiRepo.findSession(db, input.conversationId)
     if (!session || session.messages_since_compact < MEMORY_COMPACT.messagesSinceCompact) return
 
-    const summaries = await aiRepo.listSummaries(db, input.conversationId)
-    const lastCompactedSeq = summaries.reduce((max, s) => Math.max(max, s.toSeq), 0)
+    const lastCompacted = await memoryRepo.lastCompactedSeq(db, input.conversationId)
     const pendingRows = await all<{ seq: number; sender_type: string; content: string }>(
       db,
       `SELECT seq, sender_type, content FROM messages
          WHERE conversation_id = ? AND seq > ? AND deleted_at IS NULL
          ORDER BY seq ASC LIMIT ?`,
-      [input.conversationId, lastCompactedSeq, MEMORY_COMPACT.batchMessages],
+      [input.conversationId, lastCompacted, MEMORY_COMPACT.batchMessages],
     )
     if (pendingRows.length < MEMORY_COMPACT.messagesSinceCompact) return
 
@@ -947,70 +1030,54 @@ async function compactMemoryAfterGeneration(
     )
     const model = scenario?.model ?? input.persona.model_override ?? input.provider.model
     const memProvider = scenario?.provider ?? input.provider
+    const embedding = await resolveEmbeddingTarget(db, input.userId, memProvider)
+    const lastMessage = pendingRows[pendingRows.length - 1]!
 
-    const prompt = buildCompactionPrompt({
-      previousSummary: summaries[0]?.summary ?? null,
+    const result = await memoryService.consolidateMemory(db, {
+      ownerId: input.userId,
+      personaId: input.persona.id,
+      personaName: personaEntity.name,
+      conversationId: input.conversationId,
       transcript: pendingRows
         .map((row) => `${row.sender_type === 'ai' ? personaEntity.name : input.userName}：${row.content}`)
         .join('\n'),
-      // 关系系统关闭时不传，提示词里就不出现关系更新要求
-      currentRelationship: settings.relationshipEnabled ? personaEntity.relationship ?? null : undefined,
-    })
-
-    const result = await callUpstream({
-      baseUrl: memProvider.base_url,
-      apiKey: resolveServerApiKey(memProvider),
-      model,
-      temperature: 0.2,
-      maxTokens: 900,
-      messages: prompt,
-      record: {
-        db,
-        ownerId: input.userId,
-        conversationId: input.conversationId,
-        personaId: input.persona.id,
-        providerId: memProvider.id,
-        kind: 'summary',
-        refId: input.conversationId,
-      },
-    })
-
-    const parsed = JSON.parse(result.content) as {
-      summary?: string
-      facts?: Array<{ subject?: string; key?: string; value?: string; confidence?: number }>
-      relationship?: { stage?: string; description?: string }
-    }
-
-    const lastMessage = pendingRows[pendingRows.length - 1]!
-    await writeMemory(db, input.userId, input.conversationId, {
-      summary: parsed.summary?.trim()
-        ? {
-            fromSeq: lastCompactedSeq,
-            toSeq: lastMessage.seq,
-            text: parsed.summary.trim(),
+      fromSeq: lastCompacted,
+      toSeq: lastMessage.seq,
+      embedding,
+      // 关系系统关闭时不传，模型就不会输出关系更新
+      currentRelationship: settings.relationshipEnabled ? (personaEntity.relationship ?? null) : undefined,
+      chat: async (messages) =>
+        (
+          await callUpstream({
+            baseUrl: memProvider.base_url,
+            apiKey: resolveServerApiKey(memProvider),
             model,
-          }
-        : undefined,
-      facts: (parsed.facts ?? [])
-        .filter((fact) => Boolean(fact.key?.trim() && fact.value?.trim()))
-        .map((fact) => ({
-          subject: (['user', 'persona', 'relation', 'world'].includes(fact.subject ?? '')
-            ? fact.subject
-            : 'user') as 'user' | 'persona' | 'relation' | 'world',
-          key: fact.key!.trim(),
-          value: fact.value!.trim(),
-          confidence: fact.confidence,
-        })),
+            temperature: 0.2,
+            maxTokens: 1200,
+            messages,
+            record: {
+              db,
+              ownerId: input.userId,
+              conversationId: input.conversationId,
+              personaId: input.persona.id,
+              providerId: memProvider.id,
+              kind: 'summary',
+              refId: input.conversationId,
+            },
+          })
+        ).content,
     })
+
+    await aiRepo.markCompacted(db, input.conversationId, lastMessage.seq)
 
     // 关系写回角色：只有阶段或描述真的变了才动库，免得每轮都发 persona 变更事件
-    if (settings.relationshipEnabled && parsed.relationship?.description?.trim()) {
-      const stage = (parsed.relationship.stage ?? '') in RELATIONSHIP_STAGE_LABELS
-        ? (parsed.relationship.stage as RelationshipStage)
+    if (settings.relationshipEnabled && result.relationship?.description) {
+      const stage = (result.relationship.stage ?? '') in RELATIONSHIP_STAGE_LABELS
+        ? (result.relationship.stage as RelationshipStage)
         : RelationshipStage.Stranger
       const next: PersonaRelationship = {
         stage,
-        description: parsed.relationship.description.trim().slice(0, 500),
+        description: result.relationship.description,
       }
       const current = personaEntity.relationship
       if (current?.stage !== next.stage || current?.description !== next.description) {
@@ -1018,14 +1085,8 @@ async function compactMemoryAfterGeneration(
       }
     }
   } catch {
-    /* 压缩失败不影响主流程，下次对话继续尝试 */
+    /* 整理失败不影响主流程，下次对话继续尝试 */
   }
-}
-
-async function assertOwned(db: DB, userId: string, conversationId: string): Promise<void> {
-  const conv = await conversationsRepo.findById(db, conversationId)
-  if (!conv || conv.type !== 'ai') throw err.notFound('AI 会话不存在')
-  if (conv.ai_owner_user_id !== userId) throw err.forbidden('无权访问该 AI 会话')
 }
 
 /* --------------------------- 服务端生成模式 --------------------------- */
@@ -1082,10 +1143,7 @@ async function runGenerationOnServer(
   db: DB,
   input: ServerGenerationInput,
 ): Promise<ServerGenerationResult> {
-  await assertOwned(db, input.userId, input.conversationId)
-
-  const conversation = await conversationsRepo.findById(db, input.conversationId)
-  if (!conversation || conversation.type !== 'ai') throw err.notFound('AI 会话不存在')
+  const conversation = await ownedConversation(db, input.userId, input.conversationId)
 
   // 老版本建出来的会话可能没有 ai_sessions 行，这里补建而不是直接报错
   let session = await aiRepo.findSession(db, input.conversationId)
@@ -1162,8 +1220,14 @@ async function runGenerationOnServer(
       ? { ...message, content: '[语音]（暂无转写）' }
       : message,
   )
-  const facts = (await aiRepo.listFacts(db, input.conversationId)).map(aiRepo.mapFact)
-  const summary = await aiRepo.latestSummary(db, input.conversationId)
+  // 记忆上下文：常驻块（画像/摘要/高权重）进稳定区，相关块由本轮输入检索出来进易变区
+  const memory = await memoryService.loadMemory(db, {
+    ownerId: input.userId,
+    personaId: persona.id,
+    conversationId: input.conversationId,
+    query: input.content,
+    embedding: await resolveEmbeddingTarget(db, input.userId, provider),
+  })
   const owner = await one<{ display_name: string }>(
     db,
     'SELECT display_name FROM users WHERE id = ?',
@@ -1219,8 +1283,7 @@ async function runGenerationOnServer(
   // 全局设置在服务商解析时已读出：关系开关要参与 prompt 组装，分段/流式规则在后面用
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
-    facts,
-    summary,
+    memory,
     recent,
     // 用户发的是语音时，输入用转写文本；ASR 还没接入时给占位说明，模型不至于对着空输入胡编
     userInput:

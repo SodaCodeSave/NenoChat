@@ -160,7 +160,7 @@ describe('AI 会话', () => {
     }
   })
 
-  it('记忆可写入、可读取、可删除事实', async () => {
+  it('记忆可写入、可读取、可编辑、可忘记', async () => {
     const persona = await api<{ persona: { id: string } }>('POST', '/ai/personas', {
       token,
       body: { name: '记忆测试', systemPrompt: '你是朋友。' },
@@ -179,24 +179,51 @@ describe('AI 会话', () => {
           { subject: 'user', key: 'drink', value: '美式咖啡', confidence: 0.9 },
           { subject: 'relation', key: 'project', value: '在做聊天软件', confidence: 0.8 },
         ],
+        items: [{ scope: 'global', kind: 'plan', content: '下个月要搬家', importance: 0.8 }],
       },
     })
     expect(write.status).toBe(200)
 
-    const memory = await api<{ summaries: unknown[]; facts: Array<{ id: string; key: string }> }>(
+    const memory = await api<{
+      profile: string | null
+      summaries: unknown[]
+      items: Array<{ id: string; scope: string; content: string; importance: number }>
+    }>('GET', `/ai/conversations/${conversationId}/memory`, { token })
+    expect(memory.json.summaries).toHaveLength(1)
+    expect(memory.json.items).toHaveLength(3)
+    // 旧的扁平事实按 conversation 作用域落库，内容拼成自包含的一句
+    expect(memory.json.items.filter((item) => item.scope === 'conversation')).toHaveLength(2)
+    expect(memory.json.items.find((item) => item.content.includes('drink'))?.content).toContain('美式咖啡')
+
+    const plan = memory.json.items.find((item) => item.content.includes('搬家'))!
+    const pinned = await api('PATCH', `/ai/conversations/${conversationId}/memory/items/${plan.id}`, {
+      token,
+      body: { importance: 1, content: '下个月要搬到城西' },
+    })
+    expect(pinned.status).toBe(200)
+
+    const afterPin = await api<{ items: Array<{ id: string; content: string; importance: number }> }>(
       'GET',
       `/ai/conversations/${conversationId}/memory`,
       { token },
     )
-    expect(memory.json.summaries).toHaveLength(1)
-    expect(memory.json.facts).toHaveLength(2)
+    const edited = afterPin.json.items.find((item) => item.id === plan.id)!
+    expect(edited.content).toBe('下个月要搬到城西')
+    expect(edited.importance).toBe(1)
 
-    const factId = memory.json.facts.find((f) => f.key === 'drink')!.id
-    const removed = await api('DELETE', `/ai/conversations/${conversationId}/memory/facts/${factId}`, { token })
+    const forgotten = afterPin.json.items.find((item) => item.content.includes('drink'))!
+    const removed = await api('DELETE', `/ai/conversations/${conversationId}/memory/items/${forgotten.id}`, {
+      token,
+    })
     expect(removed.status).toBe(200)
 
-    const after = await api<{ facts: unknown[] }>('GET', `/ai/conversations/${conversationId}/memory`, { token })
-    expect(after.json.facts).toHaveLength(1)
+    const after = await api<{ items: Array<{ id: string }> }>(
+      'GET',
+      `/ai/conversations/${conversationId}/memory`,
+      { token },
+    )
+    // 忘记是标记失效，不物理删除：面板仍能看到这条历史，但不再进入检索
+    expect(after.json.items.find((item) => item.id === forgotten.id)).toBeTruthy()
   })
 
   it('没有配置 API Key 的服务商调用服务端生成会被拒绝', async () => {

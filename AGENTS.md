@@ -2,6 +2,16 @@
 - 每次改动完成后，都必须创建一个对应的 Git commit，以便后续追踪和回滚。
 - 每次改动后，都必须编写或更新相关测试，并在交付给用户前，确保所有测试和验证全部通过。
 
+## AI 记忆系统
+- 记忆是**条目化**的（`ai_memory_items`），不是扁平 KV：每条带 `scope`（global 用户全局 / persona 角色私有 / conversation 会话内）、`kind`、`importance`、`valid_from/valid_to`、`use_count`。
+- **永远不物理删除记忆**。更新用「旧条目写 valid_to + 新条目插入」，忘记用 `status='rejected'` + valid_to；检索一律 `status='active' AND valid_to IS NULL`。
+- 检索在 `services/memory-service.ts` 的 `loadMemory`：候选少于 `MEMORY_RETRIEVAL.inlineAllBelow` 时全量注入，超过才做 trgm + 向量召回，按 `相关度 0.55 / 时间衰减 0.25 / 重要度 0.2` 打分。置顶（importance=1）是硬优先级，排序时压过一切分数。
+- prompt 里记忆分两个区：**常驻块**（profile + 近期摘要 + 高权重条目）放历史之前享受前缀缓存，**相关块**（按本轮话题检索）必须放在本次输入之后，不能挪进稳定前缀。
+- 摘要分层：`kind='rolling'` 保留最近 `MEMORY_SUMMARY.rollingKeep` 条提供细节，`kind='profile'` 只留一条做长期画像；旧的只标 `superseded_by`，不删。
+- 写入走 `consolidateMemory`：一次模型调用同时产出 summary / profile / items（op 为 add|update|drop）。**update 必须带已有记忆的 id**，靠它做冲突仲裁，不要新增重复条目。
+- 向量是可选加分项：没配 `embeddingModel` 时整条链路退回关键词 + 权重，不要引入 pgvector（embedded-postgres 装不上）。向量存 JSONB/TEXT，进程内算余弦，只有 `embedding_model` 与当前模型一致才参与比较。
+- 群聊记忆靠 `ai_memory_cursors` 记整理进度（群聊没有 `ai_sessions`），只沉淀条目、不产出会话摘要。
+
 ## 服务端数据库（PostgreSQL）
 - 服务端主库是 PostgreSQL（pg 驱动 + Pool），连接串走 `DATABASE_URL`；repo/service 层全部异步，事务用 `withTx(db, async (tx) => ...)`，**闭包内查询必须传 tx**，传外层 Pool 会脱离事务导致并发数据错乱。
 - SQL 保持 `?` 占位符写法，由 db/index.ts 的 all/one/run helper 自动转 `$n`；不要手写 `$1`。

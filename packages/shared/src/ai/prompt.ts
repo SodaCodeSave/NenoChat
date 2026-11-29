@@ -1,6 +1,6 @@
 import { AI_CONTEXT_BUDGET, AI_HISTORY_EVICT_ALIGN, AI_SKIP_TOKEN } from '../constants'
 import type {
-  AiMemoryFact,
+  AiMemoryItem,
   AiMemorySummary,
   AiPersona,
   AiSchedule,
@@ -8,7 +8,7 @@ import type {
   Message,
   PersonaRelationship,
 } from '../entities'
-import { RELATIONSHIP_STAGE_LABELS } from '../enums'
+import { MEMORY_KIND_LABELS, RELATIONSHIP_STAGE_LABELS } from '../enums'
 import { currentScheduleItem, formatDayKey, formatLocalTime } from './schedule'
 import { estimateTokens } from './tokens'
 import { renderStickerBlock, type StickerOption } from './sticker-markers'
@@ -54,10 +54,26 @@ export interface TurnImage {
   description?: string | null
 }
 
+/** 记忆上下文：稳定块与易变块分开，稳定块才能被上游前缀缓存复用 */
+export interface MemoryContext {
+  /** 长期画像：身份、长期偏好，跨会话都注入 */
+  profile: string | null
+  /** 近期摘要，由远到近 */
+  summaries: AiMemorySummary[]
+  /** 常驻记忆：pin 过或权重高的条目，跨轮字节稳定 */
+  core: AiMemoryItem[]
+  /** 按当前话题检索出的相关记忆，每轮可能变化，只能进易变区 */
+  relevant: AiMemoryItem[]
+}
+
 export interface BuildContextInput {
   persona: AiPersona
-  facts: AiMemoryFact[]
-  summary: AiMemorySummary | null
+  /**
+   * 记忆上下文。core 是跨轮稳定的「常驻记忆」（画像 + 高权重），放在历史之前；
+   * relevant 是本次按话题检索出来的，每轮都可能变，必须放在易变区，
+   * 否则上游前缀缓存每轮都会从记忆块开始失效。
+   */
+  memory?: MemoryContext
   /** 按 seq 升序的最近消息，不含本次输入 */
   recent: Message[]
   userInput: string
@@ -145,6 +161,35 @@ function renderRelationshipBlock(persona: AiPersona): string {
   return `【与你的关系】\n阶段：${stage}\n${description}`
 }
 
+/** 一条记忆渲染成一行：类型标签让模型知道该把它当身份、偏好还是没做完的事 */
+function renderMemoryLine(item: AiMemoryItem): string {
+  const label = MEMORY_KIND_LABELS[item.kind] ?? '记忆'
+  const content = item.content.trim().slice(0, 200)
+  return `- [${label}] ${content}`
+}
+
+function renderMemoryBlock(title: string, items: AiMemoryItem[], budget: number): string | null {
+  if (items.length === 0) return null
+  return truncateByToken(`${title}\n${items.map(renderMemoryLine).join('\n')}`, budget)
+}
+
+/** 画像块：只有一个字符串，长度由压缩阶段控制 */
+function renderProfileBlock(profile: string | null | undefined): string | null {
+  const text = profile?.trim()
+  if (!text) return null
+  return truncateByToken(`【长期记忆】\n${text}`, AI_CONTEXT_BUDGET.profile)
+}
+
+/** 近期摘要块：由远到近排列，读起来像回忆的时间线 */
+function renderSummaryBlock(summaries: AiMemorySummary[]): string | null {
+  const usable = summaries.filter((item) => item.summary.trim().length > 0)
+  if (usable.length === 0) return null
+  const text = usable
+    .map((item) => item.summary.trim())
+    .join('\n\n')
+  return truncateByToken(`【之前聊过的】\n${text}`, AI_CONTEXT_BUDGET.summary)
+}
+
 /**
  * 人设的三块料：提示词（怎么说话）、角色卡（是谁／经历过什么）、兴趣（爱聊什么）。
  * 分开渲染而不是简单拼接，是为了让模型明确哪一段是「行为约束」、哪一段是「设定资料」。
@@ -211,12 +256,12 @@ function renderNowActivity(schedule: AiSchedule, nowMinutes?: number): string {
 
 /**
  * 组装一次对话所需的完整消息数组。
- * 顺序固定为 规则+对方名字 → 人设 → 事实 → 摘要 → 表情包 → 日程 → 最近原文 →
- * 本次输入 → 连接器资料 → 当前时间(+此刻活动)，按「稳定 → 易变」排列，每一段都有
- * 独立 token 预算，避免长会话把上下文挤爆。
+ * 顺序固定为 规则+对方名字 → 人设 → 长期画像 → 近期摘要 → 常驻记忆 → 表情包 → 日程 →
+ * 最近原文 → 本次输入 → 相关记忆 → 连接器资料 → 当前时间(+此刻活动)，
+ * 按「稳定 → 易变」排列，每一段都有独立 token 预算，避免长会话把上下文挤爆。
  * 之所以这么排：上游的自动前缀缓存按「最长字节相同前缀」命中，
- * 分钟级时间戳、检索资料这类每轮都变的内容一旦出现在前部，缓存立刻失效（命中率归零），
- * 所以易变内容一律后置：连接器资料紧跟本次输入，时间戳固定为最后一条消息。
+ * 分钟级时间戳、按话题检索出来的记忆这类每轮都变的内容一旦出现在前部，缓存立刻失效（命中率归零），
+ * 所以易变内容一律后置：相关记忆紧跟本次输入，时间戳固定为最后一条消息。
  * 平台规则单独成一条且不参与截断：人设再长也不能把「别写 Markdown」挤掉。
  */
 export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
@@ -236,25 +281,19 @@ export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
     ),
   })
 
-  if (input.facts.length > 0) {
-    const factLines = input.facts
-      .slice(0, 40)
-      .map((fact) => `- ${fact.subject}/${fact.key}: ${fact.value}`)
-      .join('\n')
-    messages.push({
-      role: 'system',
-      content: truncateByToken(`关于对方你已经知道的事：\n${factLines}`, AI_CONTEXT_BUDGET.facts),
-    })
-  }
+  if (input.memory) {
+    const profileBlock = renderProfileBlock(input.memory.profile)
+    if (profileBlock) messages.push({ role: 'system', content: profileBlock })
 
-  if (input.summary?.summary) {
-    messages.push({
-      role: 'system',
-      content: truncateByToken(
-        `之前聊过的内容摘要：\n${input.summary.summary}`,
-        AI_CONTEXT_BUDGET.summary,
-      ),
-    })
+    const summaryBlock = renderSummaryBlock(input.memory.summaries)
+    if (summaryBlock) messages.push({ role: 'system', content: summaryBlock })
+
+    const coreBlock = renderMemoryBlock(
+      '关于对方你记得的事：',
+      input.memory.core,
+      AI_CONTEXT_BUDGET.memories,
+    )
+    if (coreBlock) messages.push({ role: 'system', content: coreBlock })
   }
 
   const stickerBlock = renderStickerBlock(input.stickers ?? [])
@@ -364,6 +403,17 @@ export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
     }
   }
 
+  // 按话题检索出的记忆跟着本轮输入走：内容每轮都可能不同，放进稳定前缀会毁掉缓存，
+  // 因此和连接器资料同属易变区，位置在本次输入之后。
+  if (input.memory?.relevant.length) {
+    const relevantBlock = renderMemoryBlock(
+      '和此刻话题有关的记忆（自然带入，不要罗列）：',
+      input.memory.relevant,
+      AI_CONTEXT_BUDGET.memories,
+    )
+    if (relevantBlock) messages.push({ role: 'system', content: relevantBlock })
+  }
+
   // 连接器资料是本轮检索结果，几乎每轮都不同，只能放在易变区：
   // 紧跟本次输入之后，它前面的稳定前缀（规则/人设/记忆/日程/历史）才能被上游
   // 缓存命中，也让「问题」和「证据」相邻，模型更容易对上号。
@@ -445,10 +495,16 @@ export function buildSchedulePrompt(input: {
   ]
 }
 
-/** 记忆压缩用的提示词，要求模型输出严格 JSON；关系系统开着时顺带更新关系 */
-export function buildCompactionPrompt(input: {
-  previousSummary: string | null
+/**
+ * 记忆压缩提示词：一次调用同时产出「近期摘要 + 长期画像 + 记忆操作」。
+ * 要求模型直接和已有记忆比对，用 update 改口、drop 撤销，而不是无脑新增，
+ * 这样同一件事不会在库里堆出十几条互相矛盾的版本。
+ */
+export function buildMemoryConsolidationPrompt(input: {
+  previousProfile: string | null
   transcript: string
+  /** 库里已有的相关记忆，供模型判断该新增还是改写 */
+  existing: Array<{ id: string; kind: string; content: string }>
   /** 当前关系记录；传入时（关系系统开启）要求模型一并输出更新后的 relationship */
   currentRelationship?: PersonaRelationship | null
 }): ChatMessage[] {
@@ -457,28 +513,47 @@ export function buildCompactionPrompt(input: {
     ? 'relationship 描述你与对方现在的关系：stage 从五档里选一个（stranger 陌生、acquaintance 相识、friend 朋友、close_friend 密友、partner 恋人），' +
       'description 用一两句话概括现在的关系与最近的相处变化；关系没有变化时沿用原来的描述。'
     : ''
+  const existingLines = input.existing.length
+    ? input.existing.map((item) => `${item.id}｜${item.kind}｜${item.content}`).join('\n')
+    : '（没有相关记忆）'
+
   return [
     {
       role: 'system',
-      content:
-        '你负责压缩聊天记忆。输出严格 JSON，不要任何多余文字。' +
-        (withRelationship
-          ? '格式：{"summary":"不超过 300 字的中文摘要","facts":[{"subject":"user|persona|relation|world","key":"简短标识","value":"具体内容","confidence":0.0-1.0}],"relationship":{"stage":"stranger|acquaintance|friend|close_friend|partner","description":"不超过 150 字"}}。'
-          : '格式：{"summary":"不超过 300 字的中文摘要","facts":[{"subject":"user|persona|relation|world","key":"简短标识","value":"具体内容","confidence":0.0-1.0}]}。') +
-        '摘要要保留：聊过的话题、对方的偏好与近况、未完成的事。' +
-        'facts 只抽长期有效且值得记住的信息，短期情绪与客套话不要抽。' +
+      content: [
+        '你负责整理聊天记忆。输出严格 JSON，不要任何多余文字。',
+        '格式：{"summary":"不超过 300 字的中文摘要",' +
+          '"profile":"可选，不超过 150 字的长期画像",' +
+          '"items":[{"op":"add|update|drop","id":"update 和 drop 必填","scope":"global|persona|conversation","kind":"profile|preference|event|plan|relation|world","content":"一句话事实","importance":0.0-1.0}]' +
+          (withRelationship ? ',"relationship":{"stage":"stranger|acquaintance|friend|close_friend|partner","description":"不超过 150 字"}' : '') +
+          '}。',
+        'summary 保留：这段对话聊了什么、对方的近况、还没做完的事。',
+        'profile 是跨会话都成立的长期画像：身份、家庭、职业、稳定的喜好与习惯；能沿用旧的就沿用。',
+        'items 的规则：',
+        '1. content 必须自包含，读的人不知道前文也能看懂；不要出现「他」「这个」「刚才说的」这类指代。',
+        '2. 一条只说一件事，不要用逗号把几件事串在一起。',
+        '3. 和「已有记忆」重复的不要 add；只是说法变了、程度变了，就 update 那条并带上它的 id，改写后的 content 要包含完整信息。',
+        '4. 对方明确否认、或事情已经结束不再成立的，drop 对应 id。',
+        '5. scope：global = 关于对方本人、换任何角色都成立；persona = 只属于你这个角色自己的经历与感受；conversation = 只在这个会话里成立（群聊里的约定、当时在场的人）。',
+        '6. importance：0.3 琐事、0.5 一般、0.8 重要、1.0 长期核心（生日、家人、重大计划、明确底线）。',
+        '7. 寒暄、一次性情绪、客套话、能从常识推出的东西一律不要写。',
+        '8. items 最多 8 条，写不出来就给空数组。',
         relationshipRule,
+      ]
+        .filter((part) => part.length > 0)
+        .join('\n'),
     },
     {
       role: 'user',
       content: [
-        input.previousSummary ? `已有摘要：\n${input.previousSummary}` : '还没有摘要。',
+        input.previousProfile ? `已有长期画像：\n${input.previousProfile}` : '还没有长期画像。',
+        `已有记忆（id｜类型｜内容）：\n${existingLines}`,
         withRelationship
           ? input.currentRelationship
             ? `当前关系记录：阶段 ${RELATIONSHIP_STAGE_LABELS[input.currentRelationship.stage] ?? '陌生'}；${input.currentRelationship.description || '（还没有描述）'}`
             : '当前关系记录：还没有，你们刚认识，由你根据这段对话建立第一份关系记录。'
           : '',
-        `下面这段对话需要你去压缩：\n${input.transcript}`,
+        `下面这段对话需要你整理：\n${input.transcript}`,
       ]
         .filter((part) => part.length > 0)
         .join('\n\n'),
@@ -586,6 +661,8 @@ export interface GroupPromptInput {
   idleHours?: number
   /** 可选的表情包清单：非空时模型可以在回复里输出 [[sticker:id]] 标记 */
   stickers?: StickerOption[]
+  /** 与群成员相关的记忆摘要：属于每轮可能变化的内容，只进 user 行 */
+  memoryDigest?: string
   localTime: string
   schedule?: AiSchedule | null
   scheduleNowMinutes?: number
@@ -640,6 +717,9 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     `你现在的状态：心情「${input.mood}」，体力 ${Math.round(input.energy)}/100。体力低时更懒得说话。`,
     `现在时间：${input.localTime}`,
   )
+  if (input.memoryDigest?.trim()) {
+    lines.push(`你记得的事（自然带入，不要罗列）：\n${input.memoryDigest.trim()}`)
+  }
 
   if (input.mode === 'reply') {
     lines.push(transcript ? `最近的群聊：\n${transcript}` : '群里还没有其他消息。')

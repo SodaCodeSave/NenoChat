@@ -1,5 +1,6 @@
 import {
   GROUP_AI_DEFAULTS,
+  MEMORY_COMPACT,
   buildGroupPrompt,
   extractStickerMarker,
   isSkipReply,
@@ -25,7 +26,16 @@ import * as stickersRepo from '../db/repo/stickers'
 import * as usersRepo from '../db/repo/users'
 import { err } from '../util/errors'
 import { now } from '../util/clock'
-import { aiStickerOptionsForPersona, aiEnabledStickerIds, callUpstream, appendStickerMessage, resolveServerApiKey, isModelEnabled } from './ai-service'
+import {
+  aiStickerOptionsForPersona,
+  aiEnabledStickerIds,
+  callUpstream,
+  appendStickerMessage,
+  resolveEmbeddingTarget,
+  resolveServerApiKey,
+  isModelEnabled,
+} from './ai-service'
+import * as memoryService from './memory-service'
 import { appendSystemMessage } from './message-service'
 import * as scheduleService from './schedule-service'
 import {
@@ -398,7 +408,16 @@ async function buildTurnPrompt(
     localDayKey(now(), TZ_OFFSET_MIN),
   )
 
+  // 群聊也能读到记忆：全局用户档案 + 这个角色自己的印象 + 本群内发生过的事
+  const memoryDigest = await memoryService.buildMemoryDigest(db, {
+    ownerId: input.member.persona.owner_id,
+    personaId: input.member.persona.id,
+    conversationId: input.conversationId,
+    limit: 8,
+  })
+
   return buildGroupPrompt({
+    memoryDigest,
     persona,
     mood: input.mood,
     energy: input.energy,
@@ -647,10 +666,63 @@ async function runTurn(db: DB, input: GroupTurnInput): Promise<TurnOutcome> {
 
   const firstId = await appendSegments(db, input, segments, model)
   await finishLog(db, input.logId, 'sent', { messageId: firstId })
+  // 群聊记忆沉淀走后台：跟不上这轮回复，失败也不影响已经发出的消息
+  void consolidateGroupMemory(db, input, provider).catch(() => undefined)
   if (debugDecisions) {
     await resolveDecisionOutcome(db, input.member.persona.owner_id, input.logId, 'sent', true)
   }
   return 'sent'
+}
+
+/**
+ * 群聊记忆沉淀：攒够一批群消息才真正调用模型，避免每条回复都触发一次整理。
+ * 群聊里能看到的事按「会话作用域」记，角色自己的感受按「角色作用域」记。
+ */
+async function consolidateGroupMemory(
+  db: DB,
+  input: GroupTurnInput,
+  provider: aiRepo.ProviderRow,
+): Promise<void> {
+  const persona = input.member.persona
+  const nameById = new Map<string, string>()
+  for (const row of await membersRepo.listActive(db, input.conversationId)) {
+    const user = await usersRepo.findById(db, row.user_id)
+    nameById.set(row.user_id, user?.display_name ?? row.user_id)
+  }
+
+  await memoryService.consolidateGroupIfDue(db, {
+    ownerId: persona.owner_id,
+    personaId: persona.id,
+    personaName: persona.name,
+    conversationId: input.conversationId,
+    userNameOf: (senderId) => (senderId ? (nameById.get(senderId) ?? '群成员') : '群成员'),
+    minMessages: MEMORY_COMPACT.messagesSinceCompact * 2,
+    embedding: await resolveEmbeddingTarget(db, persona.owner_id, provider),
+    chat: async (messages) => {
+      const memProvider = input.settings.memoryModelProviderId
+        ? ((await aiRepo.findProvider(db, input.settings.memoryModelProviderId)) ?? provider)
+        : provider
+      const model = input.settings.memoryModel ?? persona.model_override ?? provider.model
+      const result = await callUpstream({
+        baseUrl: memProvider.base_url,
+        apiKey: resolveServerApiKey(memProvider),
+        model,
+        temperature: 0.2,
+        maxTokens: 1200,
+        messages,
+        record: {
+          db,
+          ownerId: persona.owner_id,
+          conversationId: input.conversationId,
+          personaId: persona.id,
+          providerId: memProvider.id,
+          kind: 'summary',
+          refId: input.conversationId,
+        },
+      })
+      return result.content
+    },
+  })
 }
 
 /* ------------------------------ 对外入口 ------------------------------ */

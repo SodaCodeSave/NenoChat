@@ -631,6 +631,8 @@ export interface GlobalSettingsRow {
   vision_model: string | null
   memory_model_provider_id: string | null
   memory_model: string | null
+  embedding_model_provider_id: string | null
+  embedding_model: string | null
   moments_model_provider_id: string | null
   moments_model: string | null
   advanced_mode: number
@@ -678,6 +680,8 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     visionModel: null,
     memoryModelProviderId: null,
     memoryModel: null,
+    embeddingModelProviderId: null,
+    embeddingModel: null,
     momentsModelProviderId: null,
     momentsModel: null,
     advancedMode: false,
@@ -723,6 +727,8 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     visionModel: row.vision_model ?? null,
     memoryModelProviderId: row.memory_model_provider_id ?? null,
     memoryModel: row.memory_model ?? null,
+    embeddingModelProviderId: row.embedding_model_provider_id ?? null,
+    embeddingModel: row.embedding_model ?? null,
     momentsModelProviderId: row.moments_model_provider_id ?? null,
     momentsModel: row.moments_model ?? null,
     advancedMode: row.advanced_mode === 1,
@@ -748,8 +754,9 @@ export async function writeGlobalSettings(
         group_autonomy_per_day, segment_enabled, segment_pattern, stream_enabled,
         relationship_enabled, debug_mode, default_model_provider_id, default_model,
         vision_model_provider_id, vision_model, memory_model_provider_id, memory_model,
-        moments_model_provider_id, moments_model, advanced_mode, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        moments_model_provider_id, moments_model, embedding_model_provider_id, embedding_model,
+        advanced_mode, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        proactive_enabled = excluded.proactive_enabled,
        proactive_config = excluded.proactive_config,
@@ -776,6 +783,8 @@ export async function writeGlobalSettings(
        memory_model = excluded.memory_model,
        moments_model_provider_id = excluded.moments_model_provider_id,
        moments_model = excluded.moments_model,
+       embedding_model_provider_id = excluded.embedding_model_provider_id,
+       embedding_model = excluded.embedding_model,
        advanced_mode = excluded.advanced_mode,
        updated_at = excluded.updated_at`,
     [
@@ -814,6 +823,8 @@ export async function writeGlobalSettings(
       next.memoryModel ?? null,
       next.momentsModelProviderId ?? null,
       next.momentsModel ?? null,
+      next.embeddingModelProviderId ?? null,
+      next.embeddingModel ?? null,
       next.advancedMode ? 1 : 0,
       ts,
     ],

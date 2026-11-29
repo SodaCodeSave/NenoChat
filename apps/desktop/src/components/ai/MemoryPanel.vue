@@ -1,25 +1,40 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
-import { aiApi } from '@/api/ai'
-import type { AiMemoryFact, AiMemorySummary } from '@nenochat/shared'
+import { aiApi, type MemoryPanelResponse } from '@/api/ai'
+import { MEMORY_KIND_LABELS, type AiMemoryItem } from '@nenochat/shared'
 
 const props = defineProps<{ conversationId: string; mobile?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-const summaries = ref<AiMemorySummary[]>([])
-const facts = ref<AiMemoryFact[]>([])
+const data = ref<MemoryPanelResponse | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
+const editingId = ref<string | null>(null)
+const editingText = ref('')
+
+const SCOPE_LABELS: Record<string, string> = {
+  global: '所有角色都知道',
+  persona: '这个角色记得',
+  conversation: '只在这个会话里',
+}
+
+const groups = computed(() => {
+  const items = data.value?.items ?? []
+  const buckets: Array<{ scope: string; label: string; items: AiMemoryItem[] }> = []
+  for (const scope of ['global', 'persona', 'conversation']) {
+    const list = items.filter((item) => item.scope === scope && !item.validTo)
+    if (list.length > 0) buckets.push({ scope, label: SCOPE_LABELS[scope] ?? scope, items: list })
+  }
+  return buckets
+})
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const result = await aiApi.memory(props.conversationId)
-    summaries.value = result.summaries
-    facts.value = result.facts
+    data.value = await aiApi.memory(props.conversationId)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '读取记忆失败'
   } finally {
@@ -27,9 +42,39 @@ async function load(): Promise<void> {
   }
 }
 
-async function removeFact(id: string): Promise<void> {
-  await aiApi.deleteFact(props.conversationId, id)
-  facts.value = facts.value.filter((f) => f.id !== id)
+async function removeItem(id: string): Promise<void> {
+  await aiApi.deleteMemoryItem(props.conversationId, id)
+  if (data.value) data.value.items = data.value.items.filter((item) => item.id !== id)
+}
+
+/** 置顶 = 把重要度拉到 1，检索时永远排在前面 */
+async function togglePin(item: AiMemoryItem): Promise<void> {
+  const next = item.importance >= 0.95 ? 0.5 : 1
+  await aiApi.updateMemoryItem(props.conversationId, item.id, { importance: next })
+  if (data.value) {
+    const target = data.value.items.find((row) => row.id === item.id)
+    if (target) target.importance = next
+  }
+}
+
+function startEdit(item: AiMemoryItem): void {
+  editingId.value = item.id
+  editingText.value = item.content
+}
+
+async function saveEdit(item: AiMemoryItem): Promise<void> {
+  const content = editingText.value.trim()
+  if (!content) return
+  await aiApi.updateMemoryItem(props.conversationId, item.id, { content })
+  if (data.value) {
+    const target = data.value.items.find((row) => row.id === item.id)
+    if (target) target.content = content
+  }
+  editingId.value = null
+}
+
+function kindLabel(item: AiMemoryItem): string {
+  return MEMORY_KIND_LABELS[item.kind] ?? '记忆'
 }
 
 onMounted(() => {
@@ -57,14 +102,20 @@ onMounted(() => {
       <p v-if="loading" class="text-[12px] text-muted">读取中…</p>
       <p v-else-if="error" class="text-[12px] text-danger">{{ error }}</p>
 
-      <template v-else>
-        <section class="mb-4">
-          <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">会话摘要</h3>
-          <p v-if="summaries.length === 0" class="text-[12px] text-muted">
-            还没有生成摘要，聊得多一些会自动压缩。
-          </p>
+      <template v-else-if="data">
+        <p v-if="!data.vectorEnabled" class="mb-3 rounded-lg bg-surface px-2 py-1.5 text-[11px] text-muted">
+          未配置向量模型，记忆按关键词与重要度检索。
+        </p>
+
+        <section v-if="data.profile" class="mb-4">
+          <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">长期画像</h3>
+          <p class="rounded-lg bg-surface p-2 text-[12px] leading-[1.55] text-text">{{ data.profile }}</p>
+        </section>
+
+        <section v-if="data.summaries.length > 0" class="mb-4">
+          <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">近期回忆</h3>
           <div
-            v-for="summary in summaries"
+            v-for="summary in data.summaries"
             :key="summary.id"
             class="mb-1.5 rounded-lg bg-surface p-2 text-[12px] leading-[1.55] text-text"
           >
@@ -72,32 +123,49 @@ onMounted(() => {
           </div>
         </section>
 
-        <section>
+        <section v-for="group in groups" :key="group.scope" class="mb-4">
           <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">
-            记住的事实（{{ facts.length }}）
+            {{ group.label }}（{{ group.items.length }}）
           </h3>
-          <p v-if="facts.length === 0" class="text-[12px] text-muted">
-            还没有提取到事实记忆。
-          </p>
           <div
-            v-for="fact in facts"
-            :key="fact.id"
-            class="group mb-1 flex items-start gap-1 rounded-lg bg-surface px-2 py-1.5"
+            v-for="item in group.items"
+            :key="item.id"
+            class="group mb-1 rounded-lg bg-surface px-2 py-1.5"
           >
-            <div class="min-w-0 flex-1">
-              <p class="text-[11px] text-muted">{{ fact.subject }} · {{ fact.key }}</p>
-              <p class="text-[12px] text-text">{{ fact.value }}</p>
+            <div class="flex items-start gap-1">
+              <div class="min-w-0 flex-1">
+                <p class="text-[10.5px] text-muted">
+                  {{ kindLabel(item) }}
+                  <span v-if="item.importance >= 0.95" class="ml-1 text-mention">已置顶</span>
+                </p>
+                <textarea
+                  v-if="editingId === item.id"
+                  v-model="editingText"
+                  class="scroll-area mt-1 w-full resize-none rounded-md bg-surface-2 px-1.5 py-1 text-[12px] leading-[1.5] text-text outline-none ring-1 ring-line focus:ring-mention"
+                  rows="3"
+                  @keydown.enter.exact.prevent="saveEdit(item)"
+                  @keydown.esc="editingId = null"
+                />
+                <p v-else class="text-[12px] leading-[1.5] text-text">{{ item.content }}</p>
+              </div>
             </div>
-            <button
-              type="button"
-              class="hidden text-muted group-hover:block hover:text-danger"
-              title="忘记这条"
-              @click="removeFact(fact.id)"
-            >
-              <Icon name="close" :size="12" />
-            </button>
+            <div v-if="editingId === item.id" class="mt-1 flex justify-end gap-2 text-[11px]">
+              <button type="button" class="text-muted hover:text-text" @click="editingId = null">取消</button>
+              <button type="button" class="text-mention" @click="saveEdit(item)">保存</button>
+            </div>
+            <div v-else class="mt-0.5 hidden justify-end gap-2 text-[11px] group-hover:flex">
+              <button type="button" class="text-muted hover:text-mention" @click="togglePin(item)">
+                {{ item.importance >= 0.95 ? '取消置顶' : '置顶' }}
+              </button>
+              <button type="button" class="text-muted hover:text-text" @click="startEdit(item)">编辑</button>
+              <button type="button" class="text-muted hover:text-danger" @click="removeItem(item.id)">忘记</button>
+            </div>
           </div>
         </section>
+
+        <p v-if="groups.length === 0 && !data.profile" class="text-[12px] text-muted">
+          还没有记忆，聊得多一些会自动沉淀。
+        </p>
       </template>
     </div>
   </aside>

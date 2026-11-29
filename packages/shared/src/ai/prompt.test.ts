@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { AI_SKIP_TOKEN } from '../constants'
-import type { AiMemoryFact, AiMemorySummary, AiPersona, AiSchedule, Message } from '../entities'
+import type { AiMemoryItem, AiMemorySummary, AiPersona, AiSchedule, Message } from '../entities'
 import { ReplyStyle } from '../enums'
 import {
   buildChatMessages,
-  buildCompactionPrompt,
+  buildMemoryConsolidationPrompt,
   buildGroupPrompt,
   buildMomentCommentPrompt,
   buildMomentPostPrompt,
@@ -56,8 +56,7 @@ describe('buildChatMessages', () => {
   it('recent 末尾已经包含当前输入时不再重复追加', () => {
     const messages = buildChatMessages({
       persona: persona(),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [{ ...baseMessage, content: '在吗' }],
       userInput: '在吗',
       userName: '阿岚',
@@ -71,8 +70,7 @@ describe('buildChatMessages', () => {
   it('recent 末尾不是当前输入时仍然补一条 user', () => {
     const messages = buildChatMessages({
       persona: persona(),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [{ ...baseMessage, id: 'm0', content: '早上好' }],
       userInput: '在吗',
       userName: '阿岚',
@@ -85,8 +83,7 @@ describe('buildChatMessages', () => {
   it('历史里的重复行（两个 nonce）在 prompt 中只保留一条', () => {
     const messages = buildChatMessages({
       persona: persona(),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [
         { ...baseMessage, id: 'a', content: '哈喽', createdAt: 1_700_000_000_000 },
         { ...baseMessage, id: 'b', content: '哈喽', createdAt: 1_700_000_000_050 },
@@ -102,8 +99,7 @@ describe('buildChatMessages', () => {
   it('带引用时即使内容相同也要保留引用信息', () => {
     const messages = buildChatMessages({
       persona: persona(),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [{ ...baseMessage, content: '在吗' }],
       userInput: '在吗',
       quoted: '昨天那条消息',
@@ -119,8 +115,7 @@ describe('buildChatMessages', () => {
   it('兴趣与角色卡都进入人设段', () => {
     const messages = buildChatMessages({
       persona: persona({ interests: ['独立音乐', '猫'], card: '你住在一间临街旧书店的楼上。' }),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -136,8 +131,7 @@ describe('buildChatMessages', () => {
   it('兴趣与角色卡为空时不产生空段落', () => {
     const messages = buildChatMessages({
       persona: persona(),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -151,8 +145,7 @@ describe('buildChatMessages', () => {
   it('角色卡超长时被截断，但平台规则仍在', () => {
     const messages = buildChatMessages({
       persona: persona({ card: '设定'.repeat(4000) }),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -167,8 +160,7 @@ describe('buildChatMessages', () => {
   it('顺序为 规则+名字 → 人设 → 本次输入 → 时间戳，时间戳不在前部', () => {
     const messages = buildChatMessages({
       persona: persona(),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '你好',
       userName: '阿岚',
@@ -189,14 +181,18 @@ describe('buildChatMessages', () => {
 
   it('连续两轮提示词前缀字节级一致（前缀缓存回归）', () => {
     // 两轮共享的稳定块：人设 / 事实 / 摘要 / 表情包 / 日程全部相同
-    const facts: AiMemoryFact[] = [
+    const facts: AiMemoryItem[] = [
       {
         id: 'f1',
-        conversationId: 'c1',
-        subject: 'user',
-        key: '职业',
-        value: '程序员',
+        ownerId: 'u1',
+        scope: 'persona',
+        scopeId: 'p1',
+        kind: 'profile',
+        content: '职业：程序员',
+        importance: 0.9,
         confidence: 0.9,
+        validFrom: 0,
+        useCount: 0,
         status: 'active',
         createdAt: 0,
         updatedAt: 0,
@@ -209,6 +205,7 @@ describe('buildChatMessages', () => {
       toSeq: 10,
       summary: '之前聊过工作和猫。',
       tokenEstimate: 20,
+      kind: 'rolling',
       createdAt: 0,
     }
     const stickers: StickerOption[] = [{ id: 'stk1', tags: ['开心'] }]
@@ -227,8 +224,7 @@ describe('buildChatMessages', () => {
     // 第一轮：还没有历史，用户说了第一句话
     const turn1 = buildChatMessages({
       persona: stablePersona,
-      facts,
-      summary,
+      memory: { profile: null, summaries: [summary], core: facts, relevant: [] },
       stickers,
       schedule,
       scheduleNowMinutes: 600,
@@ -242,8 +238,7 @@ describe('buildChatMessages', () => {
     // 这一轮触发了联网检索，连接器资料是每轮都变的易变内容
     const turn2 = buildChatMessages({
       persona: stablePersona,
-      facts,
-      summary,
+      memory: { profile: null, summaries: [summary], core: facts, relevant: [] },
       stickers,
       schedule,
       scheduleNowMinutes: 600,
@@ -303,8 +298,7 @@ describe('buildChatMessages', () => {
     }
     const base = {
       persona: persona(),
-      facts: [] as AiMemoryFact[],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -339,8 +333,7 @@ describe('buildChatMessages', () => {
       }))
     const base = {
       persona: persona(),
-      facts: [] as AiMemoryFact[],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       userName: '阿岚',
       now: 1_700_000_000_000,
     }
@@ -511,8 +504,7 @@ describe('关系系统', () => {
         relationship: { stage: 'friend', description: '认识半年，经常一起吃饭。' },
         card: '你住在一间临街旧书店的楼上。',
       }),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -528,8 +520,7 @@ describe('关系系统', () => {
   it('relationshipEnabled=false 时不注入关系块', () => {
     const messages = buildChatMessages({
       persona: persona({ relationship: { stage: 'friend', description: '认识半年。' } }),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -541,8 +532,7 @@ describe('关系系统', () => {
   it('描述为空时不产生空的关系段落', () => {
     const messages = buildChatMessages({
       persona: persona({ relationship: { stage: 'friend', description: '' } }),
-      facts: [],
-      summary: null,
+      memory: { profile: null, summaries: [], core: [], relevant: [] },
       recent: [],
       userInput: '在吗',
       userName: '阿岚',
@@ -575,8 +565,9 @@ describe('关系系统', () => {
   })
 
   it('压缩提示词带当前关系时要求输出 relationship 字段并附上当前记录', () => {
-    const messages = buildCompactionPrompt({
-      previousSummary: null,
+    const messages = buildMemoryConsolidationPrompt({
+      previousProfile: null,
+      existing: [],
       transcript: '我：今天加班好累\n小禾：辛苦啦，早点休息',
       currentRelationship: { stage: 'friend', description: '认识半年，经常一起吃饭。' },
     })
@@ -589,8 +580,9 @@ describe('关系系统', () => {
   })
 
   it('还没建立关系时提示模型建立第一份关系记录', () => {
-    const messages = buildCompactionPrompt({
-      previousSummary: null,
+    const messages = buildMemoryConsolidationPrompt({
+      previousProfile: null,
+      existing: [],
       transcript: '我：你好',
       currentRelationship: null,
     })
@@ -599,8 +591,9 @@ describe('关系系统', () => {
   })
 
   it('压缩提示词不带 currentRelationship 时（总闸关闭）格式不含 relationship 字段', () => {
-    const messages = buildCompactionPrompt({
-      previousSummary: null,
+    const messages = buildMemoryConsolidationPrompt({
+      previousProfile: null,
+      existing: [],
       transcript: '我：在吗',
     })
     expect(messages[0]!.content).not.toContain('relationship')

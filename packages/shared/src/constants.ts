@@ -47,7 +47,10 @@ export const AI_CONTEXT_BUDGET = {
   system: 1600,
   /** 当天日程：全天安排 + 使用说明，是跨轮稳定块；「此刻在做什么」单独放在请求尾部 */
   schedule: 500,
-  facts: 400,
+  /** 长期画像：每若干个压缩批次重写一次，跨会话都注入 */
+  profile: 350,
+  /** 打分检索后的相关记忆 */
+  memories: 520,
   summary: 500,
   recent: 3000,
   /** 连接器检索到的外部资料（搜索结果 / B 站视频内容） */
@@ -70,6 +73,31 @@ export const MEMORY_COMPACT = {
   staleDays: 7,
   minNewMessages: 7,
   batchMessages: 60,
+} as const
+
+/** 记忆检索打分参数：相关度 / 时间衰减 / 重要度三路加权 */
+export const MEMORY_RETRIEVAL = {
+  /** 候选记忆少于此数时全量注入，省掉一次 embedding 调用 */
+  inlineAllBelow: 24,
+  /** 参与打分的候选上限 */
+  candidates: 120,
+  /** 最终注入条数上限 */
+  maxItems: 14,
+  /** 单条记忆渲染上限（字符），避免一条长记忆吃掉整个预算 */
+  maxCharsPerItem: 160,
+  weightRelevance: 0.55,
+  weightRecency: 0.25,
+  weightImportance: 0.2,
+  /** 时间衰减半衰期（天）：越接近这个天数权重越低 */
+  recencyHalfLifeDays: 21,
+  /** 压缩后每次最多写入的新记忆条数 */
+  maxWritePerBatch: 12,
+} as const
+
+/** 分层摘要：rolling 保留最近几条提供细节，profile 只留一条提供长期画像 */
+export const MEMORY_SUMMARY = {
+  /** 同时生效的近期摘要条数 */
+  rollingKeep: 2,
 } as const
 
 /** 主动消息默认值 */

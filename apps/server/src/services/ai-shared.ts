@@ -1,16 +1,17 @@
 import type { DB } from '../db'
-import * as aiRepo from '../db/repo/ai'
+import * as conversationsRepo from '../db/repo/conversations'
+import * as memoryService from './memory-service'
 
 /**
- * 各调度器共用的小工具：目前只有记忆摘要的拼装。
- * 输出格式必须保持一致 —— 主动私聊与角色动态都把它塞进提示词的「你记得的事」。
+ * 各调度器共用的小工具：把记忆拼成提示词里的「你记得的事」。
+ * 主动私聊与角色动态共用同一份格式，改这里两边一起变。
  */
-
-/** 记忆摘要 + 事实，按行拼成提示词里的「你记得的事」段落 */
 export async function buildMemoryDigest(db: DB, conversationId: string): Promise<string> {
-  const summary = await aiRepo.latestSummary(db, conversationId)
-  const facts = (await aiRepo.listFacts(db, conversationId)).map(aiRepo.mapFact)
-  return [summary?.summary ?? '', ...facts.map((fact) => `${fact.key}: ${fact.value}`)]
-    .filter((line) => line.length > 0)
-    .join('\n')
+  const conv = await conversationsRepo.findById(db, conversationId)
+  if (!conv?.ai_owner_user_id) return ''
+  return memoryService.buildMemoryDigest(db, {
+    ownerId: conv.ai_owner_user_id,
+    personaId: conv.ai_persona_id,
+    conversationId,
+  })
 }

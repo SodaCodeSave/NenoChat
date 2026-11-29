@@ -4,6 +4,8 @@ import type {
   RunLocation,
   LocalStatus,
   MemoryFactSubject,
+  MemoryKind,
+  MemoryScope,
   MessageType,
   NotificationLevel,
   PostVisibility,
@@ -493,6 +495,9 @@ export interface AiGlobalSettings {
   /** 记忆压缩专用的模型；不设置时跟随角色与主模型链 */
   memoryModelProviderId: string | null
   memoryModel: string | null
+  /** 记忆向量模型（OpenAI 兼容 /embeddings）；不设置时记忆检索退回关键词打分 */
+  embeddingModelProviderId: string | null
+  embeddingModel: string | null
   /** 动态生成专用的模型；不设置时跟随角色配置 */
   momentsModelProviderId: string | null
   momentsModel: string | null
@@ -656,8 +661,32 @@ export interface AiMemorySummary {
   summary: string
   tokenEstimate: number
   model?: string | null
+  /** rolling = 覆盖一段近期对话；profile = 滚动重写的长期画像 */
+  kind: 'rolling' | 'profile'
   supersededBy?: string | null
   createdAt: number
+}
+
+/** 一条长期记忆：自包含的一句话，带作用域、重要度与有效区间 */
+export interface AiMemoryItem {
+  id: string
+  ownerId: string
+  scope: MemoryScope
+  scopeId: string
+  personaId?: string | null
+  kind: MemoryKind
+  content: string
+  importance: number
+  confidence: number
+  validFrom: number
+  /** 非空表示已被更新的事实取代，只作历史保留 */
+  validTo?: number | null
+  lastUsedAt?: number | null
+  useCount: number
+  status: 'active' | 'rejected'
+  sourceMessageId?: string | null
+  createdAt: number
+  updatedAt: number
 }
 
 export interface AiMemoryFact {

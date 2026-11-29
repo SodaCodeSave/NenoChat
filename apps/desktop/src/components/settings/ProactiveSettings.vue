@@ -57,6 +57,8 @@ const DEFAULTS: Editable = {
   visionModel: null,
   memoryModelProviderId: null,
   memoryModel: null,
+  embeddingModelProviderId: null,
+  embeddingModel: null,
   momentsModelProviderId: null,
   momentsModel: null,
   advancedMode: false,

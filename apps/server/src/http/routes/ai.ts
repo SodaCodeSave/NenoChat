@@ -9,6 +9,7 @@ import {
 
 
 
+  MemoryItemPatchSchema,
   MemoryWriteSchema,
   OpenAiConversationSchema,
   PersonaPatchSchema,
@@ -386,6 +387,26 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     async (request) => {
       const userId = await requireUserId(request)
       await aiService.deleteFact(db, userId, request.params.id, request.params.factId)
+      return { ok: true }
+    },
+  )
+
+  // 记忆条目治理：改内容 / 改类型 / pin（importance=1）/ 让某条失效
+  app.patch<{ Params: { id: string; itemId: string } }>(
+    '/ai/conversations/:id/memory/items/:itemId',
+    async (request) => {
+      const userId = await requireUserId(request)
+      const patch = parse(MemoryItemPatchSchema, request.body)
+      await aiService.updateMemoryItem(db, userId, request.params.id, request.params.itemId, patch)
+      return { ok: true }
+    },
+  )
+
+  app.delete<{ Params: { id: string; itemId: string } }>(
+    '/ai/conversations/:id/memory/items/:itemId',
+    async (request) => {
+      const userId = await requireUserId(request)
+      await aiService.deleteFact(db, userId, request.params.id, request.params.itemId)
       return { ok: true }
     },
   )

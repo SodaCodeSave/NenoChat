@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MemoryFactSubject, ReplyStyle } from '../enums'
+import { MemoryFactSubject, MemoryKind, MemoryScope, ReplyStyle } from '../enums'
 
 /** 供应商下的单个 AI：模型名 + 开关 + 计费价格（元 / 百万 token） */
 export const ProviderModelSchema = z.object({
@@ -149,6 +149,9 @@ export const AiGlobalSettingsSchema = z.object({
   visionModel: z.string().trim().min(1).max(200).nullable().optional(),
   memoryModelProviderId: z.string().min(1).nullable().optional(),
   memoryModel: z.string().trim().min(1).max(200).nullable().optional(),
+  /** 向量模型槽位：未配置时记忆检索退回关键词打分 */
+  embeddingModelProviderId: z.string().min(1).nullable().optional(),
+  embeddingModel: z.string().trim().min(1).max(200).nullable().optional(),
   momentsModelProviderId: z.string().min(1).nullable().optional(),
   momentsModel: z.string().trim().min(1).max(200).nullable().optional(),
   advancedMode: z.boolean().optional(),
@@ -196,6 +199,29 @@ export const MemoryWriteSchema = z.object({
       model: z.string().max(128).nullable().optional(),
     })
     .optional(),
+  /** 记忆条目：作用域由服务端按会话推导，客户端只给内容与类型 */
+  items: z
+    .array(
+      z.object({
+        scope: z.enum([MemoryScope.Global, MemoryScope.Persona, MemoryScope.Conversation]).optional(),
+        kind: z
+          .enum([
+            MemoryKind.Profile,
+            MemoryKind.Preference,
+            MemoryKind.Event,
+            MemoryKind.Plan,
+            MemoryKind.Relation,
+            MemoryKind.World,
+          ])
+          .optional(),
+        content: z.string().trim().min(1).max(1000),
+        importance: z.number().min(0).max(1).optional(),
+        confidence: z.number().min(0).max(1).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
+  /** 旧的扁平事实入参，保留兼容旧客户端 */
   facts: z
     .array(
       z.object({
@@ -212,4 +238,20 @@ export const MemoryWriteSchema = z.object({
     )
     .max(50)
     .optional(),
+})
+
+/** 用户手动改一条记忆：内容、类型、重要度（pin 用 importance=1） */
+export const MemoryItemPatchSchema = z.object({
+  content: z.string().trim().min(1).max(1000).optional(),
+  kind: z
+    .enum([
+      MemoryKind.Profile,
+      MemoryKind.Preference,
+      MemoryKind.Event,
+      MemoryKind.Plan,
+      MemoryKind.Relation,
+      MemoryKind.World,
+    ])
+    .optional(),
+  importance: z.number().min(0).max(1).optional(),
 })
