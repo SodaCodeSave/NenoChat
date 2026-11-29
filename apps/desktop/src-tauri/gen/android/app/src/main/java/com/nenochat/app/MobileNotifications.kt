@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -242,7 +243,7 @@ class NotificationKeepAliveService : android.app.Service() {
     /** 只能在前台调用：Android 12 起从后台启动前台服务会被系统拒绝 */
     fun start(context: Context): Boolean {
       return try {
-        androidx.core.content.ContextCompat.startForegroundService(
+        ContextCompat.startForegroundService(
           context,
           Intent(context, NotificationKeepAliveService::class.java),
         )
