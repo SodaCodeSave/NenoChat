@@ -31,8 +31,8 @@ describe('AiSettings', () => {
     expect(source).toContain('已获取 ${models.length} 个模型')
   })
 
-  it('模型选择器覆盖服务商主模型与四个默认模型槽位', () => {
-    expect(source.match(/<ModelPicker/g)).toHaveLength(5)
+  it('模型选择器覆盖服务商主模型与五个默认模型槽位', () => {
+    expect(source.match(/<ModelPicker/g)).toHaveLength(6)
     expect(source).not.toContain('keyLocation')
     expect(source).not.toContain('loadProviderKey')
   })
@@ -51,7 +51,9 @@ describe('AiSettings', () => {
   })
 
   it('默认模型槽位是服务商加模型的组合，清空任一即取消', () => {
-    expect(source).toContain("type ModelSlotKind = 'default' | 'vision' | 'memory' | 'moments'")
+    expect(source).toContain(
+      "type ModelSlotKind = 'default' | 'vision' | 'memory' | 'embedding' | 'moments'",
+    )
     expect(source).toContain('async function saveModelSlot')
     expect(source).toContain('function onSlotProvider')
     expect(source).toContain('function onSlotModel')
