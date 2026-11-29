@@ -57,11 +57,14 @@ jobs:
         shell: bash
         run: node scripts/update-manifest.mjs --tag "$GITHUB_REF_NAME" --variant regular --bundle-dir apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle --out update-partial-regular-windows-x86_64.json
 
+      # .sig 是新客户端做 minisign 校验用的独立资产；新客户端读 GitHub API，
+      # 不再依赖清单文件里的签名字段
       - name: Upload Windows bundles to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe.sig
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
             update-partial-regular-windows-x86_64.json
           fail_on_unmatched_files: true
@@ -114,6 +117,7 @@ jobs:
         with:
           files: |
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/NenoChat-Integrated_*.exe
+            apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/NenoChat-Integrated_*.exe.sig
             apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/NenoChat-Integrated_*.msi
             update-partial-integrated-windows-x86_64.json
           fail_on_unmatched_files: true
@@ -170,6 +174,7 @@ jobs:
         with:
           files: |
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+            apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage.sig
             apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
             update-partial-regular-linux-x86_64.json
           fail_on_unmatched_files: true
@@ -301,22 +306,6 @@ jobs:
           files: release/*.apk
           fail_on_unmatched_files: true
 
-      # 安卓端的更新清单：体积与摘要都要基于签名后的最终 APK 计算
-      - name: Generate Android update manifest
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          APK=$(find release -name '*.apk' -type f | head -n 1)
-          node scripts/android-update-manifest.mjs \
-            --tag "$GITHUB_REF_NAME" --apk "$APK" --out latest-android.json
-
-      - name: Upload Android update manifest to Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: latest-android.json
-          fail_on_unmatched_files: true
-
   # 等所有安装包都上传完，再把下载表格插到说明最前面（表格由真实资产列表生成）
   release-notes:
     name: Download table
@@ -340,7 +329,8 @@ jobs:
 
   # 各构建 job 只产出带签名的 partial 更新清单，这里汇总成 latest.json
   # （联网版）与 latest-integrated.json（一体版）传回 Release 并清理 partial。
-  # 客户端的 updater endpoint 就指向这两个文件。
+  # 新版客户端已经改为直接读 GitHub Releases API，这两个文件只剩兼容用途：
+  # 还在读清单的老版本靠它们才能继续收到更新提示，下线前别删。
   updater-manifests:
     name: Merge updater manifests
     runs-on: ubuntu-latest

@@ -76,6 +76,12 @@ function runPrimary(): void {
         <span class="text-muted">已是最新</span>
       </p>
 
+      <p v-if="state.size" class="text-[11.5px] text-muted">
+        安装包 {{ state.size }}
+        <span v-if="state.mirror" class="mx-1">·</span>
+        <span v-if="state.mirror">经 {{ state.mirror.replace(/^https?:\/\//, '').replace(/\/$/, '') }} 下载</span>
+      </p>
+
       <p
         v-if="state.notes"
         class="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2.5 text-[12.5px] leading-relaxed text-text"

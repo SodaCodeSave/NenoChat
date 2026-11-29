@@ -45,6 +45,19 @@ export const DEFAULT_SOURCE_CONFIG: UpdateSourceConfig = {
 }
 
 /**
+ * 已知会转发 api.github.com 的镜像。大多少镜像只放行 github.com 与 raw 域，
+ * 对 api 域直接 403，所以版本检测失败时优先试这几个。
+ */
+export const API_CAPABLE_PREFIXES = ['https://gh-proxy.com/']
+
+/** 检测通道的候选顺序：能转发 api 的镜像在前，其余补齐，直连不参与 */
+export function apiCandidates(config: UpdateSourceConfig): string[] {
+  const available = mirrorCandidates(config).filter(Boolean)
+  const capable = available.filter((prefix) => API_CAPABLE_PREFIXES.includes(prefix))
+  return [...new Set([...capable, ...available])]
+}
+
+/**
  * 把用户输入整理成合法前缀：去掉空白，缺协议时补 https，
  * 保证以 / 结尾，末尾多余斜杠合并成一个。
  */

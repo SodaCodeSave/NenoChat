@@ -28,8 +28,11 @@
 - 前台/后台判定必须看 Activity 生命周期（`onResume`/`onPause` 推给 `window.__nenoAppState`），不能信 WebView 的 `isFocused()`：退到后台它仍可能返回 true，会把后台消息误判成「正在看」而吞掉通知。
 
 ## 应用内更新
-- 更新流程是自研的：清单拉取、镜像测速、URL 改写都在 `apps/desktop/src/platform/update/` 里，桌面端的签名校验与安装仍交给 `tauri-plugin-updater`（`Updater::restore_update` 吃改写后的清单），Android 端由 `UpdateInstaller.kt` 下载 APK 校验 SHA-256 后拉起系统安装器。
-- 镜像形如 `https://gh-proxy.com/`，拼接在原始 GitHub 地址前面；`gh-proxy` 的响应带 `Access-Control-Allow-Origin: *`，GitHub 直连不带，所以清单请求一律走原生侧（Rust reqwest / Android HttpURLConnection），**不要改成 WebView 的 fetch**。
-- 桌面清单 `latest.json` 是 updater 静态格式（`platforms[target] = { url, signature }`），键必须与 `desktopTarget()` 一致（如 `windows-x86_64`）；Android 清单 `latest-android.json` 单独一份，只有 `apk.url / sha256 / size`，混进桌面清单会让桌面端反序列化失败。
+- 版本检测**不读任何清单文件**：直接请求 `https://api.github.com/repos/SodaCodeSave/NenoChat/releases/latest`，从 `tag_name` 拿版本、`body` 拿说明、`assets` 挑安装包，`digest` 就是 Android 的 sha256。解析在 `platform/update/releases.ts`，镜像测速与 URL 改写在同一目录的 `mirrors.ts`。
+- 桌面端的签名校验与安装仍交给 `tauri-plugin-updater`：客户端下载同名 `<安装包>.sig` 资产，把版本、说明、镜像化后的下载地址和签名内容拼成 `restore_update` 需要的对象。这个对象只在内存里存在，不落盘。
+- 镜像形如 `https://gh-proxy.com/`，拼接在原始 GitHub 地址前面，**只作用于安装包与 .sig 下载**；`api.github.com` 大多不被镜像代理（`ghfast.top` 直接 403，`gh-proxy.com` 可以），所以检测永远先直连，失败才逐个试镜像。
+- 所有网络请求走原生侧（Rust `update_fetch` / Android `HttpURLConnection`）：GitHub 的 `release-assets.githubusercontent.com` 不带 `Access-Control-Allow-Origin`，WebView fetch 会挂。**不要改成前端 fetch**。
+- CI 必须把 `*.exe.sig` / `*.AppImage.sig` 一起上传，否则新版客户端会因为「缺少签名文件」拒绝安装。
+- `latest.json` / `latest-integrated.json` 现在是老客户端的兼容产物，新客户端不读；删掉之前先确认线上版本都已升级。
 - Android 覆盖安装依赖签名一致：CI 必须配好 `ANDROID_KEY_*` secrets，否则 debug key 每次构建都变，新包装不上去。
 - 新增的镜像要在 `mirrors.ts` 的 `BUILTIN_MIRRORS` 里登记，测速失败会自动回退直连，直连永远排在候选最后。

@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // 把各构建 job 上传的 update-partial-*.json 合并成最终的 latest.json
 // （联网版）与 latest-integrated.json（一体版）传回 Release，然后清掉
-// partial 资产。清单里的 notes 取 Release 说明正文，更新弹窗直接展示。
+// partial 资产。
+//
+// 新版客户端已经改为直接读 GitHub Releases API，不再消费这两个文件；
+// 它们保留给还在读清单的老版本，作用是让老客户端继续能收到更新提示。
 import { pathToFileURL } from 'node:url'
 
 const REGULAR_TARGET = 'latest.json'

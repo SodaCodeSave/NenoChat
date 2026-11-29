@@ -3,6 +3,7 @@ import {
   BUILTIN_MIRRORS,
   DEFAULT_SOURCE_CONFIG,
   allPrefixes,
+  apiCandidates,
   applyMirror,
   bestProbe,
   isUsablePrefix,
@@ -126,6 +127,24 @@ describe('probe 排序', () => {
   it('最快项忽略失败项', () => {
     expect(bestProbe(probes)?.prefix).toBe('https://fast/')
     expect(bestProbe([{ prefix: 'https://dead/', ms: null }])).toBeNull()
+  })
+})
+
+describe('apiCandidates', () => {
+  it('自动模式把已知支持 api 转发的镜像排在最前', () => {
+    const list = apiCandidates(config({ mode: 'auto' }))
+    expect(list[0]).toBe('https://gh-proxy.com/')
+    expect(list).not.toContain('')
+  })
+
+  it('固定镜像时只给选中的那一个', () => {
+    expect(apiCandidates(config({ mode: 'fixed', selected: 'https://ghfast.top' }))).toEqual([
+      'https://ghfast.top/',
+    ])
+  })
+
+  it('直连模式没有镜像可用', () => {
+    expect(apiCandidates(config({ mode: 'direct' }))).toEqual([])
   })
 })
 

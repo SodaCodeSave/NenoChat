@@ -1,8 +1,8 @@
 //! 自研更新的桌面端通道。
 //!
-//! 清单由前端按用户配置的镜像拉取、解析并改写下载地址，这里只做三件事：
+//! 版本信息、签名文件都由前端按平台拉取，这里只做三件事：
 //! 代理网络请求（WebView 的 fetch 会被 GitHub 的 CORS 拦掉）、
-//! 探测镜像延迟、把改写后的清单交给 updater 内核完成签名校验与安装。
+//! 探测镜像延迟、把拼好的发布信息交给 updater 内核做签名校验与安装。
 //!
 //! 移动端不编译这些命令的实现，注册的是直接返回错误的桩，
 //! 这样命令列表在所有平台保持一致。
@@ -34,7 +34,7 @@ pub fn update_variant<R: Runtime>(app: AppHandle<R>) -> String {
     }
 }
 
-/// 拉取清单文本。返回内容是否可信由前端解析与签名校验决定。
+/// 拉取文本（发布信息 JSON 或 .sig 签名文件）。内容是否可信由前端解析与签名校验决定。
 #[tauri::command]
 pub async fn update_fetch(url: String, timeout_ms: u64) -> Result<String, String> {
     #[cfg(desktop)]
@@ -62,7 +62,7 @@ pub async fn update_probe(url: String, timeout_ms: u64) -> Result<u64, String> {
     }
 }
 
-/// 下载并安装。清单里的地址已经由前端改写成选定镜像，
+/// 下载并安装。下载地址已经由前端改写成选定镜像，
 /// 签名校验、下载与平台安装逻辑全部沿用 updater 内核。
 #[tauri::command]
 pub async fn update_install<R: Runtime>(
@@ -150,7 +150,7 @@ mod desktop {
 
         let update = updater
             .restore_update(raw_json)
-            .map_err(|e| format!("清单无效：{e}"))?
+            .map_err(|e| format!("发布信息无效：{e}"))?
             .ok_or_else(|| "当前版本已是最新".to_string())?;
 
         let emitter = app.clone();

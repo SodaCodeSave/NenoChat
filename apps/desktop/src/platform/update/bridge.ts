@@ -6,11 +6,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { isTauri, platformName } from '@/platform/device'
+import type { AppVariant } from './releases'
 
 export type UpdateHost = 'desktop' | 'android' | 'unsupported'
-
-/** 当前安装包种类：一体版有独立发布清单 */
-export type AppVariant = 'regular' | 'integrated'
 
 /** 原生侧进度事件名，桌面与 Android 各自实现但统一到这里 */
 const PROGRESS_EVENT = 'update-progress'
@@ -42,7 +40,7 @@ export function updateHost(): UpdateHost {
   return 'unsupported'
 }
 
-/** 一体版与联网版共用同一套更新流程，只是清单地址不同 */
+/** 一体版与联网版共用同一套更新流程，只是挑不同的安装包 */
 export async function appVariant(): Promise<AppVariant> {
   try {
     const variant = await invoke<string>('update_variant')

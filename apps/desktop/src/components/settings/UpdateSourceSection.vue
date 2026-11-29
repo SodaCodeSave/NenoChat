@@ -108,6 +108,11 @@ const activeLabel = computed(() => {
 /** 测速状态单独包一层，模板里直接读 state.probing 会被 vue-tsc 当成 ref 解包 */
 const probing = computed(() => state.probing)
 
+/** 版本检测走的是官方接口还是被镜像转发 */
+const detectLabel = computed(() =>
+  state.apiVia ? `${mirrorLabel(state.apiVia)} 转发` : 'api.github.com 直连',
+)
+
 onMounted(() => {
   void ensureMirrorProbes()
 })
@@ -117,7 +122,7 @@ onMounted(() => {
   <SettingsCard
     id="update-source"
     title="更新源"
-    description="软件更新从 GitHub Release 拉取，加速镜像失效时可以自己换一个"
+    description="安装包从 GitHub Release 下载，镜像只加速下载；版本检测直连官方接口"
     icon="globe"
   >
     <SettingRow label="选择方式" description="自动测速会在每次检查前挑延迟最低的镜像">
@@ -179,8 +184,8 @@ onMounted(() => {
     </SettingRow>
 
     <SettingRow
-      label="当前使用"
-      :description="probing ? '正在测速…' : '检查更新时会自动回退到其它可用源'"
+      label="当前下载源"
+      :description="probing ? '正在测速…' : '选中的源不可用时会自动回退到其它可用源'"
     >
       <div class="flex items-center gap-2">
         <span class="max-w-[180px] truncate font-mono text-[11.5px] text-muted">
@@ -195,6 +200,15 @@ onMounted(() => {
           {{ probing ? '测速中…' : '重新测速' }}
         </Button>
       </div>
+    </SettingRow>
+
+    <SettingRow
+      label="版本检测"
+      description="官方接口不可达时会自动尝试用镜像转发，但多数镜像不代理 api 域"
+    >
+      <span class="max-w-[180px] truncate font-mono text-[11.5px] text-muted">
+        {{ detectLabel }}
+      </span>
     </SettingRow>
   </SettingsCard>
 </template>
