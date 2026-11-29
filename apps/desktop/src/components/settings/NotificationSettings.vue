@@ -9,6 +9,7 @@ import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
+import { hasNativeNotificationBridge, openNotificationSettings } from '@/platform/system-notification'
 
 const auth = useAuthStore()
 const notifications = useSystemNotificationsStore()
@@ -18,8 +19,17 @@ const error = ref<string | null>(null)
 const savedHint = ref(false)
 const testHint = ref('')
 
+/** 手机端才有后台保活这一层；桌面客户端进程本来就常驻 */
+const isPhone = hasNativeNotificationBridge()
 const canRequestPermission = computed(
   () => notifications.permission !== 'granted' && notifications.permission !== 'unsupported',
+)
+/** 权限被永久拒绝时系统不会再弹框，只能引导用户去设置里手动打开 */
+const permissionDenied = computed(() => notifications.permission === 'denied')
+const keepAliveHint = computed(() =>
+  notifications.keepAlive.running
+    ? '后台连接已开启，通知栏会显示常驻提示'
+    : '关闭后应用退到后台会被系统挂起，收不到新消息提醒',
 )
 
 const levelOptions = [
@@ -35,7 +45,7 @@ const permissionLabel = computed(() => {
     case 'denied':
       return '系统通知权限被拒绝，请在系统设置中允许'
     case 'unsupported':
-      return '当前环境不支持系统通知，请使用桌面客户端'
+      return '当前环境不支持系统通知，请使用桌面客户端或手机客户端'
     default:
       return '尚未授权系统通知'
   }
@@ -58,6 +68,7 @@ onMounted(async () => {
     }
   }
   await notifications.refreshPermission()
+  await notifications.refreshKeepAlive()
 })
 
 let savedTimer = 0
@@ -89,6 +100,21 @@ async function patch(partial: Partial<NotificationSettings>): Promise<void> {
 async function enableSystemNotification(): Promise<void> {
   const result = await notifications.requestPermission()
   if (result === 'granted') await patch({ desktopEnabled: true })
+}
+
+/** 权限被拒绝后系统弹框不再出现，只能跳系统设置页 */
+function openSystemSettings(): void {
+  openNotificationSettings()
+}
+
+async function setKeepAlive(enabled: boolean): Promise<void> {
+  await notifications.toggleKeepAlive(enabled)
+}
+
+/** 加入电池优化白名单，否则 Doze 会挂起网络，保活服务也收不到消息 */
+function askBatteryWhitelist(): void {
+  // 用户从系统页返回时回到前台，状态由 store 的前后台上车逻辑重新读取
+  notifications.askIgnoreBatteryOptimizations()
 }
 
 async function sendTestNotification(): Promise<void> {
@@ -124,7 +150,8 @@ onBeforeUnmount(() => {
       <!-- 系统权限 -->
       <SettingsCard id="system" title="系统通知" :description="permissionLabel" icon="bell">
         <template #actions>
-          <Button v-if="canRequestPermission" size="sm" @click="enableSystemNotification">
+          <Button v-if="permissionDenied" size="sm" @click="openSystemSettings">系统设置</Button>
+          <Button v-else-if="canRequestPermission" size="sm" @click="enableSystemNotification">
             去授权
           </Button>
         </template>
@@ -134,6 +161,36 @@ onBeforeUnmount(() => {
         </div>
       </SettingsCard>
 
+      <!-- 后台保活：只有手机端需要，桌面客户端进程本来就常驻 -->
+      <SettingsCard
+        v-if="isPhone && notifications.keepAlive.supported"
+        id="background"
+        title="后台保持连接"
+        icon="server"
+      >
+        <SettingRow
+          label="退出应用后继续接收"
+          :description="keepAliveHint"
+          for-id="notify-keepalive"
+        >
+          <Switch
+            id="notify-keepalive"
+            :model-value="notifications.keepAlive.running"
+            :disabled="notifications.permission !== 'granted'"
+            aria-label="后台保持连接"
+            @update:model-value="setKeepAlive"
+          />
+        </SettingRow>
+
+        <SettingRow
+          v-if="!notifications.keepAlive.ignoringBatteryOptimizations"
+          label="电池优化限制"
+          description="系统会挂起后台网络，把 NenoChat 加入白名单才能稳定接收"
+        >
+          <Button size="sm" @click="askBatteryWhitelist">去设置</Button>
+        </SettingRow>
+      </SettingsCard>
+
       <!-- 总开关 -->
       <SettingsCard
         id="alerts"
@@ -141,11 +198,15 @@ onBeforeUnmount(() => {
         description="设置会同步到所有登录的设备，免打扰离线也生效"
         icon="volume"
       >
-        <SettingRow label="桌面通知" description="新消息、@ 提及与 AI 消息到达时提醒" for-id="notify-desktop">
+        <SettingRow
+          label="新消息通知"
+          description="私聊、群聊、@ 提及与 AI 消息到达时提醒"
+          for-id="notify-desktop"
+        >
           <Switch
             id="notify-desktop"
             :model-value="form.desktopEnabled"
-            aria-label="桌面通知"
+            aria-label="新消息通知"
             @update:model-value="toggle('desktopEnabled', $event)"
           />
         </SettingRow>

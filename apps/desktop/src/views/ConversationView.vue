@@ -22,6 +22,7 @@ import { useConversationsStore } from '@/stores/conversations'
 import { useDebugStore } from '@/stores/debug'
 import { useMembersStore } from '@/stores/members'
 import { useMessagesStore } from '@/stores/messages'
+import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { useTypingStore } from '@/stores/typing'
 import { useUiStore } from '@/stores/ui'
 
@@ -38,6 +39,7 @@ const members = useMembersStore()
 const messages = useMessagesStore()
 const debug = useDebugStore()
 const typing = useTypingStore()
+const notifications = useSystemNotificationsStore()
 const ui = useUiStore()
 
 const conversationId = computed(() => String(route.params.conversationId ?? ''))
@@ -249,6 +251,8 @@ async function loadConversation(): Promise<void> {
   const list = messages.messagesOf(id)
   const last = list[list.length - 1]
   if (last) await conversations.markRead(id, last.seq)
+  // 已读之后通知栏里这条会话的提醒就是过期的，顺手清掉
+  notifications.dismiss(id)
 }
 
 /** 记住当前会话：整页卸载时 watch 不会再触发，靠它补清 typing 状态 */

@@ -31,11 +31,17 @@ class MainActivity : TauriActivity() {
     private const val REQUEST_LOCAL_NETWORK = 7101
     private const val RECORD_AUDIO_PERMISSION = "android.permission.RECORD_AUDIO"
     private const val REQUEST_RECORD_AUDIO = 7102
+    private const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
+    private const val REQUEST_NOTIFICATION = 7103
     private const val PREFS = "nenochat.native"
     private const val KEY_ASKED = "localNetworkRequested"
+    private const val KEY_NOTIFY_ASKED = "notificationRequested"
 
     /** 本地网络权限自 Android 17（API 37）引入，低版本由 INTERNET 隐式放行 */
     private const val MIN_LOCAL_NETWORK_API = 37
+
+    /** 通知运行时权限自 Android 13（API 33）引入 */
+    private const val MIN_NOTIFICATION_API = 33
   }
 
   /** 原生录音器状态；只允许同一时刻一段录音 */
@@ -43,9 +49,16 @@ class MainActivity : TauriActivity() {
   private var voiceFile: File? = null
   private var voiceStartedAt: Long = 0
 
+  /** 通知点击带过来的会话 id，等页面就绪后由 JS 取走；跨线程读写所以加 @Volatile */
+  @Volatile private var pendingConversationId: String? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+
+    // 通知渠道必须先建好，否则 8.0 以上发通知会被系统直接丢弃
+    MobileNotifications.ensureChannels(this)
+    consumeConversationExtra(intent)
 
     // 边到边绘制时，把状态栏、导航栏、刘海与输入法占用的区域让给 WebView，
     // 否则页面顶部会被状态栏盖住、键盘弹出时输入框也看不见。
@@ -79,6 +92,8 @@ class MainActivity : TauriActivity() {
     webView.addJavascriptInterface(VoiceBridge(), "NenoVoiceBridge")
     // 聊天截图等生成的图片通过这座桥写入系统相册
     webView.addJavascriptInterface(MediaBridge(), "NenoMediaBridge")
+    // 消息通知与后台保活走原生层，插件渠道的重要性不够、也拿不到通知栏角标
+    webView.addJavascriptInterface(NotificationBridge(), "NenoNotify")
   }
 
   private fun supportsLocalNetwork() = Build.VERSION.SDK_INT >= MIN_LOCAL_NETWORK_API
@@ -125,9 +140,53 @@ class MainActivity : TauriActivity() {
     grantResults: IntArray
   ) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    if (requestCode != REQUEST_LOCAL_NETWORK) return
-    // 系统弹窗的结果只能异步拿到，回传给页面里等待中的 Promise
-    deliverLocalNetworkState(localNetworkStatus())
+    when (requestCode) {
+      // 系统弹窗的结果只能异步拿到，回传给页面里等待中的 Promise
+      REQUEST_LOCAL_NETWORK -> deliverLocalNetworkState(localNetworkStatus())
+      REQUEST_NOTIFICATION -> deliverNotificationPermissionState()
+    }
+  }
+
+  /* ------------------------------ 前台/后台状态 ------------------------------ */
+
+  override fun onResume() {
+    super.onResume()
+    // 回到前台后补发一次积压的点击跳转：进程可能刚从后台被唤醒
+    dispatchPendingClick()
+    deliverAppState("foreground")
+  }
+
+  override fun onPause() {
+    deliverAppState("background")
+    super.onPause()
+  }
+
+  /** 通知把应用从后台唤起时走这里，必须重新读一次 intent */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    consumeConversationExtra(intent)
+    dispatchPendingClick()
+  }
+
+  private fun consumeConversationExtra(intent: Intent?) {
+    val conversationId = intent?.getStringExtra(MobileNotifications.EXTRA_CONVERSATION)
+    if (!conversationId.isNullOrEmpty()) pendingConversationId = conversationId
+  }
+
+  /** 通知 JS 有积压的点击；JS 随后通过 consumeClick 取走并清空 */
+  private fun dispatchPendingClick() {
+    if (pendingConversationId == null) return
+    val target = webView ?: return
+    target.post { target.evaluateJavascript("window.__nenoNotifyWake&&window.__nenoNotifyWake()", null) }
+  }
+
+  /** 页面拿不到真实的前后台状态就无法判断「用户是不是正在看这个会话」 */
+  private fun deliverAppState(state: String) {
+    val target = webView ?: return
+    target.post {
+      target.evaluateJavascript("window.__nenoAppState&&window.__nenoAppState('$state')", null)
+    }
   }
 
   private fun deliverLocalNetworkState(state: String) {
@@ -188,6 +247,123 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun diagnostics(): String = diagnosticsJson()
+  }
+
+  /* ------------------------------ 消息通知 ------------------------------ */
+
+  private fun notificationPermissionDeclared(): Boolean =
+    Build.VERSION.SDK_INT < MIN_NOTIFICATION_API ||
+      PermissionHelper.hasDefinedPermission(this, NOTIFICATION_PERMISSION)
+
+  /**
+   * 授权状态：
+   * granted 已授权；prompt 还能弹系统框；denied 已被拒绝，只能去系统设置开；
+   * unsupported 系统低于 Android 13，安装即授权。
+   */
+  private fun notificationStatus(): String {
+    // 系统总开关关掉时权限仍是 granted，这里以实际能否投递为准
+    if (MobileNotifications.permissionGranted(this)) return "granted"
+    if (Build.VERSION.SDK_INT < MIN_NOTIFICATION_API) return "denied"
+    val asked = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_NOTIFY_ASKED, false)
+    val canAskAgain =
+      ActivityCompat.shouldShowRequestPermissionRationale(this, NOTIFICATION_PERMISSION)
+    return if (asked && !canAskAgain) "denied" else "prompt"
+  }
+
+  private fun requestNotificationPermission() {
+    if (Build.VERSION.SDK_INT < MIN_NOTIFICATION_API) {
+      deliverNotificationPermissionState()
+      return
+    }
+    if (MobileNotifications.permissionGranted(this)) {
+      deliverNotificationPermissionState()
+      return
+    }
+    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_NOTIFY_ASKED, true).apply()
+    ActivityCompat.requestPermissions(this, arrayOf(NOTIFICATION_PERMISSION), REQUEST_NOTIFICATION)
+  }
+
+  private fun deliverNotificationPermissionState() {
+    val target = webView ?: return
+    val state = notificationStatus()
+    target.post {
+      target.evaluateJavascript(
+        "window.__nenoNotifyPermissionResult&&window.__nenoNotifyPermissionResult('$state')",
+        null,
+      )
+    }
+  }
+
+  /** 后台保活状态：服务是否在跑、是否已被加入电池优化白名单 */
+  private fun keepAliveStatusJson(): String = JSONObject()
+    .put("running", NotificationKeepAliveService.running.get())
+    .put("ignoringBatteryOptimizations", MobileNotifications.ignoringBatteryOptimizations(this))
+    .put("supported", true)
+    .toString()
+
+  /** 暴露给页面的通知桥；方法在 JavaBridge 线程被调用，弹权限框要切回主线程 */
+  private inner class NotificationBridge {
+    @JavascriptInterface
+    fun permissionStatus(): String = notificationStatus()
+
+    @JavascriptInterface
+    fun permissionDeclared(): Boolean = notificationPermissionDeclared()
+
+    @JavascriptInterface
+    fun requestPermission() {
+      runOnUiThread { requestNotificationPermission() }
+    }
+
+    @JavascriptInterface
+    fun post(payload: String): Boolean {
+      return try {
+        MobileNotifications.post(this@MainActivity, JSONObject(payload))
+      } catch (e: Exception) {
+        false
+      }
+    }
+
+    @JavascriptInterface
+    fun cancelConversation(conversationId: String) {
+      MobileNotifications.cancelConversation(this@MainActivity, conversationId)
+    }
+
+    @JavascriptInterface
+    fun cancelAll() {
+      MobileNotifications.cancelAll(this@MainActivity)
+    }
+
+    /** 取走通知点击带来的会话 id，取一次清一次，避免重复跳转 */
+    @JavascriptInterface
+    fun consumeClick(): String {
+      val pending = pendingConversationId ?: return ""
+      pendingConversationId = null
+      return pending
+    }
+
+    @JavascriptInterface
+    fun openSettings() {
+      runOnUiThread { MobileNotifications.openNotificationSettings(this@MainActivity) }
+    }
+
+    @JavascriptInterface
+    fun startKeepAlive(): Boolean {
+      MobileNotifications.ensureChannels(this@MainActivity)
+      return NotificationKeepAliveService.start(this@MainActivity)
+    }
+
+    @JavascriptInterface
+    fun stopKeepAlive() {
+      NotificationKeepAliveService.stop(this@MainActivity)
+    }
+
+    @JavascriptInterface
+    fun keepAliveStatus(): String = keepAliveStatusJson()
+
+    @JavascriptInterface
+    fun requestIgnoreBatteryOptimizations() {
+      runOnUiThread { MobileNotifications.requestIgnoreBatteryOptimizations(this@MainActivity) }
+    }
   }
 
   /* ------------------------------ 语音消息录音 ------------------------------ */

@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- 语音消息录音走原生 MediaRecorder 桥，需要麦克风运行时权限 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Android 13（API 33）起通知需要运行时授权，未申请则通知被系统直接丢弃 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 后台保持与服务端的实时连接，避免应用退到后台就被冻结断线 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 引导用户把应用加入电池优化白名单，Doze 下才能持续收消息 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -46,5 +53,17 @@
             android:name="android.support.FILE_PROVIDER_PATHS"
             android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- 后台保活：钉住进程让 WebView 里的长连接不被冻结。
+             dataSync 在 Android 15 起有 6 小时配额，长期挂机会被系统掐断，
+             这里用 specialUse 绕开时限；应用不走 Play 上架，无需审核理由。 -->
+        <service
+            android:name=".NotificationKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="保持与用户自建聊天服务端的实时长连接，接收新消息提醒" />
+        </service>
     </application>
 </manifest>

@@ -361,6 +361,19 @@ export const useSyncStore = defineStore('sync', () => {
     await wsClient.connect()
   }
 
+  /**
+   * 回到前台时补连。
+   * 手机退到后台后系统会掐断 socket，退避定时器也可能被冻结，
+   * 单等它自己重连可能拖到几十秒，这里直接把退避清零。
+   */
+  function resume(): void {
+    if (!registered) return
+    if (status.value === 'live' || status.value === 'connecting' || status.value === 'catching-up') return
+    void connect().catch((e) => {
+      console.warn('[sync] 回到前台后重连失败', e)
+    })
+  }
+
   function disconnect(): void {
     for (const off of teardown) off()
     teardown = []
@@ -386,6 +399,7 @@ export const useSyncStore = defineStore('sync', () => {
     loadCursor,
     applyChanges,
     connect,
+    resume,
     disconnect,
     reset,
   }

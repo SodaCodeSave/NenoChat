@@ -7,6 +7,7 @@ const stores = vi.hoisted(() => ({
   membersReset: vi.fn(),
   contactsReset: vi.fn(),
   aiReset: vi.fn(),
+  notificationsClearAll: vi.fn(),
   syncDisconnect: vi.fn(),
   syncReset: vi.fn(),
   hasLocalDb: vi.fn(() => true),
@@ -25,7 +26,9 @@ vi.mock('@/stores/conversations', () => ({
 }))
 vi.mock('@/stores/members', () => ({ useMembersStore: () => ({ reset: stores.membersReset }) }))
 vi.mock('@/stores/messages', () => ({ useMessagesStore: () => ({ reset: stores.messagesReset, preload: vi.fn() }) }))
-vi.mock('@/stores/system-notifications', () => ({ useSystemNotificationsStore: () => ({ init: vi.fn() }) }))
+vi.mock('@/stores/system-notifications', () => ({
+  useSystemNotificationsStore: () => ({ init: vi.fn(), clearAll: stores.notificationsClearAll }),
+}))
 vi.mock('@/stores/servers', () => ({
   useServersStore: () => ({ hydrate: vi.fn(), current: null, integrated: false }),
 }))
@@ -57,5 +60,10 @@ describe('resetWorkspace', () => {
     expect(stores.contactsReset).toHaveBeenCalledTimes(1)
     expect(stores.syncDisconnect).toHaveBeenCalledTimes(1)
     expect(stores.syncReset).toHaveBeenCalledTimes(1)
+  })
+
+  it('清空通知栏，别把上一个账号的消息条留在系统里', () => {
+    resetWorkspace()
+    expect(stores.notificationsClearAll).toHaveBeenCalledTimes(1)
   })
 })

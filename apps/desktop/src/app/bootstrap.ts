@@ -9,11 +9,15 @@ import { useServersStore } from '@/stores/servers'
 import { useSyncStore } from '@/stores/sync'
 import { hasLocalDb } from '@/platform/db'
 import { initFileCache } from '@/platform/file-cache'
+import { onAppForegroundChange } from '@/platform/system-notification'
 
 export type BootstrapStage = 'starting' | 'server' | 'auth' | 'cache' | 'realtime' | 'ready' | 'error'
 
 /** 启动时预载消息的会话数上限：只保最近一屏，避免冷启动把全部历史都拉一遍 */
 const PRELOAD_RECENT = 10
+
+/** 前后台监听只需挂一次，重复 bootstrap 不要重复订阅 */
+let foregroundBound = false
 
 /**
  * 启动顺序：服务器 → 登录态 → 本地镜像 → 实时连接。
@@ -65,6 +69,14 @@ export async function bootstrap(
       console.warn('[bootstrap] 实时连接失败，稍后自动重试', e)
     })
 
+    // 手机退到后台后连接会被系统掐断，回到前台立刻补连而不是等退避定时器
+    if (!foregroundBound) {
+      foregroundBound = true
+      onAppForegroundChange((foreground) => {
+        if (foreground) useSyncStore().resume()
+      })
+    }
+
     onStage('ready')
     return true
   } catch (e) {
@@ -81,6 +93,8 @@ export function resetWorkspace(): void {
   useContactsStore().reset()
   // 角色、服务商与互动设置都跟着服务器走，不清理会在新服务器上显示旧服务器的角色
   useAiStore().reset()
+  // 通知条属于上一个账号的内容，退出时就地清掉
+  useSystemNotificationsStore().clearAll()
   useSyncStore().disconnect()
   useSyncStore().reset()
   if (!hasLocalDb()) {
