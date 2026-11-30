@@ -110,7 +110,7 @@ pnpm build:app      # 打包 Tauri 桌面应用
 pnpm build:app:integrated  # 构建服务端内嵌的一体化版本
 ```
 
-架构为 pnpm monorepo：`apps/server`（Fastify + better-sqlite3 服务端）、`apps/desktop`（Tauri 2 + Vue 3 客户端）、`packages/shared`（前后端共享协议与 Schema）。开发约定见 [AGENTS.md](./AGENTS.md)，界面规范见 [DESIGN.md](./DESIGN.md)。推送 `v*` tag 即触发 GitHub Actions 自动构建并发布 Release（Windows / Linux，含一体版）。
+架构为 pnpm monorepo：`apps/server`（Fastify + PostgreSQL 服务端）、`apps/desktop`（Tauri 2 + Vue 3 客户端）、`apps/admin`（服务端管理面板）、`packages/shared`（前后端共享协议与 Schema）。开发约定见 [AGENTS.md](./AGENTS.md)，界面规范见 [DESIGN.md](./DESIGN.md)。推送 `v*` tag 即触发 GitHub Actions 自动构建并发布 Release（Windows / Linux / Android，含一体版）。
 
 ## 许可证
 
