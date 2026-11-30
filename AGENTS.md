@@ -19,6 +19,7 @@
 - 测试用 embedded-postgres（test/global-pg.ts，端口 54329）拉起内嵌 PG，每个测试文件一个独立数据库；新测试文件建库前先在 test 目录放好，命名冲突时改 global-pg 的派生规则。
 - 历史数据迁移脚本：`apps/server/scripts/migrate-sqlite-to-pg.mjs`（旧 SQLite 库 → 新 PG 库，只对空库跑一次）。
 - `INTEGER` 列在 PG 里是 32 位，毫秒时间戳必须用 `BIGINT`；pg 的 int8 已在 db/index.ts 统一解析回 number。
+- 迁移按文件名排序执行，`schema_migrations.version` 存的是完整文件名（去掉 `.sql`）：新增迁移必须取一个未被占用的四位编号，编号重复只会在启动时打告警，实际先后取决于文件名后缀，不能依赖。已发布过的迁移不要改名——改名等于换 version，会在老库上重跑一遍，SQL 必须写成幂等（`IF NOT EXISTS`）才能扛住。
 
 ## 安卓工程
 - `apps/desktop/src-tauri/gen/android` 大部分由 Tauri 生成后忽略，只有五个文件手工维护并纳入版本管理：`app/build.gradle.kts`、`app/src/main/AndroidManifest.xml`、`app/src/main/java/com/nenochat/app/MainActivity.kt`、`app/src/main/java/com/nenochat/app/MobileNotifications.kt`、`app/src/main/java/com/nenochat/app/UpdateInstaller.kt`（后四个因位于被忽略的深层目录，用 `git add -f` 跟踪）。
