@@ -1210,36 +1210,45 @@ async function runGenerationOnServer(
       ? quotedRow.content.trim().slice(0, 400)
       : null
 
+  // 识图配置要先于图片上下文解析，其余上下文彼此无依赖
+  const vision = await resolveVisionModel(db, provider, settings)
+
+  // 历史窗口、记忆、日程、连接器、MCP、技能目录互不依赖，全部并发取，砍掉串行等待
   // 当前输入由 buildChatMessages 统一追加一次，这里把它从 recent 里摘掉，
   // 否则模型会看到两遍同样的话（并发插入的 AI 消息也不影响这个判断）
   // 语音消息在历史里按占位注入：有转写（content）直接用，还没有转写时标注为语音
-  const recent = (await loadRecentMessages(db, input.conversationId, 61)).filter(
-    (message) => message.id !== userMessageId,
-  ).slice(-60).map((message) =>
-    message.type === 'voice' && !message.content.trim()
-      ? { ...message, content: '[语音]（暂无转写）' }
-      : message,
+  const recentPromise = loadRecentMessages(db, input.conversationId, 61).then((rows) =>
+    rows
+      .filter((message) => message.id !== userMessageId)
+      .slice(-60)
+      .map((message) =>
+        message.type === 'voice' && !message.content.trim()
+          ? { ...message, content: '[语音]（暂无转写）' }
+          : message,
+      ),
   )
+
   // 记忆上下文：常驻块（画像/摘要/高权重）进稳定区，相关块由本轮输入检索出来进易变区
-  const memory = await memoryService.loadMemory(db, {
-    ownerId: input.userId,
-    personaId: persona.id,
-    conversationId: input.conversationId,
-    query: input.content,
-    embedding: await resolveEmbeddingTarget(db, input.userId, provider),
-  })
-  const owner = await one<{ display_name: string }>(
+  const memoryPromise = (async () =>
+    memoryService.loadMemory(db, {
+      ownerId: input.userId,
+      personaId: persona.id,
+      conversationId: input.conversationId,
+      query: input.content,
+      embedding: await resolveEmbeddingTarget(db, input.userId, provider),
+    }))()
+
+  const ownerPromise = one<{ display_name: string }>(
     db,
     'SELECT display_name FROM users WHERE id = ?',
     [input.userId],
   )
 
   // 图片上下文：配了识图模型就先转文字描述，没配就转成 data URL 直传主模型
-  const vision = await resolveVisionModel(db, provider, settings)
-  const imageInput = await prepareImageInput(db, vision, userRow, recent)
+  const imagePromise = recentPromise.then((rows) => prepareImageInput(db, vision, userRow, rows))
 
   // 角色日程：客户端打开会话时会确保已生成；这里只读，不阻塞回复
-  const scheduleRow = await scheduleRepo.findSchedule(
+  const schedulePromise = scheduleRepo.findSchedule(
     db,
     persona.id,
     localDayKey(Date.now(), TZ_OFFSET_MIN),
@@ -1247,7 +1256,7 @@ async function runGenerationOnServer(
 
   // 连接器资料（网页搜索 / B 站视频 / 消息内链接正文）只进提示词，失败不影响回复
   const summaryModel = persona.model_override ?? provider.model
-  const connector = await buildConnectorContext(db, input.userId, input.content, {
+  const connectorPromise = buildConnectorContext(db, input.userId, input.content, {
     onActionStart: (kind) => {
       emitAiConnectorStatus(db, { conversationId: input.conversationId, kind, phase: 'start' })
     },
@@ -1280,6 +1289,38 @@ async function runGenerationOnServer(
     },
   })
 
+  const stickersPromise = aiStickerOptionsForPersona(db, persona)
+  // 语音工具模式与 MCP/技能同属提示词附加项，一并并发
+  const voicePromise = connectorService.enabledConnectorOfType(db, input.userId, 'mimo_tts')
+  // MCP 工具集：逐服务器连接列工具，失败的服务器静默跳过
+  const mcpPromise = mcpService.buildToolset(db, input.userId)
+  // 技能目录只注入名字+描述，正文留给 read_skill 按需读取
+  const skillsPromise = skillsRepo.listEnabledSkills(db, input.userId)
+
+  const [
+    recent,
+    memory,
+    owner,
+    imageInput,
+    scheduleRow,
+    connector,
+    stickers,
+    voiceRow,
+    mcpToolset,
+    enabledSkills,
+  ] = await Promise.all([
+    recentPromise,
+    memoryPromise,
+    ownerPromise,
+    imagePromise,
+    schedulePromise,
+    connectorPromise,
+    stickersPromise,
+    voicePromise,
+    mcpPromise,
+    skillsPromise,
+  ])
+
   // 全局设置在服务商解析时已读出：关系开关要参与 prompt 组装，分段/流式规则在后面用
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
@@ -1294,7 +1335,7 @@ async function runGenerationOnServer(
     quoted,
     userImages: imageInput.userImages,
     includeImages: imageInput.includeImages,
-    stickers: await aiStickerOptionsForPersona(db, persona),
+    stickers,
     schedule: scheduleRow ? scheduleRepo.mapSchedule(scheduleRow) : null,
     scheduleNowMinutes: minutesOfDay(Date.now(), TZ_OFFSET_MIN),
     connectorContext: connector.context,
@@ -1303,7 +1344,6 @@ async function runGenerationOnServer(
   })
 
   // 语音工具模式：连接器开启时把 [[voice]] 协议追加进系统提示词（概率模式无需提示词）
-  const voiceRow = await connectorService.enabledConnectorOfType(db, input.userId, 'mimo_tts')
   if (voiceRow) {
     let voiceTool = false
     try {
@@ -1317,10 +1357,6 @@ async function runGenerationOnServer(
 
   /* ----------------- MCP 工具与技能目录（function calling） ----------------- */
 
-  // MCP 工具集：逐服务器连接列工具，失败的服务器静默跳过
-  const mcpToolset = await mcpService.buildToolset(db, input.userId)
-  // 技能目录只注入名字+描述，正文留给 read_skill 按需读取
-  const enabledSkills = await skillsRepo.listEnabledSkills(db, input.userId)
   if (enabledSkills.length > 0) {
     chatMessages.push({ role: 'system', content: skillService.renderSkillCatalog(enabledSkills) })
   }

@@ -223,8 +223,8 @@ async function embedQuery(target: EmbeddingTarget | null | undefined, query: str
   if (!target) return null
   const trimmed = query.trim()
   if (trimmed.length < 2) return null
-  // 检索在主链路上，超时按 5 秒算，宁可这次不走向量也不能拖慢回复
-  const [vector] = await embedTexts(target, [trimmed], 5_000)
+  // 检索在主链路上：向量只是加分项，等太久不如直接退回关键词打分
+  const [vector] = await embedTexts(target, [trimmed], 2_500)
   return vector ?? null
 }
 
