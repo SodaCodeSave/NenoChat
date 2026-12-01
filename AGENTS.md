@@ -37,3 +37,13 @@
 - `latest.json` / `latest-integrated.json` 现在是老客户端的兼容产物，新客户端不读；删掉之前先确认线上版本都已升级。
 - Android 覆盖安装依赖签名一致：CI 必须配好 `ANDROID_KEY_*` secrets，否则 debug key 每次构建都变，新包装不上去。
 - 新增的镜像要在 `mirrors.ts` 的 `BUILTIN_MIRRORS` 里登记，测速失败会自动回退直连，直连永远排在候选最后。
+
+## RSS 素材池
+- 定位是**话题供给**，不是消息源：抓到的内容全躺在 `rss_items`，只有 `proactive-service` 组装提示词时读出来，以「标题 + 摘要」塞进 user 尾行。**任何时候都不许把源名、链接、原文写进消息正文**。
+- 模型靠回复末尾的 `[[topic:N]]` 记账，服务端用 `extractTopicMarker` 剥掉再分段，缺失时按第一条算。不要在正文里保留任何 `[[topic:]]` 痕迹。
+- 模型被判「都不合适」时回 `SKIP`，这次开口记成 `skipped/no_topic_fit`：不消耗素材（仍为 `new`），只作废当天的这一格配额。宁可少说一句也不要尬聊。
+- 首拉入库的条目状态是 `baseline`，永远不参与挑选——否则刚加完源就会拿旧闻开口。只有后续新条目才是 `new`。
+- 保鲜窗口 24 小时（`RSS_DEFAULTS.topicFreshHours`），超窗的条目标 `expired` 并在 72 小时后删除。候选按发布时间倒序，一次最多给 3 条。
+- RSS 连接器是整套功能的**总开关**：`listDueFeeds` 与 `pickTopicItems` 都带 `EXISTS (connectors … type='rsshub' AND enabled=1)`，停用连接器后既不抓也不再供话题。别只在前端隐藏。
+- 轮询是「一个全局 cron（5 分钟）+ 每源 `next_due_at`」，不要改成每源一个定时器。失败按 2 的幂退避，最多 8 倍间隔。
+- 解析器要同时吃 RSS 2.0 / Atom / RDF，去重键按 `guid → link → 标题时间哈希` 三级兜底。别自己写正则解析 XML。

@@ -199,13 +199,14 @@ describe('订阅源接口', () => {
     expect(result.status).toBe(400)
   })
 
-  it('既不是完整地址又没配实例时拒绝创建', async () => {
-    const result = await api('POST', '/connectors/rss/feeds', {
+  it('配好实例后可以只填 RSSHub 路由', async () => {
+    const result = await api<{ feed: { url: string } }>('POST', '/connectors/rss/feeds', {
       name: '路由源',
       url: '/zhihu/hotlist',
       personaId,
     })
-    expect(result.status).toBe(400)
+    expect(result.status).toBe(200)
+    expect(result.json.feed.url).toBe('/zhihu/hotlist')
   })
 })
 
@@ -321,14 +322,23 @@ describe('话题挑选', () => {
     expect(await pickTopicsForPersona(db, otherPersonaId)).toHaveLength(0)
   })
 
-  it('连接器停用后素材供应立刻中断，重新启用后恢复', async () => {
+  it('连接器停用后既不能建源，素材供应也立刻中断；重新启用后恢复', async () => {
     const { getDb } = await import('../src/db')
     const { pickTopicsForPersona } = await import('../src/services/rss-service')
     const db = getDb()
 
     expect((await pickTopicsForPersona(db, personaId)).length).toBeGreaterThan(0)
+
     await api('POST', `/connectors/${connectorId}/toggle`, { enabled: false })
     expect(await pickTopicsForPersona(db, personaId)).toHaveLength(0)
+
+    const rejected = await api('POST', '/connectors/rss/feeds', {
+      name: '停用期间新建',
+      url: 'https://example.com/off.xml',
+      personaId,
+    })
+    expect(rejected.status).toBe(400)
+
     await api('POST', `/connectors/${connectorId}/toggle`, { enabled: true })
     expect((await pickTopicsForPersona(db, personaId)).length).toBeGreaterThan(0)
   })

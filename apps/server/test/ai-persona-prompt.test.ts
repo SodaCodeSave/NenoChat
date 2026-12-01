@@ -201,7 +201,8 @@ describe('提示词预览', () => {
     expect(postHistoryIndex).toBeGreaterThan(exampleIndex)
     const userIndex = body.messages.findIndex((message) => message.content === '今天好累')
     expect(postHistoryIndex).toBeGreaterThan(userIndex)
-    expect(body.messages[body.messages.length - 1]!.content).toMatch(/^当前时间：/)
+    // 变量区统一成【此刻】块放在最后一条 user 里
+    expect(body.messages[body.messages.length - 1]!.content).toMatch(/^【此刻】\n时间：/)
 
     // 创作者备注与标签是元数据，不进上下文
     expect(text).not.toContain('作者备注')

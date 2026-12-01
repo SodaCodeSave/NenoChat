@@ -249,6 +249,14 @@ describe('RSS 素材驱动的话题', () => {
   }
 
   beforeAll(async () => {
+    // 订阅源挂在连接器下面，连接器不开就既不能建源也拿不到素材
+    const connector = await api<{ connector: { id: string } }>('POST', '/connectors', {
+      type: 'rsshub',
+      name: 'RSS 订阅',
+      config: { baseUrl: 'https://rsshub.app' },
+    })
+    expect(connector.status).toBe(200)
+
     const created = await api<{ feed: { id: string } }>('POST', '/connectors/rss/feeds', {
       name: '话题来源',
       url: 'https://example.com/topics.xml',
