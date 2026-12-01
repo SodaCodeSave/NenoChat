@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import { router } from './app/router'
+import { markNativeInsets } from './platform/device'
 import './styles/index.css'
 
 /**
@@ -79,6 +80,7 @@ function installMobileGuards(): void {
 }
 
 installMobileGuards()
+markNativeInsets()
 
 const app = createApp(App)
 app.use(createPinia())

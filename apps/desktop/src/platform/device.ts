@@ -8,6 +8,17 @@ export function isTauri(): boolean {
 
 export const isBrowser = !isTauri()
 
+/**
+ * Android 原生壳会按系统栏给 WebView 留出内边距，此时 WebView 还会再报一份
+ * env(safe-area-inset-*)，两边相加会把顶栏顶到状态栏之外。
+ * 打上标记，样式里把安全区变量归零，安全区一律交给原生层。
+ */
+export function markNativeInsets(): void {
+  if (typeof document === 'undefined') return
+  if (!isTauri() || platformName() !== 'android') return
+  document.documentElement.dataset.nativeInsets = 'true'
+}
+
 /** 当前平台标识，用于设备信息上报 */
 export function platformName(): string {
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent

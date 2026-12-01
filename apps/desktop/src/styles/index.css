@@ -47,6 +47,16 @@
   --mobile-tab-h: 3.5rem;
 }
 
+/*
+ * Android 原生壳已经按状态栏/导航栏给 WebView 让出内边距，
+ * 若再用 env(safe-area-inset-*) 就会叠成两份，顶栏被推到状态栏之外。
+ * platform/device 在该环境下打 data-native-insets，这里把这些变量清零，安全区只由原生负责。
+ */
+html[data-native-insets='true'] {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+}
+
 .dark {
   --surface: #151515;
   --surface-2: #1a1a19;

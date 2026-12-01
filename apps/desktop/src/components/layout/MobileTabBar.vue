@@ -40,19 +40,27 @@ function go(tab: { key: string; to: string }): void {
       v-for="tab in tabs"
       :key="tab.key"
       type="button"
-      class="relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center gap-0.5 text-[10.5px] transition-colors active:bg-surface-2"
-      :class="active === tab.key ? 'text-accent' : 'text-muted'"
+      class="relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center transition-colors active:bg-surface-2"
+      :class="[active === tab.key ? 'text-accent' : 'text-muted', ui.showNavLabels ? 'gap-0.5' : '']"
+      :aria-label="tab.label"
       :aria-current="active === tab.key ? 'page' : undefined"
       @click="go(tab)"
     >
-      <Icon :name="tab.icon" :size="21" />
-      <span>{{ tab.label }}</span>
-      <span
-        v-if="tab.key === 'messages' && conversations.totalUnread > 0"
-        class="absolute top-1.5 right-1/4"
-      >
-        <Badge :count="conversations.totalUnread" />
+      <!-- 角标跟着图标走：隐藏文字后图标居中，固定偏移会飘 -->
+      <span class="relative grid place-items-center">
+        <Icon
+          :name="tab.icon"
+          :size="ui.showNavLabels ? 21 : 23"
+          :filled="active === tab.key"
+        />
+        <span
+          v-if="tab.key === 'messages' && conversations.totalUnread > 0"
+          class="absolute -top-1.5 -right-2.5"
+        >
+          <Badge :count="conversations.totalUnread" />
+        </span>
       </span>
+      <span v-if="ui.showNavLabels" class="text-[10.5px] leading-none">{{ tab.label }}</span>
     </button>
   </nav>
 </template>

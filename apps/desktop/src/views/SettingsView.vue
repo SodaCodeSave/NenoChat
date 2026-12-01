@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -232,19 +232,30 @@ const visibleGroups = computed(() =>
     .filter((group) => group.keys.length > 0),
 )
 
+const sectionMap = computed(
+  () => new Map(sections.value.map((section) => [section.key, section] as const)),
+)
+
 const activeSection = ref<SectionKey>('account')
 const activeAnchor = ref('')
 const query = ref('')
-const mobileMenuOpen = ref(false)
-const mobileSearchOpen = ref(false)
 const scrollEl = ref<HTMLElement | null>(null)
 
+/** 路由里的 section 段：手机端靠它区分「分类列表」与「具体设置页」 */
+const sectionParam = computed(() => (typeof route.params.section === 'string' ? route.params.section : ''))
+/** 手机端两级结构：/settings 是分类列表，/settings/:section 才渲染设置内容 */
+const mobileDetail = computed(() => ui.isMobile && sectionMap.value.has(sectionParam.value as SectionKey))
+
 const currentMeta = computed(
-  () => sections.value.find((section) => section.key === activeSection.value) ?? sections.value[0]!,
+  () => sectionMap.value.get(activeSection.value) ?? sections.value[0]!,
 )
 const currentComponent = computed(() => sectionComponents[activeSection.value])
 const anchors = computed(() => currentMeta.value.anchors)
 const hasQuery = computed(() => query.value.trim().length > 0)
+
+function metaOf(key: SectionKey): SettingsSection {
+  return sectionMap.value.get(key) ?? currentMeta.value
+}
 
 const searchResults = computed(() => {
   const keyword = query.value.trim().toLowerCase()
@@ -263,21 +274,40 @@ const searchResults = computed(() => {
   return results.slice(0, 12)
 })
 
+/** 手机端列表页只按分类过滤，点到哪一类就进哪一页 */
+const mobileHits = computed(() => {
+  const keyword = query.value.trim().toLowerCase()
+  if (!keyword) return []
+  return sections.value.filter((section) => {
+    const text = [
+      section.label,
+      section.description,
+      ...section.anchors.map((anchor) => `${anchor.label} ${anchor.keywords ?? ''}`),
+    ]
+      .join(' ')
+      .toLowerCase()
+    return text.includes(keyword)
+  })
+})
+
 watch(
   () => route.params.section,
   (value) => {
-    if (typeof value === 'string' && sections.value.some((section) => section.key === value)) {
+    if (typeof value === 'string' && sectionMap.value.has(value as SectionKey)) {
       activeSection.value = value as SectionKey
     }
   },
   { immediate: true },
 )
 
-watch(activeSection, (value) => {
-  activeAnchor.value = ''
-  mobileMenuOpen.value = false
-  void router.replace(`/settings/${value}`)
-  void nextTick(() => scrollEl.value?.scrollTo({ top: 0 }))
+/** 滚动容器在列表页与内容页之间切换，监听要跟着搬家 */
+watch(scrollEl, (current, previous) => {
+  previous?.removeEventListener('scroll', onScroll)
+  current?.addEventListener('scroll', onScroll, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  scrollEl.value?.removeEventListener('scroll', onScroll)
 })
 
 /** 长页面用滚动位置点亮右侧子导航 */
@@ -293,13 +323,31 @@ function onScroll(): void {
   activeAnchor.value = current
 }
 
-async function goToSection(key: SectionKey, anchorId = ''): Promise<void> {
-  activeSection.value = key
+/** 进入某一类设置：手机端会切到详情页，桌面端只换右侧内容 */
+async function openSection(key: SectionKey): Promise<void> {
   query.value = ''
-  mobileMenuOpen.value = false
-  mobileSearchOpen.value = false
+  activeAnchor.value = ''
+  activeSection.value = key
+  if (sectionParam.value !== key) await router.push(`/settings/${key}`)
   await nextTick()
-  if (!anchorId) return
+  scrollEl.value?.scrollTo({ top: 0 })
+}
+
+/** 详情页返回：从列表进来的直接回退，深链进来的换成列表页 */
+function backToList(): void {
+  if (router.options.history.state.back) router.back()
+  else void router.replace('/settings')
+}
+
+async function goToSection(key: SectionKey, anchorId = ''): Promise<void> {
+  query.value = ''
+  activeSection.value = key
+  if (sectionParam.value !== key) await router.push(`/settings/${key}`)
+  await nextTick()
+  if (!anchorId) {
+    scrollEl.value?.scrollTo({ top: 0 })
+    return
+  }
   const element = document.getElementById(anchorId)
   element?.scrollIntoView({ block: 'start', behavior: smoothScrollBehavior() })
   activeAnchor.value = anchorId
@@ -309,18 +357,122 @@ function submitSearch(): void {
   const first = searchResults.value[0]
   if (first) void goToSection(first.section.key, first.anchor?.id ?? '')
 }
-
-onMounted(() => {
-  scrollEl.value?.addEventListener('scroll', onScroll, { passive: true })
-})
-
-onBeforeUnmount(() => {
-  scrollEl.value?.removeEventListener('scroll', onScroll)
-})
 </script>
 
 <template>
-  <div class="flex h-full min-h-0" :class="ui.isMobile ? 'flex-col' : ''">
+  <!-- 手机端一级页：设置分类列表 -->
+  <div v-if="ui.isMobile && !mobileDetail" class="flex h-full min-h-0 flex-col bg-surface">
+    <header class="shrink-0 border-b border-line px-4 pb-2.5 pt-[calc(0.5rem+var(--safe-top))]">
+      <h1 class="text-[21px] font-semibold text-text-strong">设置</h1>
+    </header>
+
+    <div ref="scrollEl" class="scroll-area min-h-0 flex-1">
+      <div class="px-4 pb-6 pt-3">
+        <button
+          type="button"
+          class="mb-3 flex w-full items-center gap-3 rounded-xl bg-surface-2 px-3.5 py-3 text-left transition-colors active:bg-surface-3"
+          @click="openSection('account')"
+        >
+          <Avatar
+            :name="auth.user?.displayName ?? '我'"
+            :src="auth.user?.avatarUrl ?? null"
+            :seed="auth.user?.id"
+            :size="44"
+          />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-[15px] font-semibold text-text-strong">
+              {{ auth.user?.displayName ?? '未登录' }}
+            </span>
+            <span class="block truncate text-[11.5px] text-muted">@{{ auth.user?.username ?? '-' }}</span>
+          </span>
+          <Icon name="chevronRight" :size="16" class="shrink-0 text-muted" />
+        </button>
+
+        <div class="mb-3">
+          <TextInput
+            v-model="query"
+            size="sm"
+            icon="search"
+            placeholder="搜索设置项，如 主题、通知、备份"
+            autocomplete="off"
+            spellcheck="false"
+          >
+            <template #suffix>
+              <button
+                v-if="hasQuery"
+                type="button"
+                class="mr-1 grid h-5 w-5 place-items-center rounded text-muted active:bg-surface-3"
+                aria-label="清空搜索"
+                @click="query = ''"
+              >
+                <Icon name="close" :size="11" />
+              </button>
+            </template>
+          </TextInput>
+        </div>
+
+        <template v-if="hasQuery">
+          <p class="px-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">搜索结果</p>
+          <p
+            v-if="mobileHits.length === 0"
+            class="rounded-xl bg-surface-2 px-3.5 py-4 text-[12.5px] text-muted"
+          >
+            没有找到匹配的设置项
+          </p>
+          <div v-else class="overflow-hidden rounded-xl bg-surface-2">
+            <button
+              v-for="hit in mobileHits"
+              :key="hit.key"
+              type="button"
+              class="flex w-full items-center gap-3 border-t border-line px-3.5 py-3 text-left transition-colors first:border-t-0 active:bg-surface-3"
+              @click="openSection(hit.key)"
+            >
+              <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+                <Icon :name="hit.icon" :size="16" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-[14px] text-text-strong">{{ hit.label }}</span>
+                <span class="block truncate text-[11.5px] text-muted">{{ hit.description }}</span>
+              </span>
+              <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <div v-for="group in visibleGroups" :key="group.label" class="mb-3.5 last:mb-0">
+            <p class="px-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
+              {{ group.label }}
+            </p>
+            <div class="overflow-hidden rounded-xl bg-surface-2">
+              <button
+                v-for="key in group.keys"
+                :key="key"
+                type="button"
+                class="flex w-full items-center gap-3 border-t border-line px-3.5 py-3 text-left transition-colors first:border-t-0 active:bg-surface-3"
+                @click="openSection(key)"
+              >
+                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+                  <Icon :name="metaOf(key).icon" :size="16" />
+                </span>
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-[14px] text-text-strong">{{ metaOf(key).label }}</span>
+                  <span class="block truncate text-[11.5px] text-muted">{{ metaOf(key).description }}</span>
+                </span>
+                <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <p class="pt-4 text-center text-[10.5px] text-muted">
+          NenoChat {{ CLIENT_VERSION }} · 设置即时保存
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <div v-else class="flex h-full min-h-0" :class="ui.isMobile ? 'flex-col' : ''">
     <!-- 桌面端：分类导航 -->
     <aside
       v-if="!ui.isMobile"
@@ -406,11 +558,11 @@ onBeforeUnmount(() => {
               @click="goToSection(key)"
             >
               <Icon
-                :name="sections.find((section) => section.key === key)!.icon"
+                :name="metaOf(key).icon"
                 :size="15"
                 :class="activeSection === key ? 'text-accent' : ''"
               />
-              {{ sections.find((section) => section.key === key)!.label }}
+              {{ metaOf(key).label }}
             </button>
           </div>
         </template>
@@ -421,131 +573,31 @@ onBeforeUnmount(() => {
       </p>
     </aside>
 
-    <!-- 移动端：顶部标题 + 分类下拉 + 锚点条 -->
+    <!-- 手机端二级页：返回 + 当前分类标题 -->
     <header
       v-else
-      class="relative z-30 shrink-0 border-b border-line bg-surface px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))]"
+      class="flex shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2 pb-2 pt-[calc(0.5rem+var(--safe-top))]"
     >
-      <div class="flex items-center justify-between">
-        <h1 class="text-[19px] font-semibold text-text-strong">设置</h1>
-        <button
-          type="button"
-          class="grid h-8 w-8 place-items-center rounded-lg text-muted transition-colors active:bg-surface-2"
-          :aria-label="mobileSearchOpen ? '关闭搜索' : '搜索设置项'"
-          @click="mobileSearchOpen = !mobileSearchOpen"
-        >
-          <Icon :name="mobileSearchOpen ? 'close' : 'search'" :size="17" />
-        </button>
-      </div>
-
-      <div v-if="mobileSearchOpen" class="mt-2">
-        <TextInput
-          v-model="query"
-          size="sm"
-          icon="search"
-          placeholder="搜索设置项，如 主题、通知、备份"
-          autocomplete="off"
-          @keydown.enter="submitSearch"
-        />
-        <div v-if="hasQuery" class="mt-1.5 overflow-hidden rounded-lg border border-line bg-surface">
-          <p v-if="searchResults.length === 0" class="px-3 py-3 text-[12px] text-muted">
-            没有找到匹配的设置项
-          </p>
-          <button
-            v-for="(result, index) in searchResults"
-            :key="`m-${result.section.key}-${result.anchor?.id ?? 'root'}-${index}`"
-            type="button"
-            class="flex w-full items-center gap-2 border-t border-line px-3 py-2 text-left first:border-t-0 active:bg-surface-2"
-            @click="goToSection(result.section.key, result.anchor?.id ?? '')"
-          >
-            <Icon :name="result.section.icon" :size="14" class="shrink-0 text-muted" />
-            <span class="min-w-0 flex-1 truncate text-[12.5px] text-text">
-              {{ result.anchor?.label ?? result.section.label }}
-            </span>
-            <span class="shrink-0 text-[10.5px] text-muted">{{ result.section.label }}</span>
-          </button>
-        </div>
-      </div>
-
-      <div v-else class="relative mt-2">
-        <button
-          type="button"
-          class="flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 text-left"
-          @click="mobileMenuOpen = !mobileMenuOpen"
-        >
-          <Icon :name="currentMeta.icon" :size="15" class="text-accent" />
-          <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-text-strong">
-            {{ currentMeta.label }}
-          </span>
-          <Icon
-            name="chevronDown"
-            :size="14"
-            class="text-muted transition-transform"
-            :class="mobileMenuOpen ? 'rotate-180' : ''"
-          />
-        </button>
-
-        <div
-          v-if="mobileMenuOpen"
-          class="fixed inset-0 z-20"
-          aria-hidden="true"
-          @click="mobileMenuOpen = false"
-        />
-        <div
-          v-if="mobileMenuOpen"
-          class="absolute left-0 right-0 top-full z-30 mt-1 max-h-[60vh] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-[var(--shadow-soft)]"
-        >
-          <button
-            v-for="section in sections"
-            :key="section.key"
-            type="button"
-            class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors active:bg-surface-2"
-            :class="
-              activeSection === section.key ? 'bg-surface-2 font-medium text-text-strong' : 'text-text'
-            "
-            @click="goToSection(section.key)"
-          >
-            <Icon
-              :name="section.icon"
-              :size="15"
-              :class="activeSection === section.key ? 'text-accent' : 'text-muted'"
-            />
-            <span class="min-w-0 flex-1 truncate text-[13px]">{{ section.label }}</span>
-            <Icon
-              v-if="activeSection === section.key"
-              name="check"
-              :size="13"
-              class="text-accent"
-            />
-          </button>
-        </div>
-      </div>
-
-      <nav v-if="anchors.length > 1" class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5">
-        <button
-          v-for="anchor in anchors"
-          :key="anchor.id"
-          type="button"
-          class="shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] transition-colors"
-          :class="
-            activeAnchor === anchor.id
-              ? 'border-accent/40 bg-accent-soft font-medium text-accent'
-              : 'border-line bg-surface-2 text-muted'
-          "
-          @click="goToSection(activeSection, anchor.id)"
-        >
-          {{ anchor.label }}
-        </button>
-      </nav>
+      <button
+        type="button"
+        class="grid h-9 w-9 place-items-center rounded-lg text-text transition-colors active:bg-surface-2"
+        aria-label="返回设置"
+        @click="backToList"
+      >
+        <Icon name="arrowLeft" :size="20" />
+      </button>
+      <h1 class="min-w-0 flex-1 truncate text-[16px] font-semibold text-text-strong">
+        {{ currentMeta.label }}
+      </h1>
     </header>
 
     <div class="flex min-h-0 min-w-0 flex-1">
       <div ref="scrollEl" class="scroll-area min-w-0 flex-1">
         <div
           class="mx-auto w-full max-w-[880px] px-4 pb-10 md:px-8"
-          :class="ui.isMobile ? 'pt-4' : 'pt-6'"
+          :class="ui.isMobile ? 'pt-3' : 'pt-6'"
         >
-          <div class="mb-4">
+          <div v-if="!ui.isMobile" class="mb-4">
             <h2 class="text-[19px] font-semibold tracking-tight text-text-strong">
               {{ currentMeta.label }}
             </h2>
