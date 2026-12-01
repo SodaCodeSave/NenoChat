@@ -72,12 +72,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0011_ai_persona_prompt.sql"),
             kind: MigrationKind::Up,
         },
-        // 跳过 12：这个版本号在本地库里曾用于一版已回撤的 prompt_layout 迁移，
-        // 继续用 12 会让那个库撞 checksum，直接起新号最省事。
+        // 版本号必须和已应用的记录一致：本地库在 21:29 已经跑过这一版，
+        // 改成别的号会触发 sqlx 的「已应用但解析不到」检查，应用直接起不来。
         Migration {
-            version: 13,
+            version: 12,
             description: "ai_persona_prompt_format",
-            sql: include_str!("../migrations/0013_ai_persona_prompt_format.sql"),
+            sql: include_str!("../migrations/0012_ai_persona_prompt_format.sql"),
             kind: MigrationKind::Up,
         },
     ]
