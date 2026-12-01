@@ -14,6 +14,7 @@ import {
   OpenAiConversationSchema,
   PersonaPatchSchema,
   PersonaSchema,
+  PromptPreviewSchema,
   ProviderModelsSchema,
   ProviderPatchSchema,
   ProviderSchema,
@@ -175,6 +176,20 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     await aiService.deletePersona(db, userId, request.params.id)
     return { ok: true }
   })
+
+  /**
+   * 提示词预览：用与真实回复同一套组装逻辑，把最终上下文摊给用户看。
+   * 支持只传草稿（还没保存的编辑器内容），草稿字段优先于已保存的值。
+   */
+  app.post(
+    '/ai/prompt/preview',
+    { preHandler: rateLimit({ max: 60, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(PromptPreviewSchema, request.body ?? {})
+      return await aiService.previewPersonaPrompt(db, userId, input)
+    },
+  )
 
   /* ------------------------------ 日程 ------------------------------ */
 

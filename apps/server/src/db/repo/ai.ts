@@ -5,6 +5,7 @@ import type {
   AiProviderModel,
   AiSession,
   PersonaRelationship,
+  PersonaSystemPromptMode,
   ProactiveConfig,
   ProactiveMode,
   RelationshipStage,
@@ -285,6 +286,27 @@ export interface PersonaRow {
   name: string
   avatar_url: string | null
   system_prompt: string
+  /** 角色设定：简介 / 性格 / 场景，各自独立存储 */
+  description: string
+  personality: string
+  scenario: string
+  /** 只给人看，不注入模型 */
+  creator_notes: string
+  /** 角色标签 JSON 数组，元数据 */
+  tags: string
+  /** append = 追加在全局提示词之后；replace = 替换全局提示词（SillyTavern V2 语义） */
+  system_prompt_mode: string
+  /** NenoChat 扩展字段 */
+  speech_style: string
+  behavior_rules: string
+  example_messages: string
+  post_history_instructions: string
+  /** 备用开场白 JSON 数组；greeting 是首次对话内容 */
+  alternate_greetings: string
+  /** 导入来源标记（如 sillytavern_v2） */
+  card_spec: string | null
+  /** 导入时的原始角色卡 JSON，导出时还原未建模字段 */
+  card_raw: string | null
   greeting: string | null
   interests: string
   card: string | null
@@ -311,6 +333,14 @@ export interface PersonaRow {
 
 /** interests 列存 JSON 数组字符串，解析失败一律当空数组（历史数据兼容） */
 function parseInterests(raw: string | null): string[] {
+  return parseStringList(raw)
+}
+
+/**
+ * 通用的 JSON 字符串数组列解析：兴趣、角色标签、备用开场白都用它。
+ * 历史数据里可能是空串或坏 JSON，一律当空数组，不让一条脏数据把整个角色读崩。
+ */
+function parseStringList(raw: string | null): string[] {
   if (!raw) return []
   try {
     const parsed = JSON.parse(raw) as unknown
@@ -383,6 +413,19 @@ export function mapPersona(row: PersonaRow): AiPersona {
     name: row.name,
     avatarUrl: row.avatar_url,
     systemPrompt: row.system_prompt,
+    description: row.description || null,
+    personality: row.personality || null,
+    scenario: row.scenario || null,
+    creatorNotes: row.creator_notes || null,
+    tags: parseStringList(row.tags),
+    systemPromptMode: row.system_prompt_mode === 'replace' ? 'replace' : 'append',
+    speechStyle: row.speech_style || null,
+    behaviorRules: row.behavior_rules || null,
+    exampleMessages: row.example_messages || null,
+    postHistoryInstructions: row.post_history_instructions || null,
+    alternateGreetings: parseStringList(row.alternate_greetings),
+    cardSpec: row.card_spec,
+    cardRaw: row.card_raw,
     greeting: row.greeting,
     interests: parseInterests(row.interests),
     card: row.card,
@@ -403,6 +446,11 @@ export function mapPersona(row: PersonaRow): AiPersona {
   }
 }
 
+/** 备用开场白的解析：格式坏了当没有，不影响首条开场白 */
+export function alternateGreetingsOf(row: PersonaRow): string[] {
+  return parseStringList(row.alternate_greetings)
+}
+
 export async function listPersonas(db: Executor, ownerId: string): Promise<PersonaRow[]> {
   return all<PersonaRow>(
     db,
@@ -421,6 +469,24 @@ export interface CreatePersonaInput {
   systemPrompt: string
   avatarUrl?: string | null
   interests?: string[]
+  /** 角色设定三件套 */
+  description?: string | null
+  personality?: string | null
+  scenario?: string | null
+  /** 元数据：只给人看，不注入模型 */
+  creatorNotes?: string | null
+  tags?: string[]
+  /** 角色提示词的注入方式 */
+  systemPromptMode?: PersonaSystemPromptMode
+  /** NenoChat 扩展字段 */
+  speechStyle?: string | null
+  behaviorRules?: string | null
+  exampleMessages?: string | null
+  postHistoryInstructions?: string | null
+  alternateGreetings?: string[]
+  /** 导入来源与原始卡 JSON */
+  cardSpec?: string | null
+  cardRaw?: string | null
   card?: string | null
   cardUrl?: string | null
   cardFilename?: string | null
@@ -435,6 +501,15 @@ export interface CreatePersonaInput {
   relationship?: PersonaRelationship | null
   proactive?: Partial<ProactiveConfig>
   proactiveMode?: ProactiveMode
+}
+
+/** 空串与 null 在库里统一存空串：列全是 NOT NULL DEFAULT ''，读的时候再转回 null */
+function textOrEmpty(value: string | null | undefined): string {
+  return (value ?? '').trim()
+}
+
+function jsonList(values: string[] | undefined): string {
+  return JSON.stringify((values ?? []).filter((item) => item.trim().length > 0))
 }
 
 export async function createPersona(db: Executor, input: CreatePersonaInput): Promise<PersonaRow> {
@@ -467,8 +542,12 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
         card_filename, in_contacts, provider_id, model_override, temperature, reply_style,
         sticker_pack_ids, relationship_stage, relationship_description,
         proactive_enabled, proactive_config, proactive_mode,
+        description, personality, scenario, creator_notes, tags, system_prompt_mode,
+        speech_style, behavior_rules, example_messages, post_history_instructions,
+        alternate_greetings, card_spec, card_raw,
         last_proactive_at, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
      RETURNING *`,
     [
       id,
@@ -492,6 +571,19 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
       proactive.enabled ? 1 : 0,
       JSON.stringify(proactive),
       mode,
+      textOrEmpty(input.description),
+      textOrEmpty(input.personality),
+      textOrEmpty(input.scenario),
+      textOrEmpty(input.creatorNotes),
+      jsonList(input.tags),
+      input.systemPromptMode === 'replace' ? 'replace' : 'append',
+      textOrEmpty(input.speechStyle),
+      textOrEmpty(input.behaviorRules),
+      textOrEmpty(input.exampleMessages),
+      textOrEmpty(input.postHistoryInstructions),
+      jsonList(input.alternateGreetings),
+      input.cardSpec ?? null,
+      input.cardRaw ?? null,
       ts,
       ts,
     ],
@@ -505,6 +597,19 @@ export interface UpdatePersonaInput {
   systemPrompt?: string
   avatarUrl?: string | null
   interests?: string[]
+  description?: string | null
+  personality?: string | null
+  scenario?: string | null
+  creatorNotes?: string | null
+  tags?: string[]
+  systemPromptMode?: PersonaSystemPromptMode
+  speechStyle?: string | null
+  behaviorRules?: string | null
+  exampleMessages?: string | null
+  postHistoryInstructions?: string | null
+  alternateGreetings?: string[]
+  cardSpec?: string | null
+  cardRaw?: string | null
   card?: string | null
   cardUrl?: string | null
   cardFilename?: string | null
@@ -551,7 +656,11 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
          card_url = ?, card_filename = ?, in_contacts = ?, provider_id = ?,
          model_override = ?, temperature = ?, reply_style = ?, sticker_pack_ids = ?,
          relationship_stage = ?, relationship_description = ?,
-         proactive_enabled = ?, proactive_config = ?, proactive_mode = ?, updated_at = ?
+         proactive_enabled = ?, proactive_config = ?, proactive_mode = ?,
+         description = ?, personality = ?, scenario = ?, creator_notes = ?, tags = ?,
+         system_prompt_mode = ?, speech_style = ?, behavior_rules = ?, example_messages = ?,
+         post_history_instructions = ?, alternate_greetings = ?, card_spec = ?, card_raw = ?,
+         updated_at = ?
      WHERE id = ?
      RETURNING *`,
     [
@@ -580,6 +689,28 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
       nextProactive.enabled ? 1 : 0,
       JSON.stringify(nextProactive),
       nextMode,
+      // 结构化字段：undefined = 不改，null / '' = 清空
+      patch.description === undefined ? current.description : textOrEmpty(patch.description),
+      patch.personality === undefined ? current.personality : textOrEmpty(patch.personality),
+      patch.scenario === undefined ? current.scenario : textOrEmpty(patch.scenario),
+      patch.creatorNotes === undefined ? current.creator_notes : textOrEmpty(patch.creatorNotes),
+      patch.tags === undefined ? current.tags : jsonList(patch.tags),
+      patch.systemPromptMode === undefined
+        ? current.system_prompt_mode
+        : patch.systemPromptMode === 'replace'
+          ? 'replace'
+          : 'append',
+      patch.speechStyle === undefined ? current.speech_style : textOrEmpty(patch.speechStyle),
+      patch.behaviorRules === undefined ? current.behavior_rules : textOrEmpty(patch.behaviorRules),
+      patch.exampleMessages === undefined ? current.example_messages : textOrEmpty(patch.exampleMessages),
+      patch.postHistoryInstructions === undefined
+        ? current.post_history_instructions
+        : textOrEmpty(patch.postHistoryInstructions),
+      patch.alternateGreetings === undefined
+        ? current.alternate_greetings
+        : jsonList(patch.alternateGreetings),
+      patch.cardSpec === undefined ? current.card_spec : patch.cardSpec,
+      patch.cardRaw === undefined ? current.card_raw : patch.cardRaw,
       now(),
       id,
     ],

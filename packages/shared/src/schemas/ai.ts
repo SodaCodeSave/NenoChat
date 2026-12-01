@@ -200,6 +200,8 @@ export const OpenAiConversationSchema = z.object({
   personaId: z.string().min(1),
   providerId: z.string().min(1).optional(),
   title: z.string().trim().max(64).optional(),
+  /** 新会话用第几条开场白：0 = First Message，1 起为备用开场白 */
+  greetingIndex: z.number().int().min(0).max(19).optional(),
 })
 
 export const ConnectorActionMetaSchema = z.object({

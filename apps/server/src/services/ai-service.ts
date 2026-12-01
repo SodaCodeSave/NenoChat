@@ -6,9 +6,12 @@ import {
   RELATIONSHIP_STAGE_LABELS,
   RelationshipStage,
   buildChatMessages,
+  composeChatPrompt,
   cutStreamingSegments,
   estimateTokens,
   extractStickerMarker,
+  packProviderMessages,
+  resolveProviderProfile,
   segmentDelay,
   splitSegments,
   stripStickerMarkers,
@@ -35,6 +38,9 @@ import {
   type Message,
   type MessageMeta,
   type PersonaRelationship,
+  type PersonaSystemPromptMode,
+  type PromptPartNote,
+  type ResolvedSystemPromptMode,
   type ReplyStyle,
   type SegmentRule,
   type SenderType,
@@ -193,6 +199,23 @@ function toPublicPersona(row: aiRepo.PersonaRow): AiPersona {
   return aiRepo.mapPersona(row)
 }
 
+/**
+ * 角色的开场白候选：首条是 First Message，后面按顺序跟备用开场白。
+ * 两者都为空时返回空数组，调用方据此不发开场消息。
+ */
+export function personaGreetings(row: aiRepo.PersonaRow): string[] {
+  return [(row.greeting ?? '').trim(), ...aiRepo.alternateGreetingsOf(row)].filter(
+    (text) => text.length > 0,
+  )
+}
+
+/** 取第 index 条开场白；越界时退回最后一条，不返回 undefined */
+export function pickGreeting(row: aiRepo.PersonaRow, index = 0): string | null {
+  const list = personaGreetings(row)
+  if (list.length === 0) return null
+  return list[Math.min(Math.max(index, 0), list.length - 1)] ?? list[0] ?? null
+}
+
 export async function listPersonas(db: DB, ownerId: string): Promise<AiPersona[]> {
   const rows = await aiRepo.listPersonas(db, ownerId)
   return rows.map(toPublicPersona)
@@ -203,6 +226,24 @@ export interface PersonaPayload {
   systemPrompt: string
   avatarUrl?: string | null
   interests?: string[]
+  /** 角色设定：简介 / 性格 / 场景 */
+  description?: string | null
+  personality?: string | null
+  scenario?: string | null
+  /** 元数据，不注入模型 */
+  creatorNotes?: string | null
+  tags?: string[]
+  /** 角色提示词的注入方式：append（默认）/ replace（SillyTavern V2 语义） */
+  systemPromptMode?: PersonaSystemPromptMode
+  /** NenoChat 扩展字段 */
+  speechStyle?: string | null
+  behaviorRules?: string | null
+  exampleMessages?: string | null
+  postHistoryInstructions?: string | null
+  alternateGreetings?: string[]
+  /** 导入来源与原始卡 JSON */
+  cardSpec?: string | null
+  cardRaw?: string | null
   card?: string | null
   cardUrl?: string | null
   cardFilename?: string | null
@@ -298,6 +339,19 @@ export async function createPersona(db: DB, ownerId: string, input: PersonaPaylo
       systemPrompt: input.systemPrompt,
       avatarUrl: input.avatarUrl ?? null,
       interests: input.interests,
+      description: input.description ?? null,
+      personality: input.personality ?? null,
+      scenario: input.scenario ?? null,
+      creatorNotes: input.creatorNotes ?? null,
+      tags: input.tags,
+      systemPromptMode: input.systemPromptMode,
+      speechStyle: input.speechStyle ?? null,
+      behaviorRules: input.behaviorRules ?? null,
+      exampleMessages: input.exampleMessages ?? null,
+      postHistoryInstructions: input.postHistoryInstructions ?? null,
+      alternateGreetings: input.alternateGreetings,
+      cardSpec: input.cardSpec ?? null,
+      cardRaw: input.cardRaw ?? null,
       card: input.card ?? null,
       cardUrl: input.cardUrl ?? null,
       cardFilename: input.cardFilename ?? null,
@@ -372,11 +426,12 @@ export async function createPersona(db: DB, ownerId: string, input: PersonaPaylo
   if (result.ensured) {
     const { conversation, conversationId, created } = result.ensured
     await emitConversationUpdated(db, conversation)
-    if (created && result.row.greeting) {
+    const greeting = created ? pickGreeting(result.row) : null
+    if (greeting) {
       await appendAiSegment(db, conversationId, {
         generationId: `greet-${conversationId}`,
         index: 0,
-        content: result.row.greeting,
+        content: greeting,
         clientNonce: `greet-${conversationId}`,
         personaId: result.row.id,
       })
@@ -578,6 +633,105 @@ export async function deletePersona(db: DB, ownerId: string, id: string): Promis
   }
 }
 
+/* ---------------------------- 提示词预览 ---------------------------- */
+
+export interface PromptPreviewMessage {
+  role: ChatMessage['role']
+  content: string
+}
+
+export interface PromptPreviewResult {
+  messages: PromptPreviewMessage[]
+  parts: PromptPartNote[]
+  systemPromptMode: ResolvedSystemPromptMode
+}
+
+/** 预览用的空角色：字段全空，只有名字，用来承接还没保存的草稿 */
+function blankPersona(name: string): AiPersona {
+  return {
+    id: 'preview',
+    ownerId: '',
+    name,
+    systemPrompt: '',
+    interests: [],
+    inContacts: false,
+    replyStyle: 'chatty' as ReplyStyle,
+    proactive: { enabled: false, minIdleHours: 0, maxPerDay: 0 },
+    proactiveMode: 'global',
+    createdAt: 0,
+    updatedAt: 0,
+  }
+}
+
+/**
+ * 把草稿叠到角色上：只覆盖明确给了值的字段。
+ * 这样编辑器可以只提交改动过的那几项，其余沿用已保存的内容。
+ */
+function mergePersonaDraft(persona: AiPersona, draft: Partial<PersonaPayload> | undefined): AiPersona {
+  if (!draft) return persona
+  const patch: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(draft)) {
+    if (value !== undefined) patch[key] = value
+  }
+  return { ...persona, ...patch } as AiPersona
+}
+
+/**
+ * 组装一份「最终会发给模型」的上下文给用户看。
+ * 走的是与真实回复完全相同的 composeChatPrompt，不带历史与记忆，
+ * 所以预览里看到的就是固定前缀长什么样，不会和线上行为跑偏。
+ */
+export async function previewPersonaPrompt(
+  db: DB,
+  ownerId: string,
+  input: {
+    personaId?: string
+    persona?: Partial<PersonaPayload>
+    userName?: string
+    userInput?: string
+  },
+): Promise<PromptPreviewResult> {
+  const owner = await one<{ display_name: string }>(db, 'SELECT display_name FROM users WHERE id = ?', [
+    ownerId,
+  ])
+  const userName = input.userName?.trim() || owner?.display_name || '用户'
+
+  let base: AiPersona
+  if (input.personaId) {
+    const row = await aiRepo.findPersona(db, input.personaId)
+    if (!row || row.owner_id !== ownerId) throw err.notFound('角色不存在')
+    base = aiRepo.mapPersona(row)
+  } else {
+    base = blankPersona(input.persona?.name?.trim() || '角色')
+  }
+
+  const persona = mergePersonaDraft(
+    base,
+    input.persona?.name ? { ...input.persona, name: input.persona.name.trim() } : input.persona,
+  )
+  const settings = await aiRepo.readGlobalSettings(db, ownerId)
+
+  const composition = composeChatPrompt({
+    persona,
+    recent: [],
+    userInput: input.userInput?.trim() || '（这是一条示例消息）',
+    userName,
+    relationshipEnabled: settings.relationshipEnabled,
+  })
+
+  return {
+    messages: composition.messages.map((message) => ({
+      role: message.role,
+      content:
+        typeof message.content === 'string'
+          ? message.content
+          : message.content.map((part) => (part.type === 'text' ? part.text : '[图片]')).join('\n'),
+    })),
+    parts: composition.parts,
+    systemPromptMode: composition.systemPromptMode,
+  }
+}
+
 /**
  * 打开与某个角色的会话：同一角色已有会话时复用，
  * 避免每点一次「聊天」就多出一个空会话。
@@ -585,7 +739,7 @@ export async function deletePersona(db: DB, ownerId: string, id: string): Promis
 export async function openConversation(
   db: DB,
   userId: string,
-  input: { personaId: string; providerId?: string; title?: string },
+  input: { personaId: string; providerId?: string; title?: string; greetingIndex?: number },
 ): Promise<Conversation> {
   const persona = await aiRepo.findPersona(db, input.personaId)
   if (!persona || persona.owner_id !== userId) throw err.notFound('角色不存在')
@@ -635,14 +789,18 @@ export async function openConversation(
     })
   }
 
-  if (ensured.created && persona.greeting) {
-    await appendAiSegment(db, ensured.conversationId, {
-      generationId: `greet-${ensured.conversationId}`,
-      index: 0,
-      content: persona.greeting,
-      clientNonce: `greet-${ensured.conversationId}`,
-      personaId: persona.id,
-    })
+  if (ensured.created) {
+    // 新会话发一条开场白：默认 First Message，调用方也可以指定用第几条备用开场白
+    const greeting = pickGreeting(persona, input.greetingIndex ?? 0)
+    if (greeting) {
+      await appendAiSegment(db, ensured.conversationId, {
+        generationId: `greet-${ensured.conversationId}`,
+        index: 0,
+        content: greeting,
+        clientNonce: `greet-${ensured.conversationId}`,
+        personaId: persona.id,
+      })
+    }
   }
 
   return ensured.conversation
@@ -2149,7 +2307,12 @@ export async function callUpstream(input: {
       },
       body: JSON.stringify({
         model: input.model,
-        messages: input.messages,
+        // 规范消息按上游能接受的结构装箱：推理模型换 developer 并上提 system，
+        // 不接受 system 的端点把指令并进首条 user，字段一个都不丢
+        messages: packProviderMessages(
+          input.messages,
+          resolveProviderProfile({ baseUrl: input.baseUrl, model: input.model }),
+        ),
         temperature: input.temperature,
         max_tokens: input.maxTokens,
         stream: false,
@@ -2243,7 +2406,11 @@ export async function callUpstreamStream(input: {
       },
       body: JSON.stringify({
         model: input.model,
-        messages: input.messages,
+        // 与非流式共用同一套装箱规则，流式与非流式不会发出两种不同的消息结构
+        messages: packProviderMessages(
+          input.messages,
+          resolveProviderProfile({ baseUrl: input.baseUrl, model: input.model }),
+        ),
         temperature: input.temperature,
         max_tokens: input.maxTokens,
         stream: true,
