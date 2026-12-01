@@ -50,9 +50,32 @@ export const ProviderStoredTestSchema = z.object({
 
 export const PersonaSchema = z.object({
   name: z.string().trim().min(1).max(64),
-  systemPrompt: z.string().trim().min(1).max(8000),
+  /** 允许为空：空表示这个角色没有专属系统提示词，运行时用全局提示词 */
+  systemPrompt: z.string().trim().max(8000),
   avatarUrl: z.string().max(512).nullable().optional(),
   interests: z.array(z.string().trim().min(1).max(24)).max(20).optional(),
+  /** 角色设定：简介 / 性格 / 场景，彼此独立存储，运行时各自成段注入 */
+  description: z.string().max(12000).nullable().optional(),
+  personality: z.string().max(12000).nullable().optional(),
+  scenario: z.string().max(12000).nullable().optional(),
+  /** 创作者备注：只给人看，不注入模型 */
+  creatorNotes: z.string().max(8000).nullable().optional(),
+  /** 角色标签：元数据，不注入模型 */
+  tags: z.array(z.string().trim().min(1).max(32)).max(50).optional(),
+  /** append = 追加在全局提示词之后（默认）；replace = 替换全局提示词（SillyTavern V2 语义） */
+  systemPromptMode: z.enum(['append', 'replace']).optional(),
+  /** NenoChat 扩展字段，不映射回 SillyTavern 原生字段 */
+  speechStyle: z.string().max(4000).nullable().optional(),
+  behaviorRules: z.string().max(8000).nullable().optional(),
+  /** 示例对话原文，只替换占位符，不改写内容 */
+  exampleMessages: z.string().max(12000).nullable().optional(),
+  /** 历史后指令：在聊天历史之后注入 */
+  postHistoryInstructions: z.string().max(8000).nullable().optional(),
+  /** 备用开场白；greeting 是首次对话内容 */
+  alternateGreetings: z.array(z.string().max(4000)).max(20).optional(),
+  /** 导入来源标记与原始卡 JSON，导出时用来还原未建模字段 */
+  cardSpec: z.string().max(32).nullable().optional(),
+  cardRaw: z.string().max(200000).nullable().optional(),
   card: z.string().max(8000).nullable().optional(),
   cardUrl: z.string().max(512).nullable().optional(),
   cardFilename: z.string().max(128).nullable().optional(),
@@ -90,6 +113,19 @@ export const PersonaSchema = z.object({
 })
 
 export const PersonaPatchSchema = PersonaSchema.partial()
+
+/**
+ * Prompt 预览：可以用已保存的角色，也可以带一份未保存的草稿。
+ * 草稿优先于 personaId，方便在编辑器里边改边看。
+ */
+export const PromptPreviewSchema = z.object({
+  personaId: z.string().min(1).optional(),
+  persona: PersonaPatchSchema.optional(),
+  /** 预览用的对方称呼；不传取当前用户昵称 */
+  userName: z.string().trim().max(32).optional(),
+  /** 预览用的示例输入；不传用一句占位文案 */
+  userInput: z.string().max(2000).optional(),
+})
 
 const HHMM = /^\d{2}:\d{2}$/
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/

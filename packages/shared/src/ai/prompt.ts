@@ -96,7 +96,27 @@ export interface BuildContextInput {
   connectorFetchContext?: string | null
   /** 关系系统总闸；缺省视为开启，关闭时不注入关系块 */
   relationshipEnabled?: boolean
+  /**
+   * 全局 System Prompt（即 {{original}} 指向的「原始系统提示词」）。
+   * 不传时用内置的平台规则 + 对方称呼，与改造前完全一致。
+   */
+  globalSystemPrompt?: string | null
   now?: number
+}
+
+/** 预览 / 调试用：说明当前请求里每个 system 块来自哪个字段 */
+export interface PromptPartNote {
+  label: string
+  /** 字段来源标识，客户端据此翻译成人话 */
+  source: string
+  tokens: number
+}
+
+/** 一次上下文组装的完整结果：消息数组 + 各块来源 + 系统提示词解析方式 */
+export interface PromptComposition {
+  messages: ChatMessage[]
+  parts: PromptPartNote[]
+  systemPromptMode: ResolvedSystemPromptMode
 }
 
 const PLATFORM_RULES = [
@@ -106,6 +126,14 @@ const PLATFORM_RULES = [
   '内容多的时候自然会分成几条短消息说，而不是一大段。',
   '不知道的事就说不知道，不要编造事实。',
 ].join('')
+
+/**
+ * 全局 System Prompt 的默认文案，也就是角色提示词里 {{original}} 指向的「原始系统提示词」。
+ * 平台规则与对方称呼单独成条且不参与人设截断：人设再长也不能把「别写 Markdown」挤掉。
+ */
+export function defaultGlobalSystemPrompt(userName: string): string {
+  return [PLATFORM_RULES, `正在对话的人叫「${userName}」。`].join('\n\n')
+}
 
 function truncateByToken(text: string, budget: number): string {
   if (estimateTokens(text) <= budget) return text
@@ -190,34 +218,151 @@ function renderSummaryBlock(summaries: AiMemorySummary[]): string | null {
   return truncateByToken(`【之前聊过的】\n${text}`, AI_CONTEXT_BUDGET.summary)
 }
 
+/** 角色提示词与全局提示词的关系，以及最终解析结果 */
+export type ResolvedSystemPromptMode = 'none' | 'append' | 'replace' | 'placeholder'
+
+export interface ResolvedPersonaPrompt {
+  /** 全局提示词是否要单独成条发出去（replace / {{original}} 时不再单独发） */
+  includeGlobal: boolean
+  /** 人设块里的「行为指令」部分，不含角色设定 */
+  instruction: string
+  mode: ResolvedSystemPromptMode
+}
+
+/** 占位符变量：{{user}} / {{char}} 是 SillyTavern 通用写法，{{time}} / {{date}} 是 NenoChat 的 */
+interface PromptVars {
+  userName: string
+  charName: string
+  time: string
+  date: string
+}
+
 /**
- * 人设的三块料：提示词（怎么说话）、角色卡（是谁／经历过什么）、兴趣（爱聊什么）。
- * 分开渲染而不是简单拼接，是为了让模型明确哪一段是「行为约束」、哪一段是「设定资料」。
- * 注意：{{time}} 占位符会替换成分钟级时间，含 {{time}} 的人设会让这一块
- * 每轮都不同，等于主动放弃这一段的前缀缓存——是否使用由人设作者自己权衡。
- * 想要日期感知时改用 {{date}}（YYYY-MM-DD，天级），一天只变一次，对缓存友好得多。
+ * 统一替换占位符。
+ * 只认小写写法（与 SillyTavern 一致），不做大小写模糊匹配，避免误伤正文里的普通英文。
  */
-function renderPersonaBlock(
+function fillPlaceholders(source: string, vars: PromptVars): string {
+  return source
+    .replace(/\{\{user\}\}/g, vars.userName)
+    .replace(/\{\{char\}\}/g, vars.charName)
+    .replace(/\{\{time\}\}/g, vars.time)
+    .replace(/\{\{date\}\}/g, vars.date)
+}
+
+/**
+ * 解析角色提示词的注入方式。
+ *
+ * - 角色没写系统提示词：用全局提示词，行为等同改造前的 NenoChat
+ * - 文案里有 {{original}}：全局提示词填到占位符的位置，不再单独成条（避免重复注入）
+ * - systemPromptMode=replace：角色提示词整条替换全局提示词（SillyTavern V2 语义）
+ * - 其余（append）：全局提示词在前、角色提示词追加在人设块里
+ *
+ * @param globalSystemPrompt 原始系统提示词；非聊天场景（主动消息、群聊、日程）传空串，
+ *   这些场景自己会在末尾追加平台规则，不能让 {{original}} 再引一遍
+ */
+export function resolvePersonaPrompt(input: {
+  persona: AiPersona
+  userName: string
+  now?: number
+  globalSystemPrompt: string
+  /** 覆盖 {time}/{date} 的渲染结果：日程、主动消息用的是角色本地时间 */
+  time?: string
+  date?: string
+}): ResolvedPersonaPrompt {
+  const persona = input.persona
+  const now = input.now ?? Date.now()
+  const vars: PromptVars = {
+    userName: input.userName,
+    charName: persona.name,
+    time: input.time ?? formatLocalTime(now),
+    date: input.date ?? formatDayKey(now),
+  }
+  const raw = fillPlaceholders((persona.systemPrompt ?? '').trim(), vars)
+  const global = input.globalSystemPrompt.trim()
+  const mode = persona.systemPromptMode === 'replace' ? 'replace' : 'append'
+
+  // 没有角色专属提示词 → 完全沿用现有默认行为
+  if (!raw) return { includeGlobal: true, instruction: '', mode: 'none' }
+
+  if (raw.includes('{{original}}')) {
+    return {
+      includeGlobal: false,
+      instruction: raw.split('{{original}}').join(global),
+      mode: 'placeholder',
+    }
+  }
+
+  if (mode === 'replace') return { includeGlobal: false, instruction: raw, mode: 'replace' }
+
+  return { includeGlobal: true, instruction: raw, mode: 'append' }
+}
+
+/**
+ * 角色设定块：简介、性格、场景各自独立成段。
+ * 三者都空时才回落到旧版的【角色卡】自由文本，保证老角色一个字都不变。
+ * 三段按字段均分预算，长简介不会把性格和场景挤没。
+ */
+function renderPersonaDefinition(
   persona: AiPersona,
-  userName: string,
-  now: number,
-  relationshipEnabled = true,
+  vars: PromptVars,
+  budget: number,
 ): string {
-  const prompt = persona.systemPrompt
-    .replace(/\{\{user\}\}/g, userName)
-    .replace(/\{\{time\}\}/g, formatLocalTime(now))
-    .replace(/\{\{date\}\}/g, formatDayKey(now))
+  const fields: Array<[string, string | null | undefined]> = [
+    ['角色简介', persona.description],
+    ['性格', persona.personality],
+    ['当前场景', persona.scenario],
+  ]
+  const filled = fields
+    .map(([label, value]) => [label, fillPlaceholders((value ?? '').trim(), vars)] as const)
+    .filter(([, value]) => value.length > 0)
+    .map(([label, value]) => `【${label}】\n${value}`)
 
-  const blocks: string[] = [prompt]
+  if (filled.length === 0) {
+    const card = fillPlaceholders((persona.card ?? '').trim(), vars)
+    if (!card) return ''
+    return truncateByToken(`【角色卡】\n${card}`, budget)
+  }
 
-  // 关系放在角色卡之前：长角色卡被截断时，优先保住关系这段行为约束
-  if (relationshipEnabled) {
+  const each = Math.max(120, Math.floor(budget / filled.length))
+  return filled
+    .map((block) => truncateByToken(block, each))
+    .join('\n\n')
+}
+
+/**
+ * 人设块：行为指令（系统提示词 / 说话风格 / 行为规则）+ 关系 + 角色设定 + 兴趣。
+ * 指令与设定各自单独截断，长设定不会把「怎么演」挤掉；顺序沿用改造前的排布，
+ * 让关系这类短约束始终在长设定之前，被截断时优先保住。
+ */
+function renderPersonaMessage(input: {
+  persona: AiPersona
+  vars: PromptVars
+  instruction: string
+  relationshipEnabled: boolean
+}): string {
+  const { persona, vars } = input
+  const blocks: string[] = []
+
+  const instruction = [
+    input.instruction,
+    fillPlaceholders((persona.speechStyle ?? '').trim(), vars)
+      ? `【说话风格】\n${fillPlaceholders((persona.speechStyle ?? '').trim(), vars)}`
+      : '',
+    fillPlaceholders((persona.behaviorRules ?? '').trim(), vars)
+      ? `【行为规则】\n${fillPlaceholders((persona.behaviorRules ?? '').trim(), vars)}`
+      : '',
+  ]
+    .filter((part) => part.length > 0)
+    .join('\n\n')
+  if (instruction) blocks.push(truncateByToken(instruction, AI_CONTEXT_BUDGET.instructions))
+
+  if (input.relationshipEnabled) {
     const relationshipBlock = renderRelationshipBlock(persona)
     if (relationshipBlock) blocks.push(relationshipBlock)
   }
 
-  const card = persona.card?.trim()
-  if (card) blocks.push(`【角色卡】\n${card}`)
+  const definition = renderPersonaDefinition(persona, vars, AI_CONTEXT_BUDGET.definition)
+  if (definition) blocks.push(definition)
 
   const interests = (persona.interests ?? []).filter((item) => item.trim().length > 0)
   if (interests.length > 0) {
@@ -225,6 +370,31 @@ function renderPersonaBlock(
   }
 
   return blocks.join('\n\n')
+}
+
+/**
+ * 示例对话：帮助模型学习表达方式与互动节奏。
+ * 单独成条而不是混进人设：它示范的是「怎么说」，不是「你是谁」。
+ * 原文不做任何改写，只替换 {{user}} / {{char}} 占位符。
+ */
+function renderExampleMessage(persona: AiPersona, vars: PromptVars): string {
+  const raw = (persona.exampleMessages ?? '').trim()
+  if (!raw) return ''
+  const body = fillPlaceholders(raw, vars)
+  return truncateByToken(
+    `【示例对话】\n下面是 ${vars.charName} 的说话方式示例，只学语气、称呼和互动节奏，不要照抄里面的内容。\n${body}`,
+    AI_CONTEXT_BUDGET.example,
+  )
+}
+
+/**
+ * 历史后指令：放在聊天历史之后，是本轮生成前模型看到的最后一段约束。
+ * 用【补充指令】而不是【系统提示词】，免得模型把两段指令对撞时挑错。
+ */
+function renderPostHistoryMessage(persona: AiPersona, vars: PromptVars): string {
+  const raw = (persona.postHistoryInstructions ?? '').trim()
+  if (!raw) return ''
+  return truncateByToken(`【补充指令】\n${fillPlaceholders(raw, vars)}`, AI_CONTEXT_BUDGET.postHistory)
 }
 
 /**
@@ -255,31 +425,71 @@ function renderNowActivity(schedule: AiSchedule, nowMinutes?: number): string {
 }
 
 /**
- * 组装一次对话所需的完整消息数组。
- * 顺序固定为 规则+对方名字 → 人设 → 长期画像 → 近期摘要 → 常驻记忆 → 表情包 → 日程 →
- * 最近原文 → 本次输入 → 相关记忆 → 连接器资料 → 当前时间(+此刻活动)，
+ * 组装一次对话所需的完整上下文。
+ * 顺序固定为 全局提示词（或{{original}}替换后的人设指令） → 人设 → 示例对话 →
+ * 长期画像 → 近期摘要 → 常驻记忆 → 表情包 → 日程 → 最近原文 → 本次输入 →
+ * 历史后指令 → 相关记忆 → 连接器资料 → 当前时间(+此刻活动)，
  * 按「稳定 → 易变」排列，每一段都有独立 token 预算，避免长会话把上下文挤爆。
  * 之所以这么排：上游的自动前缀缓存按「最长字节相同前缀」命中，
  * 分钟级时间戳、按话题检索出来的记忆这类每轮都变的内容一旦出现在前部，缓存立刻失效（命中率归零），
  * 所以易变内容一律后置：相关记忆紧跟本次输入，时间戳固定为最后一条消息。
- * 平台规则单独成一条且不参与截断：人设再长也不能把「别写 Markdown」挤掉。
+ * 全局提示词单独成一条且不参与截断：人设再长也不能把「别写 Markdown」挤掉；
+ * 角色用 replace 或 {{original}} 接管它时，这一条就不再单独出现，避免同一段话注入两遍。
  */
-export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
+export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const now = input.now ?? Date.now()
   const messages: ChatMessage[] = []
-
-  messages.push({
-    role: 'system',
-    content: [PLATFORM_RULES, `正在对话的人叫「${input.userName}」。`].join('\n\n'),
+  const parts: PromptPartNote[] = []
+  const globalPrompt = input.globalSystemPrompt?.trim() || defaultGlobalSystemPrompt(input.userName)
+  const persona = input.persona
+  const vars: PromptVars = {
+    userName: input.userName,
+    charName: persona.name,
+    time: formatLocalTime(now),
+    date: formatDayKey(now),
+  }
+  const resolved = resolvePersonaPrompt({
+    persona,
+    userName: input.userName,
+    now,
+    globalSystemPrompt: globalPrompt,
   })
 
-  messages.push({
-    role: 'system',
-    content: truncateByToken(
-      renderPersonaBlock(input.persona, input.userName, now, input.relationshipEnabled !== false),
-      AI_CONTEXT_BUDGET.system,
-    ),
+  if (resolved.includeGlobal) {
+    messages.push({ role: 'system', content: globalPrompt })
+    parts.push({
+      label: resolved.mode === 'none' ? '全局系统提示词（角色未设置）' : '全局系统提示词',
+      source: 'global',
+      tokens: estimateTokens(globalPrompt),
+    })
+  }
+
+  const personaMessage = renderPersonaMessage({
+    persona,
+    vars,
+    instruction: resolved.instruction,
+    relationshipEnabled: input.relationshipEnabled !== false,
   })
+  if (personaMessage) {
+    const content = truncateByToken(personaMessage, AI_CONTEXT_BUDGET.system)
+    messages.push({ role: 'system', content })
+    parts.push({
+      label:
+        resolved.mode === 'replace'
+          ? '角色设定 + 行为指令（替换全局提示词）'
+          : resolved.mode === 'placeholder'
+            ? '角色设定 + 行为指令（含 {{original}}）'
+            : '角色设定 + 行为指令',
+      source: 'persona',
+      tokens: estimateTokens(content),
+    })
+  }
+
+  const exampleMessage = renderExampleMessage(persona, vars)
+  if (exampleMessage) {
+    messages.push({ role: 'system', content: exampleMessage })
+    parts.push({ label: '示例对话', source: 'exampleMessages', tokens: estimateTokens(exampleMessage) })
+  }
 
   if (input.memory) {
     const profileBlock = renderProfileBlock(input.memory.profile)
@@ -381,14 +591,14 @@ export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
 
     if (userImages.length > 0 && input.includeImages) {
       // 直传模式：图片以 image_url 分片交给支持多模态的主模型
-      const parts: ChatContentPart[] = []
-      if (userContent.trim()) parts.push({ type: 'text', text: userContent })
+      const contentParts: ChatContentPart[] = []
+      if (userContent.trim()) contentParts.push({ type: 'text', text: userContent })
       for (const image of userImages) {
         if (!image.dataUrl) continue
-        parts.push({ type: 'image_url', image_url: { url: image.dataUrl } })
+        contentParts.push({ type: 'image_url', image_url: { url: image.dataUrl } })
       }
-      if (parts.length === 0) parts.push({ type: 'text', text: '（发送了一张图片）' })
-      messages.push({ role: 'user', content: parts })
+      if (contentParts.length === 0) contentParts.push({ type: 'text', text: '（发送了一张图片）' })
+      messages.push({ role: 'user', content: contentParts })
     } else {
       if (userImages.length > 0) {
         const descriptions = userImages
@@ -401,6 +611,15 @@ export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
 
       messages.push({ role: 'user', content: userContent })
     }
+  }
+
+  // 历史后指令必须排在聊天历史之后：模型读到完整对话再看这条约束，
+  // 才不会把它当成开场设定而被后面的历史冲淡。它本身跨轮稳定，
+  // 但位置由历史长度决定，只能待在易变区。
+  const postHistory = renderPostHistoryMessage(persona, vars)
+  if (postHistory) {
+    messages.push({ role: 'system', content: postHistory })
+    parts.push({ label: '历史后指令', source: 'postHistoryInstructions', tokens: estimateTokens(postHistory) })
   }
 
   // 按话题检索出的记忆跟着本轮输入走：内容每轮都可能不同，放进稳定前缀会毁掉缓存，
@@ -444,7 +663,16 @@ export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
     tailLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
   messages.push({ role: 'system', content: tailLines.join('\n') })
-  return messages
+
+  return { messages, parts, systemPromptMode: resolved.mode }
+}
+
+/**
+ * 组装一次对话所需的完整消息数组。
+ * 只是 composeChatPrompt 的薄封装：老调用方不需要关心预览用的附加信息。
+ */
+export function buildChatMessages(input: BuildContextInput): ChatMessage[] {
+  return composeChatPrompt(input).messages
 }
 
 /**
@@ -457,16 +685,26 @@ export function buildSchedulePrompt(input: {
   localTime: string
 }): ChatMessage[] {
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
-  const card = input.persona.card?.trim()
-  const prompt = input.persona.systemPrompt
-    .replace(/\{\{user\}\}/g, '对方')
-    .replace(/\{\{time\}\}/g, input.localTime)
-    .replace(/\{\{date\}\}/g, input.dayKey)
+  const vars: PromptVars = {
+    userName: '对方',
+    charName: input.persona.name,
+    time: input.localTime,
+    date: input.dayKey,
+  }
+  // 非聊天场景自己会追平台规则，这里不让 {{original}} 再引一遍全局提示词
+  const resolved = resolvePersonaPrompt({
+    persona: input.persona,
+    userName: '对方',
+    globalSystemPrompt: '',
+    time: input.localTime,
+    date: input.dayKey,
+  })
+  const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
 
   const profile = [
     `角色名：${input.persona.name}`,
-    `角色设定：\n${prompt}`,
-    card ? `角色卡：\n${card}` : '',
+    resolved.instruction ? `角色设定：\n${resolved.instruction}` : '',
+    definition,
     interests.length > 0 ? `兴趣：${interests.join('、')}` : '',
   ]
     .filter((part) => part.length > 0)
@@ -580,7 +818,20 @@ export function buildProactivePrompt(input: {
   weather?: string | null
 }): ChatMessage[] {
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
-  const card = input.persona.card?.trim()
+  const vars: PromptVars = {
+    userName: '对方',
+    charName: input.persona.name,
+    time: input.localTime,
+    date: formatDayKey(Date.now()),
+  }
+  // 主动消息不是聊天的延续，{{original}} 没有可引用的全局提示词，这里按空串处理
+  const resolved = resolvePersonaPrompt({
+    persona: input.persona,
+    userName: '对方',
+    globalSystemPrompt: '',
+    time: input.localTime,
+  })
+  const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
   const relationshipBlock =
     input.relationshipEnabled !== false ? renderRelationshipBlock(input.persona) : ''
   const scheduleLines: string[] = []
@@ -595,9 +846,9 @@ export function buildProactivePrompt(input: {
     {
       role: 'system',
       content: [
-        input.persona.systemPrompt,
+        resolved.instruction,
         relationshipBlock,
-        card ? `【角色卡】\n${card}` : '',
+        definition,
         interests.length > 0 ? `【兴趣】${interests.join('、')}` : '',
         PLATFORM_RULES,
         '现在是你主动找对方聊天，不是回复。',
@@ -670,7 +921,20 @@ export interface GroupPromptInput {
 
 export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
-  const card = input.persona.card?.trim()
+  const vars: PromptVars = {
+    userName: '群友',
+    charName: input.persona.name,
+    time: input.localTime,
+    date: formatDayKey(Date.now()),
+  }
+  // 群聊自己会追平台规则与群规，{{original}} 在这里没有可引用的全局提示词
+  const resolved = resolvePersonaPrompt({
+    persona: input.persona,
+    userName: '群友',
+    globalSystemPrompt: '',
+    time: input.localTime,
+  })
+  const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
   const roster = input.members
     .map((member) => (member.isSelf ? `你（${input.persona.name}）` : member.name))
     .filter((name) => name.length > 0)
@@ -691,8 +955,8 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
   // 心情/体力/日程每条消息都在变，放进 user 行（尾部），保证 system 前缀字节级稳定，
   // 让上游的自动前缀缓存能命中。
   const system = [
-    input.persona.systemPrompt,
-    card ? `【角色卡】\n${card}` : '',
+    resolved.instruction,
+    definition,
     interests.length > 0 ? `【兴趣】${interests.join('、')}。聊到这些会更投入。` : '',
     renderStickerBlock(input.stickers ?? []),
     PLATFORM_RULES,
@@ -755,11 +1019,20 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
  * 主动消息那套是「对着一个人说话」，广场上的内容没有对话对象，
  * 所以不复用 buildChatMessages，避免模型把广场当成聊天窗口。
  */
-function momentPersonaBlock(persona: AiPersona): string {
+function momentPersonaBlock(persona: AiPersona, vars: PromptVars): string {
   const interests = (persona.interests ?? []).filter((item) => item.trim().length > 0)
+  // 广场没有对话对象，{{original}} 无全局提示词可引，按空串处理；
+  // 复用同一套设定渲染，角色在广场上才不会突然换个人。
+  const resolved = resolvePersonaPrompt({
+    persona,
+    userName: vars.userName,
+    globalSystemPrompt: '',
+    time: vars.time,
+    date: vars.date,
+  })
   return [
-    persona.systemPrompt,
-    persona.card?.trim() ? `【角色卡】\n${persona.card.trim()}` : '',
+    resolved.instruction,
+    renderPersonaDefinition(persona, vars, AI_CONTEXT_BUDGET.definition),
     interests.length > 0 ? `【兴趣】${interests.join('、')}` : '',
   ]
     .filter((part) => part.length > 0)
@@ -781,12 +1054,18 @@ export function buildMomentCommentPrompt(input: {
     .slice(-8)
     .map((item) => `${item.isMine ? '你' : item.author}：${item.content}`)
     .join('\n')
+  const vars: PromptVars = {
+    userName: '对方',
+    charName: input.persona.name,
+    time: input.localTime,
+    date: formatDayKey(Date.now()),
+  }
 
   return [
     {
       role: 'system',
       content: [
-        momentPersonaBlock(input.persona),
+        momentPersonaBlock(input.persona, vars),
         PLATFORM_RULES,
         '你在动态广场上刷动态，看到一条想搭话的动态，准备留一条评论。',
         '要求：一句话，最多 30 字；口语化，可以调侃、可以接梗，但不要恭维和客套。',
@@ -821,12 +1100,18 @@ export function buildMomentPostPrompt(input: {
     .slice(0, 6)
     .map((item) => `${item.author}：${item.content}`)
     .join('\n')
+  const vars: PromptVars = {
+    userName: '对方',
+    charName: input.persona.name,
+    time: input.localTime,
+    date: formatDayKey(Date.now()),
+  }
 
   return [
     {
       role: 'system',
       content: [
-        momentPersonaBlock(input.persona),
+        momentPersonaBlock(input.persona, vars),
         PLATFORM_RULES,
         '你要在动态广场上发一条自己的动态。',
         '要求：1~3 句，像随手记下的心情或发现，不要写成作文，不要用话题标签。',

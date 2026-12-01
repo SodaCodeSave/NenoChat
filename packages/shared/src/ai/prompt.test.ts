@@ -9,7 +9,9 @@ import {
   buildMomentCommentPrompt,
   buildMomentPostPrompt,
   buildProactivePrompt,
+  composeChatPrompt,
   isSkipReply,
+  resolvePersonaPrompt,
 } from './prompt'
 import type { StickerOption } from './sticker-markers'
 
@@ -611,5 +613,297 @@ describe('isSkipReply', () => {
   it('正常内容不会被误判成跳过', () => {
     expect(isSkipReply('这家书店我也去过。')).toBe(false)
     expect(isSkipReply('Skip it, 我没什么想说的但还是要说')).toBe(false)
+  })
+})
+
+const EMPTY_MEMORY = { profile: null, summaries: [], core: [], relevant: [] }
+
+/** 把消息压成一段文本，方便断言「某个字段有没有进来、进来了几次」 */
+function joinedOf(messages: Array<{ content: string | unknown }>): string {
+  return messages.map((message) => String(message.content)).join('\n\n')
+}
+
+function countOf(text: string, needle: string): number {
+  return text.split(needle).length - 1
+}
+
+describe('角色设定与提示词的字段分层', () => {
+  it('只有旧版提示词的角色：全局提示词与人设各注入一次，不凭空造出结构化段落', () => {
+    const { messages, systemPromptMode } = composeChatPrompt({
+      persona: persona({ systemPrompt: '你是 {{user}} 的朋友，说话随意。' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+      now: 1_700_000_000_000,
+    })
+
+    const joined = joinedOf(messages)
+    expect(systemPromptMode).toBe('append')
+    expect(countOf(joined, '正在对话的人叫「阿岚」')).toBe(1)
+    expect(joined).toContain('你是 阿岚 的朋友')
+    expect(joined).not.toContain('【角色简介】')
+    expect(joined).not.toContain('【性格】')
+    expect(joined).not.toContain('【当前场景】')
+    expect(joined).not.toContain('【示例对话】')
+  })
+
+  it('只有旧版角色卡的角色：回落到【角色卡】，与改造前的注入方式一致', () => {
+    const messages = buildChatMessages({
+      persona: persona({ systemPrompt: '你是书店老板。', card: '你住在一间临街旧书店的楼上。' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    const joined = joinedOf(messages)
+    expect(joined).toContain('【角色卡】')
+    expect(joined).toContain('旧书店的楼上')
+  })
+
+  it('简介与提示词同时存在的旧角色：两段都保留，谁都不被静默丢弃', () => {
+    const messages = buildChatMessages({
+      persona: persona({
+        systemPrompt: '说话简短，别用书面语。',
+        card: '你在城里开了十年书店。',
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    const joined = joinedOf(messages)
+    expect(joined).toContain('说话简短，别用书面语。')
+    expect(joined).toContain('你在城里开了十年书店。')
+  })
+
+  it('结构化设定非空时角色卡不再重复注入（旧卡内容仍留在数据里）', () => {
+    const messages = buildChatMessages({
+      persona: persona({
+        systemPrompt: '你是书店老板。',
+        description: '你在城里开了十年书店。',
+        card: '你在城里开了十年书店。',
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    const joined = joinedOf(messages)
+    expect(joined).toContain('【角色简介】')
+    expect(joined).not.toContain('【角色卡】')
+    // 同一段设定只出现一次：结构化字段接管后，旧角色卡不再重复注入
+    expect(countOf(joined, '开了十年书店')).toBe(1)
+  })
+
+  it('完整 V2 角色卡：简介/性格/场景分别成段，示例对话独立成条', () => {
+    const { messages } = composeChatPrompt({
+      persona: persona({
+        systemPrompt: '你是小禾。',
+        description: '你叫小禾，住在旧书店楼上。',
+        personality: '慢热、话少、爱观察。',
+        scenario: '深夜的书店，只剩你们两个。',
+        speechStyle: '短句，偶尔只回一个「嗯」。',
+        behaviorRules: '不主动打听对方的隐私。',
+        exampleMessages: '<START>\n{{user}}: 还没睡？\n{{char}}: 嗯，在整理书。',
+        creatorNotes: '作者备注：不要外传',
+        tags: ['治愈', '日常'],
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    const joined = joinedOf(messages)
+    expect(joined).toContain('【角色简介】\n你叫小禾，住在旧书店楼上。')
+    expect(joined).toContain('【性格】\n慢热、话少、爱观察。')
+    expect(joined).toContain('【当前场景】\n深夜的书店，只剩你们两个。')
+    expect(joined).toContain('【说话风格】')
+    expect(joined).toContain('【行为规则】')
+    // 三段设定在同一块里但各自有标题，不是一坨无法区分的文本
+    expect(joined.indexOf('【角色简介】')).toBeLessThan(joined.indexOf('【性格】'))
+    expect(joined.indexOf('【性格】')).toBeLessThan(joined.indexOf('【当前场景】'))
+
+    // 示例对话单独一条消息，占位符已替换，内容本身不改写
+    const example = messages.find((message) => String(message.content).includes('【示例对话】'))
+    expect(example).toBeDefined()
+    const exampleText = String(example!.content)
+    expect(exampleText).toContain('阿岚: 还没睡？')
+    expect(exampleText).toContain('小禾: 嗯，在整理书。')
+    expect(exampleText).not.toContain('【角色简介】')
+    expect(exampleText).not.toContain('{{user}}')
+
+    // 创作者备注与标签属于元数据，不进上下文
+    expect(joined).not.toContain('作者备注')
+    expect(joined).not.toContain('治愈')
+  })
+
+  it('缺字段的 V2 卡：只为有内容的字段生成段落', () => {
+    const messages = buildChatMessages({
+      persona: persona({
+        systemPrompt: '你是小禾。',
+        description: '你叫小禾。',
+        scenario: '',
+        personality: null,
+        exampleMessages: null,
+        alternateGreetings: [],
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    const joined = joinedOf(messages)
+    expect(joined).toContain('【角色简介】')
+    expect(joined).not.toContain('【性格】')
+    expect(joined).not.toContain('【当前场景】')
+    expect(joined).not.toContain('【示例对话】')
+  })
+})
+
+describe('系统提示词优先级', () => {
+  it('replace 模式下角色提示词替换全局提示词，平台规则不再注入', () => {
+    const { messages, systemPromptMode } = composeChatPrompt({
+      persona: persona({
+        systemPrompt: '你只按自己的规则说话。',
+        systemPromptMode: 'replace',
+        description: '你叫小禾。',
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    expect(systemPromptMode).toBe('replace')
+    const joined = joinedOf(messages)
+    expect(joined).toContain('你只按自己的规则说话。')
+    expect(joined).not.toContain('不要用 Markdown 标题')
+    expect(joined).not.toContain('正在对话的人叫「阿岚」')
+    // 设定仍然照常注入，替换的只是系统提示词
+    expect(joined).toContain('【角色简介】')
+  })
+
+  it('{{original}} 把全局提示词插到占位符位置，且不再单独成条', () => {
+    const { messages, systemPromptMode } = composeChatPrompt({
+      persona: persona({
+        systemPrompt: '【原始规则】\n{{original}}\n【角色规则】\n你是小禾，别自称助手。',
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    expect(systemPromptMode).toBe('placeholder')
+    const joined = joinedOf(messages)
+    expect(countOf(joined, '正在对话的人叫「阿岚」')).toBe(1)
+    expect(joined.indexOf('【原始规则】')).toBeLessThan(joined.indexOf('正在对话的人叫「阿岚」'))
+    expect(joined.indexOf('正在对话的人叫「阿岚」')).toBeLessThan(joined.indexOf('【角色规则】'))
+    // 首条消息就是人设块本身，说明全局提示词没有再单独发一遍
+    expect(String(messages[0]!.content)).toContain('【原始规则】')
+  })
+
+  it('replace 模式但没写提示词时回落到现有默认行为', () => {
+    const { messages, systemPromptMode } = composeChatPrompt({
+      persona: persona({ systemPrompt: '', systemPromptMode: 'replace' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    expect(systemPromptMode).toBe('none')
+    expect(String(messages[0]!.content)).toContain('正在对话的人叫「阿岚」')
+    expect(String(messages[0]!.content)).toContain('不要用 Markdown 标题')
+  })
+
+  it('resolvePersonaPrompt 的四种解析结果互斥且不重复注入', () => {
+    const base = { userName: '阿岚', globalSystemPrompt: 'GLOBAL' }
+
+    expect(resolvePersonaPrompt({ ...base, persona: persona({ systemPrompt: '' }) })).toEqual({
+      includeGlobal: true,
+      instruction: '',
+      mode: 'none',
+    })
+    expect(resolvePersonaPrompt({ ...base, persona: persona({ systemPrompt: 'CAR' }) })).toEqual({
+      includeGlobal: true,
+      instruction: 'CAR',
+      mode: 'append',
+    })
+    expect(
+      resolvePersonaPrompt({ ...base, persona: persona({ systemPrompt: 'CAR', systemPromptMode: 'replace' }) }),
+    ).toEqual({ includeGlobal: false, instruction: 'CAR', mode: 'replace' })
+    expect(resolvePersonaPrompt({ ...base, persona: persona({ systemPrompt: 'A{{original}}B' }) })).toEqual({
+      includeGlobal: false,
+      instruction: 'AGLOBALB',
+      mode: 'placeholder',
+    })
+  })
+})
+
+describe('历史后指令', () => {
+  it('排在聊天历史与本次输入之后、时间戳之前', () => {
+    const messages = buildChatMessages({
+      persona: persona({
+        systemPrompt: '你是小禾。',
+        postHistoryInstructions: '保持克制，最多两句话。',
+      }),
+      memory: EMPTY_MEMORY,
+      recent: [
+        { ...baseMessage, id: 'h1', content: '你好', createdAt: 1_700_000_000_000 },
+        { ...baseMessage, id: 'h2', senderType: 'ai', content: '在的', createdAt: 1_700_000_000_100 },
+      ],
+      userInput: '今天好累',
+      userName: '阿岚',
+      now: 1_700_000_000_000,
+    })
+
+    const indexOf = (needle: string): number =>
+      messages.findIndex((message) => String(message.content).includes(needle))
+
+    const postHistory = indexOf('【补充指令】')
+    expect(postHistory).toBeGreaterThan(indexOf('今天好累'))
+    expect(postHistory).toBeGreaterThan(indexOf('在的'))
+    expect(postHistory).toBeLessThan(messages.length - 1)
+    expect(String(messages[messages.length - 1]!.content)).toMatch(/^当前时间：/)
+    expect(String(messages[postHistory]!.content)).toContain('保持克制，最多两句话。')
+    // 历史后指令只能出现在历史之后，不能提前混进人设块
+    expect(String(messages[1]!.content)).not.toContain('保持克制')
+  })
+
+  it('没写历史后指令时不产生空段落', () => {
+    const messages = buildChatMessages({
+      persona: persona({ systemPrompt: '你是小禾。' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+    expect(joinedOf(messages)).not.toContain('【补充指令】')
+  })
+})
+
+describe('组装结果的来源标注（预览用）', () => {
+  it('每个 system 块都标出来源，顺序与消息数组一致', () => {
+    const { messages, parts } = composeChatPrompt({
+      persona: persona({ systemPrompt: '你是小禾。', description: '你叫小禾。', exampleMessages: '{{char}}: 嗯。' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    const sources = parts.map((part) => part.source)
+    expect(sources).toEqual(['global', 'persona', 'exampleMessages'])
+    for (const part of parts) {
+      expect(part.tokens).toBeGreaterThan(0)
+      expect(messages.some((message) => String(message.content).length > 0)).toBe(true)
+    }
   })
 })

@@ -389,6 +389,14 @@ export interface PersonaRelationship {
   description: string
 }
 
+/**
+ * 角色专属 System Prompt 与全局 System Prompt 的关系。
+ * - append：NenoChat 原生语义，全局提示词在前、角色提示词追加在后（旧角色的默认值）
+ * - replace：SillyTavern V2 语义，角色提示词替换全局提示词；
+ *   文案里出现 {{original}} 时，无论哪种模式都把全局提示词插到占位符的位置
+ */
+export type PersonaSystemPromptMode = 'append' | 'replace'
+
 export interface AiPersona {
   id: string
   ownerId: string
@@ -396,11 +404,39 @@ export interface AiPersona {
   userId?: string | null
   name: string
   avatarUrl?: string | null
+  /** 角色专属系统提示词（NenoChat 原生字段；旧数据里是「人设」长文本，不做拆分） */
   systemPrompt: string
+  /**
+   * 角色设定：是谁 / 什么样 / 在什么情境里，三者独立存储、独立注入。
+   * 与 systemPrompt 分开，是因为设定描述角色本身，提示词规定怎么演绎角色。
+   */
+  description?: string | null
+  personality?: string | null
+  scenario?: string | null
+  /** 创作者备注：只给人看，不注入模型 */
+  creatorNotes?: string | null
+  /** 角色标签：元数据，不注入模型 */
+  tags?: string[]
+  /** 角色提示词的注入方式，缺省 append（见 PersonaSystemPromptMode） */
+  systemPromptMode?: PersonaSystemPromptMode
+  /** 说话风格：NenoChat 扩展字段，不映射回 SillyTavern 原生字段 */
+  speechStyle?: string | null
+  /** 行为规则：NenoChat 扩展字段，不映射回 SillyTavern 原生字段 */
+  behaviorRules?: string | null
+  /** 示例对话原文（SillyTavern mes_example），只替换占位符，不改写内容 */
+  exampleMessages?: string | null
+  /** 历史后指令（SillyTavern post_history_instructions），在聊天历史之后注入 */
+  postHistoryInstructions?: string | null
+  /** 备用开场白；greeting 是首次对话内容（first_mes） */
+  alternateGreetings?: string[]
+  /** 导入来源标记，如 sillytavern_v2；手工创建的角色为 null */
+  cardSpec?: string | null
+  /** 导入时的原始角色卡 JSON，导出时用来保留未建模的字段 */
+  cardRaw?: string | null
   greeting?: string | null
   /** 兴趣标签，注入提示词用，也用于通讯录列表摘要 */
   interests: string[]
-  /** 角色卡正文：世界观、说话习惯、经历等长文本设定 */
+  /** 角色卡正文：旧版自由文本设定；有结构化设定时不再参与注入 */
   card?: string | null
   /** 角色卡原文件地址（相对路径，客户端拼 baseUrl） */
   cardUrl?: string | null
