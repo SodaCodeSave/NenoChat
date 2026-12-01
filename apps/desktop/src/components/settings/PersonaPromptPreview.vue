@@ -42,9 +42,15 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
+    const draft: Partial<PersonaInput> = {
+      ...props.persona,
+      name: props.persona.name.trim() || '未命名角色',
+    }
+    // cardRaw 是导入留档，不参与提示词组装，别让一整张原始卡跟着请求走
+    draft.cardRaw = undefined
     preview.value = await aiApi.previewPrompt({
       personaId: props.personaId ?? undefined,
-      persona: { ...props.persona, name: props.persona.name.trim() || '未命名角色' },
+      persona: draft,
     })
   } catch (e) {
     error.value = e instanceof Error ? e.message : '预览失败'
