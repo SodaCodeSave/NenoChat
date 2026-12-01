@@ -40,6 +40,18 @@ const routes: RouteRecordRaw[] = [
     meta: { layout: 'main', section: 'moments' },
   },
   {
+    path: '/persona/new',
+    name: 'persona-new',
+    component: () => import('@/views/PersonaEditorView.vue'),
+    meta: { layout: 'main', section: 'settings' },
+  },
+  {
+    path: '/persona/:personaId',
+    name: 'persona-editor',
+    component: () => import('@/views/PersonaEditorView.vue'),
+    meta: { layout: 'main', section: 'settings' },
+  },
+  {
     path: '/settings/conversation/:conversationId',
     name: 'conversation-settings',
     component: () => import('@/views/ConversationSettingsView.vue'),

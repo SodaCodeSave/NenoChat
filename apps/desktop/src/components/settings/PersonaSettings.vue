@@ -10,7 +10,6 @@ import Switch from '@/components/ui/form/Switch.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
-import PersonaEditor from './PersonaEditor.vue'
 import ProactiveSettings from './ProactiveSettings.vue'
 import { aiApi } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
@@ -24,8 +23,6 @@ const providers = ref<AiProvider[]>([])
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
-const showPersonaForm = ref(false)
-const editingPersona = ref<AiPersona | null>(null)
 const pendingRemovePersona = ref<AiPersona | null>(null)
 const removingPersona = ref(false)
 
@@ -90,28 +87,19 @@ async function load(): Promise<void> {
   }
 }
 
+/** 角色的增改都在独立页面里做，列表只负责跳转 */
+const EDITOR_FROM = '/settings/persona'
+
 function startCreate(): void {
-  editingPersona.value = null
-  showPersonaForm.value = true
+  void router.push({ name: 'persona-new', query: { from: EDITOR_FROM } })
 }
 
 function startEdit(persona: AiPersona): void {
-  editingPersona.value = persona
-  showPersonaForm.value = true
-}
-
-function closeEditor(): void {
-  showPersonaForm.value = false
-  editingPersona.value = null
-}
-
-async function onPersonaSaved(persona: AiPersona): Promise<void> {
-  closeEditor()
-  // 刚做过增改，store 的 loaded 守卫会跳过缓存，必须 force 才会真的回服务端拉
-  await ai.load(true)
-  // 新建角色会自动建会话，列表要立刻能看到
-  await conversations.refresh().catch(() => undefined)
-  notice.value = `已保存角色「${persona.name}」`
+  void router.push({
+    name: 'persona-editor',
+    params: { personaId: persona.id },
+    query: { from: EDITOR_FROM },
+  })
 }
 
 async function removePersona(): Promise<void> {
@@ -158,7 +146,7 @@ onMounted(() => {
     <SettingsCard
       id="personas"
       title="AI 角色"
-      description="角色会出现在消息列表与通讯录里，角色设定、提示词与开场白都在角色编辑器里调整"
+      description="角色会出现在消息列表与通讯录里，点角色进独立页面调整设定、提示词与开场白"
       icon="users"
     >
       <template #actions>
@@ -173,52 +161,56 @@ onMounted(() => {
         </Button>
       </template>
 
-      <PersonaEditor
-        v-if="showPersonaForm"
-        class="mb-3"
-        :persona="editingPersona"
-        :providers="providers"
-        @saved="onPersonaSaved"
-        @cancel="closeEditor"
-      />
-
       <p v-if="personas.length === 0" class="py-2 text-[12px] text-muted">
         还没有 AI 角色，创建一个就会自动出现在消息列表与通讯录里。
       </p>
 
-      <div v-else class="space-y-2">
+      <div v-else class="space-y-1">
         <div
           v-for="persona in personas"
           :key="persona.id"
-          class="flex items-center gap-2.5 rounded-lg border border-line bg-surface-2 px-3 py-2"
+          class="flex items-center gap-2.5 rounded-lg bg-surface py-2 pl-2.5 pr-2 transition-colors hover:bg-surface-3/40"
         >
-          <Avatar :name="persona.name" :src="persona.avatarUrl" :seed="persona.id" :size="34" />
-          <div class="min-w-0 flex-1">
-            <p class="flex flex-wrap items-center gap-1.5 truncate text-[12.5px] font-medium text-text-strong">
-              {{ persona.name }}
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            :title="`编辑「${persona.name}」`"
+            @click="startEdit(persona)"
+          >
+            <Avatar :name="persona.name" :src="persona.avatarUrl" :seed="persona.id" :size="34" />
+            <span class="min-w-0 flex-1">
               <span
-                v-if="persona.relationship"
-                class="rounded bg-mention/10 px-1 text-[10px] font-normal text-mention"
+                class="flex items-center gap-1.5 truncate text-[12.5px] font-medium text-text-strong"
               >
-                {{ RELATIONSHIP_STAGE_LABELS[persona.relationship.stage] }}
+                <span class="truncate">{{ persona.name }}</span>
+                <span
+                  v-if="persona.relationship"
+                  class="shrink-0 rounded bg-mention/10 px-1 text-[10px] font-normal text-mention"
+                >
+                  {{ RELATIONSHIP_STAGE_LABELS[persona.relationship.stage] }}
+                </span>
+                <span
+                  v-if="proactiveActive(persona)"
+                  class="shrink-0 rounded bg-accent/12 px-1 text-[10px] font-normal text-accent"
+                >
+                  主动消息
+                </span>
+                <span
+                  v-if="persona.proactiveMode === 'global'"
+                  class="shrink-0 rounded bg-surface-2 px-1 text-[10px] font-normal text-muted"
+                >
+                  跟随全局
+                </span>
               </span>
-              <span
-                v-if="proactiveActive(persona)"
-                class="rounded bg-accent/12 px-1 text-[10px] font-normal text-accent"
-              >
-                主动消息
+              <span class="mt-0.5 block truncate text-[11px] text-muted">
+                {{
+                  persona.interests.length > 0
+                    ? persona.interests.join(' · ')
+                    : persona.description || persona.systemPrompt.slice(0, 40)
+                }}
               </span>
-              <span
-                v-if="persona.proactiveMode === 'global'"
-                class="rounded bg-surface px-1 text-[10px] font-normal text-muted"
-              >
-                跟随全局
-              </span>
-            </p>
-            <p class="truncate text-[11px] text-muted">
-              {{ persona.interests.length > 0 ? persona.interests.join(' · ') : persona.systemPrompt.slice(0, 36) }}
-            </p>
-          </div>
+            </span>
+          </button>
           <Button size="sm" variant="primary" @click="openChat(persona)">聊天</Button>
           <Button
             variant="ghost"

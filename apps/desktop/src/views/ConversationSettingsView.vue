@@ -2,9 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AiPersona, Conversation, Member, NotificationLevel, PublicUser } from '@nenochat/shared'
+import { RELATIONSHIP_STAGE_LABELS } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
 import AvatarUploader from '@/components/settings/AvatarUploader.vue'
-import PersonaEditor from '@/components/settings/PersonaEditor.vue'
+import Button from '@/components/ui/form/Button.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { conversationApi, userApi } from '@/api/endpoints'
 import { useAiStore } from '@/stores/ai'
@@ -89,14 +90,17 @@ const pageTitle = computed(() => {
   return '会话设置'
 })
 
-/** 会话里直接改角色：改的是全局 persona，它参与的所有会话同步生效 */
-const editingPersona = computed<AiPersona | null>(() => ai.personaOf(conversationId.value) ?? null)
-const personaProviders = computed(() => ai.providers)
+/** 会话里只做跳转：角色设定统一在独立的角色设置页里改，改完全局生效 */
+const persona = computed<AiPersona | null>(() => ai.personaOf(conversationId.value) ?? null)
 
-async function onPersonaSaved(persona: AiPersona): Promise<void> {
-  ai.upsertLocal(persona)
-  await conversations.refresh().catch(() => undefined)
-  notice.value = `已保存角色「${persona.name}」，它参与的所有会话都会生效`
+function openPersonaSettings(): void {
+  const target = persona.value
+  if (!target) return
+  void router.push({
+    name: 'persona-editor',
+    params: { personaId: target.id },
+    query: { from: `/settings/conversation/${conversationId.value}` },
+  })
 }
 
 const personaByUserId = computed(() => {
@@ -332,19 +336,38 @@ function backToChat(): void {
         <p v-if="loading && !detail" class="py-10 text-center text-[12px] text-muted">加载中…</p>
 
         <template v-else-if="detail">
-          <!-- AI 会话：直接编辑角色，角色设定、提示词、开场白在这里改完全局生效 -->
+          <!-- AI 会话：角色本身在独立页面里编辑，这里只给摘要与入口 -->
           <template v-if="isAiConversation">
-            <p v-if="editingPersona" class="rounded-xl border border-line bg-surface p-3 text-[11.5px] leading-relaxed text-muted">
-              这里改的是 AI 角色「{{ editingPersona.name }}」本身，保存后它参与的私聊与群聊都会生效。
-              想让它发表情包，到「设置 → 表情包」给分组开启「允许 AI 使用」。
-            </p>
-            <PersonaEditor
-              v-if="editingPersona"
-              :persona="editingPersona"
-              :providers="personaProviders"
-              @saved="onPersonaSaved"
-              @cancel="backToChat"
-            />
+            <section v-if="persona" class="rounded-xl bg-surface-2 p-4">
+              <div class="flex items-start gap-3">
+                <Avatar
+                  :name="persona.name"
+                  :src="persona.avatarUrl"
+                  :seed="persona.id"
+                  :size="48"
+                />
+                <div class="min-w-0 flex-1">
+                  <p class="flex items-center gap-1.5 text-[14px] font-semibold text-text-strong">
+                    <span class="truncate">{{ persona.name }}</span>
+                    <span
+                      v-if="persona.relationship"
+                      class="shrink-0 rounded bg-mention/10 px-1 text-[10px] font-normal text-mention"
+                    >
+                      {{ RELATIONSHIP_STAGE_LABELS[persona.relationship.stage] }}
+                    </span>
+                  </p>
+                  <p class="mt-1 line-clamp-3 text-[11.5px] leading-relaxed text-muted">
+                    {{ persona.description || persona.personality || persona.systemPrompt || '还没有写角色设定' }}
+                  </p>
+                </div>
+              </div>
+              <div class="mt-3 flex items-end justify-between gap-3">
+                <p class="min-w-0 text-[11px] leading-relaxed text-muted">
+                  设定、提示词与开场白在独立页面里改，保存后它参与的所有会话都生效。
+                </p>
+                <Button size="sm" icon="edit" @click="openPersonaSettings">角色设置</Button>
+              </div>
+            </section>
             <section v-else class="rounded-xl border border-dashed border-line p-6 text-center">
               <p class="text-[13px] text-text">这个会话还没有绑定 AI 角色</p>
             </section>

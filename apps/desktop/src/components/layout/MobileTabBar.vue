@@ -22,7 +22,7 @@ const tabs: Array<{ key: 'messages' | 'contacts' | 'moments' | 'me'; icon: IconN
 const active = computed(() => {
   if (route.path.startsWith('/contacts')) return 'contacts'
   if (route.path.startsWith('/moments')) return 'moments'
-  if (route.path.startsWith('/settings')) return 'me'
+  if (route.path.startsWith('/settings') || route.path.startsWith('/persona')) return 'me'
   return 'messages'
 })
 

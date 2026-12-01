@@ -24,6 +24,8 @@ import NumberInput from '@/components/ui/form/NumberInput.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import PersonaPromptPreview from './PersonaPromptPreview.vue'
+import PersonaSection from './PersonaSection.vue'
+import { PERSONA_SECTIONS } from './persona-sections'
 import { aiApi, type PersonaInput } from '@/api/ai'
 import { uploadFile } from '@/api/files'
 import { useAiStore } from '@/stores/ai'
@@ -37,7 +39,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'saved', persona: AiPersona): void
-  (e: 'cancel'): void
 }>()
 
 const ai = useAiStore()
@@ -81,13 +82,10 @@ const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const interestDraft = ref('')
 const cardBusy = ref(false)
-/** 高级设定默认折叠：保持「填个名字就能用」的简洁编辑体验 */
-const showAdvanced = ref(false)
 const previewOpen = ref(false)
 
 const cardInput = ref<HTMLInputElement | null>(null)
 const editing = computed(() => Boolean(props.persona?.id))
-const title = computed(() => (editing.value ? `编辑「${props.persona?.name}」` : '新建 AI 角色'))
 
 function emptyForm(): PersonaInput {
   return {
@@ -171,6 +169,13 @@ function fromPersona(persona: AiPersona | null | undefined): PersonaInput {
   }
 }
 
+/** 表单快照：用来判断有没有未保存的改动，保存成功与切换角色时重置 */
+function snapshot(): string {
+  return JSON.stringify(form.value)
+}
+
+const initialSnapshot = ref('')
+
 watch(
   () => props.persona,
   (persona) => {
@@ -178,6 +183,7 @@ watch(
     interestDraft.value = ''
     error.value = null
     notice.value = null
+    initialSnapshot.value = snapshot()
   },
   { immediate: true },
 )
@@ -187,23 +193,8 @@ const proactive = computed(() => form.value.proactive ?? { ...EMPTY_PROACTIVE })
 const chanceMode = computed(() => (proactive.value.triggerMode ?? 'idle') === 'chance')
 const followsGlobal = computed(() => (form.value.proactiveMode ?? 'global') === 'global')
 const replacingGlobal = computed(() => (form.value.systemPromptMode ?? 'append') === 'replace')
-
-/** 高级设定里已经填了几项，折叠状态下也能看出「有没有东西」 */
-const advancedFilled = computed(() => {
-  const value = form.value
-  const fields = [
-    value.systemPrompt,
-    value.speechStyle,
-    value.behaviorRules,
-    value.exampleMessages,
-    value.postHistoryInstructions,
-    value.greeting,
-    value.card,
-    value.creatorNotes,
-    ...(value.alternateGreetings ?? []),
-  ]
-  return fields.filter((item) => (item ?? '').trim().length > 0).length
-})
+const dirty = computed(() => snapshot() !== initialSnapshot.value)
+const canSave = computed(() => !saving.value && form.value.name.trim().length > 0)
 
 /** 标签用顿号/逗号分隔的一行文本编辑，避免再搭一套标签组件 */
 const tagsText = computed({
@@ -396,7 +387,6 @@ function applyCardDraft(
   if (draft.missing.length > 0) {
     notice.value += ` 这张卡没有提供：${draft.missing.length} 个字段。`
   }
-  showAdvanced.value = true
 }
 
 async function importCard(event: Event): Promise<void> {
@@ -508,6 +498,8 @@ async function save(): Promise<void> {
     const result = props.persona?.id
       ? await aiApi.updatePersona(props.persona.id, payload)
       : await aiApi.createPersona(payload)
+    // 保存成功后当前草稿就是基线，未保存标记随之消失
+    initialSnapshot.value = snapshot()
     emit('saved', result.persona)
   } catch (e) {
     error.value = e instanceof Error ? e.message : '保存失败'
@@ -515,67 +507,48 @@ async function save(): Promise<void> {
     saving.value = false
   }
 }
+
+function openPreview(): void {
+  previewOpen.value = true
+}
+
+defineExpose({ save, saving, dirty, canSave, editing, openPreview })
 </script>
 
 <template>
-  <div class="space-y-3 rounded-xl border border-dashed border-line bg-surface-2/50 p-3">
-    <div class="flex items-center justify-between">
-      <h4 class="text-[12.5px] font-semibold text-text-strong">{{ title }}</h4>
-      <div class="flex items-center gap-1">
-        <Button variant="ghost" size="sm" icon="sparkles" title="预览提示词" @click="previewOpen = true">
-          预览
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="close"
-          title="关闭"
-          aria-label="关闭角色编辑器"
-          @click="emit('cancel')"
-        />
-      </div>
-    </div>
-
+  <div class="space-y-8">
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
     <Alert v-if="notice" tone="info">{{ notice }}</Alert>
 
-    <AvatarUploader
-      :src="form.avatarUrl ?? null"
-      :name="form.name || '新角色'"
-      :size="52"
-      hint="角色头像，聊天与通讯录都会用它"
-      @uploaded="form.avatarUrl = $event"
-    />
-
-    <Field label="名称" for-id="persona-name">
-      <TextInput
-        id="persona-name"
-        v-model="form.name"
-        placeholder="角色名，如 小禾"
-        maxlength="32"
-      />
-    </Field>
-
-    <div class="flex flex-wrap items-center gap-1.5">
-      <span v-if="form.cardFilename" class="max-w-[160px] truncate text-[11px] text-muted">
-        {{ form.cardFilename }}
-      </span>
-      <Button size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
-        {{ cardBusy ? '导入中…' : '导入角色卡' }}
-      </Button>
-      <Button size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
-      <input
-        ref="cardInput"
-        type="file"
-        accept=".json,.png,.md,.txt"
-        class="hidden"
-        @change="importCard"
-      />
-    </div>
-
-    <!-- 基础设定：定义「是谁」，不掺行为指令 -->
-    <div class="space-y-3 rounded-lg border border-line bg-surface p-2.5">
-      <span class="text-[12px] font-semibold text-text">基础设定</span>
+    <PersonaSection :meta="PERSONA_SECTIONS.basic">
+      <div class="flex items-start gap-3.5">
+        <AvatarUploader
+          :src="form.avatarUrl ?? null"
+          :name="form.name || '新角色'"
+          :size="56"
+          hint="角色头像"
+          @uploaded="form.avatarUrl = $event"
+        />
+        <div class="min-w-0 flex-1 space-y-3">
+          <Field label="名称" for-id="persona-name" hint="消息列表与通讯录里显示的名字">
+            <TextInput
+              id="persona-name"
+              v-model="form.name"
+              placeholder="角色名，如 小禾"
+              maxlength="32"
+            />
+          </Field>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-[12px] text-muted">显示在通讯录的「AI 角色」分组</span>
+            <Switch
+              size="sm"
+              :model-value="form.inContacts ?? true"
+              aria-label="显示在通讯录"
+              @update:model-value="form.inContacts = $event"
+            />
+          </div>
+        </div>
+      </div>
 
       <Field label="角色简介" for-id="persona-description" hint="背景、外貌、身份、经历">
         <Textarea
@@ -609,11 +582,11 @@ async function save(): Promise<void> {
       </div>
 
       <div>
-        <span class="mb-1 block text-[11.5px] font-medium text-muted">
+        <span class="mb-1 block text-[12px] font-medium text-muted">
           兴趣 <span class="text-muted/70">（回车或逗号添加，最多 {{ MAX_INTERESTS }} 个）</span>
         </span>
         <div
-          class="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface-2 px-2 py-1.5"
+          class="flex flex-wrap items-center gap-1 rounded-lg border border-transparent bg-surface-2 px-2 py-1.5"
         >
           <span
             v-for="item in interests"
@@ -634,486 +607,463 @@ async function save(): Promise<void> {
           />
         </div>
       </div>
-    </div>
+    </PersonaSection>
 
-    <!-- 高级设定：折叠起来，需要时再展开 -->
-    <div class="rounded-lg border border-line bg-surface">
-      <button
-        type="button"
-        class="flex w-full items-center justify-between gap-2 px-2.5 py-2"
-        :aria-expanded="showAdvanced"
-        @click="showAdvanced = !showAdvanced"
+    <PersonaSection :meta="PERSONA_SECTIONS.prompt">
+      <Field
+        label="系统提示词"
+        for-id="persona-prompt"
+        hint="规定 AI 怎么演这个角色；留空则只使用全局提示词"
       >
-        <span class="text-[12px] font-semibold text-text">高级设定</span>
-        <span class="flex items-center gap-1 text-[11px] text-muted">
-          {{ advancedFilled > 0 ? `已填 ${advancedFilled} 项` : '提示词、示例对话、开场白' }}
-          <Icon :name="showAdvanced ? 'chevronDown' : 'chevronRight'" :size="12" />
-        </span>
-      </button>
-
-      <div v-if="showAdvanced" class="space-y-3 border-t border-line px-2.5 pb-2.5 pt-2.5">
-        <Field
-          label="系统提示词"
-          for-id="persona-prompt"
-          hint="规定 AI 怎么演这个角色；留空则只使用全局提示词"
-        >
-          <Textarea
-            id="persona-prompt"
-            v-model="form.systemPrompt"
-            :rows="4"
-            placeholder="例如：说话简短，别用书面语"
-          />
-        </Field>
-
-        <div>
-          <Segmented
-            :model-value="form.systemPromptMode ?? 'append'"
-            full
-            size="sm"
-            :options="[
-              { value: 'append', label: '追加在全局提示词之后' },
-              { value: 'replace', label: '替换全局提示词' },
-            ]"
-            aria-label="系统提示词注入方式"
-            @update:model-value="form.systemPromptMode = $event as 'append' | 'replace'"
-          />
-          <p class="mt-1 text-[11px] leading-relaxed text-muted">
-            <template v-if="replacingGlobal">
-              替换后平台规则不再发给模型，只保留这段提示词。
-            </template>
-            <template v-else>
-              全局提示词在前，这段追加在后。
-            </template>
-            写 <code class="rounded bg-surface-3 px-1">{{ ORIGINAL_PLACEHOLDER }}</code> 可以把全局提示词插到指定位置。
-          </p>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="说话风格" for-id="persona-speech" hint="NenoChat 扩展，不写进角色卡">
-            <Textarea
-              id="persona-speech"
-              :model-value="form.speechStyle ?? ''"
-              :rows="3"
-              placeholder="短句，偶尔只回一个「嗯」"
-              @update:model-value="form.speechStyle = $event"
-            />
-          </Field>
-          <Field label="行为规则" for-id="persona-rules">
-            <Textarea
-              id="persona-rules"
-              :model-value="form.behaviorRules ?? ''"
-              :rows="3"
-              placeholder="不主动打听隐私；被问到不知道的事就直接说不知道"
-              @update:model-value="form.behaviorRules = $event"
-            />
-          </Field>
-        </div>
-
-        <Field
-          label="示例对话"
-          for-id="persona-example"
-          optional
-          :hint="'原文照搬自角色卡，只替换 {{user}} / {{char}}'"
-        >
-          <Textarea
-            id="persona-example"
-            :model-value="form.exampleMessages ?? ''"
-            :rows="5"
-            mono
-            :placeholder="'<START> 之后按「{{user}}: …」「{{char}}: …」逐行写'"
-            @update:model-value="form.exampleMessages = $event"
-          />
-        </Field>
-
-        <Field
-          label="历史后指令"
-          for-id="persona-post-history"
-          optional
-          hint="排在聊天历史之后，本轮生成前最后一段约束"
-        >
-          <Textarea
-            id="persona-post-history"
-            :model-value="form.postHistoryInstructions ?? ''"
-            :rows="3"
-            placeholder="保持克制，回复不超过两句话"
-            @update:model-value="form.postHistoryInstructions = $event"
-          />
-        </Field>
-
-        <Field label="开场白" for-id="persona-greeting" hint="新会话的第一句，只在首次建会话时发一次">
-          <Textarea
-            id="persona-greeting"
-            :model-value="form.greeting ?? ''"
-            :rows="2"
-            :resize="false"
-            placeholder="比如：你来啦，今天想聊点什么？"
-            @update:model-value="form.greeting = $event"
-          />
-        </Field>
-
-        <div>
-          <div class="mb-1 flex items-center justify-between">
-            <span class="text-[11.5px] font-medium text-muted">备用开场白</span>
-            <Button size="sm" variant="ghost" icon="plus" @click="addAlternateGreeting">添加</Button>
-          </div>
-          <div v-if="alternateGreetings.length === 0" class="text-[11px] text-muted">
-            还没有备用开场白。角色卡导入时会自动带过来。
-          </div>
-          <div v-else class="space-y-1.5">
-            <div v-for="(item, index) in alternateGreetings" :key="index" class="flex items-start gap-1.5">
-              <Textarea
-                class="min-w-0 flex-1"
-                :model-value="item"
-                :rows="2"
-                :resize="false"
-                :placeholder="`第 ${index + 1} 条备用开场白`"
-                @update:model-value="setAlternateGreeting(index, $event)"
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                icon="trash"
-                title="删除这条开场白"
-                @click="removeAlternateGreeting(index)"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <div class="mb-1 flex items-center justify-between gap-2">
-            <span class="text-[11.5px] font-medium text-muted">角色卡原文（旧版自由文本）</span>
-            <Button
-              v-if="form.card"
-              variant="ghost"
-              size="sm"
-              class="hover:!bg-danger/10 hover:!text-danger"
-              @click="clearCard"
-            >
-              清空
-            </Button>
-          </div>
-          <Textarea
-            :model-value="form.card ?? ''"
-            :rows="4"
-            placeholder="旧版长文本设定。填了角色简介/性格/场景之后，这里的内容不再参与注入"
-            @update:model-value="form.card = $event"
-          />
-          <p class="mt-1 text-[11px] leading-relaxed text-muted">
-            .md / .txt 会作为原文放这里；.json / .png 角色卡会按字段填进上面的结构化设定。
-          </p>
-        </div>
-
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="角色标签" for-id="persona-tags" hint="仅作分类，不注入模型">
-            <TextInput
-              id="persona-tags"
-              v-model="tagsText"
-              placeholder="治愈、日常"
-            />
-          </Field>
-          <Field label="创作者备注" for-id="persona-creator-notes" optional hint="只给自己看，不注入模型">
-            <TextInput
-              id="persona-creator-notes"
-              :model-value="form.creatorNotes ?? ''"
-              placeholder="出处、注意事项"
-              @update:model-value="form.creatorNotes = $event"
-            />
-          </Field>
-        </div>
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <Field label="服务商">
-        <Select
-          :model-value="form.providerId ?? '__default__'"
-          :options="[
-            { value: '__default__', label: '默认服务商' },
-            ...providers.map((provider) => ({ value: provider.id, label: provider.name })),
-          ]"
-          @update:model-value="
-            (value) => (form.providerId = value === '__default__' ? null : String(value))
-          "
+        <Textarea
+          id="persona-prompt"
+          v-model="form.systemPrompt"
+          :rows="5"
+          mono
+          placeholder="例如：说话简短，别用书面语"
         />
       </Field>
-      <Field label="回复风格">
-        <Select
-          :model-value="form.replyStyle ?? 'chatty'"
-          :options="[
-            { value: 'chatty', label: '闲聊（分条较多）' },
-            { value: 'concise', label: '简洁（分条较少）' },
-            { value: 'narrative', label: '叙述（长段落）' },
-          ]"
-          @update:model-value="
-            (value) =>
-              (form.replyStyle = value as 'chatty' | 'concise' | 'narrative')
-          "
-        />
-      </Field>
-    </div>
 
-    <Field label="模型覆盖" for-id="persona-model" optional hint="留空则使用服务商配置的模型">
-      <ModelPicker
-        id="persona-model"
-        :model-value="form.modelOverride ?? ''"
-        :models="modelsForSelectedProvider"
-        placeholder="选择或输入模型名"
-        @update:model-value="form.modelOverride = $event || null"
-      />
-    </Field>
-
-    <div class="rounded-lg border border-line bg-surface-2 p-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[12px] font-medium text-text">可用表情包</span>
+      <div>
         <Segmented
-          :model-value="stickerMode"
+          :model-value="form.systemPromptMode ?? 'append'"
+          full
           size="sm"
           :options="[
-            { value: 'global', label: '跟随全局' },
-            { value: 'custom', label: '自选分组' },
+            { value: 'append', label: '追加在全局提示词之后' },
+            { value: 'replace', label: '替换全局提示词' },
           ]"
-          aria-label="表情包授权来源"
-          @update:model-value="setStickerMode($event as 'global' | 'custom')"
+          aria-label="系统提示词注入方式"
+          @update:model-value="form.systemPromptMode = $event as 'append' | 'replace'"
         />
-      </div>
-
-      <template v-if="stickerMode === 'global'">
-        <p class="mt-2 text-[11px] leading-relaxed text-muted">
-          使用所有打开了「允许 AI 使用」开关的分组。想按角色区分就在表情包设置里控制总开关，或切到「自选分组」。
-        </p>
-      </template>
-
-      <template v-else>
-        <div v-if="selectablePacks.length === 0" class="mt-2 text-[11.5px] text-muted">
-          还没有图片表情包，先到 设置 → 表情包 里建一个。
-        </div>
-        <div v-else class="mt-2 flex flex-col gap-1">
-          <label
-            v-for="entry in selectablePacks"
-            :key="entry.pack.id"
-            class="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-surface-3/60"
-          >
-            <input
-              type="checkbox"
-              class="accent-accent"
-              :checked="(form.stickerPackIds ?? []).includes(entry.pack.id)"
-              @change="toggleStickerPack(entry.pack.id)"
-            />
-            <span class="min-w-0 flex-1 truncate text-[12px] text-text">{{ entry.pack.name }}</span>
-            <span class="shrink-0 text-[11px] text-muted">{{ stickerCountOf(entry.pack.id) }} 张</span>
-            <span
-              v-if="!entry.pack.allowAi"
-              class="shrink-0 rounded bg-danger/10 px-1 py-0.5 text-[10px] text-danger"
-              title="该分组没有打开「允许 AI 使用」，里面的表情不会出现在清单里"
-            >
-              未授权 AI
-            </span>
-          </label>
-        </div>
-        <p class="mt-2 text-[11px] leading-relaxed text-muted">
-          只有勾选分组里带情绪标签的表情会进入 AI 的清单；分组本身仍需打开「允许 AI 使用」。
-        </p>
-      </template>
-    </div>
-
-    <div class="rounded-lg border border-line bg-surface-2 p-2.5">
-      <Segmented
-        :model-value="form.proactiveMode ?? 'global'"
-        full
-        size="sm"
-        :options="[
-          { value: 'global', label: '跟随全局' },
-          { value: 'custom', label: '单独设置' },
-        ]"
-        aria-label="主动消息来源"
-        @update:model-value="setMode($event as 'global' | 'custom')"
-      />
-
-      <template v-if="followsGlobal">
-        <p class="mt-2 text-[11.5px] leading-relaxed text-muted">{{ globalSummary }}</p>
-        <p class="mt-1 text-[11px] leading-relaxed text-muted">
-          想改这些就切到「单独设置」，或者在设置页调整全局默认值。
-        </p>
-      </template>
-
-      <template v-else>
-        <div class="mt-2 flex items-center justify-between gap-3">
-          <span class="text-[12px] font-medium text-text">允许主动找我</span>
-          <Switch
-            size="sm"
-            :model-value="proactive.enabled"
-            aria-label="允许主动找我"
-            @update:model-value="setProactive({ enabled: $event })"
-          />
-        </div>
-
-        <div v-if="proactive.enabled" class="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <Field label="触发方式">
-            <Select
-              :model-value="proactive.triggerMode ?? 'idle'"
-              :options="[
-                { value: 'idle', label: '空闲几小时后找' },
-                { value: 'chance', label: '定时随机找话题' },
-              ]"
-              @update:model-value="
-                setProactive({ triggerMode: $event as 'idle' | 'chance' })
-              "
-            />
-          </Field>
-          <Field label="每天最多几条">
-            <div class="flex items-center gap-2">
-              <NumberInput
-                class="min-w-0 flex-1"
-                :model-value="proactive.maxPerDay"
-                :min="0"
-                :max="998"
-                :disabled="proactive.maxPerDay < 0"
-                @update:model-value="setProactive({ maxPerDay: $event ?? 0 })"
-              />
-              <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
-                <Switch
-                  size="sm"
-                  :model-value="proactive.maxPerDay < 0"
-                  aria-label="主动消息无上限"
-                  @update:model-value="setProactive({ maxPerDay: $event ? -1 : 1 })"
-                />
-                无上限
-              </label>
-            </div>
-          </Field>
-
-          <template v-if="(proactive.triggerMode ?? 'idle') === 'idle'">
-            <Field label="空闲多久后找">
-              <NumberInput
-                :model-value="proactive.minIdleHours"
-                :min="0"
-                :max="720"
-                suffix="小时"
-                @update:model-value="setProactive({ minIdleHours: $event ?? 0 })"
-              />
-            </Field>
+        <p class="mt-1.5 text-[11px] leading-relaxed text-muted">
+          <template v-if="replacingGlobal">
+            替换后平台规则不再发给模型，只保留这段提示词。
           </template>
           <template v-else>
-            <Field label="掷骰间隔">
-              <Select
-                :model-value="proactive.chanceUnit ?? 'hour'"
-                :options="[
-                  { value: 'minute', label: '每分钟' },
-                  { value: 'hour', label: '每小时' },
-                ]"
-                @update:model-value="
-                  setProactive({ chanceUnit: $event as 'minute' | 'hour' })
-                "
-              />
-            </Field>
-            <Field label="每次触发概率">
-              <NumberInput
-                :model-value="Math.round((proactive.chanceProbability ?? 0.1) * 100)"
-                :min="0"
-                :max="100"
-                suffix="%"
-                @update:model-value="setChanceProbability"
-              />
-            </Field>
-            <Field label="两条之间最少间隔">
-              <NumberInput
-                :model-value="proactive.chanceCooldownMinutes"
-                :min="0"
-                :max="1440"
-                suffix="分钟"
-                @update:model-value="setProactive({ chanceCooldownMinutes: $event ?? 0 })"
-              />
-            </Field>
+            全局提示词在前，这段追加在后。
           </template>
+          写 <code class="rounded bg-surface-3 px-1">{{ ORIGINAL_PLACEHOLDER }}</code> 可以把全局提示词插到指定位置。
+        </p>
+      </div>
+    </PersonaSection>
 
-          <Field label="免打扰开始" hint="可跨零点">
-            <TextInput
-              type="time"
-              :model-value="proactive.windowStart ?? ''"
-              @change="
-                setProactive({ windowStart: ($event.target as HTMLInputElement).value })
-              "
+    <PersonaSection :meta="PERSONA_SECTIONS.voice">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="说话风格" for-id="persona-speech" hint="NenoChat 扩展，不写进角色卡">
+          <Textarea
+            id="persona-speech"
+            :model-value="form.speechStyle ?? ''"
+            :rows="3"
+            placeholder="短句，偶尔只回一个「嗯」"
+            @update:model-value="form.speechStyle = $event"
+          />
+        </Field>
+        <Field label="行为规则" for-id="persona-rules">
+          <Textarea
+            id="persona-rules"
+            :model-value="form.behaviorRules ?? ''"
+            :rows="3"
+            placeholder="不主动打听隐私；被问到不知道的事就直接说不知道"
+            @update:model-value="form.behaviorRules = $event"
+          />
+        </Field>
+      </div>
+
+      <Field
+        label="示例对话"
+        for-id="persona-example"
+        optional
+        :hint="'原文照搬自角色卡，只替换 {{user}} / {{char}}'"
+      >
+        <Textarea
+          id="persona-example"
+          :model-value="form.exampleMessages ?? ''"
+          :rows="5"
+          mono
+          :placeholder="'<START> 之后按「{{user}}: …」「{{char}}: …」逐行写'"
+          @update:model-value="form.exampleMessages = $event"
+        />
+      </Field>
+
+      <Field
+        label="历史后指令"
+        for-id="persona-post-history"
+        optional
+        hint="排在聊天历史之后，本轮生成前最后一段约束"
+      >
+        <Textarea
+          id="persona-post-history"
+          :model-value="form.postHistoryInstructions ?? ''"
+          :rows="3"
+          placeholder="保持克制，回复不超过两句话"
+          @update:model-value="form.postHistoryInstructions = $event"
+        />
+      </Field>
+    </PersonaSection>
+
+    <PersonaSection :meta="PERSONA_SECTIONS.greeting">
+      <Field label="开场白" for-id="persona-greeting" hint="新会话的第一句，只在首次建会话时发一次">
+        <Textarea
+          id="persona-greeting"
+          :model-value="form.greeting ?? ''"
+          :rows="2"
+          :resize="false"
+          placeholder="比如：你来啦，今天想聊点什么？"
+          @update:model-value="form.greeting = $event"
+        />
+      </Field>
+
+      <div>
+        <div class="mb-1.5 flex items-center justify-between">
+          <span class="text-[12px] font-medium text-muted">备用开场白</span>
+          <Button size="sm" variant="ghost" icon="plus" @click="addAlternateGreeting">添加</Button>
+        </div>
+        <p v-if="alternateGreetings.length === 0" class="text-[11px] text-muted">
+          还没有备用开场白。角色卡导入时会自动带过来。
+        </p>
+        <div v-else class="space-y-1.5">
+          <div v-for="(item, index) in alternateGreetings" :key="index" class="flex items-start gap-1.5">
+            <Textarea
+              class="min-w-0 flex-1"
+              :model-value="item"
+              :rows="2"
+              :resize="false"
+              :placeholder="`第 ${index + 1} 条备用开场白`"
+              @update:model-value="setAlternateGreeting(index, $event)"
+            />
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="trash"
+              title="删除这条开场白"
+              @click="removeAlternateGreeting(index)"
+            />
+          </div>
+        </div>
+      </div>
+    </PersonaSection>
+
+    <PersonaSection :meta="PERSONA_SECTIONS.card">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
+          {{ cardBusy ? '导入中…' : '导入角色卡' }}
+        </Button>
+        <Button size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
+        <span v-if="form.cardFilename" class="min-w-0 max-w-[220px] truncate text-[11px] text-muted">
+          {{ form.cardFilename }}
+        </span>
+        <input
+          ref="cardInput"
+          type="file"
+          accept=".json,.png,.md,.txt"
+          class="hidden"
+          @change="importCard"
+        />
+      </div>
+      <p class="text-[11px] leading-relaxed text-muted">
+        .json / .png 角色卡按字段填进上面的结构化设定；.md / .txt 作为原文放到下面的旧版正文。
+      </p>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="角色标签" for-id="persona-tags" hint="仅作分类，不注入模型">
+          <TextInput id="persona-tags" v-model="tagsText" placeholder="治愈、日常" />
+        </Field>
+        <Field label="创作者备注" for-id="persona-creator-notes" optional hint="只给自己看，不注入模型">
+          <TextInput
+            id="persona-creator-notes"
+            :model-value="form.creatorNotes ?? ''"
+            placeholder="出处、注意事项"
+            @update:model-value="form.creatorNotes = $event"
+          />
+        </Field>
+      </div>
+
+      <div>
+        <div class="mb-1.5 flex items-center justify-between gap-2">
+          <span class="text-[12px] font-medium text-muted">旧版正文</span>
+          <Button
+            v-if="form.card"
+            variant="ghost"
+            size="sm"
+            class="hover:!bg-danger/10 hover:!text-danger"
+            @click="clearCard"
+          >
+            清空
+          </Button>
+        </div>
+        <Textarea
+          :model-value="form.card ?? ''"
+          :rows="4"
+          placeholder="旧版长文本设定。填了角色简介/性格/场景之后，这里的内容不再参与注入"
+          @update:model-value="form.card = $event"
+        />
+      </div>
+    </PersonaSection>
+
+    <PersonaSection :meta="PERSONA_SECTIONS.model">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="服务商">
+          <Select
+            :model-value="form.providerId ?? '__default__'"
+            :options="[
+              { value: '__default__', label: '默认服务商' },
+              ...providers.map((provider) => ({ value: provider.id, label: provider.name })),
+            ]"
+            @update:model-value="
+              (value) => (form.providerId = value === '__default__' ? null : String(value))
+            "
+          />
+        </Field>
+        <Field label="回复风格">
+          <Select
+            :model-value="form.replyStyle ?? 'chatty'"
+            :options="[
+              { value: 'chatty', label: '闲聊（分条较多）' },
+              { value: 'concise', label: '简洁（分条较少）' },
+              { value: 'narrative', label: '叙述（长段落）' },
+            ]"
+            @update:model-value="
+              (value) => (form.replyStyle = value as 'chatty' | 'concise' | 'narrative')
+            "
+          />
+        </Field>
+      </div>
+
+      <Field label="模型覆盖" for-id="persona-model" optional hint="留空则使用服务商配置的模型">
+        <ModelPicker
+          id="persona-model"
+          :model-value="form.modelOverride ?? ''"
+          :models="modelsForSelectedProvider"
+          placeholder="选择或输入模型名"
+          @update:model-value="form.modelOverride = $event || null"
+        />
+      </Field>
+    </PersonaSection>
+
+    <PersonaSection :meta="PERSONA_SECTIONS.interaction">
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-[12px] font-medium text-text">可用表情包</span>
+          <Segmented
+            :model-value="stickerMode"
+            size="sm"
+            :options="[
+              { value: 'global', label: '跟随全局' },
+              { value: 'custom', label: '自选分组' },
+            ]"
+            aria-label="表情包授权来源"
+            @update:model-value="setStickerMode($event as 'global' | 'custom')"
+          />
+        </div>
+
+        <p v-if="stickerMode === 'global'" class="text-[11px] leading-relaxed text-muted">
+          使用所有打开了「允许 AI 使用」开关的分组。想按角色区分就切到「自选分组」。
+        </p>
+
+        <template v-else>
+          <p v-if="selectablePacks.length === 0" class="text-[11.5px] text-muted">
+            还没有图片表情包，先到 设置 → 表情包 里建一个。
+          </p>
+          <div v-else class="grid grid-cols-1 gap-0.5 rounded-lg bg-surface-2 p-1 sm:grid-cols-2">
+            <label
+              v-for="entry in selectablePacks"
+              :key="entry.pack.id"
+              class="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 hover:bg-surface-3/60"
+            >
+              <input
+                type="checkbox"
+                class="accent-accent"
+                :checked="(form.stickerPackIds ?? []).includes(entry.pack.id)"
+                @change="toggleStickerPack(entry.pack.id)"
+              />
+              <span class="min-w-0 flex-1 truncate text-[12px] text-text">{{ entry.pack.name }}</span>
+              <span class="shrink-0 text-[11px] text-muted">{{ stickerCountOf(entry.pack.id) }} 张</span>
+              <span
+                v-if="!entry.pack.allowAi"
+                class="shrink-0 rounded bg-danger/10 px-1 py-0.5 text-[10px] text-danger"
+                title="该分组没有打开「允许 AI 使用」，里面的表情不会出现在清单里"
+              >
+                未授权 AI
+              </span>
+            </label>
+          </div>
+          <p class="text-[11px] leading-relaxed text-muted">
+            只有勾选分组里带情绪标签的表情会进入 AI 的清单；分组本身仍需打开「允许 AI 使用」。
+          </p>
+        </template>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-[12px] font-medium text-text">主动消息</span>
+          <Segmented
+            :model-value="form.proactiveMode ?? 'global'"
+            size="sm"
+            :options="[
+              { value: 'global', label: '跟随全局' },
+              { value: 'custom', label: '单独设置' },
+            ]"
+            aria-label="主动消息来源"
+            @update:model-value="setMode($event as 'global' | 'custom')"
+          />
+        </div>
+
+        <template v-if="followsGlobal">
+          <p class="text-[11.5px] leading-relaxed text-muted">{{ globalSummary }}</p>
+          <p class="text-[11px] leading-relaxed text-muted">
+            想改这些就切到「单独设置」，或者在设置里调整全局默认值。
+          </p>
+        </template>
+
+        <template v-else>
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-surface-2 px-2.5 py-2">
+            <span class="text-[12px] text-text">允许主动找我</span>
+            <Switch
+              size="sm"
+              :model-value="proactive.enabled"
+              aria-label="允许主动找我"
+              @update:model-value="setProactive({ enabled: $event })"
+            />
+          </div>
+
+          <div v-if="proactive.enabled" class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Field label="触发方式">
+              <Select
+                :model-value="proactive.triggerMode ?? 'idle'"
+                :options="[
+                  { value: 'idle', label: '空闲几小时后找' },
+                  { value: 'chance', label: '定时随机找话题' },
+                ]"
+                @update:model-value="setProactive({ triggerMode: $event as 'idle' | 'chance' })"
+              />
+            </Field>
+            <Field label="每天最多几条">
+              <div class="flex items-center gap-2">
+                <NumberInput
+                  class="min-w-0 flex-1"
+                  :model-value="proactive.maxPerDay"
+                  :min="0"
+                  :max="998"
+                  :disabled="proactive.maxPerDay < 0"
+                  @update:model-value="setProactive({ maxPerDay: $event ?? 0 })"
+                />
+                <label class="flex shrink-0 items-center gap-1.5 text-[11px] text-muted">
+                  <Switch
+                    size="sm"
+                    :model-value="proactive.maxPerDay < 0"
+                    aria-label="主动消息无上限"
+                    @update:model-value="setProactive({ maxPerDay: $event ? -1 : 1 })"
+                  />
+                  无上限
+                </label>
+              </div>
+            </Field>
+
+            <template v-if="(proactive.triggerMode ?? 'idle') === 'idle'">
+              <Field label="空闲多久后找">
+                <NumberInput
+                  :model-value="proactive.minIdleHours"
+                  :min="0"
+                  :max="720"
+                  suffix="小时"
+                  @update:model-value="setProactive({ minIdleHours: $event ?? 0 })"
+                />
+              </Field>
+            </template>
+            <template v-else>
+              <Field label="掷骰间隔">
+                <Select
+                  :model-value="proactive.chanceUnit ?? 'hour'"
+                  :options="[
+                    { value: 'minute', label: '每分钟' },
+                    { value: 'hour', label: '每小时' },
+                  ]"
+                  @update:model-value="setProactive({ chanceUnit: $event as 'minute' | 'hour' })"
+                />
+              </Field>
+              <Field label="每次触发概率">
+                <NumberInput
+                  :model-value="Math.round((proactive.chanceProbability ?? 0.1) * 100)"
+                  :min="0"
+                  :max="100"
+                  suffix="%"
+                  @update:model-value="setChanceProbability"
+                />
+              </Field>
+              <Field label="两条之间最少间隔">
+                <NumberInput
+                  :model-value="proactive.chanceCooldownMinutes"
+                  :min="0"
+                  :max="1440"
+                  suffix="分钟"
+                  @update:model-value="setProactive({ chanceCooldownMinutes: $event ?? 0 })"
+                />
+              </Field>
+            </template>
+
+            <Field label="免打扰开始" hint="可跨零点">
+              <TextInput
+                type="time"
+                :model-value="proactive.windowStart ?? ''"
+                @change="setProactive({ windowStart: ($event.target as HTMLInputElement).value })"
+              />
+            </Field>
+            <Field label="免打扰结束">
+              <TextInput
+                type="time"
+                :model-value="proactive.windowEnd ?? ''"
+                @change="setProactive({ windowEnd: ($event.target as HTMLInputElement).value })"
+              />
+            </Field>
+          </div>
+
+          <p v-if="proactive.enabled && chanceMode" class="text-[11px] leading-relaxed text-muted">
+            每个间隔掷一次骰子，中了就主动找话题；实际频次还受每日上限与免打扰约束。
+          </p>
+
+          <p class="text-[11px] leading-relaxed text-muted">
+            密钥存在服务端时，即使你没开客户端也会按兴趣与角色设定主动发消息；密钥存在本机时，仅在客户端在线时触发。
+            动态广场的活动仍然按全局额度来。
+          </p>
+        </template>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-3">
+          <span class="text-[12px] font-medium text-text">与你的关系</span>
+          <span v-if="!relationshipEnabled" class="text-[11px] text-muted">关系系统已关闭</span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <Field label="阶段">
+            <Select
+              :model-value="form.relationship?.stage ?? 'stranger'"
+              :options="relationshipStageOptions"
+              aria-label="关系阶段"
+              @update:model-value="setRelationshipStage(String($event))"
             />
           </Field>
-          <Field label="免打扰结束">
-            <TextInput
-              type="time"
-              :model-value="proactive.windowEnd ?? ''"
-              @change="
-                setProactive({ windowEnd: ($event.target as HTMLInputElement).value })
-              "
+          <Field
+            label="描述"
+            for-id="persona-relationship"
+            hint="总结记忆时 AI 会自动更新，也可以直接改"
+          >
+            <Textarea
+              id="persona-relationship"
+              :model-value="form.relationship?.description ?? ''"
+              :rows="2"
+              placeholder="你们现在是什么关系、最近怎么相处的……"
+              @update:model-value="setRelationshipDescription($event)"
             />
           </Field>
         </div>
 
-        <p v-if="proactive.enabled && chanceMode" class="mt-2 text-[11px] leading-relaxed text-muted">
-          每个间隔掷一次骰子，中了就主动找话题；实际频次还受每日上限与免打扰约束。
+        <p v-if="!relationshipEnabled" class="text-[11px] leading-relaxed text-muted">
+          总开关在 设置 → 角色与互动；关闭时 AI 不会自动总结关系，这里填的内容也不会带进对话。
         </p>
-
-        <p class="mt-2 text-[11px] leading-relaxed text-muted">
-          密钥存在服务端时，即使你没开客户端也会按兴趣与角色设定主动发消息；密钥存在本机时，仅在客户端在线时触发。
-          动态广场的活动仍然按全局额度来。
-        </p>
-      </template>
-    </div>
-
-    <div class="rounded-lg border border-line bg-surface-2 p-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[12px] font-medium text-text">与你的关系</span>
-        <span v-if="!relationshipEnabled" class="text-[11px] text-muted">关系系统已关闭</span>
       </div>
-
-      <div class="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <Field label="阶段">
-          <Select
-            :model-value="form.relationship?.stage ?? 'stranger'"
-            :options="relationshipStageOptions"
-            aria-label="关系阶段"
-            @update:model-value="setRelationshipStage(String($event))"
-          />
-        </Field>
-        <Field label="描述" for-id="persona-relationship" hint="总结记忆时 AI 会自动更新，也可以直接改">
-          <Textarea
-            id="persona-relationship"
-            :model-value="form.relationship?.description ?? ''"
-            :rows="3"
-            placeholder="你们现在是什么关系、最近怎么相处的……"
-            @update:model-value="setRelationshipDescription($event)"
-          />
-        </Field>
-      </div>
-
-      <p v-if="!relationshipEnabled" class="mt-1 text-[11px] leading-relaxed text-muted">
-        总开关在 设置 → 角色与互动；关闭时 AI 不会自动总结关系，这里填的内容也不会带进对话。
-      </p>
-    </div>
-
-    <div class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2">
-      <span class="text-[12px] text-text">显示在通讯录的「AI 角色」分组</span>
-      <Switch
-        size="sm"
-        :model-value="form.inContacts ?? true"
-        aria-label="显示在通讯录"
-        @update:model-value="form.inContacts = $event"
-      />
-    </div>
-
-    <div class="flex items-center justify-between gap-2 pt-1">
-      <Button variant="ghost" size="sm" icon="sparkles" @click="previewOpen = true">预览提示词</Button>
-      <div class="flex items-center gap-2">
-        <Button variant="ghost" size="sm" @click="emit('cancel')">取消</Button>
-        <Button
-          variant="primary"
-          size="sm"
-          :loading="saving"
-          :disabled="saving || !form.name.trim()"
-          @click="save"
-        >
-          {{ saving ? '保存中…' : editing ? '保存' : '创建' }}
-        </Button>
-      </div>
-    </div>
+    </PersonaSection>
 
     <PersonaPromptPreview
       v-model:open="previewOpen"

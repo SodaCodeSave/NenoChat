@@ -100,7 +100,7 @@ describe('导航栏选中态', () => {
   })
 
   it('设置页把选中态给底部设置按钮，而不是顶部的消息', () => {
-    expect(navRail).toContain("if (route.path.startsWith('/settings')) return 'settings'")
+    expect(navRail).toContain("if (route.path.startsWith('/settings') || route.path.startsWith('/persona')) return 'settings'")
     expect(navRail).toContain(":filled=\"activeKey === 'settings'\"")
     expect(navRail).toContain("activeKey === 'settings'")
     expect(iconFilledPaths.settings, 'settings').toBeTruthy()

@@ -32,12 +32,14 @@ const showList = computed(() =>
   ui.isMobile ? isMobileHome.value : isChatArea.value && !ui.conversationListCollapsed,
 )
 const showMain = computed(() => (ui.isMobile ? !isMobileHome.value : true))
-/** 只在四个一级 Tab 页显示底栏，会话设置等子页面保持沉浸 */
+/** 只在四个一级 Tab 页显示底栏，会话设置、角色设置等子页面保持沉浸 */
 const tabVisible = computed(
   () =>
     ui.isMobile &&
     !isConversation.value &&
-    route.name !== 'conversation-settings',
+    route.name !== 'conversation-settings' &&
+    route.name !== 'persona-editor' &&
+    route.name !== 'persona-new',
 )
 
 /** Ctrl/Cmd+K 是聊天软件的通用搜索入口 */

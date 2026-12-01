@@ -42,7 +42,8 @@ type RailKey = NavItem['key'] | 'settings'
 const activeKey = computed<RailKey>(() => {
   if (route.path.startsWith('/contacts')) return 'contacts'
   if (route.path.startsWith('/moments')) return 'moments'
-  if (route.path.startsWith('/settings')) return 'settings'
+  // 角色设置是独立页面，但仍属于设置区，选中态跟着底部设置按钮走
+  if (route.path.startsWith('/settings') || route.path.startsWith('/persona')) return 'settings'
   return 'messages'
 })
 
