@@ -13,6 +13,7 @@ import {
   MemoryWriteSchema,
   OpenAiConversationSchema,
   PersonaPatchSchema,
+  PersonaPromptUpgradeSchema,
   PersonaSchema,
   PromptPreviewSchema,
   ProviderModelsSchema,
@@ -188,6 +189,20 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       const userId = await requireUserId(request)
       const input = parse(PromptPreviewSchema, request.body ?? {})
       return await aiService.previewPersonaPrompt(db, userId, input)
+    },
+  )
+
+  /**
+   * 用 AI 把旧版角色内容拆成结构化字段。
+   * 只返回草稿，不落库：用户在编辑器里核对后自己保存，原文在此之前一直保留。
+   */
+  app.post(
+    '/ai/prompt/upgrade',
+    { preHandler: rateLimit({ max: 10, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(PersonaPromptUpgradeSchema, request.body ?? {})
+      return await aiService.upgradePersonaPrompt(db, userId, input)
     },
   )
 

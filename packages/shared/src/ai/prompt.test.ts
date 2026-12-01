@@ -8,9 +8,11 @@ import {
   buildGroupPrompt,
   buildMomentCommentPrompt,
   buildMomentPostPrompt,
+  buildPersonaUpgradePrompt,
   buildProactivePrompt,
   composeChatPrompt,
   isSkipReply,
+  personaDefinitionSource,
   resolvePersonaPrompt,
 } from './prompt'
 import type { StickerOption } from './sticker-markers'
@@ -905,5 +907,127 @@ describe('组装结果的来源标注（预览用）', () => {
       expect(part.tokens).toBeGreaterThan(0)
       expect(messages.some((message) => String(message.content).length > 0)).toBe(true)
     }
+  })
+})
+
+describe('角色设定格式切换（旧版 / 新版）', () => {
+  const both = () =>
+    persona({
+      systemPrompt: '你是小禾。',
+      description: '你叫小禾，住在旧书店楼上。',
+      personality: '慢热、话少。',
+      scenario: '深夜的书店。',
+      card: '角色卡原文：你在旧书店长大，认识城里的每一个夜猫子。',
+    })
+
+  it('两份内容都在时，legacy 只注入角色卡，structured 只注入结构化设定', () => {
+    const legacy = joinedOf(
+      buildChatMessages({
+        persona: { ...both(), promptFormat: 'legacy' },
+        memory: EMPTY_MEMORY,
+        recent: [],
+        userInput: '在吗',
+        userName: '阿岚',
+      }),
+    )
+    expect(legacy).toContain('【角色卡】')
+    expect(legacy).not.toContain('【角色简介】')
+
+    const structured = joinedOf(
+      buildChatMessages({
+        persona: { ...both(), promptFormat: 'structured' },
+        memory: EMPTY_MEMORY,
+        recent: [],
+        userInput: '在吗',
+        userName: '阿岚',
+      }),
+    )
+    expect(structured).toContain('【角色简介】')
+    expect(structured).not.toContain('【角色卡】')
+  })
+
+  it('两份内容都在时，另一份只是不注入，数据仍原样留在角色上', () => {
+    const value = { ...both(), promptFormat: 'legacy' as const }
+    buildChatMessages({
+      persona: value,
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+    expect(value.description).toBe('你叫小禾，住在旧书店楼上。')
+    expect(value.card).toContain('旧书店长大')
+  })
+
+  it('指定格式下那份内容为空时回退到另一份，设定不会凭空消失', () => {
+    const legacyWithoutCard = joinedOf(
+      buildChatMessages({
+        persona: {
+          ...both(),
+          card: null,
+          promptFormat: 'legacy',
+        },
+        memory: EMPTY_MEMORY,
+        recent: [],
+        userInput: '在吗',
+        userName: '阿岚',
+      }),
+    )
+    expect(legacyWithoutCard).toContain('【角色简介】')
+    expect(legacyWithoutCard).toContain('你叫小禾，住在旧书店楼上。')
+
+    const structuredWithoutFields = joinedOf(
+      buildChatMessages({
+        persona: {
+          ...both(),
+          description: null,
+          personality: null,
+          scenario: null,
+          promptFormat: 'structured',
+        },
+        memory: EMPTY_MEMORY,
+        recent: [],
+        userInput: '在吗',
+        userName: '阿岚',
+      }),
+    )
+    expect(structuredWithoutFields).toContain('【角色卡】')
+  })
+
+  it('没设置格式的旧数据按内容判断：结构化优先，其次角色卡', () => {
+    expect(personaDefinitionSource(both())).toBe('structured')
+    expect(personaDefinitionSource(persona({ card: '只有角色卡。' }))).toBe('card')
+    expect(personaDefinitionSource(persona({}))).toBe('none')
+  })
+})
+
+describe('AI 迁移提示词', () => {
+  const messages = buildPersonaUpgradePrompt({
+    name: '小禾',
+    systemPrompt: '说话要短，别用书面语。',
+    card: '你叫小禾，住在旧书店楼上。\n<START>\n{{user}}: 还没睡？\n{{char}}: 嗯，在整理书。',
+    interests: ['旧书'],
+  })
+
+  it('把原文分段交给模型，并要求严格 JSON', () => {
+    const system = String(messages[0]!.content)
+    const user = String(messages[1]!.content)
+
+    expect(system).toContain('输出严格 JSON')
+    expect(system).toContain('"description"')
+    expect(system).toContain('"postHistoryInstructions"')
+    expect(system).toContain('不要自己编对话')
+    expect(user).toContain('【旧版人设提示词】')
+    expect(user).toContain('【旧版角色卡】')
+    expect(user).toContain('说话要短，别用书面语。')
+    expect(user).toContain('角色名：小禾')
+    // 占位符在提示词里必须保持字面量，不能在这一层就被替换掉
+    expect(system).toContain('{{user}}')
+  })
+
+  it('原文为空时明确告知，不让模型凭空编设定', () => {
+    const empty = buildPersonaUpgradePrompt({ name: '空角色', systemPrompt: '   ', card: null })
+    expect(String(empty[1]!.content)).toContain('原文为空')
+    expect(String(empty[1]!.content)).not.toContain('【旧版角色卡】')
   })
 })

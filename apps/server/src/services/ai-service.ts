@@ -6,6 +6,7 @@ import {
   RELATIONSHIP_STAGE_LABELS,
   RelationshipStage,
   buildChatMessages,
+  buildPersonaUpgradePrompt,
   composeChatPrompt,
   cutStreamingSegments,
   estimateTokens,
@@ -38,6 +39,7 @@ import {
   type Message,
   type MessageMeta,
   type PersonaRelationship,
+  type PersonaPromptFormat,
   type PersonaSystemPromptMode,
   type PromptPartNote,
   type ResolvedSystemPromptMode,
@@ -235,6 +237,8 @@ export interface PersonaPayload {
   tags?: string[]
   /** 角色提示词的注入方式：append（默认）/ replace（SillyTavern V2 语义） */
   systemPromptMode?: PersonaSystemPromptMode
+  /** 角色设定的格式：legacy（旧版角色卡）/ structured（结构化设定）；null = 按内容判断 */
+  promptFormat?: PersonaPromptFormat | null
   /** NenoChat 扩展字段 */
   speechStyle?: string | null
   behaviorRules?: string | null
@@ -345,6 +349,7 @@ export async function createPersona(db: DB, ownerId: string, input: PersonaPaylo
       creatorNotes: input.creatorNotes ?? null,
       tags: input.tags,
       systemPromptMode: input.systemPromptMode,
+      promptFormat: input.promptFormat ?? null,
       speechStyle: input.speechStyle ?? null,
       behaviorRules: input.behaviorRules ?? null,
       exampleMessages: input.exampleMessages ?? null,
@@ -730,6 +735,166 @@ export async function previewPersonaPrompt(
     parts: composition.parts,
     systemPromptMode: composition.systemPromptMode,
   }
+}
+
+/* ------------------------- 旧版角色内容 AI 迁移 ------------------------- */
+
+export interface PersonaUpgradeDraft {
+  systemPrompt: string
+  description: string
+  personality: string
+  scenario: string
+  speechStyle: string
+  behaviorRules: string
+  postHistoryInstructions: string
+  exampleMessages: string
+  /** 迁移完成即视为结构化格式，客户端据此切换编辑视图 */
+  promptFormat: 'structured'
+}
+
+export interface PersonaUpgradeResult {
+  draft: PersonaUpgradeDraft
+  /** 模型对无法归位或原文矛盾之处的说明，可能为空 */
+  notes: string
+  /** 实际使用的模型，便于用户核对这次调用走了哪个服务商 */
+  model: string
+}
+
+function upgradeText(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : ''
+}
+
+/** 模型偶尔裹代码块或带解释，尽量把第一段 JSON 抠出来（与记忆压缩同一套容错） */
+function parseUpgradePayload(raw: string): Record<string, unknown> {
+  const text = raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()
+  try {
+    return JSON.parse(text) as Record<string, unknown>
+  } catch {
+    const start = text.indexOf('{')
+    const end = text.lastIndexOf('}')
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(text.slice(start, end + 1)) as Record<string, unknown>
+      } catch {
+        return {}
+      }
+    }
+    return {}
+  }
+}
+
+/** 迁移用哪套服务商与模型：角色自己的优先，其次全局默认，最后账号默认服务商 */
+async function resolveUpgradeTarget(
+  db: DB,
+  ownerId: string,
+  persona: AiPersona,
+): Promise<{ provider: aiRepo.ProviderRow; model: string }> {
+  const sharedOn = await aiRepo.isSharedModeEnabled(db)
+  const settings = await aiRepo.readGlobalSettings(db, ownerId)
+
+  let providerId: string | undefined
+  if (sharedOn) {
+    providerId = (await aiRepo.defaultProvider(db, aiRepo.SYSTEM_AI_OWNER_ID))?.id
+  } else {
+    providerId =
+      persona.providerId ??
+      settings.defaultModelProviderId ??
+      (await aiRepo.defaultProvider(db, ownerId))?.id
+  }
+  if (!providerId) throw err.validation('请先配置 AI 服务商，才能用 AI 迁移')
+
+  const provider = await aiRepo.findProvider(db, providerId)
+  if (!provider || (provider.owner_id !== ownerId && provider.owner_id !== aiRepo.SYSTEM_AI_OWNER_ID)) {
+    throw err.notFound('服务商不存在')
+  }
+
+  const globalModel =
+    settings.defaultModelProviderId === providerId ? settings.defaultModel?.trim() : null
+  const model = persona.modelOverride?.trim() || globalModel || provider.model
+  return { provider, model }
+}
+
+/**
+ * 用 AI 把旧版「人设提示词 + 角色卡」拆成结构化字段。
+ *
+ * 只返回草稿、不写库：原文在保存前一直留在原字段里，用户在编辑器里核对后自己保存。
+ * 这是用户显式点击的迁移，不是自动迁移，所以不会出现「悄悄改写原文」。
+ */
+export async function upgradePersonaPrompt(
+  db: DB,
+  ownerId: string,
+  input: { personaId?: string; persona?: Partial<PersonaPayload> },
+): Promise<PersonaUpgradeResult> {
+  let base: AiPersona
+  if (input.personaId) {
+    const row = await aiRepo.findPersona(db, input.personaId)
+    if (!row || row.owner_id !== ownerId) throw err.notFound('角色不存在')
+    base = aiRepo.mapPersona(row)
+  } else {
+    base = blankPersona(input.persona?.name?.trim() || '角色')
+  }
+  const persona = mergePersonaDraft(
+    base,
+    input.persona?.name ? { ...input.persona, name: input.persona.name.trim() } : input.persona,
+  )
+
+  if (!(persona.systemPrompt ?? '').trim() && !(persona.card ?? '').trim()) {
+    throw err.validation('这个角色没有旧版内容可迁移，先填角色卡或提示词')
+  }
+
+  const { provider, model } = await resolveUpgradeTarget(db, ownerId, persona)
+  const messages = buildPersonaUpgradePrompt({
+    name: persona.name,
+    systemPrompt: persona.systemPrompt,
+    card: persona.card,
+    interests: persona.interests,
+    current: {
+      description: persona.description,
+      personality: persona.personality,
+      scenario: persona.scenario,
+      speechStyle: persona.speechStyle,
+      behaviorRules: persona.behaviorRules,
+      exampleMessages: persona.exampleMessages,
+      postHistoryInstructions: persona.postHistoryInstructions,
+    },
+  })
+
+  const result = await callUpstream({
+    baseUrl: provider.base_url,
+    apiKey: resolveServerApiKey(provider),
+    model,
+    temperature: 0.2,
+    maxTokens: 2400,
+    messages,
+    record: {
+      db,
+      ownerId,
+      conversationId: null,
+      personaId: input.personaId ?? null,
+      providerId: provider.id,
+      kind: 'persona_upgrade',
+      refId: input.personaId ?? null,
+    },
+  })
+
+  const payload = parseUpgradePayload(result.content)
+  const draft: PersonaUpgradeDraft = {
+    systemPrompt: upgradeText(payload.systemPrompt, 8000),
+    description: upgradeText(payload.description, 12000),
+    personality: upgradeText(payload.personality, 12000),
+    scenario: upgradeText(payload.scenario, 12000),
+    speechStyle: upgradeText(payload.speechStyle, 4000),
+    behaviorRules: upgradeText(payload.behaviorRules, 8000),
+    postHistoryInstructions: upgradeText(payload.postHistoryInstructions, 8000),
+    exampleMessages: upgradeText(payload.exampleMessages, 12000),
+    promptFormat: 'structured',
+  }
+
+  if (!draft.description && !draft.personality && !draft.scenario && !draft.systemPrompt) {
+    throw err.upstreamAi('模型没有返回可用的拆分结果，请重试')
+  }
+
+  return { draft, notes: upgradeText(payload.notes, 500), model }
 }
 
 /**

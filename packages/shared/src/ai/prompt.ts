@@ -298,8 +298,29 @@ export function resolvePersonaPrompt(input: {
 }
 
 /**
+ * 设定块用哪份内容。
+ * 格式字段只是「两份都有时」的裁决者：另一份永远原样留在数据里，
+ * 切回去还能看到，不会因为一次切换就丢内容。
+ * 指定的那份为空时回退到另一份，避免切换格式后设定凭空消失。
+ */
+export type PersonaDefinitionSource = 'structured' | 'card' | 'none'
+
+export function personaDefinitionSource(persona: AiPersona): PersonaDefinitionSource {
+  const structured = [persona.description, persona.personality, persona.scenario].some(
+    (value) => (value ?? '').trim().length > 0,
+  )
+  const hasCard = (persona.card ?? '').trim().length > 0
+  if (persona.promptFormat === 'legacy') {
+    if (hasCard) return 'card'
+    return structured ? 'structured' : 'none'
+  }
+  if (structured) return 'structured'
+  return hasCard ? 'card' : 'none'
+}
+
+/**
  * 角色设定块：简介、性格、场景各自独立成段。
- * 三者都空时才回落到旧版的【角色卡】自由文本，保证老角色一个字都不变。
+ * 旧版格式（或结构化字段为空）时回落到【角色卡】自由文本，保证老角色一个字都不变。
  * 三段按字段均分预算，长简介不会把性格和场景挤没。
  */
 function renderPersonaDefinition(
@@ -307,6 +328,11 @@ function renderPersonaDefinition(
   vars: PromptVars,
   budget: number,
 ): string {
+  if (personaDefinitionSource(persona) === 'card') {
+    const card = fillPlaceholders((persona.card ?? '').trim(), vars)
+    return card ? truncateByToken(`【角色卡】\n${card}`, budget) : ''
+  }
+
   const fields: Array<[string, string | null | undefined]> = [
     ['角色简介', persona.description],
     ['性格', persona.personality],
@@ -317,11 +343,7 @@ function renderPersonaDefinition(
     .filter(([, value]) => value.length > 0)
     .map(([label, value]) => `【${label}】\n${value}`)
 
-  if (filled.length === 0) {
-    const card = fillPlaceholders((persona.card ?? '').trim(), vars)
-    if (!card) return ''
-    return truncateByToken(`【角色卡】\n${card}`, budget)
-  }
+  if (filled.length === 0) return ''
 
   const each = Math.max(120, Math.floor(budget / filled.length))
   return filled
@@ -1130,6 +1152,88 @@ export function buildMomentPostPrompt(input: {
         .filter((part) => part.length > 0)
         .join('\n\n'),
     },
+  ]
+}
+
+/** 旧版角色内容：用户自己写的提示词与角色卡原文 */
+export interface PersonaUpgradeInput {
+  name: string
+  systemPrompt?: string | null
+  card?: string | null
+  interests?: string[]
+  /** 已有的结构化字段：让模型在此基础上补齐，而不是从零重写 */
+  current?: {
+    description?: string | null
+    personality?: string | null
+    scenario?: string | null
+    speechStyle?: string | null
+    behaviorRules?: string | null
+    exampleMessages?: string | null
+    postHistoryInstructions?: string | null
+  }
+}
+
+/**
+ * 把旧版「人设提示词 + 角色卡」拆成结构化字段的提示词。
+ *
+ * 这是一次用户显式点击的迁移（编辑器里的「用 AI 迁移到新版」），
+ * 所以允许模型做结构化拆分；但要求保留原句、不新增设定、不润色措辞，
+ * 结果只回填表单，保存前仍由用户逐项确认——原文在保存前一直留在原字段里。
+ */
+export function buildPersonaUpgradePrompt(input: PersonaUpgradeInput): ChatMessage[] {
+  const legacy = [
+    input.systemPrompt?.trim() ? `【旧版人设提示词】\n${input.systemPrompt.trim()}` : '',
+    input.card?.trim() ? `【旧版角色卡】\n${input.card.trim()}` : '',
+  ]
+    .filter((part) => part.length > 0)
+    .join('\n\n')
+
+  const current = input.current
+  const existing = current
+    ? [
+        current.description ? `角色简介：${current.description}` : '',
+        current.personality ? `性格：${current.personality}` : '',
+        current.scenario ? `当前场景：${current.scenario}` : '',
+        current.speechStyle ? `说话风格：${current.speechStyle}` : '',
+        current.behaviorRules ? `行为规则：${current.behaviorRules}` : '',
+        current.exampleMessages ? `示例对话：${current.exampleMessages}` : '',
+        current.postHistoryInstructions ? `历史后指令：${current.postHistoryInstructions}` : '',
+      ]
+        .filter((part) => part.length > 0)
+        .join('\n')
+    : ''
+
+  const rules = [
+    '你负责把一份混在一起的角色设定拆成结构化字段。输出严格 JSON，不要代码块，不要任何解释。',
+    '格式：{"description":"","personality":"","scenario":"","systemPrompt":"","speechStyle":"","behaviorRules":"","postHistoryInstructions":"","exampleMessages":"","notes":""}',
+    '拆分规则：',
+    '1. 只做整理与归类，不新增设定、不脑补细节、不润色措辞；能保留原句就保留原句。',
+    '2. description：身份、外貌、背景、经历、世界观。归属说不清的内容一律放这里。',
+    '3. personality：性格、心理、行为习惯。',
+    '4. scenario：此刻的情境、与对方的关系、正在发生的事。原文没有就给空串。',
+    '5. systemPrompt：怎么演这个角色——口吻要求、禁止事项、扮演约束。不要往里塞设定。',
+    '6. speechStyle：说话方式的特征，比如句子长短、口癖、称呼习惯。',
+    '7. behaviorRules：明确的规则与底线，一行一条，用换行分隔。',
+    '8. postHistoryInstructions：需要在对话末尾反复强调的约束；原文没有就给空串。',
+    '9. exampleMessages：只有原文里本来就有对话示例才填，并保留 <START> 与 {{user}} / {{char}} 写法；原文没有就一律给空串，不要自己编对话。',
+    '10. 同一段内容不要抄进两个字段；拿不准归属就放 description。',
+    '11. notes：写你没能归位、或原文里互相矛盾的地方；没有就给空串。',
+    '12. 所有字段用中文，空字段给空字符串，不要输出 null。',
+  ].join('\n')
+
+  const user = [
+    `角色名：${input.name}`,
+    input.interests?.length ? `兴趣：${input.interests.join('、')}` : '',
+    existing ? `已有的结构化字段（可沿用、可补全，不要退化）：\n${existing}` : '',
+    legacy ? `需要你拆分的原文：\n${legacy}` : '原文为空，请把已有字段整理一遍。',
+    '请输出拆分后的 JSON。',
+  ]
+    .filter((part) => part.length > 0)
+    .join('\n\n')
+
+  return [
+    { role: 'system', content: rules },
+    { role: 'user', content: user },
   ]
 }
 

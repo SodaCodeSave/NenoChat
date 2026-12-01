@@ -397,6 +397,15 @@ export interface PersonaRelationship {
  */
 export type PersonaSystemPromptMode = 'append' | 'replace'
 
+/**
+ * 角色设定的编辑与注入格式。
+ * - structured：简介 / 性格 / 场景 三段独立设定（SillyTavern V2 导入后就是这个形态）
+ * - legacy：旧版「角色卡」自由文本，一段话全塞进去
+ * 未设置（null / undefined）表示按内容自动判断：有结构化设定就用结构化，否则用角色卡。
+ * 两份内容都存在时，这个字段决定谁参与注入，另一份只保留数据。
+ */
+export type PersonaPromptFormat = 'legacy' | 'structured'
+
 export interface AiPersona {
   id: string
   ownerId: string
@@ -419,6 +428,8 @@ export interface AiPersona {
   tags?: string[]
   /** 角色提示词的注入方式，缺省 append（见 PersonaSystemPromptMode） */
   systemPromptMode?: PersonaSystemPromptMode
+  /** 角色设定的格式；null / 未设置按内容自动判断 */
+  promptFormat?: PersonaPromptFormat | null
   /** 说话风格：NenoChat 扩展字段，不映射回 SillyTavern 原生字段 */
   speechStyle?: string | null
   /** 行为规则：NenoChat 扩展字段，不映射回 SillyTavern 原生字段 */
@@ -555,6 +566,7 @@ export type AiUsageKind =
   | 'summary'
   | 'vision'
   | 'title'
+  | 'persona_upgrade'
   | 'client_report'
 
 /** 一次上游 AI 调用的真实 token 用量 */

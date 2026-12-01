@@ -5,6 +5,7 @@ import type {
   AiProviderModel,
   AiSession,
   PersonaRelationship,
+  PersonaPromptFormat,
   PersonaSystemPromptMode,
   ProactiveConfig,
   ProactiveMode,
@@ -296,6 +297,8 @@ export interface PersonaRow {
   tags: string
   /** append = 追加在全局提示词之后；replace = 替换全局提示词（SillyTavern V2 语义） */
   system_prompt_mode: string
+  /** 角色设定格式：legacy / structured；NULL = 未设置，读取时按内容判断 */
+  prompt_format: string | null
   /** NenoChat 扩展字段 */
   speech_style: string
   behavior_rules: string
@@ -419,6 +422,10 @@ export function mapPersona(row: PersonaRow): AiPersona {
     creatorNotes: row.creator_notes || null,
     tags: parseStringList(row.tags),
     systemPromptMode: row.system_prompt_mode === 'replace' ? 'replace' : 'append',
+    promptFormat:
+      row.prompt_format === 'legacy' || row.prompt_format === 'structured'
+        ? row.prompt_format
+        : null,
     speechStyle: row.speech_style || null,
     behaviorRules: row.behavior_rules || null,
     exampleMessages: row.example_messages || null,
@@ -478,6 +485,8 @@ export interface CreatePersonaInput {
   tags?: string[]
   /** 角色提示词的注入方式 */
   systemPromptMode?: PersonaSystemPromptMode
+  /** 角色设定的格式；null = 未设置，按内容自动判断 */
+  promptFormat?: PersonaPromptFormat | null
   /** NenoChat 扩展字段 */
   speechStyle?: string | null
   behaviorRules?: string | null
@@ -543,11 +552,11 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
         sticker_pack_ids, relationship_stage, relationship_description,
         proactive_enabled, proactive_config, proactive_mode,
         description, personality, scenario, creator_notes, tags, system_prompt_mode,
-        speech_style, behavior_rules, example_messages, post_history_instructions,
+        prompt_format, speech_style, behavior_rules, example_messages, post_history_instructions,
         alternate_greetings, card_spec, card_raw,
         last_proactive_at, created_at, updated_at, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
      RETURNING *`,
     [
       id,
@@ -577,6 +586,7 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
       textOrEmpty(input.creatorNotes),
       jsonList(input.tags),
       input.systemPromptMode === 'replace' ? 'replace' : 'append',
+      input.promptFormat ?? null,
       textOrEmpty(input.speechStyle),
       textOrEmpty(input.behaviorRules),
       textOrEmpty(input.exampleMessages),
@@ -603,6 +613,8 @@ export interface UpdatePersonaInput {
   creatorNotes?: string | null
   tags?: string[]
   systemPromptMode?: PersonaSystemPromptMode
+  /** 角色设定的格式；null = 未设置，按内容自动判断 */
+  promptFormat?: PersonaPromptFormat | null
   speechStyle?: string | null
   behaviorRules?: string | null
   exampleMessages?: string | null
@@ -660,7 +672,7 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
          description = ?, personality = ?, scenario = ?, creator_notes = ?, tags = ?,
          system_prompt_mode = ?, speech_style = ?, behavior_rules = ?, example_messages = ?,
          post_history_instructions = ?, alternate_greetings = ?, card_spec = ?, card_raw = ?,
-         updated_at = ?
+         prompt_format = ?, updated_at = ?
      WHERE id = ?
      RETURNING *`,
     [
@@ -711,6 +723,8 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
         : jsonList(patch.alternateGreetings),
       patch.cardSpec === undefined ? current.card_spec : patch.cardSpec,
       patch.cardRaw === undefined ? current.card_raw : patch.cardRaw,
+      // undefined = 不改，null = 回到「按内容自动判断」
+      patch.promptFormat === undefined ? current.prompt_format : patch.promptFormat,
       now(),
       id,
     ],

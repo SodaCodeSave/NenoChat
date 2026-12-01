@@ -64,6 +64,8 @@ export const PersonaSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(32)).max(50).optional(),
   /** append = 追加在全局提示词之后（默认）；replace = 替换全局提示词（SillyTavern V2 语义） */
   systemPromptMode: z.enum(['append', 'replace']).optional(),
+  /** 角色设定的格式：结构化字段 / 旧版角色卡；null 表示按内容自动判断 */
+  promptFormat: z.enum(['legacy', 'structured']).nullable().optional(),
   /** NenoChat 扩展字段，不映射回 SillyTavern 原生字段 */
   speechStyle: z.string().max(4000).nullable().optional(),
   behaviorRules: z.string().max(8000).nullable().optional(),
@@ -125,6 +127,15 @@ export const PromptPreviewSchema = z.object({
   userName: z.string().trim().max(32).optional(),
   /** 预览用的示例输入；不传用一句占位文案 */
   userInput: z.string().max(2000).optional(),
+})
+
+/**
+ * 用 AI 把旧版角色内容拆成结构化字段。
+ * 只回填表单，不写库：保存前用户还能逐项核对。
+ */
+export const PersonaPromptUpgradeSchema = z.object({
+  personaId: z.string().min(1).optional(),
+  persona: PersonaPatchSchema.optional(),
 })
 
 const HHMM = /^\d{2}:\d{2}$/
