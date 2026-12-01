@@ -11,6 +11,7 @@ export const USAGE_KIND_LABELS: Record<AiUsageKind, string> = {
   summary: '记忆摘要',
   vision: '图片理解',
   title: '标题生成',
+  persona_upgrade: '角色卡迁移',
   client_report: '客户端上报',
 }
 

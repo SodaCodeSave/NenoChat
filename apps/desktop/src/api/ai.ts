@@ -57,6 +57,8 @@ export interface PersonaInput {
   tags?: string[]
   /** append = 追加在全局提示词之后；replace = 替换全局提示词 */
   systemPromptMode?: 'append' | 'replace'
+  /** 角色设定格式：legacy 旧版角色卡 / structured 结构化设定；null 按内容判断 */
+  promptFormat?: 'legacy' | 'structured' | null
   /** NenoChat 扩展字段 */
   speechStyle?: string | null
   behaviorRules?: string | null
@@ -98,6 +100,24 @@ export interface PromptPreview {
   messages: Array<{ role: 'system' | 'user' | 'assistant' | 'tool'; content: string }>
   parts: Array<{ label: string; source: string; tokens: number }>
   systemPromptMode: 'none' | 'append' | 'replace' | 'placeholder'
+}
+
+/** AI 迁移的结果：结构化字段草稿 + 模型对无法归位内容的说明 */
+export interface PersonaUpgradeResult {
+  draft: {
+    systemPrompt: string
+    description: string
+    personality: string
+    scenario: string
+    speechStyle: string
+    behaviorRules: string
+    postHistoryInstructions: string
+    exampleMessages: string
+    promptFormat: 'structured'
+  }
+  notes: string
+  /** 这次调用实际用的模型 */
+  model: string
 }
 
 export const aiApi = {
@@ -146,6 +166,10 @@ export const aiApi = {
   /** 预览最终上下文；persona 传编辑器里的草稿，未保存也能看 */
   previewPrompt: (body: { personaId?: string; persona?: Partial<PersonaInput> }) =>
     http.post<PromptPreview>(p('/ai/prompt/preview'), body),
+
+  /** 用 AI 把旧版角色内容拆成结构化字段；只回填表单，不落库 */
+  upgradePrompt: (body: { personaId?: string; persona?: Partial<PersonaInput> }) =>
+    http.post<PersonaUpgradeResult>(p('/ai/prompt/upgrade'), body),
 
   /** 读取某天日程；不传 date 取今天 */
   schedule: (personaId: string, date?: string) =>

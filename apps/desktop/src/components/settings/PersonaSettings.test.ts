@@ -42,9 +42,14 @@ describe('PersonaEditor 分组表单', () => {
   it('七个分组都用 PersonaSection 渲染，锚点 id 来自共享定义', () => {
     expect(editorSource).toContain("import PersonaSection from './PersonaSection.vue'")
     expect(editorSource).toContain("import { PERSONA_SECTIONS } from './persona-sections'")
-    for (const key of ['basic', 'prompt', 'voice', 'greeting', 'card', 'model', 'interaction']) {
+    for (const key of ['prompt', 'voice', 'greeting', 'model', 'interaction']) {
       expect(editorSource).toContain(`:meta="PERSONA_SECTIONS.${key}"`)
     }
+    // 基础设定与角色卡的标题提示随格式变化，用继承共享定义后的 meta
+    expect(editorSource).toContain(':meta="basicSectionMeta"')
+    expect(editorSource).toContain(':meta="cardSectionMeta"')
+    expect(editorSource).toContain('...PERSONA_SECTIONS.basic')
+    expect(editorSource).toContain('...PERSONA_SECTIONS.card')
   })
 
   it('不再用折叠面板藏高级设定，长表单靠分组与目录承载', () => {
@@ -57,5 +62,51 @@ describe('PersonaEditor 分组表单', () => {
     expect(editorSource).toContain('const dirty = computed(() => snapshot() !== initialSnapshot.value)')
     // 保存成功后重置基线，未保存标记随之消失
     expect(editorSource).toContain('initialSnapshot.value = snapshot()')
+  })
+})
+describe('角色设定格式：旧版与新版互不干扰', () => {
+  it('新版字段只在结构化格式下渲染', () => {
+    const start = editorSource.indexOf(`<template v-if="promptFormat === 'structured'">`)
+    const end = editorSource.indexOf('</template>', start)
+    const block = editorSource.slice(start, end)
+    expect(block).toContain('persona-description')
+    expect(block).toContain('persona-personality')
+    expect(block).toContain('persona-scenario')
+  })
+
+  it('旧版正文只在旧版格式下渲染，新版格式只留一行状态提示', () => {
+    const comment = editorSource.indexOf('旧版正文只在旧版格式下出现')
+    const legacyBranch = editorSource.indexOf(`v-if="promptFormat === 'legacy'"`, comment)
+    const textarea = editorSource.indexOf('旧版长文本设定', comment)
+    const hiddenNote = editorSource.indexOf(`v-else-if="cardChars > 0"`, comment)
+
+    expect(comment).toBeGreaterThan(-1)
+    expect(legacyBranch).toBeGreaterThan(comment)
+    expect(textarea).toBeGreaterThan(legacyBranch)
+    expect(hiddenNote).toBeGreaterThan(textarea)
+    // 收起时明说还有多少字，并提供切回旧版的入口，避免以为内容丢了
+    expect(editorSource).toContain('旧版正文里还有')
+    expect(editorSource).toContain(`@click="setPromptFormat('legacy')"`)
+  })
+
+  it('AI 迁移入口只在旧版格式下出现', () => {
+    const wrapper = editorSource.indexOf(
+      'class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"',
+    )
+    const button = editorSource.indexOf('用 AI 迁移到新版')
+    const close = editorSource.indexOf('</div>', wrapper)
+
+    expect(wrapper).toBeGreaterThan(-1)
+    expect(button).toBeGreaterThan(wrapper)
+    expect(button).toBeLessThan(close)
+    expect(editorSource.slice(wrapper - 200, wrapper)).toContain(`v-if="promptFormat === 'legacy'"`)
+  })
+
+  it('切格式只改编辑视图，不会清掉另一份内容', () => {
+    const setter = editorSource.indexOf('function setPromptFormat')
+    const block = editorSource.slice(setter, setter + 400)
+    expect(block).toContain('form.value.promptFormat = next')
+    expect(block).not.toContain('form.value.card = null')
+    expect(block).not.toContain('form.value.description = null')
   })
 })

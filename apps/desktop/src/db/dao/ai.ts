@@ -36,6 +36,8 @@ export interface PersonaRow {
   creator_notes: string | null
   tags: string | null
   system_prompt_mode: string | null
+  /** legacy = 旧版正文；structured = 新版字段；NULL = 没存过，按内容判断 */
+  prompt_format: string | null
   speech_style: string | null
   behavior_rules: string | null
   example_messages: string | null
@@ -128,6 +130,10 @@ export function mapPersona(row: PersonaRow): AiPersona {
     creatorNotes: row.creator_notes || null,
     tags: parseStringList(row.tags),
     systemPromptMode: row.system_prompt_mode === 'replace' ? 'replace' : 'append',
+    promptFormat:
+      row.prompt_format === 'legacy' || row.prompt_format === 'structured'
+        ? row.prompt_format
+        : null,
     speechStyle: row.speech_style || null,
     behaviorRules: row.behavior_rules || null,
     exampleMessages: row.example_messages || null,
@@ -164,9 +170,9 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
         relationship_stage, relationship_description, last_proactive_at,
         description, personality, scenario, creator_notes, tags, system_prompt_mode,
         speech_style, behavior_rules, example_messages, post_history_instructions,
-        alternate_greetings, card_spec, card_raw)
+        alternate_greetings, prompt_format, card_spec, card_raw)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
-             $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)
+             $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36)
      ON CONFLICT(server_id, id) DO UPDATE SET
        name = excluded.name,
        avatar_url = excluded.avatar_url,
@@ -199,6 +205,7 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
        example_messages = excluded.example_messages,
        post_history_instructions = excluded.post_history_instructions,
        alternate_greetings = excluded.alternate_greetings,
+       prompt_format = excluded.prompt_format,
        card_spec = excluded.card_spec,
        card_raw = excluded.card_raw`,
     [
@@ -235,6 +242,7 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
       persona.exampleMessages ?? '',
       persona.postHistoryInstructions ?? '',
       JSON.stringify(persona.alternateGreetings ?? []),
+      persona.promptFormat ?? null,
       persona.cardSpec ?? null,
       persona.cardRaw ?? null,
     ],

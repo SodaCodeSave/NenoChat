@@ -99,6 +99,7 @@ function emptyForm(): PersonaInput {
     creatorNotes: null,
     tags: [],
     systemPromptMode: 'append',
+    promptFormat: null,
     speechStyle: null,
     behaviorRules: null,
     exampleMessages: null,
@@ -134,6 +135,7 @@ function fromPersona(persona: AiPersona | null | undefined): PersonaInput {
     creatorNotes: persona.creatorNotes ?? null,
     tags: [...(persona.tags ?? [])],
     systemPromptMode: persona.systemPromptMode ?? 'append',
+    promptFormat: persona.promptFormat ?? null,
     speechStyle: persona.speechStyle ?? null,
     behaviorRules: persona.behaviorRules ?? null,
     exampleMessages: persona.exampleMessages ?? null,
@@ -193,6 +195,114 @@ const proactive = computed(() => form.value.proactive ?? { ...EMPTY_PROACTIVE })
 const chanceMode = computed(() => (proactive.value.triggerMode ?? 'idle') === 'chance')
 const followsGlobal = computed(() => (form.value.proactiveMode ?? 'global') === 'global')
 const replacingGlobal = computed(() => (form.value.systemPromptMode ?? 'append') === 'replace')
+
+/* -------------------------- 角色设定格式 -------------------------- */
+
+/** 简介 / 性格 / 场景 有没有内容，决定没存过格式的老角色按哪一版展示 */
+const hasStructuredDefinition = computed(() =>
+  [form.value.description, form.value.personality, form.value.scenario].some(
+    (item) => (item ?? '').trim().length > 0,
+  ),
+)
+
+/**
+ * 当前格式：没存过格式的老角色按内容判断，规则与 Prompt Builder 保持一致。
+ * 两份内容都在时，这个值决定谁参与注入，另一份只保留数据。
+ */
+const promptFormat = computed<'legacy' | 'structured'>(() => {
+  const saved = form.value.promptFormat
+  if (saved === 'legacy' || saved === 'structured') return saved
+  return hasStructuredDefinition.value ? 'structured' : 'legacy'
+})
+
+const formatHint = computed(() =>
+  promptFormat.value === 'structured'
+    ? '按简介 / 性格 / 场景 分层注入，旧版正文已收起。'
+    : '整段旧版正文作为角色设定注入，新版字段已收起。',
+)
+
+/** 旧版正文的字数：它被收起时用来告诉用户内容还在 */
+const cardChars = computed(() => (form.value.card ?? '').trim().length)
+
+/** 旧版格式下「基础设定」只剩头像、名字和兴趣，标题提示跟着改 */
+const basicSectionMeta = computed(() => ({
+  ...PERSONA_SECTIONS.basic,
+  hint: promptFormat.value === 'structured' ? '头像、名字、简介、兴趣' : '头像、名字、兴趣',
+}))
+
+/** 新版格式下不显示旧版正文，标题提示也不再提它 */
+const cardSectionMeta = computed(() => ({
+  ...PERSONA_SECTIONS.card,
+  hint: promptFormat.value === 'legacy' ? '导入导出、标签与旧版正文' : '导入导出、标签与备注',
+}))
+
+/** 旧版正文或提示词里有可迁移的内容，才允许点「用 AI 迁移」 */
+const canUpgrade = computed(() =>
+  Boolean(
+    (form.value.systemPrompt ?? '').trim() ||
+      (form.value.card ?? '').trim() ||
+      (form.value.description ?? '').trim() ||
+      (form.value.personality ?? '').trim() ||
+      (form.value.scenario ?? '').trim(),
+  ),
+)
+
+function setPromptFormat(next: 'legacy' | 'structured'): void {
+  if (next === promptFormat.value) return
+  form.value.promptFormat = next
+  notice.value =
+    next === 'structured'
+      ? '已切到新版格式：保存后按简介 / 性格 / 场景注入，旧版正文收起。'
+      : '已切到旧版格式：保存后按旧版正文注入，新版字段收起。'
+}
+
+const upgrading = ref(false)
+
+/**
+ * 用 AI 把旧版内容拆成结构化字段。
+ * 只回填表单、不落库，原文在保存前一直留在原字段里，用户核对后自己保存。
+ */
+async function upgradeWithAi(): Promise<void> {
+  if (upgrading.value || !canUpgrade.value) return
+  upgrading.value = true
+  error.value = null
+  notice.value = null
+  try {
+    const result = await aiApi.upgradePrompt({
+      personaId: props.persona?.id,
+      persona: { ...form.value, cardRaw: undefined },
+    })
+    const draft = result.draft
+    // 只覆盖模型确实给了内容的字段，避免把用户已经写好的东西清空
+    form.value.description = draft.description || form.value.description
+    form.value.personality = draft.personality || form.value.personality
+    form.value.scenario = draft.scenario || form.value.scenario
+    form.value.systemPrompt = draft.systemPrompt || form.value.systemPrompt
+    form.value.speechStyle = draft.speechStyle || form.value.speechStyle
+    form.value.behaviorRules = draft.behaviorRules || form.value.behaviorRules
+    form.value.postHistoryInstructions =
+      draft.postHistoryInstructions || form.value.postHistoryInstructions
+    form.value.exampleMessages = draft.exampleMessages || form.value.exampleMessages
+    form.value.promptFormat = 'structured'
+
+    const count = [
+      draft.description,
+      draft.personality,
+      draft.scenario,
+      draft.systemPrompt,
+      draft.speechStyle,
+      draft.behaviorRules,
+    ].filter((item) => item.trim().length > 0).length
+    notice.value =
+      `已用 ${result.model} 拆出 ${count} 个字段，旧版正文仍保留，核对后保存生效。` +
+      (result.notes ? ` 模型备注：${result.notes}` : '')
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '迁移失败'
+  } finally {
+    upgrading.value = false
+  }
+}
+
 const dirty = computed(() => snapshot() !== initialSnapshot.value)
 const canSave = computed(() => !saving.value && form.value.name.trim().length > 0)
 
@@ -368,6 +478,8 @@ function applyCardDraft(
   value.tags = [...draft.tags]
   value.cardSpec = 'sillytavern_v2'
   value.cardRaw = JSON.stringify(draft.raw)
+  // 角色卡按字段进来，天然就是新版格式
+  value.promptFormat = 'structured'
   value.cardFilename = file.name
   // 结构化字段接管设定，旧版自由文本卡不再参与注入，这里清掉避免重复
   value.card = null
@@ -430,6 +542,10 @@ async function importCard(event: Event): Promise<void> {
     form.value.cardFilename = file.name
     form.value.cardSpec = null
     form.value.cardRaw = null
+    // 新版格式下这段正文是收起的，明确说一声，别让人以为文件没导进来
+    if (promptFormat.value === 'structured') {
+      notice.value = '已存成旧版正文；当前是新版格式，切到旧版可以查看和编辑。'
+    }
     try {
       const attachment = await uploadFile(file, { kind: 'file' })
       form.value.cardUrl = attachment.url
@@ -520,7 +636,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
     <Alert v-if="notice" tone="info">{{ notice }}</Alert>
 
-    <PersonaSection :meta="PERSONA_SECTIONS.basic">
+    <PersonaSection :meta="basicSectionMeta">
       <div class="flex items-start gap-3.5">
         <AvatarUploader
           :src="form.avatarUrl ?? null"
@@ -550,36 +666,81 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         </div>
       </div>
 
-      <Field label="角色简介" for-id="persona-description" hint="背景、外貌、身份、经历">
-        <Textarea
-          id="persona-description"
-          :model-value="form.description ?? ''"
-          :rows="4"
-          placeholder="她是谁、从哪来、过着什么样的生活……"
-          @update:model-value="form.description = $event"
-        />
-      </Field>
+      <div class="rounded-lg border border-line bg-surface-2/50 px-2.5 py-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <span class="text-[12px] font-medium text-text">角色设定格式</span>
+            <p class="mt-0.5 text-[11px] leading-relaxed text-muted">{{ formatHint }}</p>
+          </div>
+          <Segmented
+            :model-value="promptFormat"
+            size="sm"
+            :options="[
+              { value: 'structured', label: '新版' },
+              { value: 'legacy', label: '旧版' },
+            ]"
+            aria-label="角色设定格式"
+            @update:model-value="setPromptFormat($event as 'legacy' | 'structured')"
+          />
+        </div>
 
-      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="性格" for-id="persona-personality">
-          <Textarea
-            id="persona-personality"
-            :model-value="form.personality ?? ''"
-            :rows="3"
-            placeholder="慢热、话少、爱观察"
-            @update:model-value="form.personality = $event"
-          />
-        </Field>
-        <Field label="当前场景" for-id="persona-scenario">
-          <Textarea
-            id="persona-scenario"
-            :model-value="form.scenario ?? ''"
-            :rows="3"
-            placeholder="你们现在处在什么情境里"
-            @update:model-value="form.scenario = $event"
-          />
-        </Field>
+        <p
+          v-if="promptFormat === 'legacy' && hasStructuredDefinition"
+          class="mt-2 text-[11px] leading-relaxed text-muted"
+        >
+          简介 / 性格 / 场景 里已有内容，只是收起来了；切回新版就能继续编辑。
+        </p>
+
+        <div
+          v-if="promptFormat === 'legacy'"
+          class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"
+        >
+          <span class="text-[11px] leading-relaxed text-muted">
+            旧版内容可以交给 AI 拆成新版字段，原文在保存前不会变。
+          </span>
+          <Button
+            size="sm"
+            :loading="upgrading"
+            :disabled="upgrading || !canUpgrade"
+            @click="upgradeWithAi"
+          >
+            {{ upgrading ? '迁移中…' : '用 AI 迁移到新版' }}
+          </Button>
+        </div>
       </div>
+
+      <template v-if="promptFormat === 'structured'">
+        <Field label="角色简介" for-id="persona-description" hint="背景、外貌、身份、经历">
+          <Textarea
+            id="persona-description"
+            :model-value="form.description ?? ''"
+            :rows="4"
+            placeholder="她是谁、从哪来、过着什么样的生活……"
+            @update:model-value="form.description = $event"
+          />
+        </Field>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="性格" for-id="persona-personality">
+            <Textarea
+              id="persona-personality"
+              :model-value="form.personality ?? ''"
+              :rows="3"
+              placeholder="慢热、话少、爱观察"
+              @update:model-value="form.personality = $event"
+            />
+          </Field>
+          <Field label="当前场景" for-id="persona-scenario">
+            <Textarea
+              id="persona-scenario"
+              :model-value="form.scenario ?? ''"
+              :rows="3"
+              placeholder="你们现在处在什么情境里"
+              @update:model-value="form.scenario = $event"
+            />
+          </Field>
+        </div>
+      </template>
 
       <div>
         <span class="mb-1 block text-[12px] font-medium text-muted">
@@ -744,7 +905,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
       </div>
     </PersonaSection>
 
-    <PersonaSection :meta="PERSONA_SECTIONS.card">
+    <PersonaSection :meta="cardSectionMeta">
       <div class="flex flex-wrap items-center gap-1.5">
         <Button size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
           {{ cardBusy ? '导入中…' : '导入角色卡' }}
@@ -762,7 +923,12 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         />
       </div>
       <p class="text-[11px] leading-relaxed text-muted">
-        .json / .png 角色卡按字段填进上面的结构化设定；.md / .txt 作为原文放到下面的旧版正文。
+        <template v-if="promptFormat === 'legacy'">
+          .json / .png 角色卡会按字段填好并切到新版；.md / .txt 原文直接放进下面的旧版正文。
+        </template>
+        <template v-else>
+          .json / .png 角色卡按字段填进上面的结构化设定；.md / .txt 会存成旧版正文，切到旧版可查看。
+        </template>
       </p>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -779,7 +945,8 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         </Field>
       </div>
 
-      <div>
+      <!-- 旧版正文只在旧版格式下出现：新版格式下它不参与注入，也没有可编辑的必要 -->
+      <div v-if="promptFormat === 'legacy'">
         <div class="mb-1.5 flex items-center justify-between gap-2">
           <span class="text-[12px] font-medium text-muted">旧版正文</span>
           <Button
@@ -794,11 +961,40 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         </div>
         <Textarea
           :model-value="form.card ?? ''"
-          :rows="4"
-          placeholder="旧版长文本设定。填了角色简介/性格/场景之后，这里的内容不再参与注入"
+          :rows="6"
+          placeholder="旧版长文本设定：世界观、经历、说话习惯……"
           @update:model-value="form.card = $event"
         />
+        <p class="mt-1.5 text-[11px] leading-relaxed text-muted">
+          当前按旧版格式注入这一段。想拆成结构化字段，可以在「基础设定 → 角色设定格式」用 AI 迁移。
+        </p>
       </div>
+
+      <div
+        v-else-if="cardChars > 0"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2/50 px-2.5 py-2"
+      >
+        <p class="min-w-0 text-[11px] leading-relaxed text-muted">
+          旧版正文里还有 {{ cardChars }} 字内容，新版格式不注入它。
+        </p>
+        <div class="flex shrink-0 items-center gap-1">
+          <Button size="sm" variant="ghost" @click="setPromptFormat('legacy')">
+            切到旧版编辑
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="hover:!bg-danger/10 hover:!text-danger"
+            @click="clearCard"
+          >
+            清空
+          </Button>
+        </div>
+      </div>
+
+      <p v-else class="text-[11px] leading-relaxed text-muted">
+        旧版正文已收起，切到旧版格式才会显示并参与提示词。
+      </p>
     </PersonaSection>
 
     <PersonaSection :meta="PERSONA_SECTIONS.model">
