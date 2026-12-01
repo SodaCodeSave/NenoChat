@@ -4,6 +4,7 @@ import bilibiliIcon from '@lobehub/icons-static-svg/icons/bilibili-color.svg?raw
 import bilibiliTextIcon from '@lobehub/icons-static-svg/icons/bilibili-text.svg?raw'
 import heweatherIcon from '@/assets/heweather-icon.svg?raw'
 import heweatherTextIcon from '@/assets/heweather-text.svg?raw'
+import rsshubIcon from '@/assets/rsshub-icon.svg?raw'
 import mimoIcon from '@lobehub/icons-static-svg/icons/xiaomimimo.svg?raw'
 import mimoTextIcon from '@lobehub/icons-static-svg/icons/xiaomimimo-text.svg?raw'
 import type { ConnectorType } from '@nenochat/shared'
@@ -65,6 +66,15 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     capability: 'AI 可按概率或用 [[voice]] 标记发语音；用户语音识别（ASR）即将支持',
     icon: mimoIcon,
     textIcon: mimoTextIcon,
+  },
+  {
+    id: 'rsshub',
+    type: 'rsshub',
+    label: 'RSS 订阅',
+    name: 'RSS 订阅',
+    description: '给 AI 攒一份话题素材，让它主动开口时有的聊',
+    capability: '只在后台当话题用：AI 用自己的话讲，聊天里不出现源名、链接和原文',
+    icon: rsshubIcon,
   },
 ]
 

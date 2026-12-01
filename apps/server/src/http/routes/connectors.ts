@@ -9,6 +9,8 @@ import {
   ConnectorSearchSchema,
   ConnectorToggleSchema,
   LinkPreviewQuerySchema,
+  RssFeedCreateSchema,
+  RssFeedPatchSchema,
 } from '@nenochat/shared'
 import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
@@ -16,6 +18,7 @@ import { requireUserId } from '../plugins/auth'
 import * as connectorService from '../../services/connector-service'
 import * as bilibiliService from '../../services/bilibili-service'
 import * as linkPreviewService from '../../services/link-preview-service'
+import * as rssService from '../../services/rss-service'
 import { err } from '../../util/errors'
 
 export async function connectorRoutes(app: FastifyInstance): Promise<void> {
@@ -112,5 +115,36 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     const input = parse(LinkPreviewQuerySchema, request.query)
     return { preview: await linkPreviewService.getLinkPreview(db, userId, input.url) }
+  })
+
+  /* ------------------------ RSS 素材池 ------------------------ */
+
+  app.get('/connectors/rss/feeds', async (request) => {
+    const userId = await requireUserId(request)
+    return { feeds: await rssService.listOwnedFeeds(db, userId) }
+  })
+
+  app.post('/connectors/rss/feeds', async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(RssFeedCreateSchema, request.body)
+    return { feed: await rssService.createOwnedFeed(db, userId, input) }
+  })
+
+  app.patch<{ Params: { id: string } }>('/connectors/rss/feeds/:id', async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(RssFeedPatchSchema, request.body)
+    return { feed: await rssService.updateOwnedFeed(db, userId, request.params.id, input) }
+  })
+
+  app.delete<{ Params: { id: string } }>('/connectors/rss/feeds/:id', async (request) => {
+    const userId = await requireUserId(request)
+    await rssService.deleteOwnedFeed(db, userId, request.params.id)
+    return { ok: true }
+  })
+
+  /** 手动拉一次，用于验证地址与查看命中情况 */
+  app.post<{ Params: { id: string } }>('/connectors/rss/feeds/:id/poll', async (request) => {
+    const userId = await requireUserId(request)
+    return { feed: await rssService.pollOwnedFeed(db, userId, request.params.id) }
   })
 }

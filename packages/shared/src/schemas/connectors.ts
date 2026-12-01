@@ -1,6 +1,12 @@
 import { z } from 'zod'
 
-export const ConnectorTypeSchema = z.enum(['deepseek_search', 'bilibili', 'heweather', 'mimo_tts'])
+export const ConnectorTypeSchema = z.enum([
+  'deepseek_search',
+  'bilibili',
+  'heweather',
+  'mimo_tts',
+  'rsshub',
+])
 
 /** 非敏感配置：具体字段按连接器类型在服务端做二次校验 */
 export const ConnectorConfigSchema = z.object({
@@ -74,6 +80,22 @@ export const BilibiliSummarySaveSchema = z.object({
 export const LinkPreviewQuerySchema = z.object({
   url: z.string().trim().min(8).max(1024),
 })
+
+/** 订阅源：url 可以是完整 feed 地址，也可以是 / 开头的 RSSHub 路由 */
+export const RssFeedCreateSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  url: z.string().trim().min(1).max(2048),
+  personaId: z.string().trim().min(1).max(64),
+  enabled: z.boolean().optional(),
+  intervalMinutes: z.number().int().min(5).max(1440).optional(),
+  /** 逗号或空格分隔的关键词，空表示不过滤 */
+  keywords: z.string().trim().max(512).nullable().optional(),
+})
+
+export const RssFeedPatchSchema = RssFeedCreateSchema.partial()
+
+export type RssFeedCreateInput = z.infer<typeof RssFeedCreateSchema>
+export type RssFeedPatchInput = z.infer<typeof RssFeedPatchSchema>
 
 export type ConnectorCreateInput = z.infer<typeof ConnectorCreateSchema>
 export type ConnectorPatchInput = z.infer<typeof ConnectorPatchSchema>

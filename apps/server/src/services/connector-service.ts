@@ -17,6 +17,7 @@ const DEFAULTS = {
   bilibili: { baseUrl: '', count: 0, maxComments: 8 },
   heweather: { baseUrl: 'https://api.qweather.com/v7', count: 0, maxComments: 0 },
   mimo_tts: { baseUrl: 'https://api.xiaomimimo.com/v1', count: 0, maxComments: 0 },
+  rsshub: { baseUrl: 'https://rsshub.app', count: 0, maxComments: 0 },
 } satisfies Record<ConnectorType, { baseUrl: string; count: number; maxComments: number }>
 
 export interface ConnectorSecret {
@@ -647,6 +648,43 @@ export async function transcribeMimoAsr(
   throw err.validation('语音识别暂未开放，敬请期待')
 }
 
+/**
+ * RSSHub 实例连通性探测。只验证实例本身能不能访问；
+ * 具体订阅地址能不能解析，要靠订阅源自己的「立即拉取」验证。
+ */
+export async function probeRssHub(
+  row: repo.ConnectorRow,
+): Promise<{ ok: boolean; message: string }> {
+  const config = parseConfig(row)
+  const base = (config.baseUrl || DEFAULTS.rsshub.baseUrl).trim().replace(/\/+$/, '')
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10_000)
+  try {
+    const response = await fetch(`${base}/`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36' },
+      signal: controller.signal,
+      redirect: 'follow',
+    })
+    if (!response.ok) {
+      return { ok: false, message: `实例返回 ${response.status}，请检查地址` }
+    }
+    let host = base
+    try {
+      host = new URL(base).host
+    } catch {
+      /* 地址不合法时下面统一按不可用处理 */
+    }
+    return { ok: true, message: `实例 ${host} 可达，订阅地址的可用性请用源上的「立即拉取」验证` }
+  } catch (e) {
+    if (e instanceof Error && e.name === 'AbortError') {
+      return { ok: false, message: '连接实例超时' }
+    }
+    return { ok: false, message: '无法连接 RSSHub 实例，请检查网络或换一个镜像' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export async function testConnector(
   db: DB,
   ownerId: string,
@@ -676,6 +714,8 @@ export async function testConnector(
             ? `连接成功，语音合成正常（试听片段 ${seconds.toFixed(1)} 秒）`
             : '连接成功，但返回的音频为空',
       }
+    } else if (type === 'rsshub') {
+      result = await probeRssHub(row)
     } else {
       throw err.validation('不支持的连接器类型')
     }

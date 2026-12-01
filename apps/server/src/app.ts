@@ -30,6 +30,7 @@ import { skillRoutes } from './http/routes/skills'
 import { adminRoutes } from './http/routes/admin'
 import { registerWs } from './ws/server'
 import { startProactiveScheduler } from './services/proactive-service'
+import { startRssScheduler } from './services/rss-service'
 import { startMomentsScheduler } from './services/moment-ai-service'
 import { startGroupAiScheduler } from './services/group-ai-service'
 import { startAttachmentReclaimer } from './services/attachment-gc'
@@ -171,6 +172,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   const stopMoments = await startMomentsScheduler(app, getDb())
   // 群聊里角色自己的主动开口
   const stopGroupAi = await startGroupAiScheduler(app, getDb())
+  // RSS 素材池：只拉取入库，供主动消息挑话题
+  const stopRss = startRssScheduler(app, getDb())
   // 无人引用的附件与磁盘孤儿文件，定时回收
   const stopAttachmentGc = await startAttachmentReclaimer(getDb())
   // 过期变更日志 / 令牌 / 群决策与卡死生成的例行清理
@@ -179,6 +182,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     stopProactive()
     stopMoments()
     stopGroupAi()
+    stopRss()
     stopAttachmentGc()
     stopHousekeeping()
   })

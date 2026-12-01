@@ -128,6 +128,30 @@ export const PROACTIVE_DEFAULTS = {
   scanIntervalCron: '* * * * *',
 } as const
 
+/** RSS 素材池：内容只用来给主动消息提供话题，不进入聊天界面 */
+export const RSS_DEFAULTS = {
+  /** 单个源的默认拉取间隔（分钟） */
+  intervalMinutes: 30,
+  /** 最短拉取间隔，避免把上游打爆 */
+  minIntervalMinutes: 5,
+  /** 单轮扫描最多同时拉几个源 */
+  maxFeedsPerScan: 8,
+  /** 一条主动消息最多给模型几条候选素材 */
+  topicCandidates: 3,
+  /** 素材保鲜窗口（小时），超出的不再作为候选 */
+  topicFreshHours: 24,
+  /** 每个用户最多的订阅源数量 */
+  maxFeedsPerOwner: 30,
+  /** 单条摘要入库截断长度 */
+  summaryMaxChars: 400,
+  /** 连续失败达到这个次数后按最长间隔退避 */
+  maxFailCount: 5,
+  /** 轮询扫描间隔 */
+  pollIntervalCron: '*/5 * * * *',
+  /** 超出保鲜窗口的条目保留多久后清理 */
+  itemRetentionHours: 72,
+} as const
+
 /** 动态互动的默认配额与节流参数 */
 export const MOMENT_AI_DEFAULTS = {
   /** 每个角色每天最多发几条动态 */

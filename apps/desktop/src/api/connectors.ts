@@ -6,6 +6,7 @@ import {
   type ConnectorType,
   type FetchedPage,
   type LinkPreview,
+  type RssFeed,
 } from '@nenochat/shared'
 import { http } from './http'
 
@@ -76,4 +77,25 @@ export const connectorApi = {
   /** 链接卡片元信息（服务端抓取并缓存） */
   linkPreview: (url: string) =>
     http.get<{ preview: LinkPreview | null }>(p('/connectors/link-preview'), { query: { url } }),
+
+  /* ------------------------ RSS 素材池 ------------------------ */
+
+  rssFeeds: () => http.get<{ feeds: RssFeed[] }>(p('/connectors/rss/feeds')),
+  createRssFeed: (body: RssFeedInput) =>
+    http.post<{ feed: RssFeed }>(p('/connectors/rss/feeds'), body),
+  updateRssFeed: (id: string, body: Partial<RssFeedInput>) =>
+    http.patch<{ feed: RssFeed }>(p(`/connectors/rss/feeds/${id}`), body),
+  removeRssFeed: (id: string) => http.delete<{ ok: boolean }>(p(`/connectors/rss/feeds/${id}`)),
+  /** 立即拉一次，用于验证地址与查看命中条数 */
+  pollRssFeed: (id: string) =>
+    http.post<{ feed: RssFeed }>(p(`/connectors/rss/feeds/${id}/poll`)),
+}
+
+export interface RssFeedInput {
+  name: string
+  url: string
+  personaId: string
+  enabled?: boolean
+  intervalMinutes?: number
+  keywords?: string | null
 }

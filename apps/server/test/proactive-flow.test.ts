@@ -20,6 +20,10 @@ let upstreamPort = 0
 let token = ''
 let conversationId = ''
 let personaId = ''
+/** 上游返回的正文，测试里可以随时改写 */
+let upstreamReply = '刚听到一首很适合你的歌。你最近还好吗？'
+/** 最近一次上游请求体，用来断言提示词里到底塞了什么 */
+let lastUpstreamBody = ''
 
 const silentLog = {
   info: () => {},
@@ -65,10 +69,11 @@ beforeAll(async () => {
       raw += chunk
     })
     req.on('end', () => {
+      lastUpstreamBody = raw
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(
         JSON.stringify({
-          choices: [{ message: { content: '刚听到一首很适合你的歌。你最近还好吗？' } }],
+          choices: [{ message: { content: upstreamReply } }],
           usage: { prompt_tokens: 10, completion_tokens: 12 },
         }),
       )
@@ -221,5 +226,116 @@ describe('主动消息端到端', () => {
     })
     await scanOnce(db, silentLog)
     expect(((await one<{ c: number }>(db, 'SELECT COUNT(*) AS c FROM ai_proactive_log'))!).c).toBe(1)
+  })
+})
+
+describe('RSS 素材驱动的话题', () => {
+  let feedId = ''
+
+  /** 每个用例都要把当日配额、占位与上一轮消息清干净，否则日上限与 nonce 去重都会挡住第二轮 */
+  async function resetSlot(): Promise<void> {
+    const { getDb, run } = await import('../src/db')
+    const db = getDb()
+    await run(db, 'DELETE FROM ai_proactive_log')
+    // generationId 由「会话 + 当天 + 槽位」拼成，不清掉上一轮消息会被 clientNonce 去重吞掉
+    await run(db, "DELETE FROM messages WHERE conversation_id = ? AND client_nonce LIKE 'proactive-%'", [
+      conversationId,
+    ])
+    await run(db, 'UPDATE ai_personas SET last_proactive_at = NULL WHERE id = ?', [personaId])
+    await api('PATCH', `/ai/personas/${personaId}`, {
+      proactiveMode: 'custom',
+      proactive: { enabled: true, minIdleHours: 0, maxPerDay: 1 },
+    })
+  }
+
+  beforeAll(async () => {
+    const created = await api<{ feed: { id: string } }>('POST', '/connectors/rss/feeds', {
+      name: '话题来源',
+      url: 'https://example.com/topics.xml',
+      personaId,
+    })
+    feedId = created.json.feed.id
+  })
+
+  it('素材进提示词，消息正文里不出现来源标记', async () => {
+    const { getDb, all } = await import('../src/db')
+    const repo = await import('../src/db/repo/rss')
+    const { scanOnce } = await import('../src/services/proactive-service')
+    const db = getDb()
+
+    await resetSlot()
+    await repo.insertItems(db, feedId, [
+      {
+        guid: 'topic-1',
+        title: '城市里开了一家通宵书店',
+        url: 'https://example.com/books',
+        summary: '据说凌晨两点还亮着灯',
+        publishedAt: Date.now(),
+        status: 'new',
+      },
+    ])
+
+    upstreamReply = '有家书店通宵开着了，你要是还在忙，天亮前正好去坐坐？\n[[topic:1]]'
+    await scanOnce(db, silentLog)
+
+    // 素材作为话题塞进了这一轮请求
+    expect(lastUpstreamBody).toContain('城市里开了一家通宵书店')
+    expect(lastUpstreamBody).toContain('只挑其中一件来聊')
+
+    const messages = await api<{
+      messages: Array<{ content: string; meta?: { ai?: { proactive?: boolean } } }>
+    }>('GET', `/conversations/${conversationId}/messages?limit=30`)
+    const logs = await all<{ status: string; reason: string | null }>(
+      db,
+      'SELECT status, reason FROM ai_proactive_log',
+    )
+    expect(logs, `日志：${JSON.stringify(logs)}`).toHaveLength(1)
+    expect(logs[0]!.status, `reason=${logs[0]!.reason}`).toBe('sent')
+    const sent = messages.json.messages.filter((m) => m.meta?.ai?.proactive)
+    const latest = sent.find((m) => m.content.includes('书店'))
+    expect(latest, JSON.stringify(messages.json.messages.map((m) => m.content))).toBeTruthy()
+    // 记账标记必须剥掉，用户看到的消息里不能有任何痕迹
+    expect(latest.content).not.toContain('[[topic:')
+
+    const items = await all<{ status: string }>(db, 'SELECT status FROM rss_items WHERE feed_id = ?', [
+      feedId,
+    ])
+    expect(items.map((item) => item.status)).toContain('used')
+  })
+
+  it('模型回 SKIP 时这次开口作废，素材保持可用', async () => {
+    const { getDb, one } = await import('../src/db')
+    const repo = await import('../src/db/repo/rss')
+    const { scanOnce } = await import('../src/services/proactive-service')
+    const db = getDb()
+
+    await resetSlot()
+    await repo.insertItems(db, feedId, [
+      {
+        guid: 'topic-2',
+        title: '一个不太相关的话题',
+        url: 'https://example.com/meh',
+        summary: '',
+        publishedAt: Date.now(),
+        status: 'new',
+      },
+    ])
+
+    upstreamReply = 'SKIP'
+    await scanOnce(db, silentLog)
+
+    const log = (await one<{ status: string; reason: string | null }>(
+      db,
+      'SELECT status, reason FROM ai_proactive_log ORDER BY fired_at DESC LIMIT 1',
+    ))!
+    expect(log.status).toBe('skipped')
+    expect(log.reason).toBe('no_topic_fit')
+
+    const item = (await one<{ status: string }>(
+      db,
+      'SELECT status FROM rss_items WHERE guid = ?',
+      ['topic-2'],
+    ))!
+    expect(item.status).toBe('new')
   })
 })

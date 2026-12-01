@@ -382,6 +382,18 @@ export interface ProactiveConfig {
 /** 主动消息与动态互动的配置来源：跟随全局，或每个角色单独一份 */
 export type ProactiveMode = 'global' | 'custom'
 
+/**
+ * 主动消息的候选话题：来自订阅源的一件事，只作为开口的切口。
+ * 只进提示词，绝不出现在消息正文里——AI 要用自己的话把它讲出来。
+ */
+export interface ProactiveTopic {
+  id: string
+  title: string
+  summary: string
+  /** 上游发布时间 */
+  publishedAt?: number | null
+}
+
 /** 角色与用户的关系：阶段 + 一段描述，AI 总结记忆时更新，用户也可手动改 */
 export interface PersonaRelationship {
   stage: RelationshipStage
@@ -822,8 +834,8 @@ export interface ServerInstance {
 
 /* ------------------------------ 连接器 ------------------------------ */
 
-/** 连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（TTS，ASR 预留） */
-export type ConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo_tts'
+/** 连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（TTS，ASR 预留）/ RSS 订阅 */
+export type ConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo_tts' | 'rsshub'
 
 /** 非敏感配置，随连接器一起下发给客户端 */
 export interface ConnectorConfig {
@@ -881,6 +893,30 @@ export interface ConnectorSearchResult {
   siteIcon?: string | null
   date?: string | null
   score?: number | null
+}
+
+/** RSS 订阅源：只给某个角色供给主动消息的话题素材，内容不对用户展示 */
+export interface RssFeed {
+  id: string
+  ownerId: string
+  /** 素材归属角色 */
+  personaId: string
+  name: string
+  /** 完整 feed 地址，或以 / 开头的 RSSHub 路由 */
+  url: string
+  enabled: boolean
+  intervalMinutes: number
+  /** 关键词过滤，逗号分隔；空数组表示不过滤 */
+  keywords: string[]
+  /** 首次拉取时间；之前的条目只当基线，不参与话题挑选 */
+  seededAt?: number | null
+  lastPollAt?: number | null
+  lastPollOk?: boolean | null
+  lastPollMessage?: string | null
+  /** 池中尚未使用且仍在保鲜期内的条目数 */
+  pendingCount: number
+  createdAt: number
+  updatedAt: number
 }
 
 export interface BilibiliVideoInfo {

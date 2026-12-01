@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { Connector, ConnectorType } from '@nenochat/shared'
+import type { Connector, ConnectorType, RssFeed } from '@nenochat/shared'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import Field from '@/components/ui/form/Field.vue'
@@ -14,6 +14,9 @@ import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import { connectorApi } from '@/api/connectors'
 import { CONNECTOR_PRESETS, type ConnectorPreset } from '@/config/connectors'
+import { useAiStore } from '@/stores/ai'
+
+const ai = useAiStore()
 
 const connectors = ref<Connector[]>([])
 const loading = ref(true)
@@ -64,6 +67,159 @@ const MIMO_VOICES = [
 
 function connectorOf(type: ConnectorType): Connector | null {
   return connectors.value.find((item) => item.type === type) ?? null
+}
+
+/* ------------------------ RSS 订阅源 ------------------------ */
+
+const rssFeeds = ref<RssFeed[]>([])
+const feedFormOpen = ref(false)
+const feedEditingId = ref<string | null>(null)
+const feedSaving = ref(false)
+const feedPollingId = ref<string | null>(null)
+const feedRemoving = ref(false)
+const pendingFeedRemove = ref<RssFeed | null>(null)
+const feedForm = ref({
+  name: '',
+  url: '',
+  personaId: '',
+  intervalMinutes: 30,
+  keywords: '',
+})
+
+const rssConnector = computed(() => connectorOf('rsshub'))
+const personaOptions = computed(() =>
+  ai.personas.map((persona) => ({ value: persona.id, label: persona.name })),
+)
+
+async function loadFeeds(): Promise<void> {
+  try {
+    rssFeeds.value = (await connectorApi.rssFeeds()).feeds
+  } catch {
+    // RSS 连接器还没配好时忽略，不打扰其他连接器的错误提示
+  }
+}
+
+function openFeedForm(feed?: RssFeed): void {
+  feedEditingId.value = feed?.id ?? null
+  feedForm.value = feed
+    ? {
+        name: feed.name,
+        url: feed.url,
+        personaId: feed.personaId,
+        intervalMinutes: feed.intervalMinutes,
+        keywords: feed.keywords.join(', '),
+      }
+    : {
+        name: '',
+        url: '',
+        personaId: personaOptions.value[0]?.value ?? '',
+        intervalMinutes: 30,
+        keywords: '',
+      }
+  feedFormOpen.value = true
+  error.value = null
+  notice.value = null
+}
+
+async function saveFeed(): Promise<void> {
+  const name = feedForm.value.name.trim()
+  const url = feedForm.value.url.trim()
+  if (!name) {
+    error.value = '给这个源起个名字'
+    return
+  }
+  if (!url) {
+    error.value = '填写订阅地址，或 / 开头的 RSSHub 路由'
+    return
+  }
+  if (!feedForm.value.personaId) {
+    error.value = '选一个接收话题的角色'
+    return
+  }
+
+  feedSaving.value = true
+  error.value = null
+  notice.value = null
+  try {
+    const payload = {
+      name,
+      url,
+      personaId: feedForm.value.personaId,
+      intervalMinutes: feedForm.value.intervalMinutes ?? 30,
+      keywords: feedForm.value.keywords.trim() || null,
+    }
+    if (feedEditingId.value) await connectorApi.updateRssFeed(feedEditingId.value, payload)
+    else await connectorApi.createRssFeed(payload)
+    await loadFeeds()
+    feedFormOpen.value = false
+    notice.value = `${name} 已保存，后台会按间隔自动抓取`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '保存订阅源失败'
+  } finally {
+    feedSaving.value = false
+  }
+}
+
+function replaceFeed(next: RssFeed): void {
+  const index = rssFeeds.value.findIndex((item) => item.id === next.id)
+  if (index >= 0) rssFeeds.value[index] = next
+  else rssFeeds.value.push(next)
+}
+
+async function pollFeed(feed: RssFeed): Promise<void> {
+  error.value = null
+  notice.value = null
+  feedPollingId.value = feed.id
+  try {
+    const result = await connectorApi.pollRssFeed(feed.id)
+    replaceFeed(result.feed)
+    const message = `${result.feed.name}：${result.feed.lastPollMessage ?? '已拉取'}`
+    if (result.feed.lastPollOk) notice.value = message
+    else error.value = message
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '拉取失败'
+  } finally {
+    feedPollingId.value = null
+  }
+}
+
+async function toggleFeed(feed: RssFeed, enabled: boolean): Promise<void> {
+  error.value = null
+  try {
+    const result = await connectorApi.updateRssFeed(feed.id, { enabled })
+    replaceFeed(result.feed)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '切换订阅源状态失败'
+  }
+}
+
+async function removeFeed(): Promise<void> {
+  const target = pendingFeedRemove.value
+  if (!target) return
+  feedRemoving.value = true
+  error.value = null
+  try {
+    await connectorApi.removeRssFeed(target.id)
+    rssFeeds.value = rssFeeds.value.filter((item) => item.id !== target.id)
+    if (feedEditingId.value === target.id) feedFormOpen.value = false
+    pendingFeedRemove.value = null
+    notice.value = '订阅源已删除'
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '删除订阅源失败'
+  } finally {
+    feedRemoving.value = false
+  }
+}
+
+function feedPollText(feed: RssFeed): string {
+  if (!feed.lastPollAt) return '还没拉取过'
+  const time = new Date(feed.lastPollAt)
+  const stamp = `${time.getMonth() + 1}/${time.getDate()} ${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`
+  return `上次拉取 ${stamp} · ${feed.lastPollMessage ?? (feed.lastPollOk ? '成功' : '失败')}`
+}
+
+function personaNameOf(feed: RssFeed): string {
+  return ai.personas.find((persona) => persona.id === feed.personaId)?.name ?? '角色已删除'
 }
 
 const editingConnector = computed(() =>
@@ -153,6 +309,8 @@ async function save(): Promise<void> {
     }
   } else if (preset.type === 'bilibili') {
     config = { maxComments: form.value.maxComments ?? 8 }
+  } else if (preset.type === 'rsshub') {
+    config = { baseUrl: form.value.baseUrl.trim() || null }
   } else if (preset.type === 'mimo_tts') {
     config = {
       baseUrl: form.value.baseUrl.trim() || null,
@@ -277,6 +435,7 @@ function lastTestText(connector: Connector): string {
 
 onMounted(() => {
   void load()
+  void loadFeeds()
 })
 </script>
 
@@ -508,6 +667,25 @@ onMounted(() => {
             <Switch v-model="form.voiceTool" size="sm" />
           </label>
         </template>
+        <template v-else-if="activePreset && String(activePreset.type) === 'rsshub'">
+          <Field
+            label="RSSHub 实例"
+            for-id="connector-base"
+            optional
+            hint="留空使用 rsshub.app；国内访问不畅时换成自建或镜像地址。配好之后订阅源可以只写路由，如 /zhihu/hotlist"
+          >
+            <TextInput
+              id="connector-base"
+              v-model="form.baseUrl"
+              placeholder="https://rsshub.app"
+              spellcheck="false"
+            />
+          </Field>
+          <p class="text-[11.5px] leading-relaxed text-muted">
+            保存后到下方「订阅源」里添加具体地址。抓到的内容不会出现在聊天里，只会作为 AI
+            主动开口时的话题素材，由它用自己的话讲出来。
+          </p>
+        </template>
         <template v-else>
           <Field
             label="B 站 Cookie"
@@ -544,7 +722,147 @@ onMounted(() => {
           <Button size="sm" variant="primary" :loading="saving" @click="save">保存连接器</Button>
         </div>
       </div>
+
+      <!-- 订阅源：内容只在后台当话题，界面里不展示任何条目正文 -->
+      <div
+        v-if="rssConnector"
+        class="mt-3 space-y-2 rounded-lg border border-line bg-surface-2 p-3"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[12.5px] font-medium text-text-strong">
+              订阅源 <span class="text-muted">· {{ rssFeeds.length }} 个</span>
+            </p>
+            <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
+              抓取结果只进话题池，AI 会挑自己聊得来的讲给你听，不会把标题和链接丢过来
+            </p>
+          </div>
+          <Button size="sm" variant="secondary" icon="plus" @click="openFeedForm()">添加</Button>
+        </div>
+
+        <p v-if="rssFeeds.length === 0" class="py-1.5 text-[11.5px] text-muted">
+          还没有订阅源。加一个之后，角色主动找你时就有话可聊了。
+        </p>
+
+        <div
+          v-for="feed in rssFeeds"
+          :key="feed.id"
+          class="rounded-lg border border-line bg-surface p-2.5"
+        >
+          <div class="flex items-start gap-2">
+            <div class="min-w-0 flex-1">
+              <p class="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-text-strong">
+                <span class="truncate">{{ feed.name }}</span>
+                <span class="rounded bg-surface-3 px-1.5 text-[10px] font-normal text-muted">
+                  {{ personaNameOf(feed) }}
+                </span>
+                <span
+                  v-if="feed.pendingCount > 0"
+                  class="rounded bg-success/10 px-1.5 text-[10px] font-normal text-success"
+                >
+                  {{ feed.pendingCount }} 条可聊
+                </span>
+              </p>
+              <p class="mt-1 truncate text-[11px] text-muted" :title="feed.url">{{ feed.url }}</p>
+              <p
+                class="mt-0.5 truncate text-[10.5px]"
+                :class="feed.lastPollOk === false ? 'text-danger' : 'text-muted'"
+                :title="feedPollText(feed)"
+              >
+                {{ feedPollText(feed) }}
+              </p>
+            </div>
+            <Switch
+              :model-value="feed.enabled"
+              size="sm"
+              :aria-label="`启用 ${feed.name}`"
+              @update:model-value="(value) => toggleFeed(feed, value)"
+            />
+          </div>
+
+          <div class="mt-2 flex flex-wrap items-center gap-1.5">
+            <Button size="sm" variant="ghost" icon="refresh" :loading="feedPollingId === feed.id" @click="pollFeed(feed)">
+              立即拉取
+            </Button>
+            <Button size="sm" variant="ghost" icon="edit" @click="openFeedForm(feed)">编辑</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="trash"
+              class="ml-auto hover:!bg-danger/10 hover:!text-danger"
+              aria-label="删除订阅源"
+              @click="pendingFeedRemove = feed"
+            />
+          </div>
+        </div>
+
+        <div v-if="feedFormOpen" class="space-y-3 rounded-lg border border-line bg-surface p-3">
+          <p class="text-[12.5px] font-medium text-text-strong">
+            {{ feedEditingId ? '编辑订阅源' : '添加订阅源' }}
+          </p>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="名称" for-id="feed-name">
+              <TextInput id="feed-name" v-model="feedForm.name" placeholder="科技新闻" />
+            </Field>
+            <Field label="绑定角色" for-id="feed-persona" hint="这条源的内容只给这个角色当话题">
+              <Select id="feed-persona" v-model="feedForm.personaId" :options="personaOptions" />
+            </Field>
+          </div>
+          <Field
+            label="订阅地址"
+            for-id="feed-url"
+            hint="完整 RSS/Atom 地址，或 / 开头的 RSSHub 路由（如 /zhihu/hotlist）"
+          >
+            <TextInput
+              id="feed-url"
+              v-model="feedForm.url"
+              placeholder="https://example.com/feed.xml"
+              spellcheck="false"
+            />
+          </Field>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="拉取间隔" for-id="feed-interval" hint="最小 5 分钟">
+              <NumberInput
+                id="feed-interval"
+                v-model="feedForm.intervalMinutes"
+                :min="5"
+                :max="1440"
+                suffix="分钟"
+              />
+            </Field>
+            <Field
+              label="关键词过滤"
+              for-id="feed-keywords"
+              optional
+              hint="逗号分隔，标题或摘要命中任一才收；留空全收"
+            >
+              <TextInput
+                id="feed-keywords"
+                v-model="feedForm.keywords"
+                placeholder="AI, 开源, 新番"
+                spellcheck="false"
+              />
+            </Field>
+          </div>
+          <div class="flex items-center justify-end gap-2 border-t border-line pt-2.5">
+            <Button size="sm" variant="ghost" @click="feedFormOpen = false">取消</Button>
+            <Button size="sm" variant="primary" :loading="feedSaving" @click="saveFeed">
+              保存订阅源
+            </Button>
+          </div>
+        </div>
+      </div>
     </SettingsCard>
+
+    <ConfirmDialog
+      :open="Boolean(pendingFeedRemove)"
+      title="删除这个订阅源？"
+      description="已抓取但没用掉的素材会一起清掉，已经聊过的内容不受影响。"
+      confirm-text="删除订阅源"
+      :loading="feedRemoving"
+      @update:open="(value) => !value && (pendingFeedRemove = null)"
+      @confirm="removeFeed"
+    />
 
     <ConfirmDialog
       :open="Boolean(pendingRemove)"

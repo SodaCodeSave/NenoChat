@@ -1,6 +1,15 @@
 import { Cron } from 'croner'
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
-import { PROACTIVE_DEFAULTS, buildProactivePrompt, splitSegments, ulid, type ProactiveConfig } from '@nenochat/shared'
+import {
+  PROACTIVE_DEFAULTS,
+  buildProactivePrompt,
+  extractTopicMarker,
+  isSkipReply,
+  splitSegments,
+  ulid,
+  type ProactiveConfig,
+  type ProactiveTopic,
+} from '@nenochat/shared'
 import type { DB } from '../db'
 import { all, one, run } from '../db'
 import { withTx } from '../db/tx'
@@ -9,6 +18,7 @@ import * as conversationsRepo from '../db/repo/conversations'
 import { buildMemoryDigest } from './ai-shared'
 import { appendAiSegment, callUpstream, resolveServerApiKey, isModelEnabled } from './ai-service'
 import { enabledConnectorOfType, fetchHeweather } from './connector-service'
+import { markTopicUsed, pickTopicsForPersona } from './rss-service'
 import * as scheduleService from './schedule-service'
 import {
   decideProactiveFire,
@@ -297,16 +307,25 @@ async function fireOnServer(
       if (weatherConfig.weatherOnUserMessage) weatherContext = await fetchHeweather(weather)
     } catch { /* weather is optional context */ }
   }
+
+  // 订阅素材只当话题切口：拿得到就用，拿不到退回原来那种靠记忆找话题的写法
+  let topics: ProactiveTopic[] = []
+  try {
+    topics = await pickTopicsForPersona(db, persona.id)
+  } catch { /* 素材池不可用不影响主动消息本身 */ }
+
   const messages = buildProactivePrompt({
     persona: mapped,
     memoryDigest: await buildMemoryDigest(db, candidate.conversation_id),
     idleHours: decision.idleHours,
     localTime: formatLocalTime(Date.now(), TZ_OFFSET_MIN),
+    tzOffsetMinutes: TZ_OFFSET_MIN,
     schedule,
     scheduleNowMinutes: minutesOfDay(Date.now(), TZ_OFFSET_MIN),
     relationshipEnabled: settings.relationshipEnabled,
-    // 天气是每轮都变的内容，走 user 尾行；拼进 system 会让每次主动调用的前缀缓存失效
+    // 天气照旧；素材和天气一样是每轮都变的内容，只能进 user 尾行，拼进 system 会让前缀缓存失效
     weather: weatherContext,
+    topics,
   })
 
   let reply: string
@@ -344,7 +363,21 @@ async function fireOnServer(
   }
 
   // 主动搭话最多两条，多了像刷屏
-  const segments = splitSegments(reply, {
+  // 标记只用于内部记账，先剥掉再分段，绝不能让它出现在正文里
+  const marked = extractTopicMarker(reply)
+  if (isSkipReply(marked.text)) {
+    // 素材都不合适：这次开口作废，素材保持未用，下次还能拿到
+    await finishSlot(db, {
+      conversationId: candidate.conversation_id,
+      dayKey,
+      slot,
+      status: 'skipped',
+      reason: topics.length > 0 ? 'no_topic_fit' : 'empty_reply',
+    })
+    return
+  }
+
+  const segments = splitSegments(marked.text, {
     enabled: settings.segmentEnabled,
     pattern: settings.segmentPattern,
   }).slice(0, 2)
@@ -376,6 +409,18 @@ async function fireOnServer(
   }
 
   await run(db, 'UPDATE ai_personas SET last_proactive_at = ? WHERE id = ?', [Date.now(), persona.id])
+
+  // 记账：标记写了第几条就消耗第几条；没写标记或越界时按第一条算，避免同一件事被反复拿去开口
+  const chosen =
+    marked.index !== null && marked.index <= topics.length ? topics[marked.index - 1] : topics[0]
+  if (chosen) {
+    try {
+      await markTopicUsed(db, chosen.id)
+    } catch {
+      /* 记账失败不影响已经发出去的消息 */
+    }
+  }
+
   await finishSlot(db, {
     conversationId: candidate.conversation_id,
     dayKey,
