@@ -214,7 +214,12 @@ async function submit(): Promise<void> {
             <div class="min-w-0 flex-1">
               <p class="truncate text-[13px] text-text-strong">{{ persona.name }}</p>
               <p class="truncate text-[11px] text-muted">
-                {{ persona.interests.slice(0, 3).join(' · ') || persona.systemPrompt.slice(0, 30) }}
+                {{
+                  persona.interests.slice(0, 3).join(' · ') ||
+                  persona.description?.slice(0, 30) ||
+                  persona.systemPrompt.slice(0, 30) ||
+                  '还没有填设定'
+                }}
               </p>
             </div>
             <Icon name="chevronRight" :size="14" class="text-muted" />

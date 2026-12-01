@@ -158,7 +158,7 @@ onMounted(() => {
     <SettingsCard
       id="personas"
       title="AI 角色"
-      description="角色会出现在消息列表与通讯录里，人设、角色卡与兴趣都在角色编辑器里调整"
+      description="角色会出现在消息列表与通讯录里，角色设定、提示词与开场白都在角色编辑器里调整"
       icon="users"
     >
       <template #actions>

@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { AiPersona, AiProvider, PersonaRelationship, RelationshipStage } from '@nenochat/shared'
-import { PROACTIVE_DEFAULTS, RELATIONSHIP_STAGE_LABELS } from '@nenochat/shared'
+import {
+  CHARACTER_CARD_MAX_BYTES,
+  PROACTIVE_DEFAULTS,
+  RELATIONSHIP_STAGE_LABELS,
+  buildCharacterCardV2,
+  extractCardJsonFromPng,
+  isPngBytes,
+  parseCharacterCard,
+  parseCharacterCardJson,
+  stringifyCharacterCard,
+} from '@nenochat/shared'
 import AvatarUploader from './AvatarUploader.vue'
 import Icon from '@/components/ui/Icon.vue'
 import Field from '@/components/ui/form/Field.vue'
@@ -13,6 +23,7 @@ import Switch from '@/components/ui/form/Switch.vue'
 import NumberInput from '@/components/ui/form/NumberInput.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
+import PersonaPromptPreview from './PersonaPromptPreview.vue'
 import { aiApi, type PersonaInput } from '@/api/ai'
 import { uploadFile } from '@/api/files'
 import { useAiStore } from '@/stores/ai'
@@ -49,7 +60,10 @@ const modelsForSelectedProvider = computed(() => {
 })
 
 const MAX_INTERESTS = 20
-const MAX_CARD_BYTES = 1024 * 1024
+/** 旧版角色卡正文的上限：服务端 card 列按文本处理，超长没有意义 */
+const MAX_CARD_CHARS = 8000
+/** 提示文案里要展示占位符本身，写死在模板里会被当成插值解析 */
+const ORIGINAL_PLACEHOLDER = '{{original}}'
 
 const EMPTY_PROACTIVE = {
   enabled: false,
@@ -64,8 +78,12 @@ const EMPTY_PROACTIVE = {
 const form = ref<PersonaInput>(emptyForm())
 const saving = ref(false)
 const error = ref<string | null>(null)
+const notice = ref<string | null>(null)
 const interestDraft = ref('')
 const cardBusy = ref(false)
+/** 高级设定默认折叠：保持「填个名字就能用」的简洁编辑体验 */
+const showAdvanced = ref(false)
+const previewOpen = ref(false)
 
 const cardInput = ref<HTMLInputElement | null>(null)
 const editing = computed(() => Boolean(props.persona?.id))
@@ -77,6 +95,19 @@ function emptyForm(): PersonaInput {
     systemPrompt: '你是用户的朋友，说话自然口语化，句子短，不用 Markdown 标题。',
     avatarUrl: null,
     interests: [],
+    description: null,
+    personality: null,
+    scenario: null,
+    creatorNotes: null,
+    tags: [],
+    systemPromptMode: 'append',
+    speechStyle: null,
+    behaviorRules: null,
+    exampleMessages: null,
+    postHistoryInstructions: null,
+    alternateGreetings: [],
+    cardSpec: null,
+    cardRaw: null,
     card: null,
     cardUrl: null,
     cardFilename: null,
@@ -99,6 +130,19 @@ function fromPersona(persona: AiPersona | null | undefined): PersonaInput {
     systemPrompt: persona.systemPrompt,
     avatarUrl: persona.avatarUrl ?? null,
     interests: [...persona.interests],
+    description: persona.description ?? null,
+    personality: persona.personality ?? null,
+    scenario: persona.scenario ?? null,
+    creatorNotes: persona.creatorNotes ?? null,
+    tags: [...(persona.tags ?? [])],
+    systemPromptMode: persona.systemPromptMode ?? 'append',
+    speechStyle: persona.speechStyle ?? null,
+    behaviorRules: persona.behaviorRules ?? null,
+    exampleMessages: persona.exampleMessages ?? null,
+    postHistoryInstructions: persona.postHistoryInstructions ?? null,
+    alternateGreetings: [...(persona.alternateGreetings ?? [])],
+    cardSpec: persona.cardSpec ?? null,
+    cardRaw: persona.cardRaw ?? null,
     card: persona.card ?? null,
     cardUrl: persona.cardUrl ?? null,
     cardFilename: persona.cardFilename ?? null,
@@ -133,6 +177,7 @@ watch(
     form.value = fromPersona(persona)
     interestDraft.value = ''
     error.value = null
+    notice.value = null
   },
   { immediate: true },
 )
@@ -141,6 +186,36 @@ const interests = computed(() => form.value.interests ?? [])
 const proactive = computed(() => form.value.proactive ?? { ...EMPTY_PROACTIVE })
 const chanceMode = computed(() => (proactive.value.triggerMode ?? 'idle') === 'chance')
 const followsGlobal = computed(() => (form.value.proactiveMode ?? 'global') === 'global')
+const replacingGlobal = computed(() => (form.value.systemPromptMode ?? 'append') === 'replace')
+
+/** 高级设定里已经填了几项，折叠状态下也能看出「有没有东西」 */
+const advancedFilled = computed(() => {
+  const value = form.value
+  const fields = [
+    value.systemPrompt,
+    value.speechStyle,
+    value.behaviorRules,
+    value.exampleMessages,
+    value.postHistoryInstructions,
+    value.greeting,
+    value.card,
+    value.creatorNotes,
+    ...(value.alternateGreetings ?? []),
+  ]
+  return fields.filter((item) => (item ?? '').trim().length > 0).length
+})
+
+/** 标签用顿号/逗号分隔的一行文本编辑，避免再搭一套标签组件 */
+const tagsText = computed({
+  get: () => (form.value.tags ?? []).join('、'),
+  set: (value: string) => {
+    form.value.tags = value
+      .split(/[,，、\s]+/)
+      .map((item) => item.trim())
+      .filter((item) => item.length > 0)
+      .slice(0, 50)
+  },
+})
 
 /* --------------------------- 与你的关系 --------------------------- */
 
@@ -261,28 +336,110 @@ function onInterestKeydown(event: KeyboardEvent): void {
   }
 }
 
+/* --------------------------- 备用开场白 --------------------------- */
+
+const alternateGreetings = computed(() => form.value.alternateGreetings ?? [])
+
+function addAlternateGreeting(): void {
+  form.value.alternateGreetings = [...alternateGreetings.value, '']
+}
+
+function setAlternateGreeting(index: number, value: string): void {
+  const list = [...alternateGreetings.value]
+  list[index] = value
+  form.value.alternateGreetings = list
+}
+
+function removeAlternateGreeting(index: number): void {
+  form.value.alternateGreetings = alternateGreetings.value.filter((_, i) => i !== index)
+}
+
+/* --------------------------- 角色卡导入导出 --------------------------- */
+
+/** 结构化导入：V2/V1 角色卡按字段填进表单，原文件只做留档 */
+function applyCardDraft(
+  draft: ReturnType<typeof parseCharacterCard>,
+  file: File,
+): void {
+  const value = form.value
+  value.name = draft.name
+  value.systemPrompt = draft.systemPrompt ?? ''
+  // SillyTavern 的 system_prompt 是「替换主提示词」的语义，导入后按替换处理
+  value.systemPromptMode = draft.systemPrompt ? 'replace' : value.systemPromptMode ?? 'append'
+  value.description = draft.description
+  value.personality = draft.personality
+  value.scenario = draft.scenario
+  value.greeting = draft.firstMes
+  value.alternateGreetings = [...draft.alternateGreetings]
+  value.exampleMessages = draft.mesExample
+  value.postHistoryInstructions = draft.postHistoryInstructions
+  value.creatorNotes = draft.creatorNotes
+  value.tags = [...draft.tags]
+  value.cardSpec = 'sillytavern_v2'
+  value.cardRaw = JSON.stringify(draft.raw)
+  value.cardFilename = file.name
+  // 结构化字段接管设定，旧版自由文本卡不再参与注入，这里清掉避免重复
+  value.card = null
+
+  const filled = [
+    draft.description ? '角色简介' : '',
+    draft.personality ? '性格' : '',
+    draft.scenario ? '场景' : '',
+    draft.firstMes ? '开场白' : '',
+    draft.alternateGreetings.length > 0 ? `备用开场白 ${draft.alternateGreetings.length} 条` : '',
+    draft.mesExample ? '示例对话' : '',
+    draft.systemPrompt ? '系统提示词' : '',
+    draft.postHistoryInstructions ? '历史后指令' : '',
+    draft.tags.length > 0 ? `标签 ${draft.tags.length} 个` : '',
+  ].filter((item) => item.length > 0)
+  notice.value = `已从角色卡填入：${filled.join('、') || '（没有可用的文本字段）'}。检查后保存才会生效。`
+  if (draft.missing.length > 0) {
+    notice.value += ` 这张卡没有提供：${draft.missing.length} 个字段。`
+  }
+  showAdvanced.value = true
+}
+
 async function importCard(event: Event): Promise<void> {
   const target = event.target as HTMLInputElement
   const file = target.files?.[0]
   target.value = ''
   if (!file) return
 
-  if (file.size > MAX_CARD_BYTES) {
-    error.value = '角色卡文件不能超过 1MB'
-    return
-  }
-  if (!/\.(md|txt|json)$/i.test(file.name)) {
-    error.value = '只支持 .md / .txt / .json'
+  if (file.size > CHARACTER_CARD_MAX_BYTES) {
+    error.value = '角色卡文件太大（上限 4MB）'
     return
   }
 
   error.value = null
+  notice.value = null
   cardBusy.value = true
   try {
-    // 文本直接进提示词，同时上传留档，换设备也能回下载
+    const isPng = /\.png$/i.test(file.name)
+    const isJson = /\.json$/i.test(file.name)
+
+    if (isPng || isJson) {
+      // 结构化角色卡：PNG 从 chara 分块取 JSON，JSON 直接解析
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const draft = isPng
+        ? parseCharacterCard(extractCardJsonFromPng(bytes))
+        : parseCharacterCardJson(new TextDecoder().decode(bytes))
+      applyCardDraft(draft, file)
+      // 原文件留档，换设备也能回下载
+      try {
+        const attachment = await uploadFile(file, { kind: 'file' })
+        form.value.cardUrl = attachment.url
+      } catch {
+        /* 留档失败不影响使用 */
+      }
+      return
+    }
+
+    // 旧版自由文本卡（.md / .txt）：原文进角色卡字段，行为与改造前一致
     const text = await file.text()
-    form.value.card = text.slice(0, 8000)
+    form.value.card = text.slice(0, MAX_CARD_CHARS)
     form.value.cardFilename = file.name
+    form.value.cardSpec = null
+    form.value.cardRaw = null
     try {
       const attachment = await uploadFile(file, { kind: 'file' })
       form.value.cardUrl = attachment.url
@@ -294,6 +451,32 @@ async function importCard(event: Event): Promise<void> {
   } finally {
     cardBusy.value = false
   }
+}
+
+/** 导出成 SillyTavern V2 角色卡：以当前表单为准，未建模字段从导入时的原始卡继承 */
+function exportCard(): void {
+  const value = form.value
+  const card = buildCharacterCardV2({
+    name: value.name.trim() || '未命名角色',
+    description: value.description,
+    personality: value.personality,
+    scenario: value.scenario,
+    firstMes: value.greeting,
+    alternateGreetings: value.alternateGreetings,
+    mesExample: value.exampleMessages,
+    systemPrompt: value.systemPrompt,
+    postHistoryInstructions: value.postHistoryInstructions,
+    creatorNotes: value.creatorNotes,
+    tags: value.tags,
+    cardRaw: value.cardRaw,
+  })
+  const blob = new Blob([stringifyCharacterCard(card)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${(value.name.trim() || 'character').replace(/[\\/:*?"<>|]/g, '_')}.json`
+  anchor.click()
+  URL.revokeObjectURL(url)
 }
 
 function clearCard(): void {
@@ -313,8 +496,12 @@ async function save(): Promise<void> {
     const payload: PersonaInput = {
       ...form.value,
       name: form.value.name.trim(),
-      systemPrompt: form.value.systemPrompt.trim() || '你是用户的朋友，说话自然口语化。',
+      // 空提示词是合法状态：运行时用全局提示词，不再强行塞一句默认值
+      systemPrompt: form.value.systemPrompt.trim(),
       interests: interests.value,
+      alternateGreetings: alternateGreetings.value
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
       greeting: form.value.greeting?.trim() ? form.value.greeting : null,
       providerId: form.value.providerId || props.providers[0]?.id || null,
     }
@@ -334,17 +521,23 @@ async function save(): Promise<void> {
   <div class="space-y-3 rounded-xl border border-dashed border-line bg-surface-2/50 p-3">
     <div class="flex items-center justify-between">
       <h4 class="text-[12.5px] font-semibold text-text-strong">{{ title }}</h4>
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="close"
-        title="关闭"
-        aria-label="关闭角色编辑器"
-        @click="emit('cancel')"
-      />
+      <div class="flex items-center gap-1">
+        <Button variant="ghost" size="sm" icon="sparkles" title="预览提示词" @click="previewOpen = true">
+          预览
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon="close"
+          title="关闭"
+          aria-label="关闭角色编辑器"
+          @click="emit('cancel')"
+        />
+      </div>
     </div>
 
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="notice" tone="info">{{ notice }}</Alert>
 
     <AvatarUploader
       :src="form.avatarUrl ?? null"
@@ -363,87 +556,273 @@ async function save(): Promise<void> {
       />
     </Field>
 
-    <div>
-      <span class="mb-1 block text-[11.5px] font-medium text-muted">
-        兴趣 <span class="text-muted/70">（回车或逗号添加，最多 {{ MAX_INTERESTS }} 个）</span>
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span v-if="form.cardFilename" class="max-w-[160px] truncate text-[11px] text-muted">
+        {{ form.cardFilename }}
       </span>
-      <div
-        class="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface-2 px-2 py-1.5"
-      >
-        <span
-          v-for="item in interests"
-          :key="item"
-          class="flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11.5px] text-accent"
-        >
-          {{ item }}
-          <button type="button" class="text-accent/70 hover:text-accent" @click="removeInterest(item)">
-            <Icon name="close" :size="10" />
-          </button>
-        </span>
-        <input
-          v-model="interestDraft"
-          placeholder="例如：独立音乐、深夜写代码"
-          class="h-6 min-w-[120px] flex-1 bg-transparent text-[12px] outline-none"
-          @keydown="onInterestKeydown"
-          @blur="addInterest"
-        />
-      </div>
+      <Button size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
+        {{ cardBusy ? '导入中…' : '导入角色卡' }}
+      </Button>
+      <Button size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
+      <input
+        ref="cardInput"
+        type="file"
+        accept=".json,.png,.md,.txt"
+        class="hidden"
+        @change="importCard"
+      />
     </div>
 
-    <div>
-      <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="text-[12px] font-medium text-muted">角色卡</span>
-        <div class="flex items-center gap-1.5">
-          <span v-if="form.cardFilename" class="max-w-[140px] truncate text-[11px] text-muted">
-            {{ form.cardFilename }}
+    <!-- 基础设定：定义「是谁」，不掺行为指令 -->
+    <div class="space-y-3 rounded-lg border border-line bg-surface p-2.5">
+      <span class="text-[12px] font-semibold text-text">基础设定</span>
+
+      <Field label="角色简介" for-id="persona-description" hint="背景、外貌、身份、经历">
+        <Textarea
+          id="persona-description"
+          :model-value="form.description ?? ''"
+          :rows="4"
+          placeholder="她是谁、从哪来、过着什么样的生活……"
+          @update:model-value="form.description = $event"
+        />
+      </Field>
+
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="性格" for-id="persona-personality">
+          <Textarea
+            id="persona-personality"
+            :model-value="form.personality ?? ''"
+            :rows="3"
+            placeholder="慢热、话少、爱观察"
+            @update:model-value="form.personality = $event"
+          />
+        </Field>
+        <Field label="当前场景" for-id="persona-scenario">
+          <Textarea
+            id="persona-scenario"
+            :model-value="form.scenario ?? ''"
+            :rows="3"
+            placeholder="你们现在处在什么情境里"
+            @update:model-value="form.scenario = $event"
+          />
+        </Field>
+      </div>
+
+      <div>
+        <span class="mb-1 block text-[11.5px] font-medium text-muted">
+          兴趣 <span class="text-muted/70">（回车或逗号添加，最多 {{ MAX_INTERESTS }} 个）</span>
+        </span>
+        <div
+          class="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-surface-2 px-2 py-1.5"
+        >
+          <span
+            v-for="item in interests"
+            :key="item"
+            class="flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11.5px] text-accent"
+          >
+            {{ item }}
+            <button type="button" class="text-accent/70 hover:text-accent" @click="removeInterest(item)">
+              <Icon name="close" :size="10" />
+            </button>
           </span>
-          <Button
-            size="sm"
-            :loading="cardBusy"
-            :disabled="cardBusy"
-            @click="cardInput?.click()"
-          >
-            {{ cardBusy ? '导入中…' : '导入文件' }}
-          </Button>
-          <Button
-            v-if="form.card"
-            variant="ghost"
-            size="sm"
-            class="hover:!bg-danger/10 hover:!text-danger"
-            @click="clearCard"
-          >
-            清空
-          </Button>
+          <input
+            v-model="interestDraft"
+            placeholder="例如：独立音乐、深夜写代码"
+            class="h-6 min-w-[120px] flex-1 bg-transparent text-[12px] outline-none"
+            @keydown="onInterestKeydown"
+            @blur="addInterest"
+          />
         </div>
       </div>
-      <Textarea
-        :model-value="form.card ?? ''"
-        :rows="5"
-        placeholder="世界观、经历、说话习惯、和你的关系……也可以直接导入 .md / .txt / .json"
-        @update:model-value="form.card = $event"
-      />
-      <input ref="cardInput" type="file" accept=".md,.txt,.json" class="hidden" @change="importCard" />
     </div>
 
-    <Field label="提示词（怎么说话）" for-id="persona-prompt">
-      <Textarea
-        id="persona-prompt"
-        v-model="form.systemPrompt"
-        :rows="4"
-        placeholder="人设提示词"
-      />
-    </Field>
+    <!-- 高级设定：折叠起来，需要时再展开 -->
+    <div class="rounded-lg border border-line bg-surface">
+      <button
+        type="button"
+        class="flex w-full items-center justify-between gap-2 px-2.5 py-2"
+        :aria-expanded="showAdvanced"
+        @click="showAdvanced = !showAdvanced"
+      >
+        <span class="text-[12px] font-semibold text-text">高级设定</span>
+        <span class="flex items-center gap-1 text-[11px] text-muted">
+          {{ advancedFilled > 0 ? `已填 ${advancedFilled} 项` : '提示词、示例对话、开场白' }}
+          <Icon :name="showAdvanced ? 'chevronDown' : 'chevronRight'" :size="12" />
+        </span>
+      </button>
 
-    <Field label="开场白" for-id="persona-greeting" optional hint="只在首次建会话时发一次">
-      <Textarea
-        id="persona-greeting"
-        :model-value="form.greeting ?? ''"
-        :rows="2"
-        :resize="false"
-        placeholder="比如：你来啦，今天想聊点什么？"
-        @update:model-value="form.greeting = $event"
-      />
-    </Field>
+      <div v-if="showAdvanced" class="space-y-3 border-t border-line px-2.5 pb-2.5 pt-2.5">
+        <Field
+          label="系统提示词"
+          for-id="persona-prompt"
+          hint="规定 AI 怎么演这个角色；留空则只使用全局提示词"
+        >
+          <Textarea
+            id="persona-prompt"
+            v-model="form.systemPrompt"
+            :rows="4"
+            placeholder="例如：说话简短，别用书面语"
+          />
+        </Field>
+
+        <div>
+          <Segmented
+            :model-value="form.systemPromptMode ?? 'append'"
+            full
+            size="sm"
+            :options="[
+              { value: 'append', label: '追加在全局提示词之后' },
+              { value: 'replace', label: '替换全局提示词' },
+            ]"
+            aria-label="系统提示词注入方式"
+            @update:model-value="form.systemPromptMode = $event as 'append' | 'replace'"
+          />
+          <p class="mt-1 text-[11px] leading-relaxed text-muted">
+            <template v-if="replacingGlobal">
+              替换后平台规则不再发给模型，只保留这段提示词。
+            </template>
+            <template v-else>
+              全局提示词在前，这段追加在后。
+            </template>
+            写 <code class="rounded bg-surface-3 px-1">{{ ORIGINAL_PLACEHOLDER }}</code> 可以把全局提示词插到指定位置。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="说话风格" for-id="persona-speech" hint="NenoChat 扩展，不写进角色卡">
+            <Textarea
+              id="persona-speech"
+              :model-value="form.speechStyle ?? ''"
+              :rows="3"
+              placeholder="短句，偶尔只回一个「嗯」"
+              @update:model-value="form.speechStyle = $event"
+            />
+          </Field>
+          <Field label="行为规则" for-id="persona-rules">
+            <Textarea
+              id="persona-rules"
+              :model-value="form.behaviorRules ?? ''"
+              :rows="3"
+              placeholder="不主动打听隐私；被问到不知道的事就直接说不知道"
+              @update:model-value="form.behaviorRules = $event"
+            />
+          </Field>
+        </div>
+
+        <Field
+          label="示例对话"
+          for-id="persona-example"
+          optional
+          :hint="'原文照搬自角色卡，只替换 {{user}} / {{char}}'"
+        >
+          <Textarea
+            id="persona-example"
+            :model-value="form.exampleMessages ?? ''"
+            :rows="5"
+            mono
+            :placeholder="'<START> 之后按「{{user}}: …」「{{char}}: …」逐行写'"
+            @update:model-value="form.exampleMessages = $event"
+          />
+        </Field>
+
+        <Field
+          label="历史后指令"
+          for-id="persona-post-history"
+          optional
+          hint="排在聊天历史之后，本轮生成前最后一段约束"
+        >
+          <Textarea
+            id="persona-post-history"
+            :model-value="form.postHistoryInstructions ?? ''"
+            :rows="3"
+            placeholder="保持克制，回复不超过两句话"
+            @update:model-value="form.postHistoryInstructions = $event"
+          />
+        </Field>
+
+        <Field label="开场白" for-id="persona-greeting" hint="新会话的第一句，只在首次建会话时发一次">
+          <Textarea
+            id="persona-greeting"
+            :model-value="form.greeting ?? ''"
+            :rows="2"
+            :resize="false"
+            placeholder="比如：你来啦，今天想聊点什么？"
+            @update:model-value="form.greeting = $event"
+          />
+        </Field>
+
+        <div>
+          <div class="mb-1 flex items-center justify-between">
+            <span class="text-[11.5px] font-medium text-muted">备用开场白</span>
+            <Button size="sm" variant="ghost" icon="plus" @click="addAlternateGreeting">添加</Button>
+          </div>
+          <div v-if="alternateGreetings.length === 0" class="text-[11px] text-muted">
+            还没有备用开场白。角色卡导入时会自动带过来。
+          </div>
+          <div v-else class="space-y-1.5">
+            <div v-for="(item, index) in alternateGreetings" :key="index" class="flex items-start gap-1.5">
+              <Textarea
+                class="min-w-0 flex-1"
+                :model-value="item"
+                :rows="2"
+                :resize="false"
+                :placeholder="`第 ${index + 1} 条备用开场白`"
+                @update:model-value="setAlternateGreeting(index, $event)"
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="trash"
+                title="删除这条开场白"
+                @click="removeAlternateGreeting(index)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="mb-1 flex items-center justify-between gap-2">
+            <span class="text-[11.5px] font-medium text-muted">角色卡原文（旧版自由文本）</span>
+            <Button
+              v-if="form.card"
+              variant="ghost"
+              size="sm"
+              class="hover:!bg-danger/10 hover:!text-danger"
+              @click="clearCard"
+            >
+              清空
+            </Button>
+          </div>
+          <Textarea
+            :model-value="form.card ?? ''"
+            :rows="4"
+            placeholder="旧版长文本设定。填了角色简介/性格/场景之后，这里的内容不再参与注入"
+            @update:model-value="form.card = $event"
+          />
+          <p class="mt-1 text-[11px] leading-relaxed text-muted">
+            .md / .txt 会作为原文放这里；.json / .png 角色卡会按字段填进上面的结构化设定。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="角色标签" for-id="persona-tags" hint="仅作分类，不注入模型">
+            <TextInput
+              id="persona-tags"
+              v-model="tagsText"
+              placeholder="治愈、日常"
+            />
+          </Field>
+          <Field label="创作者备注" for-id="persona-creator-notes" optional hint="只给自己看，不注入模型">
+            <TextInput
+              id="persona-creator-notes"
+              :model-value="form.creatorNotes ?? ''"
+              placeholder="出处、注意事项"
+              @update:model-value="form.creatorNotes = $event"
+            />
+          </Field>
+        </div>
+      </div>
+    </div>
 
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <Field label="服务商">
@@ -673,7 +1052,7 @@ async function save(): Promise<void> {
         </p>
 
         <p class="mt-2 text-[11px] leading-relaxed text-muted">
-          密钥存在服务端时，即使你没开客户端也会按兴趣与角色卡主动发消息；密钥存在本机时，仅在客户端在线时触发。
+          密钥存在服务端时，即使你没开客户端也会按兴趣与角色设定主动发消息；密钥存在本机时，仅在客户端在线时触发。
           动态广场的活动仍然按全局额度来。
         </p>
       </template>
@@ -720,17 +1099,26 @@ async function save(): Promise<void> {
       />
     </div>
 
-    <div class="flex items-center justify-end gap-2 pt-1">
-      <Button variant="ghost" size="sm" @click="emit('cancel')">取消</Button>
-      <Button
-        variant="primary"
-        size="sm"
-        :loading="saving"
-        :disabled="saving || !form.name.trim()"
-        @click="save"
-      >
-        {{ saving ? '保存中…' : editing ? '保存' : '创建' }}
-      </Button>
+    <div class="flex items-center justify-between gap-2 pt-1">
+      <Button variant="ghost" size="sm" icon="sparkles" @click="previewOpen = true">预览提示词</Button>
+      <div class="flex items-center gap-2">
+        <Button variant="ghost" size="sm" @click="emit('cancel')">取消</Button>
+        <Button
+          variant="primary"
+          size="sm"
+          :loading="saving"
+          :disabled="saving || !form.name.trim()"
+          @click="save"
+        >
+          {{ saving ? '保存中…' : editing ? '保存' : '创建' }}
+        </Button>
+      </div>
     </div>
+
+    <PersonaPromptPreview
+      v-model:open="previewOpen"
+      :persona="form"
+      :persona-id="props.persona?.id ?? null"
+    />
   </div>
 </template>

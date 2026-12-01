@@ -332,7 +332,7 @@ function backToChat(): void {
         <p v-if="loading && !detail" class="py-10 text-center text-[12px] text-muted">加载中…</p>
 
         <template v-else-if="detail">
-          <!-- AI 会话：直接编辑角色，提示词、角色卡、兴趣在这里改完全局生效 -->
+          <!-- AI 会话：直接编辑角色，角色设定、提示词、开场白在这里改完全局生效 -->
           <template v-if="isAiConversation">
             <p v-if="editingPersona" class="rounded-xl border border-line bg-surface p-3 text-[11.5px] leading-relaxed text-muted">
               这里改的是 AI 角色「{{ editingPersona.name }}」本身，保存后它参与的私聊与群聊都会生效。

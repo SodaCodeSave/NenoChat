@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import Dialog from '@/components/ui/form/Dialog.vue'
+import Alert from '@/components/ui/form/Alert.vue'
+import Icon from '@/components/ui/Icon.vue'
+import { aiApi, type PersonaInput, type PromptPreview } from '@/api/ai'
+
+const props = defineProps<{
+  /** 编辑器里的草稿；未保存的内容也会出现在预览里 */
+  persona: PersonaInput
+  personaId?: string | null
+}>()
+
+const open = defineModel<boolean>('open', { default: false })
+
+const loading = ref(false)
+const error = ref<string | null>(null)
+const preview = ref<PromptPreview | null>(null)
+
+const ROLE_LABELS: Record<string, string> = {
+  system: 'system',
+  user: 'user',
+  assistant: 'assistant',
+  tool: 'tool',
+}
+
+/** 系统提示词的解析方式，直接说人话，避免让用户去猜 {{original}} 干了什么 */
+const modeNote = computed(() => {
+  switch (preview.value?.systemPromptMode) {
+    case 'replace':
+      return '角色提示词替换了全局提示词：平台规则这次不会发给模型。'
+    case 'placeholder':
+      return '{{original}} 已替换成全局提示词，全局提示词不会再重复追加一次。'
+    case 'none':
+      return '这个角色没有专属系统提示词，用的是全局提示词。'
+    default:
+      return '全局提示词在前，角色提示词追加在后。'
+  }
+})
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = null
+  try {
+    preview.value = await aiApi.previewPrompt({
+      personaId: props.personaId ?? undefined,
+      persona: { ...props.persona, name: props.persona.name.trim() || '未命名角色' },
+    })
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '预览失败'
+    preview.value = null
+  } finally {
+    loading.value = false
+  }
+}
+
+// 每次打开都重新取一次：编辑器里改了字段，预览要跟着变
+watch(open, (value) => {
+  if (value) void load()
+})
+</script>
+
+<template>
+  <Dialog v-model:open="open" title="提示词预览" width="lg" description="这就是本次请求最终发给模型的上下文">
+    <div class="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+      <Alert v-if="error" tone="danger">{{ error }}</Alert>
+
+      <div v-if="loading" class="py-8 text-center text-[12px] text-muted">正在组装上下文…</div>
+
+      <template v-else-if="preview">
+        <p class="rounded-lg bg-surface-2 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
+          {{ modeNote }}
+        </p>
+
+        <div class="flex flex-wrap gap-1">
+          <span
+            v-for="part in preview.parts"
+            :key="part.source"
+            class="rounded-md bg-accent/10 px-1.5 py-0.5 text-[10.5px] text-accent"
+          >
+            {{ part.label }} · {{ part.tokens }} tok
+          </span>
+        </div>
+
+        <div class="space-y-1.5">
+          <div v-for="(message, index) in preview.messages" :key="index" class="rounded-lg border border-line">
+            <div class="flex items-center gap-1.5 border-b border-line bg-surface-2/60 px-2 py-1">
+              <Icon :name="message.role === 'user' ? 'user' : 'sparkles'" :size="11" class="text-muted" />
+              <span class="text-[10.5px] font-medium uppercase tracking-wide text-muted">
+                {{ ROLE_LABELS[message.role] ?? message.role }}
+              </span>
+            </div>
+            <pre class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 text-[11.5px] leading-relaxed text-text">{{ message.content }}</pre>
+          </div>
+        </div>
+
+        <p class="pt-1 text-[10.5px] leading-relaxed text-muted/80">
+          预览只含固定前缀与一条示例输入，不含真实历史、记忆与连接器资料。
+        </p>
+      </template>
+    </div>
+  </Dialog>
+</template>

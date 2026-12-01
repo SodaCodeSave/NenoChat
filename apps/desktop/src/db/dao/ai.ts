@@ -29,9 +29,28 @@ export interface PersonaRow {
   relationship_stage: string | null
   relationship_description: string | null
   last_proactive_at: number | null
+  /** 角色设定与提示词分层字段（与服务端 0043 / 本地 0011 对应） */
+  description: string | null
+  personality: string | null
+  scenario: string | null
+  creator_notes: string | null
+  tags: string | null
+  system_prompt_mode: string | null
+  speech_style: string | null
+  behavior_rules: string | null
+  example_messages: string | null
+  post_history_instructions: string | null
+  alternate_greetings: string | null
+  card_spec: string | null
+  card_raw: string | null
 }
 
 function parseInterests(raw: string | null): string[] {
+  return parseStringList(raw)
+}
+
+/** 本地镜像里的 JSON 字符串数组列：兴趣、标签、备用开场白共用 */
+function parseStringList(raw: string | null): string[] {
   if (!raw) return []
   try {
     const parsed = JSON.parse(raw) as unknown
@@ -103,6 +122,19 @@ export function mapPersona(row: PersonaRow): AiPersona {
     name: row.name,
     avatarUrl: row.avatar_url,
     systemPrompt: row.system_prompt,
+    description: row.description || null,
+    personality: row.personality || null,
+    scenario: row.scenario || null,
+    creatorNotes: row.creator_notes || null,
+    tags: parseStringList(row.tags),
+    systemPromptMode: row.system_prompt_mode === 'replace' ? 'replace' : 'append',
+    speechStyle: row.speech_style || null,
+    behaviorRules: row.behavior_rules || null,
+    exampleMessages: row.example_messages || null,
+    postHistoryInstructions: row.post_history_instructions || null,
+    alternateGreetings: parseStringList(row.alternate_greetings),
+    cardSpec: row.card_spec,
+    cardRaw: row.card_raw,
     greeting: row.greeting,
     interests: parseInterests(row.interests),
     card: row.card,
@@ -129,8 +161,12 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
        (server_id, id, name, avatar_url, system_prompt, greeting, provider_id, model_override,
         reply_style, proactive, updated_at, interests, card, card_url, card_filename,
         in_contacts, proactive_enabled, proactive_mode, sticker_pack_ids,
-        relationship_stage, relationship_description, last_proactive_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
+        relationship_stage, relationship_description, last_proactive_at,
+        description, personality, scenario, creator_notes, tags, system_prompt_mode,
+        speech_style, behavior_rules, example_messages, post_history_instructions,
+        alternate_greetings, card_spec, card_raw)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
+             $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35)
      ON CONFLICT(server_id, id) DO UPDATE SET
        name = excluded.name,
        avatar_url = excluded.avatar_url,
@@ -151,7 +187,20 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
        sticker_pack_ids = excluded.sticker_pack_ids,
        relationship_stage = excluded.relationship_stage,
        relationship_description = excluded.relationship_description,
-       last_proactive_at = excluded.last_proactive_at`,
+       last_proactive_at = excluded.last_proactive_at,
+       description = excluded.description,
+       personality = excluded.personality,
+       scenario = excluded.scenario,
+       creator_notes = excluded.creator_notes,
+       tags = excluded.tags,
+       system_prompt_mode = excluded.system_prompt_mode,
+       speech_style = excluded.speech_style,
+       behavior_rules = excluded.behavior_rules,
+       example_messages = excluded.example_messages,
+       post_history_instructions = excluded.post_history_instructions,
+       alternate_greetings = excluded.alternate_greetings,
+       card_spec = excluded.card_spec,
+       card_raw = excluded.card_raw`,
     [
       serverId,
       persona.id,
@@ -175,6 +224,19 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
       persona.relationship?.stage ?? 'stranger',
       persona.relationship?.description ?? '',
       persona.lastProactiveAt ?? null,
+      persona.description ?? '',
+      persona.personality ?? '',
+      persona.scenario ?? '',
+      persona.creatorNotes ?? '',
+      JSON.stringify(persona.tags ?? []),
+      persona.systemPromptMode ?? 'append',
+      persona.speechStyle ?? '',
+      persona.behaviorRules ?? '',
+      persona.exampleMessages ?? '',
+      persona.postHistoryInstructions ?? '',
+      JSON.stringify(persona.alternateGreetings ?? []),
+      persona.cardSpec ?? null,
+      persona.cardRaw ?? null,
     ],
   )
 }

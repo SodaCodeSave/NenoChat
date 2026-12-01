@@ -48,6 +48,24 @@ export interface PersonaInput {
   systemPrompt: string
   avatarUrl?: string | null
   interests?: string[]
+  /** 角色设定：简介 / 性格 / 场景，独立存储、独立注入 */
+  description?: string | null
+  personality?: string | null
+  scenario?: string | null
+  /** 元数据，不注入模型 */
+  creatorNotes?: string | null
+  tags?: string[]
+  /** append = 追加在全局提示词之后；replace = 替换全局提示词 */
+  systemPromptMode?: 'append' | 'replace'
+  /** NenoChat 扩展字段 */
+  speechStyle?: string | null
+  behaviorRules?: string | null
+  exampleMessages?: string | null
+  postHistoryInstructions?: string | null
+  alternateGreetings?: string[]
+  /** 导入来源与原始卡 JSON */
+  cardSpec?: string | null
+  cardRaw?: string | null
   card?: string | null
   cardUrl?: string | null
   cardFilename?: string | null
@@ -73,6 +91,13 @@ export interface PersonaInput {
     windowStart?: string
     windowEnd?: string
   }
+}
+
+/** 提示词预览：与真实请求同一套组装逻辑，展示最终发给模型的上下文 */
+export interface PromptPreview {
+  messages: Array<{ role: 'system' | 'user' | 'assistant' | 'tool'; content: string }>
+  parts: Array<{ label: string; source: string; tokens: number }>
+  systemPromptMode: 'none' | 'append' | 'replace' | 'placeholder'
 }
 
 export const aiApi = {
@@ -117,6 +142,10 @@ export const aiApi = {
   updatePersona: (id: string, body: Partial<PersonaInput>) =>
     http.patch<{ persona: AiPersona }>(p(`/ai/personas/${id}`), body),
   deletePersona: (id: string) => http.delete<{ ok: boolean }>(p(`/ai/personas/${id}`)),
+
+  /** 预览最终上下文；persona 传编辑器里的草稿，未保存也能看 */
+  previewPrompt: (body: { personaId?: string; persona?: Partial<PersonaInput> }) =>
+    http.post<PromptPreview>(p('/ai/prompt/preview'), body),
 
   /** 读取某天日程；不传 date 取今天 */
   schedule: (personaId: string, date?: string) =>

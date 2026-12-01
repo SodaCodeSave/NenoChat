@@ -66,5 +66,11 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/0010_ai_persona_relationship.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "ai_persona_prompt",
+            sql: include_str!("../migrations/0011_ai_persona_prompt.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
