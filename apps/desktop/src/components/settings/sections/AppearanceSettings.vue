@@ -198,10 +198,10 @@ async function removeBackground(): Promise<void> {
     <SettingsCard
       id="sidebar"
       title="侧边栏"
-      description="左侧导航栏的显示方式，切换后立即生效"
+      description="桌面端左侧导航栏与手机端底部标签栏的显示方式，切换后立即生效"
       icon="panelRight"
     >
-      <SettingRow label="显示菜单文字" description="关闭后只保留图标，导航栏同时收窄">
+      <SettingRow label="显示菜单文字" description="关闭后只保留图标，桌面侧栏同时收窄">
         <Switch
           :model-value="ui.showNavLabels"
           aria-label="显示菜单文字"
