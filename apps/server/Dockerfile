@@ -8,8 +8,10 @@ WORKDIR /app
 # npm/pnpm/corepack 全部走 npmmirror 镜像
 ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
 ENV npm_config_registry=https://registry.npmmirror.com
+# 关闭 pnpm 自管版本：否则每次启动都会额外下载约 100MB 的 @pnpm/exe 平台二进制
+ENV npm_config_manage_package_manager_versions=false
 
-RUN corepack enable && corepack prepare pnpm@12 --activate
+RUN corepack enable && corepack prepare pnpm@12.11.2 --activate
 
 # 先复制清单，利用层缓存
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -20,7 +22,9 @@ COPY apps/admin/package.json ./apps/admin/
 # 管理面板产物由部署脚本本地预构建并同步到 apps/server/public/admin：
 # NAS 内存有限，容器内跑 vite 构建会被 OOM 杀掉（2026-11-22 实测）。这里只装服务端依赖，
 # 与既有部署验证过的安装范围一致；admin 依赖仅在需要容器内构建时才装（见下）
-RUN pnpm install --filter @nenochat/server... --frozen-lockfile
+# pnpm store 挂 BuildKit 缓存卷：依赖清单不变时重复构建直接命中缓存，不再逐包下载
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --filter @nenochat/server... --frozen-lockfile --store-dir /pnpm/store --prefer-offline
 
 # 再复制源码与版本解析脚本（服务端启动时据此读取版本）
 COPY scripts ./scripts
@@ -30,8 +34,9 @@ COPY apps/admin ./apps/admin
 
 # 管理面板构建：产物直接落到 apps/server/public/admin，服务端启动时发现即挂载；
 # 已有预构建产物（部署脚本同步）时跳过，避免 NAS 上 vite OOM
-RUN if [ ! -d apps/server/public/admin ]; then \
-        pnpm install --filter @nenochat/admin... --frozen-lockfile \
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    if [ ! -d apps/server/public/admin ]; then \
+        pnpm install --filter @nenochat/admin... --frozen-lockfile --store-dir /pnpm/store --prefer-offline \
         && pnpm --filter @nenochat/admin build; \
     fi
 
@@ -43,7 +48,7 @@ WORKDIR /app
 ENV COREPACK_NPM_REGISTRY=https://registry.npmmirror.com
 ENV npm_config_registry=https://registry.npmmirror.com
 
-RUN corepack enable && corepack prepare pnpm@12 --activate \
+RUN corepack enable && corepack prepare pnpm@12.11.2 --activate \
     && mkdir -p /app/apps/server/data \
     && chown -R node:node /app
 
