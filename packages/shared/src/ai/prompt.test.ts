@@ -161,7 +161,7 @@ describe('buildChatMessages', () => {
     expect(joined.length).toBeLessThan(8000 * 2)
   })
 
-  it('顺序为 规则+名字 → 人设 → 本次输入 → 时间戳，时间戳不在前部', () => {
+  it('顺序为 规则+名字 → 时间基准 → 人设 → 本次输入 → 变量块，时间不在前部', () => {
     const messages = buildChatMessages({
       persona: persona(),
       memory: { profile: null, summaries: [], core: [], relevant: [] },
@@ -171,16 +171,44 @@ describe('buildChatMessages', () => {
       now: 1_700_000_000_000,
     })
 
-    expect(messages).toHaveLength(4)
+    expect(messages).toHaveLength(5)
     expect(messages[0]!.role).toBe('system')
     expect(messages[0]!.content).toContain('正在对话的人叫「阿岚」')
     // 分钟级时间戳一旦出现在前部，前缀缓存立即失效，首条 system 不允许出现
-    expect(messages[0]!.content).not.toContain('当前时间')
-    expect(messages[1]!.role).toBe('system')
-    expect(messages[2]).toEqual({ role: 'user', content: '你好' })
-    // 时间戳固定是最后一条消息，之后不再有任何字节
-    expect(messages[3]!.role).toBe('system')
-    expect(messages[3]!.content).toMatch(/^当前时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+    expect(messages[0]!.content).not.toContain('【此刻】')
+    // 时间基准是固定文案：只讲规则、不带具体时刻，才能跨轮字节稳定
+    expect(messages[1]!.content).toContain('关于时间和日期')
+    expect(messages[1]!.content).not.toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(messages[2]!.role).toBe('system')
+    expect(messages[3]).toEqual({ role: 'user', content: '你好' })
+    // 变量块固定是最后一条消息，之后不再有任何字节
+    expect(messages[4]!.role).toBe('system')
+    expect(messages[4]!.content).toMatch(
+      /^【此刻】\n时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}（周.，UTC[+-]\d{2}:\d{2}）$/,
+    )
+  })
+
+  it('时间按传入的时区渲染，同一时刻不会被说成白天', () => {
+    const at = 1_700_000_000_000 // UTC 2023-11-14 22:13
+    const east = buildChatMessages({
+      persona: persona(),
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+      now: at,
+      tzOffsetMinutes: 480,
+    })
+    const west = buildChatMessages({
+      persona: persona(),
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+      now: at,
+      tzOffsetMinutes: -300,
+    })
+
+    expect(east[east.length - 1]!.content).toContain('2023-11-15 06:13（周三，UTC+08:00）')
+    expect(west[west.length - 1]!.content).toContain('2023-11-14 17:13（周二，UTC-05:00）')
   })
 
   it('连续两轮提示词前缀字节级一致（前缀缓存回归）', () => {
@@ -271,11 +299,11 @@ describe('buildChatMessages', () => {
     for (let i = 1; i < stableHeadLength; i++) {
       expect(turn2[i]).toEqual(turn1[i]!)
     }
-    // (c) 每轮最后一条都是当前时间 system，且两轮时间不同
+    // (c) 每轮最后一条都是变量块【此刻】，且两轮时间不同
     expect(turn1[turn1.length - 1]!.role).toBe('system')
     expect(turn2[turn2.length - 1]!.role).toBe('system')
-    expect(turn1[turn1.length - 1]!.content).toMatch(/^当前时间：/)
-    expect(turn2[turn2.length - 1]!.content).toMatch(/^当前时间：/)
+    expect(turn1[turn1.length - 1]!.content).toMatch(/^【此刻】\n时间：/)
+    expect(turn2[turn2.length - 1]!.content).toMatch(/^【此刻】\n时间：/)
     expect(turn2[turn2.length - 1]!.content).not.toBe(turn1[turn1.length - 1]!.content)
     // (d) 第二轮去掉时间戳后的完整序列，是第一轮去掉时间戳序列的超集：
     // 公共前缀一路延伸进历史消息与上一轮的本次输入，易变内容只追加在尾部
@@ -401,7 +429,7 @@ describe('buildProactivePrompt', () => {
 
     expect(messages[0]!.content).not.toContain('今日日程')
     expect(messages[1]!.content).toContain('你此刻正在：写代码')
-    expect(messages[1]!.content).toContain('现在时间：')
+    expect(messages[1]!.content).toContain('时间：2026-11-17 10:00')
   })
 
   it('天气属于易变内容，只出现在 user 行，system 保持稳定', () => {
@@ -416,6 +444,83 @@ describe('buildProactivePrompt', () => {
     expect(messages[0]!.content).not.toContain('天气信息')
     expect(messages[1]!.content).toContain('天气信息')
     expect(messages[1]!.content).toContain('北京 晴')
+  })
+
+  it('话题素材只进 user 行，并要求隐藏来源与贴链接', () => {
+    const messages = buildProactivePrompt({
+      persona: persona(),
+      memoryDigest: '',
+      idleHours: 4,
+      localTime: '2026-11-17 10:00',
+      topics: [
+        { id: 't1', title: '某个开源项目发布了新版本', summary: '主要改了调度器' },
+        { id: 't2', title: '一个芯片新闻', summary: '' },
+      ],
+    })
+
+    const system = messages[0]!.content
+    const user = messages[1]!.content
+
+    // 素材正文不能污染 system，否则前缀缓存每轮都会失效
+    expect(system).not.toContain('某个开源项目发布了新版本')
+    expect(user).toContain('1. 某个开源项目发布了新版本｜主要改了调度器')
+    expect(user).toContain('2. 一个芯片新闻')
+    // 明确禁止暴露来源与贴链接，这是「不向用户展示订阅源」的提示词侧保证
+    expect(system).toContain('绝不能出现')
+    expect(system).toContain('不要复述标题')
+    expect(system).toContain('[[topic:编号]]')
+    expect(user).toContain('只挑其中一件来聊')
+  })
+
+  it('没有话题素材时退回靠兴趣找话题的写法', () => {
+    const messages = buildProactivePrompt({
+      persona: persona({ interests: ['深夜写代码'] }),
+      memoryDigest: '',
+      idleHours: 4,
+      localTime: '2026-11-17 10:00',
+      topics: [],
+    })
+
+    expect(messages[0]!.content).toContain('可以从你的兴趣')
+    expect(messages[1]!.content).not.toContain('你最近留意的几件事')
+  })
+  it('不假设对方在线，也不暗示要立刻回复', () => {
+    const messages = buildProactivePrompt({
+      persona: persona(),
+      memoryDigest: '',
+      idleHours: 8,
+      localTime: '2026-11-16 23:30',
+      tzOffsetMinutes: 480,
+    })
+
+    const system = messages[0]!.content
+    expect(system).toContain('不要假设对方正等着你')
+    expect(system).toContain('不要暗示对方必须马上回')
+    expect(system).toContain('关于时间和日期')
+
+    const user = messages[1]!.content
+    // 只陈述「多久没动静」，不下「在线/离线」的结论
+    expect(user).toContain('对方状态：已经 8 小时没有动静')
+    expect(user).toContain('在不在线、看不看得到都不确定')
+    expect(user).toContain('时间：2026-11-16 23:30（周一，UTC+08:00）')
+  })
+
+  it('时间和对方状态只进 user 行，system 跨轮字节稳定', () => {
+    const first = buildProactivePrompt({
+      persona: persona(),
+      memoryDigest: '',
+      idleHours: 3,
+      localTime: '2026-11-17 10:00',
+    })
+    const second = buildProactivePrompt({
+      persona: persona(),
+      memoryDigest: '',
+      idleHours: 9,
+      localTime: '2026-11-17 23:40',
+    })
+
+    expect(second[0]).toEqual(first[0])
+    expect(second[1]!.content).not.toBe(first[1]!.content)
   })
 })
 
@@ -497,7 +602,8 @@ describe('buildGroupPrompt', () => {
     expect(system).not.toContain('今日日程')
     expect(user).toContain('心情「平静」')
     expect(user).toContain('体力 60/100')
-    expect(user).toContain('现在时间：')
+    expect(user).toContain('【此刻】')
+    expect(user).toContain('时间：2026-11-17 21:00')
   })
 })
 
@@ -807,8 +913,11 @@ describe('系统提示词优先级', () => {
     expect(countOf(joined, '正在对话的人叫「阿岚」')).toBe(1)
     expect(joined.indexOf('【原始规则】')).toBeLessThan(joined.indexOf('正在对话的人叫「阿岚」'))
     expect(joined.indexOf('正在对话的人叫「阿岚」')).toBeLessThan(joined.indexOf('【角色规则】'))
-    // 首条消息就是人设块本身，说明全局提示词没有再单独发一遍
-    expect(String(messages[0]!.content)).toContain('【原始规则】')
+    // 人设块本身同时含全局提示词与角色规则，说明全局提示词没有再单独发一遍
+    const personaIndex = messages.findIndex((message) =>
+      String(message.content).includes('【原始规则】'),
+    )
+    expect(String(messages[personaIndex]!.content)).toContain('正在对话的人叫「阿岚」')
   })
 
   it('replace 模式但没写提示词时回落到现有默认行为', () => {
@@ -873,7 +982,7 @@ describe('历史后指令', () => {
     expect(postHistory).toBeGreaterThan(indexOf('今天好累'))
     expect(postHistory).toBeGreaterThan(indexOf('在的'))
     expect(postHistory).toBeLessThan(messages.length - 1)
-    expect(String(messages[messages.length - 1]!.content)).toMatch(/^当前时间：/)
+    expect(String(messages[messages.length - 1]!.content)).toMatch(/^【此刻】/)
     expect(String(messages[postHistory]!.content)).toContain('保持克制，最多两句话。')
     // 历史后指令只能出现在历史之后，不能提前混进人设块
     expect(String(messages[1]!.content)).not.toContain('保持克制')
@@ -902,7 +1011,7 @@ describe('组装结果的来源标注（预览用）', () => {
     })
 
     const sources = parts.map((part) => part.source)
-    expect(sources).toEqual(['global', 'persona', 'exampleMessages'])
+    expect(sources).toEqual(['global', 'timeRules', 'persona', 'exampleMessages'])
     for (const part of parts) {
       expect(part.tokens).toBeGreaterThan(0)
       expect(messages.some((message) => String(message.content).length > 0)).toBe(true)

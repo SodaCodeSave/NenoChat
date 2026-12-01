@@ -1420,6 +1420,8 @@ export interface ServerGenerationInput {
   content: string
   clientNonce: string
   providerId?: string
+  /** 客户端时区偏移（分钟）；缺省退回服务端配置的 AI_TZ_OFFSET_MIN */
+  tzOffset?: number
 }
 
 export interface ServerGenerationResult {
@@ -1645,6 +1647,8 @@ async function runGenerationOnServer(
   ])
 
   // 全局设置在服务商解析时已读出：关系开关要参与 prompt 组装，分段/流式规则在后面用
+  // 时间一律按客户端时区渲染：服务端容器多是 UTC，用进程时区会把晚上说成白天
+  const tzOffset = input.tzOffset ?? TZ_OFFSET_MIN
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
     memory,
@@ -1660,10 +1664,11 @@ async function runGenerationOnServer(
     includeImages: imageInput.includeImages,
     stickers,
     schedule: scheduleRow ? scheduleRepo.mapSchedule(scheduleRow) : null,
-    scheduleNowMinutes: minutesOfDay(Date.now(), TZ_OFFSET_MIN),
+    scheduleNowMinutes: minutesOfDay(Date.now(), tzOffset),
     connectorContext: connector.context,
     connectorFetchContext: connector.fetchContext,
     relationshipEnabled: settings.relationshipEnabled,
+    tzOffsetMinutes: tzOffset,
   })
 
   // 语音工具模式：连接器开启时把 [[voice]] 协议追加进系统提示词（概率模式无需提示词）

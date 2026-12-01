@@ -217,6 +217,7 @@ export const aiApi = {
     content: string
     clientNonce: string
     providerId: string
+    tzOffset?: number
   }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations'), body),
   cancelGeneration: (id: string) => http.post<{ ok: boolean }>(p(`/ai/generations/${id}/cancel`)),
 

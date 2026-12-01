@@ -237,6 +237,8 @@ export const StartGenerationSchema = z.object({
   content: z.string().max(8000),
   clientNonce: z.string().min(1).max(64),
   providerId: z.string().min(1).optional(),
+  /** 客户端时区偏移（分钟，东八区 480）：提示词里的时间必须按它渲染 */
+  tzOffset: z.coerce.number().int().min(-840).max(840).optional(),
 })
 
 export const MemoryWriteSchema = z.object({

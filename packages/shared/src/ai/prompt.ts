@@ -7,11 +7,13 @@ import type {
   AttachmentRef,
   Message,
   PersonaRelationship,
+  ProactiveTopic,
 } from '../entities'
 import { MEMORY_KIND_LABELS, RELATIONSHIP_STAGE_LABELS } from '../enums'
 import { currentScheduleItem, formatDayKey, formatLocalTime } from './schedule'
 import { estimateTokens } from './tokens'
 import { renderStickerBlock, type StickerOption } from './sticker-markers'
+import { topicMarkerInstruction } from './topic-markers'
 
 /** OpenAI 兼容的多模态 content 分片 */
 export type ChatContentPart =
@@ -102,6 +104,8 @@ export interface BuildContextInput {
    */
   globalSystemPrompt?: string | null
   now?: number
+  /** 用户时区偏移（分钟，东八区 480）；缺省取当前设备时区 */
+  tzOffsetMinutes?: number
 }
 
 /** 预览 / 调试用：说明当前请求里每个 system 块来自哪个字段 */
@@ -126,6 +130,72 @@ const PLATFORM_RULES = [
   '内容多的时候自然会分成几条短消息说，而不是一大段。',
   '不知道的事就说不知道，不要编造事实。',
 ].join('')
+
+/**
+ * 时间基准。平台级硬约束，跨轮字节固定，单独成条注入：
+ * 不写进可被用户编辑的全局提示词，角色用 replace 接管全局提示词时也不会丢。
+ */
+export const TIME_AWARENESS_RULES = [
+  '关于时间和日期：',
+  '- 判断「现在」只依据本轮上下文里【此刻】给出的时间与日期；不要用训练数据里的日期，也不要拿历史消息的时间去推算今天。',
+  '- 话里出现日期、星期、几点、上午下午、早上晚上、多久、今天明天、季节、假期这类表述时，先读【此刻】再组织句子，发送前核一遍：是不是同一天、时段对不对。',
+  '- 早晚不凭语感，按【此刻】的 24 小时制判断：6~8 点清晨，8~11 点上午，11~13 点中午，13~18 点下午，18~20 点傍晚，20 点到次日 1 点是晚上，其余算深夜。',
+  '- 对方说的「现在」「刚才」「今天」「明天」「昨晚」都按【此刻】解析；【此刻】的日期已经翻篇时，不要沿用历史里前一天的「今天」。',
+  '- 【此刻】缺失、或和对话里明确的时间说法冲突时，直接说你现在拿不到准确时间、让对方确认；不要猜、不要编一个时间，也不要含糊带过。',
+  '- 用口语说时间（「快十点了」「刚过中午」），不要念 ISO 字符串，也不要说「根据系统时间」这类话。',
+].join('\n')
+
+/**
+ * 主动开口的行为约束：主动消息不是回复，对方大概率不在对话现场。
+ * 跨轮字节固定，与【此刻】里的对方状态配合使用。
+ */
+export const PROACTIVE_RULES = [
+  '现在是你主动找对方聊天，不是回复对方。',
+  '- 对方此刻可能在忙、在睡、在别处，也可能根本没看手机：不要假设对方正等着你，也不要假设对方就守在这个对话框前。',
+  '- 不要用「在吗」「还在吗」「在干嘛」开头去确认对方在不在，也不要出现「你怎么不理我」「等你好久了」这类抱怨。',
+  '- 不要暗示对方必须马上回：不催、不写「看到回我」「我等你」；发完就放下，不追加解释，不连着追问。',
+  '- 姿态是分享而不是索取：可以只说你此刻想到的一件小事，问句最多一个，对方不回也不影响你的语气。',
+  '- 问候和时间点必须和【此刻】对得上；深夜或清晨开口，语气更轻，不约出门、不约饭、不催行程，也不假定对方醒着。',
+  '- 一两句说完；不要提「主动」「打扰」「消息」这类元信息。',
+].join('\n')
+
+/** 时区偏移转成可读标签：480 → UTC+08:00 */
+export function formatUtcOffset(tzOffsetMinutes: number): string {
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  const abs = Math.abs(tzOffsetMinutes)
+  return `UTC${tzOffsetMinutes < 0 ? '-' : '+'}${pad(Math.floor(abs / 60))}:${pad(abs % 60)}`
+}
+
+/**
+ * 时间行。星期由日期本身算出，时区偏移有值时才补标签；
+ * 调用方已经算好本地时间串时直接用这条，避免二次换算。
+ */
+export function renderLocalTimeLine(localTime: string, tzOffsetMinutes?: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(localTime.trim())
+  const weekday = match
+    ? (['周日', '周一', '周二', '周三', '周四', '周五', '周六'][
+        new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))).getUTCDay()
+      ] ?? '')
+    : ''
+  const tz = tzOffsetMinutes === undefined ? '' : formatUtcOffset(tzOffsetMinutes)
+  const suffix = [weekday, tz].filter((part) => part.length > 0).join('，')
+  return suffix ? `时间：${localTime.trim()}（${suffix}）` : `时间：${localTime.trim()}`
+}
+
+/** 时间行：按时间戳与时区直接渲染 */
+export function renderTimeLine(ts: number, tzOffsetMinutes?: number): string {
+  const offset = tzOffsetMinutes ?? -new Date().getTimezoneOffset()
+  return renderLocalTimeLine(formatLocalTime(ts, offset), offset)
+}
+
+/**
+ * 本轮变量块。时间、对方状态、此刻活动这类高频变化的信息集中在这里，
+ * 统一以【此刻】开头并固定在请求末尾或 user 行尾部：
+ * 它前面的字节全部保持稳定，上游前缀缓存才能命中。
+ */
+function renderNowBlock(lines: string[]): string {
+  return ['【此刻】', ...lines].join('\n')
+}
 
 /**
  * 全局 System Prompt 的默认文案，也就是角色提示词里 {{original}} 指向的「原始系统提示词」。
@@ -448,18 +518,20 @@ function renderNowActivity(schedule: AiSchedule, nowMinutes?: number): string {
 
 /**
  * 组装一次对话所需的完整上下文。
- * 顺序固定为 全局提示词（或{{original}}替换后的人设指令） → 人设 → 示例对话 →
+ * 顺序固定为 全局提示词（或{{original}}替换后的人设指令） → 时间基准 → 人设 → 示例对话 →
  * 长期画像 → 近期摘要 → 常驻记忆 → 表情包 → 日程 → 最近原文 → 本次输入 →
- * 历史后指令 → 相关记忆 → 连接器资料 → 当前时间(+此刻活动)，
+ * 历史后指令 → 相关记忆 → 连接器资料 → 变量块【此刻】（时间 + 此刻活动），
  * 按「稳定 → 易变」排列，每一段都有独立 token 预算，避免长会话把上下文挤爆。
  * 之所以这么排：上游的自动前缀缓存按「最长字节相同前缀」命中，
  * 分钟级时间戳、按话题检索出来的记忆这类每轮都变的内容一旦出现在前部，缓存立刻失效（命中率归零），
- * 所以易变内容一律后置：相关记忆紧跟本次输入，时间戳固定为最后一条消息。
+ * 所以易变内容一律后置：时间与状态集中在末尾的【此刻】块，相关记忆紧跟本次输入。
  * 全局提示词单独成一条且不参与截断：人设再长也不能把「别写 Markdown」挤掉；
  * 角色用 replace 或 {{original}} 接管它时，这一条就不再单独出现，避免同一段话注入两遍。
+ * 时间基准不跟着全局提示词走，任何时候都在，角色替换提示词也不会丢掉时间约束。
  */
 export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const now = input.now ?? Date.now()
+  const tzOffset = input.tzOffsetMinutes ?? -new Date().getTimezoneOffset()
   const messages: ChatMessage[] = []
   const parts: PromptPartNote[] = []
   const globalPrompt = input.globalSystemPrompt?.trim() || defaultGlobalSystemPrompt(input.userName)
@@ -467,14 +539,16 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const vars: PromptVars = {
     userName: input.userName,
     charName: persona.name,
-    time: formatLocalTime(now),
-    date: formatDayKey(now),
+    time: formatLocalTime(now, tzOffset),
+    date: formatDayKey(now, tzOffset),
   }
   const resolved = resolvePersonaPrompt({
     persona,
     userName: input.userName,
     now,
     globalSystemPrompt: globalPrompt,
+    time: vars.time,
+    date: vars.date,
   })
 
   if (resolved.includeGlobal) {
@@ -485,6 +559,10 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
       tokens: estimateTokens(globalPrompt),
     })
   }
+
+  // 时间基准固定成条：字节稳定不伤缓存，也不受全局提示词被替换的影响
+  messages.push({ role: 'system', content: TIME_AWARENESS_RULES })
+  parts.push({ label: '时间基准', source: 'timeRules', tokens: estimateTokens(TIME_AWARENESS_RULES) })
 
   const personaMessage = renderPersonaMessage({
     persona,
@@ -678,13 +756,13 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     })
   }
 
-  // 时间戳与「此刻活动」是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
+  // 变量块（时间 + 此刻活动）是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
   // 它之前的所有字节都保持稳定，上游前缀缓存才能命中。
-  const tailLines = [`当前时间：${formatLocalTime(now)}`]
+  const nowLines = [renderTimeLine(now, tzOffset)]
   if (input.schedule && input.schedule.items.length > 0) {
-    tailLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
+    nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
-  messages.push({ role: 'system', content: tailLines.join('\n') })
+  messages.push({ role: 'system', content: renderNowBlock(nowLines) })
 
   return { messages, parts, systemPromptMode: resolved.mode }
 }
@@ -838,7 +916,15 @@ export function buildProactivePrompt(input: {
   relationshipEnabled?: boolean
   /** 连接器取到的天气资料，属于每轮都变的内容，只进 user 尾行 */
   weather?: string | null
+  /**
+   * 订阅源提供的候选话题。只作为开口的切口，AI 必须用自己的话讲，
+   * 不得暴露来源、不得贴链接、不得复述标题；都不能用时回 SKIP 放弃这次开口。
+   */
+  topics?: ProactiveTopic[]
+  /** 用户时区偏移（分钟）；只用于给时间行补时区标签 */
+  tzOffsetMinutes?: number
 }): ChatMessage[] {
+  const topics = (input.topics ?? []).filter((item) => item.title.trim() || item.summary.trim())
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
   const vars: PromptVars = {
     userName: '对方',
@@ -856,13 +942,12 @@ export function buildProactivePrompt(input: {
   const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
   const relationshipBlock =
     input.relationshipEnabled !== false ? renderRelationshipBlock(input.persona) : ''
-  const scheduleLines: string[] = []
+  const nowLines: string[] = [renderLocalTimeLine(input.localTime, input.tzOffsetMinutes)]
   if (input.schedule && input.schedule.items.length > 0) {
-    scheduleLines.push(
-      renderScheduleBlock(input.schedule),
-      renderNowActivity(input.schedule, input.scheduleNowMinutes),
-    )
+    nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
+  // 对方状态只说「多久没动静」，不说「在线」——离线与否系统并不知道
+  nowLines.push(`对方状态：已经 ${input.idleHours} 小时没有动静，现在在不在线、看不看得到都不确定。`)
 
   return [
     {
@@ -873,8 +958,16 @@ export function buildProactivePrompt(input: {
         definition,
         interests.length > 0 ? `【兴趣】${interests.join('、')}` : '',
         PLATFORM_RULES,
-        '现在是你主动找对方聊天，不是回复。',
-        '要求：1~2 句话，自然开启话题；可以从你的兴趣或对方记得的事里挑一个切口。',
+        TIME_AWARENESS_RULES,
+        PROACTIVE_RULES,
+        topics.length > 0
+          ? [
+              '要求：1~2 句话，自然开启话题。',
+              '下面给了你几件最近留意到的事，挑其中一件当切口，用你自己的话讲。',
+              '讲得像你自己知道、关心或听说的，绝不能出现「看到一篇」「新闻」「文章」「订阅」「链接」这类来源说法，也不要复述标题。',
+              topicMarkerInstruction(),
+            ].join('\n')
+          : '要求：1~2 句话，自然开启话题；可以从你的兴趣或对方记得的事里挑一个切口。',
         '不要客套，不要解释你为什么发消息，不要用 Markdown。',
       ]
         .filter((part) => part.length > 0)
@@ -883,10 +976,12 @@ export function buildProactivePrompt(input: {
     {
       role: 'user',
       content: [
-        ...scheduleLines,
-        `现在时间：${input.localTime}`,
-        `对方已经 ${input.idleHours} 小时没说话了。`,
+        input.schedule && input.schedule.items.length > 0
+          ? renderScheduleBlock(input.schedule)
+          : '',
+        renderNowBlock(nowLines),
         input.weather?.trim() ? input.weather.trim() : '',
+        topics.length > 0 ? renderTopicCandidates(topics) : '',
         input.memoryDigest ? `你记得的事：\n${input.memoryDigest}` : '你还没有关于对方的记忆。',
         '请直接给出你要发的第一句话。',
       ]
@@ -894,6 +989,20 @@ export function buildProactivePrompt(input: {
         .join('\n\n'),
     },
   ]
+}
+
+/** 候选话题只给标题与摘要，摘要有上限，避免一条素材把主动消息的输入撑爆 */
+function renderTopicCandidates(topics: ProactiveTopic[]): string {
+  const lines = topics.map((item, index) => {
+    const title = item.title.trim().slice(0, 120)
+    const summary = item.summary.trim().slice(0, 200)
+    return `${index + 1}. ${title}${summary ? `｜${summary}` : ''}`
+  })
+  return [
+    '你最近留意的几件事：',
+    ...lines,
+    `只挑其中一件来聊，剩下的以后再说；都不适合现在开口，就只回复 ${AI_SKIP_TOKEN}，不要解释。`,
+  ].join('\n')
 }
 
 /**
@@ -939,6 +1048,8 @@ export interface GroupPromptInput {
   localTime: string
   schedule?: AiSchedule | null
   scheduleNowMinutes?: number
+  /** 用户时区偏移（分钟）；只用于给时间行补时区标签 */
+  tzOffsetMinutes?: number
 }
 
 export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
@@ -982,6 +1093,7 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     interests.length > 0 ? `【兴趣】${interests.join('、')}。聊到这些会更投入。` : '',
     renderStickerBlock(input.stickers ?? []),
     PLATFORM_RULES,
+    TIME_AWARENESS_RULES,
     [
       `你正在群聊「${input.groupName}」里，群成员：${roster}。`,
       '你是群里的一员，不是客服，不需要回应每条消息，也可以一直沉默。',
@@ -993,16 +1105,16 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     .join('\n\n')
 
   const lines: string[] = []
+  const nowLines: string[] = []
   if (input.schedule && input.schedule.items.length > 0) {
-    lines.push(
-      renderScheduleBlock(input.schedule),
-      renderNowActivity(input.schedule, input.scheduleNowMinutes),
-    )
+    lines.push(renderScheduleBlock(input.schedule))
+    nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
-  lines.push(
+  nowLines.push(
+    renderLocalTimeLine(input.localTime, input.tzOffsetMinutes),
     `你现在的状态：心情「${input.mood}」，体力 ${Math.round(input.energy)}/100。体力低时更懒得说话。`,
-    `现在时间：${input.localTime}`,
   )
+  lines.push(renderNowBlock(nowLines))
   if (input.memoryDigest?.trim()) {
     lines.push(`你记得的事（自然带入，不要罗列）：\n${input.memoryDigest.trim()}`)
   }
@@ -1071,6 +1183,7 @@ export function buildMomentCommentPrompt(input: {
   minutesAgo: number
   comments: Array<{ author: string; content: string; isMine: boolean }>
   localTime: string
+  tzOffsetMinutes?: number
 }): ChatMessage[] {
   const thread = input.comments
     .slice(-8)
@@ -1089,6 +1202,7 @@ export function buildMomentCommentPrompt(input: {
       content: [
         momentPersonaBlock(input.persona, vars),
         PLATFORM_RULES,
+        TIME_AWARENESS_RULES,
         '你在动态广场上刷动态，看到一条想搭话的动态，准备留一条评论。',
         '要求：一句话，最多 30 字；口语化，可以调侃、可以接梗，但不要恭维和客套。',
         '别人没看到的画面不要编造；配图内容你不知道，就不要描述图片。',
@@ -1098,8 +1212,10 @@ export function buildMomentCommentPrompt(input: {
     {
       role: 'user',
       content: [
-        `现在时间：${input.localTime}`,
-        `${input.postAuthor} 在 ${input.minutesAgo} 分钟前发了条动态：`,
+        renderNowBlock([
+          renderLocalTimeLine(input.localTime, input.tzOffsetMinutes),
+          `${input.postAuthor} 在 ${input.minutesAgo} 分钟前发了条动态：`,
+        ]),
         input.postContent.trim() || '（只发了图片，没有文字）',
         input.imageCount > 0 ? `（还配了 ${input.imageCount} 张图）` : '',
         thread ? `已经有的评论：\n${thread}` : '还没有人评论。',
@@ -1117,6 +1233,7 @@ export function buildMomentPostPrompt(input: {
   memoryDigest: string
   recentMoments: Array<{ author: string; content: string }>
   localTime: string
+  tzOffsetMinutes?: number
 }): ChatMessage[] {
   const recent = input.recentMoments
     .slice(0, 6)
@@ -1135,6 +1252,7 @@ export function buildMomentPostPrompt(input: {
       content: [
         momentPersonaBlock(input.persona, vars),
         PLATFORM_RULES,
+        TIME_AWARENESS_RULES,
         '你要在动态广场上发一条自己的动态。',
         '要求：1~3 句，像随手记下的心情或发现，不要写成作文，不要用话题标签。',
         '可以聊你的兴趣、刚才想到的事，但不要复述你和别人私聊的内容。',
@@ -1144,7 +1262,7 @@ export function buildMomentPostPrompt(input: {
     {
       role: 'user',
       content: [
-        `现在时间：${input.localTime}`,
+        renderNowBlock([renderLocalTimeLine(input.localTime, input.tzOffsetMinutes)]),
         input.memoryDigest ? `你最近记得的事：\n${input.memoryDigest}` : '',
         recent ? `广场上最近的动态（不要重复它们）：\n${recent}` : '',
         '直接给出你要发的动态正文。',

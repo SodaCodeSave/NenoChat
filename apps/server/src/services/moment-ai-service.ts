@@ -192,6 +192,7 @@ async function commentOnPost(
           minutesAgo: Math.max(0, Math.round((now - target.created_at) / 60_000)),
           comments,
           localTime: formatLocalTime(now, TZ_OFFSET_MIN),
+          tzOffsetMinutes: TZ_OFFSET_MIN,
         }),
         record: {
           db,
@@ -274,6 +275,7 @@ async function publishMoment(
           memoryDigest: await buildPersonaMemoryDigest(db, persona.id),
           recentMoments,
           localTime: formatLocalTime(now, TZ_OFFSET_MIN),
+          tzOffsetMinutes: TZ_OFFSET_MIN,
         }),
         record: {
           db,

@@ -388,6 +388,8 @@ export const useAiStore = defineStore('ai', () => {
         content,
         clientNonce,
         providerId: provider.id,
+        // 时间按本机时区渲染，服务端容器时区不可信
+        tzOffset: -new Date().getTimezoneOffset(),
       })
     } catch (e) {
       disarmServerWatchdog(conversationId)

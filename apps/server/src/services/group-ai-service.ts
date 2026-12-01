@@ -439,6 +439,7 @@ async function buildTurnPrompt(
         ? Math.max(0, Math.floor((now() - (await conversationLastMessageAt(db, input.conversationId))) / 3_600_000))
         : undefined,
     localTime: formatLocalTime(now(), TZ_OFFSET_MIN),
+    tzOffsetMinutes: TZ_OFFSET_MIN,
     schedule: scheduleRow ? scheduleRepo.mapSchedule(scheduleRow) : null,
     scheduleNowMinutes: minutesOfDay(now(), TZ_OFFSET_MIN),
   })
