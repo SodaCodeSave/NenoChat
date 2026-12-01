@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AUTOSCROLL_THRESHOLD_PX, MESSAGE_GROUP_WINDOW_MS, type Message } from '@nenochat/shared'
 import MessageItem from './MessageItem.vue'
+import ThinkingAnimation from './ThinkingAnimation.vue'
 import DecisionStrip from './DecisionStrip.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { smoothScrollBehavior } from '@/composables/motion'
@@ -21,7 +22,7 @@ const props = defineProps<{
   hasMoreOlder?: boolean
   /** 正在流式生成的 generationId，用于显示光标 */
   streamingId?: string | null
-  /** AI 生成中的占位行状态：pending 表示还没出字（显示灰字思考中） */
+  /** AI 生成中的占位行状态：pending 表示还没出字 */
   streaming?: { generationId: string; text: string; pending: boolean } | null
   /** 未读分隔线插入位置（该 seq 之后） */
   unreadAfterSeq?: number
@@ -93,7 +94,7 @@ type Row =
 /** 生成中占位行的固定 id，模板里用它区分临时行与真实消息 */
 const STREAMING_MESSAGE_ID = '__ai_streaming__'
 
-/** 生成中的占位消息：思考阶段灰字，出字后跟着流式文本长 */
+/** 生成中的占位消息：出字后跟着流式文本长，思考阶段由动画接管 */
 const streamingMessage = computed<Message | null>(() => {
   const stream = props.streaming
   if (!stream) return null
@@ -102,7 +103,7 @@ const streamingMessage = computed<Message | null>(() => {
     conversationId: props.conversationId,
     senderType: 'ai',
     type: 'text',
-    content: stream.pending ? '正在思考中…' : stream.text,
+    content: stream.pending ? '' : stream.text,
     meta: { ai: { generationId: stream.generationId, index: Number.MAX_SAFE_INTEGER } },
     seq: (props.messages[props.messages.length - 1]?.seq ?? 0) + 1,
     createdAt: Date.now(),
@@ -194,9 +195,9 @@ const rows = computed<Row[]>(() => {
     if (gid) row.aiGroupSize = generationCount.get(gid)
   }
 
-  // 生成中的占位行挂在列表末尾：思考阶段灰字，流式出字后跟着长，结束自动消失
+  // 生成中的占位行挂在列表末尾；关闭思考动画时，出字前不显示任何占位
   const streamingRow = streamingMessage.value
-  if (streamingRow) {
+  if (streamingRow && !(props.streaming?.pending && !ui.showThinkingAnimation)) {
     output.push({
       kind: 'message',
       key: STREAMING_MESSAGE_ID,
@@ -565,6 +566,12 @@ defineExpose({ scrollToBottom })
       </div>
 
       <DecisionStrip v-else-if="row.kind === 'decision'" :decision="row.decision" />
+
+      <ThinkingAnimation
+        v-else-if="row.message.id === STREAMING_MESSAGE_ID && streaming?.pending"
+        :live-connector="ai.connectorLive[props.conversationId] ?? null"
+        :live-tool="ai.toolLive[props.conversationId] ?? null"
+      />
 
       <MessageItem
         v-else

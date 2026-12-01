@@ -10,6 +10,7 @@ const MESSAGE_STYLE_KEY = 'nenochat.messageStyle'
 const LINK_DISPLAY_KEY = 'nenochat.linkDisplay'
 const SEND_KEY_KEY = 'nenochat.sendKey'
 const REDUCE_MOTION_KEY = 'nenochat.reduceMotion'
+const THINKING_ANIMATION_KEY = 'nenochat.showThinkingAnimation'
 const CONVERSATION_LIST_KEY = 'nenochat.conversationListCollapsed'
 const NAV_LABELS_KEY = 'nenochat.showNavLabels'
 const FONT_PRESET_KEY = 'nenochat.fontPreset'
@@ -90,6 +91,8 @@ export const useUiStore = defineStore('ui', () => {
   const density = ref<'cozy' | 'compact'>('cozy')
   const fontScale = ref(1)
   const reduceMotion = ref(localStorage.getItem(REDUCE_MOTION_KEY) === 'true')
+  /** 思考阶段是否显示呼吸光环动画，关闭后出字前不显示任何占位 */
+  const showThinkingAnimation = ref(localStorage.getItem(THINKING_ANIMATION_KEY) !== 'false')
   const sendKey = ref<'enter' | 'ctrl+enter'>(
     localStorage.getItem(SEND_KEY_KEY) === 'ctrl+enter' ? 'ctrl+enter' : 'enter',
   )
@@ -218,6 +221,11 @@ export const useUiStore = defineStore('ui', () => {
     applyTheme()
   }
 
+  function setShowThinkingAnimation(next: boolean): void {
+    showThinkingAnimation.value = next
+    localStorage.setItem(THINKING_ANIMATION_KEY, String(next))
+  }
+
   function setShowNavLabels(next: boolean): void {
     showNavLabels.value = next
     localStorage.setItem(NAV_LABELS_KEY, String(next))
@@ -306,6 +314,7 @@ export const useUiStore = defineStore('ui', () => {
     density,
     fontScale,
     reduceMotion,
+    showThinkingAnimation,
     sendKey,
     messageStyle,
     linkDisplay,
@@ -338,6 +347,7 @@ export const useUiStore = defineStore('ui', () => {
     setFontCustom,
     setSendKey,
     setReduceMotion,
+    setShowThinkingAnimation,
     setConversationListCollapsed,
     toggleConversationList,
     setShowNavLabels,

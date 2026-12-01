@@ -558,6 +558,52 @@ a {
     var(--field-shadow-focus);
 }
 
+/* ---------------------------- 思考动画 ---------------------------- */
+
+.thinking-wave-bar {
+  display: block;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: neno-think-wave 1.2s ease-in-out infinite;
+}
+
+.thinking-action {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--accent);
+  animation: neno-think-pop 320ms ease-out both;
+}
+
+@keyframes neno-think-wave {
+  0%,
+  100% {
+    transform: translateY(3px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes neno-think-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* ---------------------------- 流式出字 ---------------------------- */
 
 @keyframes neno-char-in {
