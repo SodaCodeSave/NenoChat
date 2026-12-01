@@ -509,9 +509,12 @@ async function saveContextWindow(provider: AiProvider, value: number | null): Pr
   }
 }
 
+/** reka 的 SelectItem 不允许空字符串 value，用哨兵值表示「不设置」 */
+const SLOT_NONE = '__none__'
+
 /** 服务商下拉选项：第一项「不设置」用于取消该项默认模型 */
 const slotProviderOptions = computed(() => [
-  { value: '', label: '不设置' },
+  { value: SLOT_NONE, label: '不设置' },
   ...providers.value.map((p) => ({ value: p.id, label: p.name })),
 ])
 
@@ -565,7 +568,7 @@ async function saveModelSlot(kind: ModelSlotKind, slot: ModelSlot): Promise<void
 /** 槽位换服务商：原模型不在新服务商的列表里就清掉，等用户重选 */
 function onSlotProvider(kind: ModelSlotKind, value: string | number | null): void {
   const slot = modelSlots.value[kind]
-  slot.providerId = value == null ? '' : String(value)
+  slot.providerId = value == null || value === SLOT_NONE ? '' : String(value)
   const models = selectableModels(providerById(slot.providerId))
   if (slot.model && models.length > 0 && !models.includes(slot.model)) slot.model = ''
   void saveModelSlot(kind, slot)
@@ -1000,7 +1003,7 @@ onBeforeUnmount(() => {
         <div class="flex w-full flex-wrap items-center gap-1.5">
           <Select
             class="w-44 shrink-0"
-            :model-value="modelSlots.default.providerId || null"
+            :model-value="modelSlots.default.providerId || SLOT_NONE"
             :options="slotProviderOptions"
             placeholder="服务商"
             @update:model-value="onSlotProvider('default', $event)"
@@ -1023,7 +1026,7 @@ onBeforeUnmount(() => {
         <div class="flex w-full flex-wrap items-center gap-1.5">
           <Select
             class="w-44 shrink-0"
-            :model-value="modelSlots.vision.providerId || null"
+            :model-value="modelSlots.vision.providerId || SLOT_NONE"
             :options="slotProviderOptions"
             placeholder="服务商"
             @update:model-value="onSlotProvider('vision', $event)"
@@ -1047,7 +1050,7 @@ onBeforeUnmount(() => {
           <div class="flex w-full flex-wrap items-center gap-1.5">
             <Select
               class="w-44 shrink-0"
-              :model-value="modelSlots.memory.providerId || null"
+              :model-value="modelSlots.memory.providerId || SLOT_NONE"
               :options="slotProviderOptions"
               placeholder="服务商"
               @update:model-value="onSlotProvider('memory', $event)"
@@ -1070,7 +1073,7 @@ onBeforeUnmount(() => {
           <div class="flex w-full flex-wrap items-center gap-1.5">
             <Select
               class="w-44 shrink-0"
-              :model-value="modelSlots.embedding.providerId || null"
+              :model-value="modelSlots.embedding.providerId || SLOT_NONE"
               :options="slotProviderOptions"
               placeholder="服务商"
               @update:model-value="onSlotProvider('embedding', $event)"
@@ -1093,7 +1096,7 @@ onBeforeUnmount(() => {
           <div class="flex w-full flex-wrap items-center gap-1.5">
             <Select
               class="w-44 shrink-0"
-              :model-value="modelSlots.moments.providerId || null"
+              :model-value="modelSlots.moments.providerId || SLOT_NONE"
               :options="slotProviderOptions"
               placeholder="服务商"
               @update:model-value="onSlotProvider('moments', $event)"

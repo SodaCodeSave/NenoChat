@@ -57,7 +57,9 @@ describe('AiSettings', () => {
     expect(source).toContain('async function saveModelSlot')
     expect(source).toContain('function onSlotProvider')
     expect(source).toContain('function onSlotModel')
-    expect(source).toContain("{ value: '', label: '不设置' }")
+    // reka 的 SelectItem 不接受空字符串 value，用哨兵值表示「不设置」
+    expect(source).toContain('const SLOT_NONE')
+    expect(source).toContain("{ value: SLOT_NONE, label: '不设置' }")
     // 识图模型迁到全局默认模型后，服务商配置里不再出现识图选择
     expect(source).not.toContain('provider-vision')
     expect(source).not.toContain('saveVisionModel')
