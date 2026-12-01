@@ -802,6 +802,10 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
     </PersonaSection>
 
     <PersonaSection :meta="PERSONA_SECTIONS.model">
+      <p v-if="providers.length === 0" class="text-[11px] leading-relaxed text-muted">
+        还没有 AI 服务商：角色可以先建好，但要去「设置 → AI 模型」加上服务商它才会回消息。
+      </p>
+
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="服务商">
           <Select
