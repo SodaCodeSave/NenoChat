@@ -14,6 +14,7 @@ import * as conversationsRepo from '../db/repo/conversations'
 import * as momentRepo from '../db/repo/moment-ai'
 import * as postsRepo from '../db/repo/posts'
 import { buildMemoryDigest } from './ai-shared'
+import { FailureThrottle } from '../util/failure-throttle'
 import { callUpstream, resolveServerApiKey, isModelEnabled, resolveScenarioModel } from './ai-service'
 import { createComment, createPost } from './post-service'
 import {
@@ -39,6 +40,16 @@ const KICKOFF_DELAY_MS = 45_000
 const LIKE_CHANCE = 0.5
 const COMMENT_CHANCE = 0.55
 const POST_CHANCE = 0.08
+
+/**
+ * 生成失败后的退避。扫描每 10 分钟一轮，失败不占配额，
+ * 不退避就会一直换帖子重试，每次都是完整人设的付费调用。
+ */
+const actionFailureThrottle = new FailureThrottle(30 * 60_000)
+
+function actionKey(personaId: string, dayKey: string, kind: 'comment' | 'post'): string {
+  return `${personaId}:${dayKey}:${kind}`
+}
 
 interface PersonaContext {
   userId: string
@@ -224,7 +235,9 @@ async function commentOnPost(
       content: cleanReply(reply, 200),
       personaId: persona.id,
     })
+    actionFailureThrottle.clear(actionKey(persona.id, dayKey, 'comment'))
   } catch (e) {
+    actionFailureThrottle.recordFailure(actionKey(persona.id, dayKey, 'comment'))
     log.warn({ err: e, personaId: persona.id, postId: target.id }, '角色评论生成失败')
     await momentRepo.markStatus(db, {
       personaId: persona.id,
@@ -303,7 +316,9 @@ async function publishMoment(
       visibility: 'friends',
       personaId: persona.id,
     })
+    actionFailureThrottle.clear(actionKey(persona.id, dayKey, 'post'))
   } catch (e) {
+    actionFailureThrottle.recordFailure(actionKey(persona.id, dayKey, 'post'))
     log.warn({ err: e, personaId: persona.id }, '角色发动态失败')
     await momentRepo.markStatus(db, { personaId: persona.id, kind: 'post', dayKey, status: 'failed' })
   }
@@ -321,6 +336,7 @@ async function runPersona(db: DB, log: FastifyBaseLogger, ctx: PersonaContext): 
 
   if (
     settings.momentsCommentsPerDay !== 0 &&
+    !actionFailureThrottle.shouldSkip(actionKey(persona.id, dayKey, 'comment')) &&
     // -1 表示无上限，跳过配额检查
     (settings.momentsCommentsPerDay < 0 ||
       (await momentRepo.countToday(db, persona.id, 'comment', dayKey)) < settings.momentsCommentsPerDay) &&
@@ -342,6 +358,7 @@ async function runPersona(db: DB, log: FastifyBaseLogger, ctx: PersonaContext): 
   const inActiveHours = hour >= MOMENT_AI_DEFAULTS.activeHourStart && hour < MOMENT_AI_DEFAULTS.activeHourEnd
   if (
     settings.momentsPostsPerDay !== 0 &&
+    !actionFailureThrottle.shouldSkip(actionKey(persona.id, dayKey, 'post')) &&
     inActiveHours &&
     // -1 表示无上限，跳过配额检查
     (settings.momentsPostsPerDay < 0 ||

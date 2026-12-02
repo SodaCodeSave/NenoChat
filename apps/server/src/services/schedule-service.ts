@@ -9,6 +9,7 @@ import type { DB } from '../db'
 import * as aiRepo from '../db/repo/ai'
 import * as scheduleRepo from '../db/repo/schedule'
 import { err } from '../util/errors'
+import { FailureThrottle } from '../util/failure-throttle'
 import { callUpstream, resolveServerApiKey, isModelEnabled } from './ai-service'
 import {
   formatLocalTime,
@@ -19,6 +20,12 @@ import {
 
 /** 与服务端其他定时逻辑保持同一套时区口径 */
 const TZ_OFFSET_MIN = serverTzOffsetMinutes()
+
+/**
+ * 生成失败后的冷却。主动消息扫描每分钟都会调 ensureScheduleQuietly，
+ * 没有这道闸，一次上游报错就会变成每分钟一次付费调用。
+ */
+const generateFailureThrottle = new FailureThrottle(30 * 60_000)
 
 export function todayKey(ts = Date.now()): string {
   return localDayKey(ts, TZ_OFFSET_MIN)
@@ -148,9 +155,18 @@ export async function ensureScheduleQuietly(
   persona: aiRepo.PersonaRow,
   dayKey = todayKey(),
 ): Promise<AiSchedule | null> {
+  const existing = await getSchedule(db, persona.id, dayKey)
+  if (existing) return existing
+
+  const key = `${persona.id}:${dayKey}`
+  if (generateFailureThrottle.shouldSkip(key)) return null
+
   try {
-    return await ensureSchedule(db, persona, dayKey)
+    const schedule = await generateScheduleOnServer(db, persona, dayKey)
+    generateFailureThrottle.clear(key)
+    return schedule
   } catch {
-    return getSchedule(db, persona.id, dayKey)
+    generateFailureThrottle.recordFailure(key)
+    return null
   }
 }

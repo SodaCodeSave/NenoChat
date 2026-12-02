@@ -294,27 +294,40 @@ describe('buildChatMessages', () => {
 
     // (a) 首条 system（规则+对方名字）两轮字节级一致
     expect(turn1[0]).toEqual(turn2[0])
-    // (b) 稳定头部（人设/事实/摘要/表情包/日程）逐条字节级一致
-    const stableHeadLength = turn1.length - 2 // 去掉末尾时间戳与本次输入后，剩下的稳定系统块
-    for (let i = 1; i < stableHeadLength; i++) {
-      expect(turn2[i]).toEqual(turn1[i]!)
+    // (b) 历史之前的稳定头部（规则/人设/事实/摘要/表情包）逐条字节级一致
+    const headSystem = (messages: ReturnType<typeof buildChatMessages>) => {
+      const out = []
+      for (const message of messages) {
+        if (message.role !== 'system') break
+        out.push(message)
+      }
+      return out
     }
+    expect(headSystem(turn2)).toEqual(headSystem(turn1))
     // (c) 每轮最后一条都是变量块【此刻】，且两轮时间不同
     expect(turn1[turn1.length - 1]!.role).toBe('system')
     expect(turn2[turn2.length - 1]!.role).toBe('system')
     expect(turn1[turn1.length - 1]!.content).toMatch(/^【此刻】\n时间：/)
     expect(turn2[turn2.length - 1]!.content).toMatch(/^【此刻】\n时间：/)
     expect(turn2[turn2.length - 1]!.content).not.toBe(turn1[turn1.length - 1]!.content)
-    // (d) 第二轮去掉时间戳后的完整序列，是第一轮去掉时间戳序列的超集：
-    // 公共前缀一路延伸进历史消息与上一轮的本次输入，易变内容只追加在尾部
-    const head1 = turn1.slice(0, -1)
-    expect(turn2.slice(0, head1.length)).toEqual(head1)
+    // (d) 日程块排在历史之后：跨天刷新日程时只废掉尾部，历史前缀仍可命中
+    const scheduleIndex = (messages: ReturnType<typeof buildChatMessages>) =>
+      messages.findIndex((message) => String(message.content).includes('【今日日程'))
+    expect(scheduleIndex(turn2)).toBeGreaterThan(
+      turn2.findIndex((message) => message.role === 'user'),
+    )
     expect(turn2.length).toBeGreaterThan(turn1.length)
-    // (e) 第二轮的连接器资料在本次输入之后、时间戳之前：
-    // 稳定前缀（含全部历史）不因本轮检索结果而失效
-    expect(turn2[turn2.length - 3]!.role).toBe('user')
-    expect(turn2[turn2.length - 2]!.role).toBe('system')
-    expect(turn2[turn2.length - 2]!.content).toContain('联网检索资料')
+    // (e) 连接器资料在全部历史与本次输入之后、时间戳之前：
+    // 稳定前缀（人设 + 全部历史）不因本轮检索结果而失效
+    const connectorIndex = turn2.findIndex((message) =>
+      String(message.content).includes('联网检索资料'),
+    )
+    const lastUserIndex = turn2.reduce(
+      (acc, message, index) => (message.role === 'user' ? index : acc),
+      -1,
+    )
+    expect(connectorIndex).toBeGreaterThan(lastUserIndex)
+    expect(String(turn2[connectorIndex + 1]!.content)).toContain('【此刻】')
   })
 
   it('同一天日程切换时，日程块字节不变，只有尾部此刻行变化（前缀缓存）', () => {
@@ -1250,5 +1263,99 @@ describe('上下文窗口设置', () => {
     // 预算为 0 时不能留下空串或只有省略号的占位块
     expect(systemParts.every((part) => part.trim().length > 0)).toBe(true)
     expect(systemParts.some((part) => part.trim() === '…')).toBe(false)
+  })
+})
+
+describe('动态广场的提示词精简与缓存前缀', () => {
+  const richPersona = persona({
+    card: '你在一间临街旧书店的楼上住了六年，习惯在雨天翻旧书，说话慢，句子短。'.repeat(8),
+    interests: ['旧书', '雨天', '手冲咖啡'],
+  })
+
+  const comment = buildMomentCommentPrompt({
+    persona: richPersona,
+    postAuthor: '阿岚',
+    postContent: '加班到现在，楼下便利店都收摊了。',
+    imageCount: 0,
+    minutesAgo: 12,
+    comments: [],
+    localTime: '2026-12-02 23:40',
+    tzOffsetMinutes: 480,
+  })
+
+  const post = buildMomentPostPrompt({
+    persona: richPersona,
+    memoryDigest: '对方在做后端开发，最近很忙。',
+    recentMoments: [],
+    localTime: '2026-12-02 23:40',
+    tzOffsetMinutes: 480,
+  })
+
+  it('评论与发帖不再注入整段时间规则，时间只留在 user 行', () => {
+    // 这两类调用输出只有一句话，逐条照搬 216 token 的时间规则纯属浪费
+    expect(String(comment[0]!.content)).not.toContain('关于时间和日期')
+    expect(String(post[0]!.content)).not.toContain('关于时间和日期')
+    expect(String(comment[1]!.content)).toContain('时间：2026-12-02 23:40')
+    expect(String(post[1]!.content)).toContain('时间：2026-12-02 23:40')
+  })
+
+  it('评论与发帖的 system 共享同一段人设前缀，跨调用可命中缓存', () => {
+    const a = String(comment[0]!.content)
+    const b = String(post[0]!.content)
+    let shared = 0
+    while (shared < a.length && shared < b.length && a[shared] === b[shared]) shared += 1
+    // 人设块 + 平台规则整段一致，分叉只发生在末尾的任务说明
+    const sharedPrefix = a.slice(0, shared)
+    expect(sharedPrefix).toContain('【兴趣】')
+    expect(sharedPrefix).toContain('不要编造事实。')
+    expect(shared).toBeGreaterThan(200)
+  })
+})
+
+describe('主动消息与动态广场共用同一段人设前缀', () => {
+  const chara = persona({
+    card: '你在一间临街旧书店的楼上住了六年，习惯在雨天翻旧书，说话慢，句子短。'.repeat(8),
+    interests: ['旧书', '雨天'],
+    relationship: { stage: 'friend', description: '认识一年，偶尔一起吃饭。' },
+  })
+
+  it('两套提示词的 system 前缀字节一致，关系块让位到人设之后', () => {
+    const proactiveSystem = String(
+      buildProactivePrompt({
+        persona: chara,
+        memoryDigest: '',
+        idleHours: 8,
+        localTime: '2026-12-02 23:40',
+        tzOffsetMinutes: 480,
+        relationshipEnabled: true,
+      })[0]!.content,
+    )
+    const commentSystem = String(
+      buildMomentCommentPrompt({
+        persona: chara,
+        postAuthor: '阿岚',
+        postContent: '加班到现在。',
+        imageCount: 0,
+        minutesAgo: 5,
+        comments: [],
+        localTime: '2026-12-02 23:40',
+        tzOffsetMinutes: 480,
+      })[0]!.content,
+    )
+
+    let shared = 0
+    while (
+      shared < proactiveSystem.length &&
+      shared < commentSystem.length &&
+      proactiveSystem[shared] === commentSystem[shared]
+    ) {
+      shared += 1
+    }
+    const prefix = proactiveSystem.slice(0, shared)
+    expect(prefix).toContain('【兴趣】')
+    expect(shared).toBeGreaterThan(200)
+    // 关系块在共享前缀之后，不影响这段命中
+    expect(prefix).not.toContain('认识一年')
+    expect(proactiveSystem).toContain('认识一年')
   })
 })

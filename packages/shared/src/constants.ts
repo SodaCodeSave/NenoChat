@@ -203,6 +203,11 @@ export const PROACTIVE_DEFAULTS = {
   chanceProbability: 0.1,
   /** chance 模式两次主动消息之间的最小冷却（分钟） */
   chanceCooldownMinutes: 60,
+  /**
+   * 生成失败后的退避（分钟）。失败不占当天配额，
+   * 没有退避的话扫描会每分钟重试一次，把上游打爆还照样计费。
+   */
+  failureBackoffMinutes: 30,
   /** 主动消息按分钟扫描，chance 模式的最小间隔就是一分钟 */
   scanIntervalCron: '* * * * *',
 } as const

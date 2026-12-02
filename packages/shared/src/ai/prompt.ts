@@ -624,13 +624,6 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     messages.push({ role: 'system', content: stickerBlock })
   }
 
-  if (input.schedule && input.schedule.items.length > 0) {
-    messages.push({
-      role: 'system',
-      content: truncateByToken(renderScheduleBlock(input.schedule), budget.schedule),
-    })
-  }
-
   // 历史先按条数砍一刀（用户设的窗口是硬上限），再从最新往回按 token 预算填。
   // 淘汰点向上取整到 AI_HISTORY_EVICT_ALIGN 的倍数：两次淘汰之间历史头部
   // 字节保持稳定，上游前缀缓存才不会每轮都从头失效；代价是多丢几条最旧消息。
@@ -737,6 +730,15 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
       messages.push({ role: 'user', content: userContent })
     }
+  }
+
+  // 日程每天换一次，放在历史之后：换了只废掉它后面的易变区，
+  // 不会把整段历史的前缀缓存一起作废（放在历史之前的话，跨天第一轮就要全量重算）。
+  if (input.schedule && input.schedule.items.length > 0) {
+    messages.push({
+      role: 'system',
+      content: truncateByToken(renderScheduleBlock(input.schedule), budget.schedule),
+    })
   }
 
   // 历史后指令必须排在聊天历史之后：模型读到完整对话再看这条约束，
@@ -979,10 +981,12 @@ export function buildProactivePrompt(input: {
     {
       role: 'system',
       content: [
+        // 人设块严格按「指令 → 设定 → 兴趣」排列，与动态广场的 momentPersonaBlock 字节对齐：
+        // 同一角色在缓存 TTL 内既发动态又发主动消息时，这段前缀可以直接命中
         resolved.instruction,
-        relationshipBlock,
         definition,
         interests.length > 0 ? `【兴趣】${interests.join('、')}` : '',
+        relationshipBlock,
         PLATFORM_RULES,
         TIME_AWARENESS_RULES,
         PROACTIVE_RULES,
@@ -1126,7 +1130,6 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     resolved.instruction,
     definition,
     interests.length > 0 ? `【兴趣】${interests.join('、')}。聊到这些会更投入。` : '',
-    renderStickerBlock(input.stickers ?? []),
     PLATFORM_RULES,
     TIME_AWARENESS_RULES,
     [
@@ -1135,6 +1138,8 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
       '被点名或被直接问到时必须回应；否则没兴趣、没把握、或单纯不想说时，只回答 SKIP。',
       '回复最多两句、总共不超过 80 字；不要 Markdown；不要复述别人刚说的话；不要解释你在做什么。',
     ].join('\n'),
+    // 表情包清单随用户增删而变，放在 system 末尾：变了只废掉自己，不动前面的规则前缀
+    renderStickerBlock(input.stickers ?? []),
   ]
     .filter((part) => part.length > 0)
     .join('\n\n')
@@ -1239,7 +1244,6 @@ export function buildMomentCommentPrompt(input: {
       content: [
         momentPersonaBlock(input.persona, vars, budget),
         PLATFORM_RULES,
-        TIME_AWARENESS_RULES,
         '你在动态广场上刷动态，看到一条想搭话的动态，准备留一条评论。',
         '要求：一句话，最多 30 字；口语化，可以调侃、可以接梗，但不要恭维和客套。',
         '别人没看到的画面不要编造；配图内容你不知道，就不要描述图片。',
@@ -1291,7 +1295,6 @@ export function buildMomentPostPrompt(input: {
       content: [
         momentPersonaBlock(input.persona, vars, budget),
         PLATFORM_RULES,
-        TIME_AWARENESS_RULES,
         '你要在动态广场上发一条自己的动态。',
         '要求：1~3 句，像随手记下的心情或发现，不要写成作文，不要用话题标签。',
         '可以聊你的兴趣、刚才想到的事，但不要复述你和别人私聊的内容。',

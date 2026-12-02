@@ -70,6 +70,8 @@ export interface ProactiveDecisionInput {
   lastProactiveAt: number | null
   /** 最近一条主动消息日志（含失败/占位）的时间，chance 模式用它控制掷骰间隔 */
   lastRollAt?: number | null
+  /** 最近一次生成失败的时间；失败不占配额，靠它做退避，否则会每分钟重试 */
+  lastFailureAt?: number | null
   sentToday: number
   config: ProactiveConfig
   tzOffsetMinutes: number
@@ -105,6 +107,11 @@ export function decideProactiveFire(input: ProactiveDecisionInput): ProactiveDec
   }
   if (inQuietWindow(input.now, config.windowStart, config.windowEnd, input.tzOffsetMinutes)) {
     return { fire: false, idleHours, reason: 'quiet_window' }
+  }
+  // 生成失败不占配额、也不写 lastProactiveAt，没有这道退避就会被每分钟的扫描反复重试
+  const backoffMs = PROACTIVE_DEFAULTS.failureBackoffMinutes * MINUTE_MS
+  if (input.lastFailureAt && input.now - input.lastFailureAt < backoffMs) {
+    return { fire: false, idleHours, reason: 'failure_backoff' }
   }
   if (!input.serverCanRun && !input.ownerOnline) {
     return { fire: false, idleHours, reason: 'local_key_offline' }

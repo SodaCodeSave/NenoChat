@@ -61,6 +61,8 @@ interface CandidateRow {
   last_proactive_at: number | null
   /** 最近一条日志（含失败/占位）的时间，chance 模式用它控制掷骰间隔 */
   last_log_at: number | null
+  /** 最近一次生成失败的时间：失败不占配额，靠它退避，避免每分钟重试 */
+  last_failure_at: number | null
   sent_today: number
 }
 
@@ -141,6 +143,8 @@ async function listCandidates(db: DB, dayKey: string): Promise<CandidateRow[]> {
                 AND l.status IN ('sent', 'dispatched'))                 AS last_proactive_at,
             (SELECT MAX(l.fired_at) FROM ai_proactive_log l
               WHERE l.conversation_id = c.id)                            AS last_log_at,
+            (SELECT MAX(l.fired_at) FROM ai_proactive_log l
+              WHERE l.conversation_id = c.id AND l.status = 'failed')    AS last_failure_at,
             (SELECT COUNT(*) FROM ai_proactive_log l2
               WHERE l2.conversation_id = c.id
                 AND l2.day_key = ?
@@ -473,6 +477,7 @@ export async function scanOnce(db: DB, log: FastifyBaseLogger): Promise<void> {
       lastUserMessageAt: candidate.last_user_message_at,
       lastProactiveAt: candidate.last_proactive_at,
       lastRollAt: candidate.last_log_at,
+      lastFailureAt: candidate.last_failure_at,
       sentToday: candidate.sent_today,
       config,
       tzOffsetMinutes: TZ_OFFSET_MIN,
@@ -549,6 +554,7 @@ export async function evaluateCandidate(
     lastUserMessageAt: row.last_user_message_at,
     lastProactiveAt: row.last_proactive_at,
     lastRollAt: row.last_log_at,
+    lastFailureAt: row.last_failure_at,
     sentToday: row.sent_today,
     config,
     tzOffsetMinutes: TZ_OFFSET_MIN,
