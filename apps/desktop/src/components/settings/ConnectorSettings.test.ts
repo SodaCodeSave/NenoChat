@@ -30,4 +30,11 @@ describe('ConnectorSettings', () => {
     expect(source).toContain('v-for="tag in preset.tags"')
     expect(source).not.toContain('preset.capability')
   })
+
+  it('功能标签可点击筛选，与搜索词叠加生效', () => {
+    expect(source).toContain('v-for="feature in preset.features"')
+    expect(source).toContain('@click.stop="toggleFeature(feature)"')
+    expect(source).toContain('activeFeature.value')
+    expect(source).toContain('清除筛选')
+  })
 })

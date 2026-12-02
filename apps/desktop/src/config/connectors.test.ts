@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CONNECTOR_PRESETS, filterConnectorPresets } from './connectors'
+import { CONNECTOR_FEATURES, CONNECTOR_PRESETS, filterConnectorPresets } from './connectors'
 
 describe('连接器预置', () => {
   it('每个预置都有能力标签，供卡片展示与搜索命中', () => {
@@ -11,9 +11,32 @@ describe('连接器预置', () => {
     }
   })
 
+  it('每个预置的功能标签都来自统一常量池', () => {
+    for (const preset of CONNECTOR_PRESETS) {
+      expect(preset.features.length, preset.label).toBeGreaterThan(0)
+      for (const feature of preset.features) {
+        expect(CONNECTOR_FEATURES, preset.label).toContain(feature)
+      }
+    }
+  })
+
+  it('功能标签按能力归类', () => {
+    const featuresOf = (type: string): string[] =>
+      CONNECTOR_PRESETS.find((preset) => preset.type === type)!.features
+
+    expect(featuresOf('deepseek_search')).toEqual(['外部信息获取', '工具调用'])
+    expect(featuresOf('heweather')).toEqual(['外部信息获取', '工具调用'])
+    expect(featuresOf('bilibili')).toEqual(['外部信息获取', '工具调用'])
+    // 语音只输出，不拉取外部资料
+    expect(featuresOf('mimo_tts')).toEqual(['工具调用'])
+    // RSS 只供主动消息用，不注册 function calling 工具
+    expect(featuresOf('rsshub')).toEqual(['外部信息获取'])
+  })
+
   it('同一连接器的标签不重复', () => {
     for (const preset of CONNECTOR_PRESETS) {
       expect(new Set(preset.tags).size, preset.label).toBe(preset.tags.length)
+      expect(new Set(preset.features).size, preset.label).toBe(preset.features.length)
     }
   })
 
@@ -44,6 +67,30 @@ describe('filterConnectorPresets', () => {
     expect(byTag.map((preset) => preset.type)).toEqual(['bilibili'])
     const voice = filterConnectorPresets(CONNECTOR_PRESETS, '语音合成')
     expect(voice.map((preset) => preset.type)).toEqual(['mimo_tts'])
+  })
+
+  it('按功能标签过滤，可与搜索词叠加', () => {
+    const tools = filterConnectorPresets(CONNECTOR_PRESETS, '', '工具调用')
+    expect(tools.map((preset) => preset.type).sort()).toEqual(
+      ['bilibili', 'deepseek_search', 'heweather', 'mimo_tts'].sort(),
+    )
+
+    const external = filterConnectorPresets(CONNECTOR_PRESETS, '', '外部信息获取')
+    expect(external.map((preset) => preset.type).sort()).toEqual(
+      ['bilibili', 'deepseek_search', 'heweather', 'rsshub'].sort(),
+    )
+
+    // 功能标签 + 关键词同时生效
+    const filtered = filterConnectorPresets(CONNECTOR_PRESETS, '天气', '工具调用')
+    expect(filtered.map((preset) => preset.type)).toEqual(['heweather'])
+    expect(filterConnectorPresets(CONNECTOR_PRESETS, '天气', '文件操作')).toEqual([])
+  })
+
+  it('搜索词可以命中功能标签', () => {
+    const hit = filterConnectorPresets(CONNECTOR_PRESETS, '文件操作')
+    expect(hit).toEqual([])
+    const toolHit = filterConnectorPresets(CONNECTOR_PRESETS, '工具调用')
+    expect(toolHit).toHaveLength(4)
   })
 
   it('多个关键词需要同时命中', () => {

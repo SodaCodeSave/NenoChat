@@ -14,7 +14,13 @@ import Switch from '@/components/ui/form/Switch.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import { connectorApi } from '@/api/connectors'
-import { CONNECTOR_PRESETS, filterConnectorPresets, type ConnectorPreset } from '@/config/connectors'
+import {
+  CONNECTOR_FEATURE_HINTS,
+  CONNECTOR_PRESETS,
+  filterConnectorPresets,
+  type ConnectorFeature,
+  type ConnectorPreset,
+} from '@/config/connectors'
 import { useAiStore } from '@/stores/ai'
 
 const ai = useAiStore()
@@ -86,10 +92,16 @@ function connectorOf(type: ConnectorType): Connector | null {
 }
 
 const connectorQuery = ref('')
+/** 点选的功能标签：与搜索词叠加过滤，再点一次取消 */
+const activeFeature = ref<ConnectorFeature | null>(null)
 
-/** 按名称、描述与能力标签过滤连接器卡片 */
+function toggleFeature(feature: ConnectorFeature): void {
+  activeFeature.value = activeFeature.value === feature ? null : feature
+}
+
+/** 按名称、描述、功能标签与能力标签过滤连接器卡片 */
 const filteredPresets = computed(() =>
-  filterConnectorPresets(CONNECTOR_PRESETS, connectorQuery.value),
+  filterConnectorPresets(CONNECTOR_PRESETS, connectorQuery.value, activeFeature.value),
 )
 
 /* ------------------------ RSS 订阅源 ------------------------ */
@@ -490,6 +502,15 @@ onMounted(() => {
           />
         </div>
 
+        <div v-if="activeFeature" class="mb-2.5 flex items-center gap-2 text-[11.5px]">
+          <span class="rounded-full border border-accent bg-accent px-2 py-0.5 text-accent-text">
+            {{ activeFeature }}
+          </span>
+          <button type="button" class="text-muted hover:text-text" @click="activeFeature = null">
+            清除筛选
+          </button>
+        </div>
+
         <p
           v-if="filteredPresets.length === 0"
           class="py-4 text-center text-[12.5px] text-muted"
@@ -536,7 +557,22 @@ onMounted(() => {
               />
             </div>
 
-            <div class="mt-2 flex flex-wrap gap-1">
+            <div class="mt-2 flex flex-wrap items-center gap-1">
+              <button
+                v-for="feature in preset.features"
+                :key="feature"
+                type="button"
+                class="rounded-full border px-1.5 py-0.5 text-[10.5px] leading-4 transition-colors"
+                :class="
+                  activeFeature === feature
+                    ? 'border-accent bg-accent text-accent-text'
+                    : 'border-accent/35 bg-accent-soft/60 text-accent hover:border-accent'
+                "
+                :title="CONNECTOR_FEATURE_HINTS[feature]"
+                @click.stop="toggleFeature(feature)"
+              >
+                {{ feature }}
+              </button>
               <span
                 v-for="tag in preset.tags"
                 :key="tag"
