@@ -80,6 +80,7 @@ export const iconFilledPaths: Partial<Record<IconName, string>> = {
   compass:
     'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM15.5 8.5l-2 5-5 2 2-5 5-2Z',
   user: 'M12 12.4a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4ZM4.8 21v-1.2c0-2.9 3.2-4.8 7.2-4.8s7.2 1.9 7.2 4.8V21H4.8Z',
+  thumbUp: iconPaths.thumbUp,
   /** 齿轮外轮廓本就闭合，evenodd 会把内圈挖掉，直接复用线性路径即可 */
   settings: iconPaths.settings,
 }

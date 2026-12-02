@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import source from './MomentsView.vue?raw'
 import composerSource from '../components/moments/MomentsComposer.vue?raw'
+import { iconFilledPaths } from '../components/ui/icons'
 
 describe('MomentsView 空间头', () => {
   it('顶部有头图区块：点头图直接换、未设置时渐变占位', () => {
@@ -59,14 +60,38 @@ describe('MomentsView 发帖入口', () => {
 })
 
 describe('MomentsView 空间帖子样式', () => {
-  it('帖子改成 QQ 空间式平铺：蓝色昵称、时段、点赞名单、常驻评论', () => {
+  it('帖子改成 QQ 空间式平铺：时段、点赞名单、常驻评论', () => {
     expect(source).toContain('data-post-id=')
-    expect(source).toContain('text-[#576b95]')
     expect(source).toContain('feedTime(post.createdAt)')
     expect(source).toContain('(post.likers ?? []).map((liker) => liker.name).join')
     expect(source).toContain('moments.comments[post.id] ?? []')
     // 评论区不再有展开/收起状态
     expect(source).not.toContain('openComments')
+  })
+
+  it('桌面端左右两栏：个人卡片和发布框在左栏吸顶，动态在右栏', () => {
+    expect(source).toContain('md:max-w-5xl')
+    expect(source).toContain('md:grid md:grid-cols-[280px_minmax(0,1fr)] md:items-start md:gap-5')
+    expect(source).toContain('md:sticky md:top-5')
+    expect(source).toContain('<!-- 右栏：动态信息流 -->')
+    // 手机端仍保留单列发布入口
+    expect(source).toContain('v-else')
+  })
+
+  it('AI 标签紧跟在昵称右侧', () => {
+    expect(source).toContain('flex min-w-0 flex-1 items-center gap-1.5')
+    expect(source).toContain('shrink-0 rounded bg-mention-soft px-1 text-[10px] text-mention')
+    expect(source).not.toContain('mt-0.5 inline-block rounded bg-mention-soft')
+  })
+
+  it('点赞名单和按钮用主题色，按钮选中后换成填充图标', () => {
+    expect(source).toContain('text-[12px] leading-[1.55] text-accent')
+    expect(source).toContain('class="like-tap p-1 hover:text-accent"')
+    expect(source).toContain(':class="post.likedByMe ? \'text-accent\' : \'\'"')
+    expect(source).toContain('<Icon name="thumbUp" :size="16" :filled="post.likedByMe" />')
+    expect(source).not.toContain('text-[#576b95]')
+    // 图标库提供点赞的实心路径，Icon 才能渲染填充态
+    expect(iconFilledPaths.thumbUp).toBeTruthy()
   })
 
   it('评论输入框和发送按钮只在点击评论按钮后出现，样式与发帖一致', () => {

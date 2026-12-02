@@ -216,294 +216,301 @@ onMounted(async () => {
     </header>
 
     <div class="scroll-area flex-1">
-      <div class="mx-auto w-full max-w-2xl px-3 py-3 md:px-4 md:py-4">
-        <!-- 空间头：头图 + 头像 + 签名，签名复用个人资料的 bio -->
-        <section class="overflow-hidden rounded-2xl border border-line bg-surface">
-          <button
-            type="button"
-            class="group relative block h-28 w-full md:h-36"
-            :disabled="bannerUploading"
-            :title="bannerUrl ? '更换头图' : '设置头图'"
-            @click="pickBanner"
-          >
-            <img
-              v-if="bannerUrl"
-              :src="resolveFileUrl(bannerUrl) ?? ''"
-              alt="空间头图"
-              class="h-full w-full object-cover"
-            />
-            <span v-else class="block h-full w-full" :style="bannerStyle" />
-            <span
-              class="absolute inset-0 hidden items-center justify-center gap-1.5 bg-[#0b0b0a]/45 text-[12.5px] font-medium text-white transition-opacity group-hover:opacity-100 md:flex"
-              :class="bannerUploading ? 'opacity-100' : 'opacity-0'"
-            >
-              <Icon name="camera" :size="15" />
-              {{ bannerUploading ? '上传中…' : '更换头图' }}
-            </span>
-            <span
-              class="absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-[#0b0b0a]/55 px-2.5 py-1 text-[11px] text-white md:hidden"
-            >
-              <Icon name="camera" :size="12" />
-              {{ bannerUploading ? '上传中…' : bannerUrl ? '更换头图' : '设置头图' }}
-            </span>
-          </button>
-
-          <div class="flex items-end gap-3 px-4 pb-3">
-            <Avatar
-              :name="auth.user?.displayName ?? '我'"
-              :src="auth.user?.avatarUrl ?? null"
-              :seed="auth.user?.id ?? 'me'"
-              :size="56"
-              ring
-              class="-mt-7"
-            />
-            <div class="min-w-0 pb-1">
-              <p class="truncate text-[14.5px] font-semibold text-text-strong">
-                {{ auth.user?.displayName ?? '我' }}
-              </p>
-              <p class="truncate text-[12px] leading-[1.6] text-muted">
-                {{ auth.user?.bio || '这个人很懒，什么都没有写' }}
-              </p>
-            </div>
-          </div>
-
-          <input
-            ref="bannerInput"
-            type="file"
-            accept="image/*"
-            class="hidden"
-            @change="onBannerChange"
-          />
-          <p v-if="bannerError" class="px-4 pb-2 text-[11.5px] text-danger">{{ bannerError }}</p>
-        </section>
-
-        <!-- 发布框：桌面端常驻内嵌；手机端紧凑条点开弹窗发帖 -->
-        <MomentsComposer v-if="!ui.isMobile" class="mt-3" />
-
-        <button
-          v-else
-          type="button"
-          class="mt-3 flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5 text-left active:bg-surface-2"
-          @click="composerOpen = true"
-        >
-          <Avatar
-            :name="auth.user?.displayName ?? '我'"
-            :src="auth.user?.avatarUrl ?? null"
-            :seed="auth.user?.id ?? 'me'"
-            :size="32"
-          />
-          <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted">分享点什么…</span>
-          <Icon name="image" :size="16" class="text-muted" />
-        </button>
-
-        <Dialog v-model:open="composerOpen" title="发动态" width="md">
-          <MomentsComposer bare @published="composerOpen = false" />
-        </Dialog>
-
-        <!-- 信息流 -->
-        <div
-          v-if="moments.loading && moments.posts.length === 0"
-          class="mt-3 space-y-3"
-          aria-hidden="true"
-        >
-          <div
-            v-for="index in 2"
-            :key="index"
-            class="rounded-2xl border border-line bg-surface p-3"
-          >
-            <div class="flex items-start gap-3">
-              <Skeleton circle width="38px" height="38px" />
-              <div class="min-w-0 flex-1 space-y-2 pt-0.5">
-                <Skeleton width="38%" height="12px" />
-                <Skeleton width="88%" height="12px" />
-                <Skeleton width="64%" height="12px" />
-                <Skeleton width="100%" height="104px" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-else-if="moments.isEmpty" class="py-12 text-center">
-          <Icon name="compass" :size="28" class="mx-auto mb-2 text-muted opacity-50" />
-          <p class="text-[13px] text-text">还没有动态，发一条试试</p>
-        </div>
-
-        <section
-          v-for="post in moments.posts"
-          :key="post.id"
-          :data-post-id="post.id"
-          class="border-b border-line/70 px-1 py-3"
-          :class="post.id === highlightedPostId ? 'rounded-xl bg-accent-soft/40' : ''"
-        >
-          <div class="flex items-start gap-2.5">
-            <Avatar
-              :name="postAuthorName(post)"
-              :src="post.author?.avatarUrl ?? null"
-              :seed="post.authorId"
-              :size="38"
-            />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-start gap-2">
-                <div class="min-w-0 flex-1">
-                  <p class="truncate text-[14px] font-medium text-text-strong">
-                    {{ postAuthorName(post) }}
-                  </p>
-                  <span
-                    v-if="post.personaId && ui.showAiBadge"
-                    class="mt-0.5 inline-block rounded bg-mention-soft px-1 text-[10px] text-mention"
-                  >
-                    AI
-                  </span>
-                </div>
-                <button
-                  v-if="isMine(post)"
-                  type="button"
-                  class="rounded p-1 text-muted hover:bg-danger/10 hover:text-danger"
-                  title="删除这条动态"
-                  @click="removePost(post)"
+      <div class="mx-auto w-full max-w-2xl px-3 py-3 md:max-w-5xl md:px-5 md:py-5">
+        <div class="md:grid md:grid-cols-[280px_minmax(0,1fr)] md:items-start md:gap-5">
+          <!-- 左栏：个人卡片 + 发布框，桌面端滚动吸顶 -->
+          <div class="md:sticky md:top-5">
+            <!-- 空间头：头图 + 头像 + 签名，签名复用个人资料的 bio -->
+            <section class="overflow-hidden rounded-2xl border border-line bg-surface">
+              <button
+                type="button"
+                class="group relative block h-28 w-full md:h-36"
+                :disabled="bannerUploading"
+                :title="bannerUrl ? '更换头图' : '设置头图'"
+                @click="pickBanner"
+              >
+                <img
+                  v-if="bannerUrl"
+                  :src="resolveFileUrl(bannerUrl) ?? ''"
+                  alt="空间头图"
+                  class="h-full w-full object-cover"
+                />
+                <span v-else class="block h-full w-full" :style="bannerStyle" />
+                <span
+                  class="absolute inset-0 hidden items-center justify-center gap-1.5 bg-[#0b0b0a]/45 text-[12.5px] font-medium text-white transition-opacity group-hover:opacity-100 md:flex"
+                  :class="bannerUploading ? 'opacity-100' : 'opacity-0'"
                 >
-                  <Icon name="dots" :size="16" />
-                </button>
-              </div>
-
-              <p
-                v-if="post.content"
-                class="mt-1 text-[13.5px] leading-[1.65] whitespace-pre-wrap break-words text-text"
-              >
-                {{ post.content }}
-              </p>
-
-              <div
-                v-if="post.attachments && post.attachments.length > 0"
-                class="mt-2"
-                :class="post.attachments.length === 1 ? '' : 'grid w-[240px] grid-cols-3 gap-1'"
-              >
-                <a
-                  v-for="attachment in post.attachments"
-                  :key="attachment.id"
-                  :href="resolveFileUrl(attachment.url) ?? '#'"
-                  target="_blank"
-                  rel="noreferrer"
-                  class="block overflow-hidden rounded border border-line"
-                  :class="post.attachments.length === 1 ? 'w-fit' : 'aspect-square'"
-                >
-                  <img
-                    :src="resolveFileUrl(attachment.thumbUrl || attachment.url) ?? ''"
-                    :alt="attachment.filename"
-                    class="block max-h-[220px] max-w-[190px] object-contain"
-                    :class="post.attachments.length === 1 ? '' : 'h-full w-full object-cover'"
-                    loading="lazy"
-                  />
-                </a>
-              </div>
-
-              <div class="mt-2.5 flex items-center justify-between gap-3">
-                <span class="text-[11.5px] text-muted">{{ feedTime(post.createdAt) }}</span>
-                <div class="flex items-center gap-4 text-muted">
-                  <button
-                    type="button"
-                    class="like-tap p-1 hover:text-[#576b95]"
-                    :class="post.likedByMe ? 'text-[#576b95]' : ''"
-                    title="赞"
-                    @click="moments.toggleLike(post)"
-                  >
-                    <Icon name="thumbUp" :size="16" />
-                  </button>
-                  <button
-                    type="button"
-                    class="p-1 transition-colors hover:text-text"
-                    :class="openCommentInputs[post.id] ? 'text-[#576b95]' : ''"
-                    title="评论"
-                    @click="toggleCommentInput(post.id)"
-                  >
-                    <Icon name="comment" :size="16" />
-                  </button>
-                  <button
-                    type="button"
-                    class="p-1 transition-colors hover:text-[#576b95]"
-                    title="分享给好友"
-                    @click="openShare(post)"
-                  >
-                    <Icon name="forward" :size="16" />
-                  </button>
-                </div>
-              </div>
-
-              <div
-                v-if="(post.likers ?? []).length > 0"
-                class="mt-1.5 flex items-start gap-1 text-[12px] leading-[1.55] text-[#576b95]"
-              >
-                <Icon name="thumbUp" :size="12" class="mt-0.5 shrink-0" />
-                <span class="min-w-0 break-words">
-                  {{ (post.likers ?? []).map((liker) => liker.name).join('、') }}
+                  <Icon name="camera" :size="15" />
+                  {{ bannerUploading ? '上传中…' : '更换头图' }}
                 </span>
+                <span
+                  class="absolute right-2 bottom-2 flex items-center gap-1 rounded-full bg-[#0b0b0a]/55 px-2.5 py-1 text-[11px] text-white md:hidden"
+                >
+                  <Icon name="camera" :size="12" />
+                  {{ bannerUploading ? '上传中…' : bannerUrl ? '更换头图' : '设置头图' }}
+                </span>
+              </button>
+
+              <div class="flex items-end gap-3 px-4 pb-3">
+                <Avatar
+                  :name="auth.user?.displayName ?? '我'"
+                  :src="auth.user?.avatarUrl ?? null"
+                  :seed="auth.user?.id ?? 'me'"
+                  :size="56"
+                  ring
+                  class="-mt-7"
+                />
+                <div class="min-w-0 pb-1">
+                  <p class="truncate text-[14.5px] font-semibold text-text-strong">
+                    {{ auth.user?.displayName ?? '我' }}
+                  </p>
+                  <p class="truncate text-[12px] leading-[1.6] text-muted">
+                    {{ auth.user?.bio || '这个人很懒，什么都没有写' }}
+                  </p>
+                </div>
               </div>
 
-              <!-- 评论区 -->
-              <div class="mt-2 rounded-lg bg-surface-2/70 p-2">
-                <div
-                  v-for="comment in moments.comments[post.id] ?? []"
-                  :key="comment.id"
-                  class="group flex items-start gap-1 py-0.5"
-                >
-                  <p class="min-w-0 flex-1 text-[12.5px] leading-[1.6] break-words text-text"><span class="font-medium text-text-strong">{{ comment.author?.displayName ?? '用户' }}</span><template v-if="replyAuthorName(post.id, comment)"> 回复 <span class="font-medium text-text-strong">{{ replyAuthorName(post.id, comment) }}</span></template><span v-if="comment.personaId" class="mx-1 text-[10px] text-muted">AI</span>：{{ comment.content }}</p>
-                  <button
-                    v-if="comment.authorId === auth.user?.id || isMine(post)"
-                    type="button"
-                    class="p-0.5 text-muted hover:text-danger"
-                    :class="ui.isMobile ? 'block' : 'hidden group-hover:block'"
-                    title="删除评论"
-                    @click="removeComment(post.id, comment.id)"
-                  >
-                    <Icon name="close" :size="11" />
-                  </button>
-                </div>
-                <p
-                  v-if="(moments.comments[post.id] ?? []).length === 0"
-                  class="py-0.5 text-[11.5px] text-muted"
-                >
-                  暂无评论，来说两句
-                </p>
+              <input
+                ref="bannerInput"
+                type="file"
+                accept="image/*"
+                class="hidden"
+                @change="onBannerChange"
+              />
+              <p v-if="bannerError" class="px-4 pb-2 text-[11.5px] text-danger">{{ bannerError }}</p>
+            </section>
 
-                <div v-if="openCommentInputs[post.id]" class="mt-1.5 flex items-center gap-2">
-                  <input
-                    :value="commentDrafts[post.id] ?? ''"
-                    placeholder="说点什么…"
-                    class="h-9 flex-1 rounded-xl border border-line bg-surface-2 px-3 text-[13.5px] outline-none focus:border-accent"
-                    @input="commentDrafts[post.id] = ($event.target as HTMLInputElement).value"
-                    @keydown.enter.prevent="submitComment(post)"
-                  />
-                  <button
-                    type="button"
-                    class="rounded-lg bg-accent px-3 py-1 text-[12.5px] font-medium text-accent-text disabled:opacity-50"
-                    :disabled="!(commentDrafts[post.id] ?? '').trim()"
-                    @click="submitComment(post)"
-                  >
-                    发送
-                  </button>
+            <!-- 发布框：桌面端常驻内嵌；手机端紧凑条点开弹窗发帖 -->
+            <MomentsComposer v-if="!ui.isMobile" class="mt-3" />
+
+            <button
+              v-else
+              type="button"
+              class="mt-3 flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5 text-left active:bg-surface-2"
+              @click="composerOpen = true"
+            >
+              <Avatar
+                :name="auth.user?.displayName ?? '我'"
+                :src="auth.user?.avatarUrl ?? null"
+                :seed="auth.user?.id ?? 'me'"
+                :size="32"
+              />
+              <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted">分享点什么…</span>
+              <Icon name="image" :size="16" class="text-muted" />
+            </button>
+
+            <Dialog v-model:open="composerOpen" title="发动态" width="md">
+              <MomentsComposer bare @published="composerOpen = false" />
+            </Dialog>
+          </div>
+
+          <!-- 右栏：动态信息流 -->
+          <div>
+            <div
+              v-if="moments.loading && moments.posts.length === 0"
+              class="mt-3 space-y-3"
+              aria-hidden="true"
+            >
+              <div
+                v-for="index in 2"
+                :key="index"
+                class="rounded-2xl border border-line bg-surface p-3"
+              >
+                <div class="flex items-start gap-3">
+                  <Skeleton circle width="38px" height="38px" />
+                  <div class="min-w-0 flex-1 space-y-2 pt-0.5">
+                    <Skeleton width="38%" height="12px" />
+                    <Skeleton width="88%" height="12px" />
+                    <Skeleton width="64%" height="12px" />
+                    <Skeleton width="100%" height="104px" />
+                  </div>
                 </div>
               </div>
             </div>
+
+            <div v-else-if="moments.isEmpty" class="py-12 text-center">
+              <Icon name="compass" :size="28" class="mx-auto mb-2 text-muted opacity-50" />
+              <p class="text-[13px] text-text">还没有动态，发一条试试</p>
+            </div>
+
+            <section
+              v-for="post in moments.posts"
+              :key="post.id"
+              :data-post-id="post.id"
+              class="border-b border-line/70 px-1 py-3"
+              :class="post.id === highlightedPostId ? 'rounded-xl bg-accent-soft/40' : ''"
+            >
+              <div class="flex items-start gap-2.5">
+                <Avatar
+                  :name="postAuthorName(post)"
+                  :src="post.author?.avatarUrl ?? null"
+                  :seed="post.authorId"
+                  :size="38"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-start gap-2">
+                    <div class="flex min-w-0 flex-1 items-center gap-1.5">
+                      <p class="min-w-0 truncate text-[14px] font-medium text-text-strong">
+                        {{ postAuthorName(post) }}
+                      </p>
+                      <span
+                        v-if="post.personaId && ui.showAiBadge"
+                        class="shrink-0 rounded bg-mention-soft px-1 text-[10px] text-mention"
+                      >
+                        AI
+                      </span>
+                    </div>
+                    <button
+                      v-if="isMine(post)"
+                      type="button"
+                      class="rounded p-1 text-muted hover:bg-danger/10 hover:text-danger"
+                      title="删除这条动态"
+                      @click="removePost(post)"
+                    >
+                      <Icon name="dots" :size="16" />
+                    </button>
+                  </div>
+
+                  <p
+                    v-if="post.content"
+                    class="mt-1 text-[13.5px] leading-[1.65] whitespace-pre-wrap break-words text-text"
+                  >
+                    {{ post.content }}
+                  </p>
+
+                  <div
+                    v-if="post.attachments && post.attachments.length > 0"
+                    class="mt-2"
+                    :class="post.attachments.length === 1 ? '' : 'grid w-[240px] grid-cols-3 gap-1'"
+                  >
+                    <a
+                      v-for="attachment in post.attachments"
+                      :key="attachment.id"
+                      :href="resolveFileUrl(attachment.url) ?? '#'"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="block overflow-hidden rounded border border-line"
+                      :class="post.attachments.length === 1 ? 'w-fit' : 'aspect-square'"
+                    >
+                      <img
+                        :src="resolveFileUrl(attachment.thumbUrl || attachment.url) ?? ''"
+                        :alt="attachment.filename"
+                        class="block max-h-[220px] max-w-[190px] object-contain"
+                        :class="post.attachments.length === 1 ? '' : 'h-full w-full object-cover'"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+
+                  <div class="mt-2.5 flex items-center justify-between gap-3">
+                    <span class="text-[11.5px] text-muted">{{ feedTime(post.createdAt) }}</span>
+                    <div class="flex items-center gap-4 text-muted">
+                      <button
+                        type="button"
+                        class="like-tap p-1 hover:text-accent"
+                        :class="post.likedByMe ? 'text-accent' : ''"
+                        title="赞"
+                        @click="moments.toggleLike(post)"
+                      >
+                        <Icon name="thumbUp" :size="16" :filled="post.likedByMe" />
+                      </button>
+                      <button
+                        type="button"
+                        class="p-1 transition-colors hover:text-accent"
+                        :class="openCommentInputs[post.id] ? 'text-accent' : ''"
+                        title="评论"
+                        @click="toggleCommentInput(post.id)"
+                      >
+                        <Icon name="comment" :size="16" />
+                      </button>
+                      <button
+                        type="button"
+                        class="p-1 transition-colors hover:text-accent"
+                        title="分享给好友"
+                        @click="openShare(post)"
+                      >
+                        <Icon name="forward" :size="16" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    v-if="(post.likers ?? []).length > 0"
+                    class="mt-1.5 flex items-start gap-1 text-[12px] leading-[1.55] text-accent"
+                  >
+                    <Icon name="thumbUp" :size="12" class="mt-0.5 shrink-0" />
+                    <span class="min-w-0 break-words">
+                      {{ (post.likers ?? []).map((liker) => liker.name).join('、') }}
+                    </span>
+                  </div>
+
+                  <!-- 评论区 -->
+                  <div class="mt-2 rounded-lg bg-surface-2/70 p-2">
+                    <div
+                      v-for="comment in moments.comments[post.id] ?? []"
+                      :key="comment.id"
+                      class="group flex items-start gap-1 py-0.5"
+                    >
+                      <p class="min-w-0 flex-1 text-[12.5px] leading-[1.6] break-words text-text"><span class="font-medium text-text-strong">{{ comment.author?.displayName ?? '用户' }}</span><template v-if="replyAuthorName(post.id, comment)"> 回复 <span class="font-medium text-text-strong">{{ replyAuthorName(post.id, comment) }}</span></template><span v-if="comment.personaId" class="mx-1 text-[10px] text-muted">AI</span>：{{ comment.content }}</p>
+                      <button
+                        v-if="comment.authorId === auth.user?.id || isMine(post)"
+                        type="button"
+                        class="p-0.5 text-muted hover:text-danger"
+                        :class="ui.isMobile ? 'block' : 'hidden group-hover:block'"
+                        title="删除评论"
+                        @click="removeComment(post.id, comment.id)"
+                      >
+                        <Icon name="close" :size="11" />
+                      </button>
+                    </div>
+                    <p
+                      v-if="(moments.comments[post.id] ?? []).length === 0"
+                      class="py-0.5 text-[11.5px] text-muted"
+                    >
+                      暂无评论，来说两句
+                    </p>
+
+                    <div v-if="openCommentInputs[post.id]" class="mt-1.5 flex items-center gap-2">
+                      <input
+                        :value="commentDrafts[post.id] ?? ''"
+                        placeholder="说点什么…"
+                        class="h-9 flex-1 rounded-xl border border-line bg-surface-2 px-3 text-[13.5px] outline-none focus:border-accent"
+                        @input="commentDrafts[post.id] = ($event.target as HTMLInputElement).value"
+                        @keydown.enter.prevent="submitComment(post)"
+                      />
+                      <button
+                        type="button"
+                        class="rounded-lg bg-accent px-3 py-1 text-[12.5px] font-medium text-accent-text disabled:opacity-50"
+                        :disabled="!(commentDrafts[post.id] ?? '').trim()"
+                        @click="submitComment(post)"
+                      >
+                        发送
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <ForwardDialog
+              v-model:open="shareOpen"
+              title="分享动态到"
+              hint="选择要分享的会话"
+              :message-count="1"
+              :perform="shareTo"
+            />
+
+            <div v-if="moments.hasMore" class="py-4 text-center">
+              <button
+                type="button"
+                class="rounded-lg border border-line px-3 py-1 text-[12px] text-muted hover:text-text"
+                :disabled="moments.loading"
+                @click="moments.loadMore()"
+              >
+                {{ moments.loading ? '加载中…' : '加载更多' }}
+              </button>
+            </div>
           </div>
-        </section>
-
-        <ForwardDialog
-          v-model:open="shareOpen"
-          title="分享动态到"
-          hint="选择要分享的会话"
-          :message-count="1"
-          :perform="shareTo"
-        />
-
-        <div v-if="moments.hasMore" class="py-4 text-center">
-          <button
-            type="button"
-            class="rounded-lg border border-line px-3 py-1 text-[12px] text-muted hover:text-text"
-            :disabled="moments.loading"
-            @click="moments.loadMore()"
-          >
-            {{ moments.loading ? '加载中…' : '加载更多' }}
-          </button>
         </div>
       </div>
     </div>
