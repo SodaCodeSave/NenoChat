@@ -4,8 +4,12 @@ import { useRouter } from 'vue-router'
 import type { NenoAction } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import { applyNenoAction, describeNenoAction } from '@/composables/agent-actions'
+import { agentApi } from '@/api/agent'
+import { useAiStore } from '@/stores/ai'
 
-const props = defineProps<{ actions: NenoAction[] }>()
+const props = defineProps<{ actions: NenoAction[]; conversationId?: string }>()
+
+const ai = useAiStore()
 
 const router = useRouter()
 
@@ -16,6 +20,11 @@ const running = ref<number | null>(null)
 const rows = computed(() =>
   props.actions.map((action, index) => ({ index, action, ...describeNenoAction(action) })),
 )
+
+/** 跳转与只读不产生状态变化，不需要回传 */
+function shouldReport(action: NenoAction): boolean {
+  return action.type !== 'navigate' && action.type !== 'read_settings'
+}
 
 function buttonLabel(action: NenoAction): string {
   if (action.type === 'navigate') return '打开'
@@ -29,6 +38,20 @@ async function run(index: number, action: NenoAction): Promise<void> {
   const result = await applyNenoAction(action, router)
   results.value = { ...results.value, [index]: result }
   running.value = null
+
+  // 结果回传：不落消息，直接作为下一轮输入，助手才知道刚才那步成没成
+  const conversationId = props.conversationId
+  if (conversationId && shouldReport(action)) {
+    ai.markServerTurn(conversationId)
+    void agentApi
+      .reportActionResult(conversationId, [
+        { type: action.type, ok: result.ok, message: result.message },
+      ])
+      .catch(() => {
+        // 回传没成功就收起等待态，别让气泡一直转
+        ai.applyServerDone({ generationId: 'agent-result-abort', conversationId })
+      })
+  }
 }
 </script>
 

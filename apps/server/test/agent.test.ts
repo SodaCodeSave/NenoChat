@@ -135,7 +135,8 @@ describe('内置助手', () => {
       token: alice.accessToken,
       body: {
         name: 'OpenAI',
-        baseUrl: 'https://api.openai.com/v1',
+        // 指到必然连不上的地址：生成会立刻失败，不拖慢也不出网
+        baseUrl: 'http://127.0.0.1:1/v1',
         model: 'gpt-4o-mini',
         apiKey: 'sk-test-1234567890',
       },
@@ -165,6 +166,42 @@ describe('内置助手', () => {
       token: alice.accessToken,
     })
     expect(state.json.state.configured).toBe(true)
+  })
+
+  it('应用结果回传后不落用户消息，只让助手接着回复', async () => {
+    const state = await api<{ state: { conversationId: string } }>('GET', '/agent/state', {
+      token: alice.accessToken,
+    })
+    const conversationId = state.json.state.conversationId
+
+    const res = await api('POST', '/agent/actions/result', {
+      token: alice.accessToken,
+      body: {
+        conversationId,
+        results: [{ type: 'set_theme', ok: true, message: '主题已改为深色' }],
+      },
+    })
+    expect(res.status).toBe(200)
+    expect(res.json.ok).toBe(true)
+
+    const messages = await api<{ messages: Array<{ senderType: string }> }>(
+      'GET',
+      `/conversations/${conversationId}/messages`,
+      { token: alice.accessToken },
+    )
+    // 结果回传走 systemNote，不该在聊天里多出一条用户消息
+    expect(messages.json.messages.filter((m) => m.senderType === 'user')).toHaveLength(0)
+  })
+
+  it('别的会话不能冒充助手回传结果', async () => {
+    const res = await api('POST', '/agent/actions/result', {
+      token: alice.accessToken,
+      body: {
+        conversationId: 'not-a-real-conversation',
+        results: [{ type: 'set_theme', ok: true }],
+      },
+    })
+    expect(res.status).toBe(404)
   })
 
   it('收尾回执里不出现完整密钥', async () => {

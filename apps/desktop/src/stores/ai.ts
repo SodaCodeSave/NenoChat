@@ -514,6 +514,15 @@ export const useAiStore = defineStore('ai', () => {
     lastError.value = payload.message
   }
 
+  /**
+   * 服务端主动起的一轮生成（例如助手回传动作结果后接着回复）。
+   * 客户端只负责先把等待态点亮，收尾仍由 ai.done / ai.error 事件驱动。
+   */
+  function markServerTurn(conversationId: string): void {
+    generating.value = { ...generating.value, [conversationId]: true }
+    armServerWatchdog(conversationId)
+  }
+
   /** 同一句话的重复提交（双击/旧事件处理器）在 700ms 内只放行一次 */
   const recentTurns = new Map<string, { content: string; at: number }>()
 
@@ -620,6 +629,7 @@ export const useAiStore = defineStore('ai', () => {
     isGenerating,
     sendTurn,
     sendVoiceTurn,
+    markServerTurn,
     applyServerDelta,
     applyServerSegment,
     applyServerDone,

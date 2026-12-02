@@ -1435,6 +1435,11 @@ export interface ServerGenerationInput {
   providerId?: string
   /** 客户端时区偏移（分钟）；缺省退回服务端配置的 AI_TZ_OFFSET_MIN */
   tzOffset?: number
+  /**
+   * 客户端回传的工具执行结果。
+   * 设置后不落用户消息：这段文本只作为本轮输入交给模型，聊天气泡里不会多出一条假消息。
+   */
+  systemNote?: string
 }
 
 export interface ServerGenerationResult {
@@ -1531,17 +1536,14 @@ async function runGenerationOnServer(
   }
   const apiKey = resolveServerApiKey(provider)
 
-  // 先落用户消息，保证即使上游失败用户输入也不丢
-  const userMessageId = await appendUserMessage(
-    db,
-    input.conversationId,
-    input.userId,
-    input.content,
-    input.clientNonce,
-  )
+  // 先落用户消息，保证即使上游失败用户输入也不丢；
+  // 回传工具结果时没有用户输入，跳过落库，模型仍能在本轮看到结果文本
+  const userMessageId = input.systemNote
+    ? null
+    : await appendUserMessage(db, input.conversationId, input.userId, input.content, input.clientNonce)
 
   // 用户是在引用某条历史消息后发问时，把被引原文一并交给模型
-  const userRow = await messagesRepo.findById(db, userMessageId)
+  const userRow = userMessageId ? await messagesRepo.findById(db, userMessageId) : undefined
   const quotedRow = userRow?.reply_to_id ? await messagesRepo.findById(db, userRow.reply_to_id) : null
   const quoted =
     quotedRow && quotedRow.conversation_id === input.conversationId && !quotedRow.deleted_at
@@ -1559,7 +1561,7 @@ async function runGenerationOnServer(
   const historyLimit = Math.max(2, Math.round(settings.contextLimits.historyMessages))
   const recentPromise = loadRecentMessages(db, input.conversationId, historyLimit + 1).then((rows) =>
     rows
-      .filter((message) => message.id !== userMessageId)
+      .filter((message) => !userMessageId || message.id !== userMessageId)
       .slice(-historyLimit)
       .map((message) =>
         message.type === 'voice' && !message.content.trim()
@@ -1693,9 +1695,10 @@ async function runGenerationOnServer(
     recent,
     // 用户发的是语音时，输入用转写文本；ASR 还没接入时给占位说明，模型不至于对着空输入胡编
     userInput:
-      userRow?.type === 'voice'
+      input.systemNote ??
+      (userRow?.type === 'voice'
         ? input.content.trim() || '[语音]（暂无转写，用户刚发来一条语音消息）'
-        : input.content,
+        : input.content),
     userName: owner?.display_name ?? '用户',
     quoted,
     userImages: imageInput.userImages,

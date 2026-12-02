@@ -568,7 +568,11 @@ const liveConnectorLabel = computed(() => {
               </div>
 
               <!-- 助手给出的可执行指令：点了才落地 -->
-              <NenoActionCard v-if="nenoActions.length > 0" :actions="nenoActions" />
+              <NenoActionCard
+                v-if="nenoActions.length > 0"
+                :actions="nenoActions"
+                :conversation-id="message.conversationId"
+              />
             </template>
           </template>
 
