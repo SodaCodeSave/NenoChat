@@ -237,9 +237,12 @@ jobs:
             git show "HEAD:$file" > "$file"
           done
 
-      # init 产出的是 Tauri 默认启动图标，需从品牌 icon.png 重新生成 mipmap
+      # init 产物只有 Tauri 默认启动图标，按品牌清单重新生成 mipmap 并移除模板机器人矢量图
       - name: Generate Android launcher icons
-        run: pnpm --filter @nenochat/desktop tauri icon src-tauri/icons/icon.png
+        run: |
+          pnpm --filter @nenochat/desktop tauri icon src-tauri/icons/icon-manifest.json
+          rm -f apps/desktop/src-tauri/gen/android/app/src/main/res/drawable/ic_launcher_background.xml \
+                apps/desktop/src-tauri/gen/android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
 
       - name: Build Android arm64 APK
         run: pnpm --filter @nenochat/desktop tauri android build --target aarch64 --apk --ci
