@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { AiGlobalSettings, AiProvider, AiProviderModel } from '@nenochat/shared'
+import type { AiContextLimits, AiContextTier, AiGlobalSettings, AiProvider, AiProviderModel } from '@nenochat/shared'
+import { AI_CONTEXT_LIMITS, DEFAULT_AI_CONTEXT_LIMITS, deriveContextBudget } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
@@ -90,6 +91,68 @@ const debugSaved = ref(false)
 const debugError = ref<string | null>(null)
 let debugTimer: ReturnType<typeof setTimeout> | null = null
 
+/* ------------------------------ 上下文与输入 ------------------------------ */
+
+/** 上下文窗口设置：档位 + 四个预算数值，改完即时保存（防抖） */
+const CONTEXT_TIERS: Array<{ value: AiContextTier; label: string }> = [
+  { value: 'lean', label: '省流量' },
+  { value: 'balanced', label: '均衡' },
+  { value: 'full', label: '完整' },
+]
+const contextLimits = ref<AiContextLimits>({ ...DEFAULT_AI_CONTEXT_LIMITS })
+const contextSaving = ref(false)
+const contextSaved = ref(false)
+const contextError = ref<string | null>(null)
+let contextTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 各块预算合计，给用户一个「这一轮最多要花多少」的直观数字 */
+const contextCeiling = computed(() => {
+  const budget = deriveContextBudget(contextLimits.value)
+  return (
+    budget.recent +
+    budget.system +
+    budget.example +
+    budget.profile +
+    budget.summary +
+    budget.memories +
+    budget.connector +
+    budget.connectorFetch +
+    budget.schedule
+  )
+})
+
+async function saveContextLimits(): Promise<void> {
+  contextError.value = null
+  contextSaving.value = true
+  try {
+    await ai.saveSettings({ contextLimits: { ...contextLimits.value } })
+    contextSaved.value = true
+    if (contextTimer) clearTimeout(contextTimer)
+    contextTimer = setTimeout(() => {
+      contextSaved.value = false
+    }, 1600)
+  } catch (e) {
+    contextError.value = e instanceof Error ? e.message : '保存失败'
+  } finally {
+    contextSaving.value = false
+  }
+}
+
+/** 数字输入防抖保存：边调边存会把请求打爆 */
+function updateContextLimit(key: Exclude<keyof AiContextLimits, 'tier'>, value: number | null): void {
+  if (value === null) return
+  contextLimits.value = { ...contextLimits.value, [key]: value }
+  if (contextTimer) clearTimeout(contextTimer)
+  contextTimer = setTimeout(() => void saveContextLimits(), 600)
+}
+
+/** 切档位：直接套用预设值，再立刻存 */
+async function applyContextTier(tier: AiContextTier): Promise<void> {
+  if (contextLimits.value.tier === tier) return
+  contextLimits.value = { ...AI_CONTEXT_LIMITS[tier] }
+  await saveContextLimits()
+}
+
 /* ------------------------------ 默认模型设置 ------------------------------ */
 
 /** 默认模型槽位：服务商 + 模型，空串表示未设置 */
@@ -122,6 +185,7 @@ watch(
     streamEnabled.value = value?.streamEnabled ?? STREAM_FALLBACK
     debugMode.value = value?.debugMode ?? DEBUG_FALLBACK
     advancedMode.value = value?.advancedMode ?? false
+    contextLimits.value = { ...(value?.contextLimits ?? DEFAULT_AI_CONTEXT_LIMITS) }
     modelSlots.value = {
       default: { providerId: value?.defaultModelProviderId ?? '', model: value?.defaultModel ?? '' },
       vision: { providerId: value?.visionModelProviderId ?? '', model: value?.visionModel ?? '' },
@@ -595,6 +659,7 @@ onBeforeUnmount(() => {
   if (streamTimer) clearTimeout(streamTimer)
   if (debugTimer) clearTimeout(debugTimer)
   if (modelSlotTimer) clearTimeout(modelSlotTimer)
+  if (contextTimer) clearTimeout(contextTimer)
 })
 </script>
 
@@ -1115,6 +1180,120 @@ onBeforeUnmount(() => {
       <p v-if="modelSlotError" class="mt-1 text-[11px] text-danger">{{ modelSlotError }}</p>
       <p v-else-if="modelSlotSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
       <p v-else-if="modelSlotSaved" class="mt-1 text-[11px] text-success">已保存</p>
+    </SettingsCard>
+
+    <SettingsCard
+      id="context"
+      title="上下文与输入"
+      description="每轮请求都要重发规则、人设、记忆和历史。调低这里能直接省钱提速，代价是角色记得的细节变少。"
+      icon="memory"
+    >
+      <SettingRow
+        stacked
+        label="窗口档位"
+        description="省流量适合日常闲聊；均衡是默认；完整对齐旧版本，输入最贵。切档会覆盖下面的数值。"
+      >
+        <div class="flex w-fit items-center gap-1 rounded-lg border border-line bg-surface-2 p-1">
+          <button
+            v-for="tier in CONTEXT_TIERS"
+            :key="tier.value"
+            type="button"
+            class="rounded-md px-3 py-1 text-[12px] transition-colors"
+            :class="
+              contextLimits.tier === tier.value
+                ? 'bg-accent/10 font-medium text-accent'
+                : 'text-muted hover:text-text'
+            "
+            @click="applyContextTier(tier.value)"
+          >
+            {{ tier.label }}
+          </button>
+        </div>
+      </SettingRow>
+
+      <template v-if="advancedMode">
+        <SettingRow
+          label="历史消息条数"
+          description="每次请求带上最近多少条消息，更早的直接不给模型看"
+        >
+          <NumberInput
+            class="w-24"
+            size="sm"
+            :min="2"
+            :max="200"
+            :model-value="contextLimits.historyMessages"
+            suffix="条"
+            @update:model-value="updateContextLimit('historyMessages', $event)"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="历史 token 预算"
+          description="历史部分最多占多少 token，超出就从最旧的开始丢"
+        >
+          <NumberInput
+            class="w-28"
+            size="sm"
+            :min="200"
+            :max="64000"
+            :step="100"
+            :model-value="contextLimits.historyTokens"
+            @update:model-value="updateContextLimit('historyTokens', $event)"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="角色提示词预算"
+          description="人设、说话风格、示例对话、历史后指令合计的上限；写太长的人设会被截断"
+        >
+          <NumberInput
+            class="w-28"
+            size="sm"
+            :min="200"
+            :max="64000"
+            :step="100"
+            :model-value="contextLimits.personaTokens"
+            @update:model-value="updateContextLimit('personaTokens', $event)"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="记忆预算"
+          description="长期画像、近期摘要、记忆条目合计的上限；调到 0 就是完全不注入记忆"
+        >
+          <NumberInput
+            class="w-28"
+            size="sm"
+            :min="0"
+            :max="16000"
+            :step="100"
+            :model-value="contextLimits.memoryTokens"
+            @update:model-value="updateContextLimit('memoryTokens', $event)"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="外部资料预算"
+          description="网页搜索、B 站内容、链接正文合计的上限；调到 0 就是只靠模型自己的知识"
+        >
+          <NumberInput
+            class="w-28"
+            size="sm"
+            :min="0"
+            :max="32000"
+            :step="100"
+            :model-value="contextLimits.connectorTokens"
+            @update:model-value="updateContextLimit('connectorTokens', $event)"
+          />
+        </SettingRow>
+      </template>
+
+      <p class="mt-2 text-[11px] text-muted">
+        单轮输入上限约 {{ contextCeiling.toLocaleString() }} token（不含工具定义与固定提示词）
+      </p>
+      <p v-if="contextError" class="mt-1 text-[11px] text-danger">{{ contextError }}</p>
+      <p v-else-if="contextSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
+      <p v-else-if="contextSaved" class="mt-1 text-[11px] text-success">已保存</p>
     </SettingsCard>
 
     <SettingsCard id="reply" title="回复与调试" description="即时生效，无需保存" icon="message">

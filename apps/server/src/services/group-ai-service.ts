@@ -401,6 +401,8 @@ async function buildTurnPrompt(
     nameById.set(row.user_id, user?.display_name ?? row.user_id)
   }
 
+  // 每条群消息都可能触发多个角色各跑一次，输入量按用户设的窗口压
+  const settings = await aiRepo.readGlobalSettings(db, input.member.persona.owner_id)
   const triggerRow = input.trigger ? await messagesRepo.findById(db, input.trigger.messageId) : null
   const scheduleRow = await scheduleRepo.findSchedule(
     db,
@@ -442,6 +444,7 @@ async function buildTurnPrompt(
     tzOffsetMinutes: TZ_OFFSET_MIN,
     schedule: scheduleRow ? scheduleRepo.mapSchedule(scheduleRow) : null,
     scheduleNowMinutes: minutesOfDay(now(), TZ_OFFSET_MIN),
+    contextLimits: settings.contextLimits,
   })
 }
 

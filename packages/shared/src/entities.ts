@@ -16,6 +16,7 @@ import type {
   SenderType,
   ThemeMode,
 } from './enums'
+import type { AiContextLimits } from './constants'
 
 /** 对外可见的用户资料 */
 export interface PublicUser {
@@ -564,6 +565,8 @@ export interface AiGlobalSettings {
   advancedMode: boolean
   /** 调试模式：显示 token 消耗、缓存命中率、群聊成员决策过程等信息 */
   debugMode: boolean
+  /** 上下文窗口设置：历史条数、各块 token 预算，决定单轮输入多大 */
+  contextLimits: AiContextLimits
   updatedAt: number
 }
 

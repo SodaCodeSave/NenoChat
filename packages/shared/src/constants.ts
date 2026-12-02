@@ -41,35 +41,114 @@ export const SEARCH_DEFAULT_LIMIT = 20
 export const PASSWORD_MIN_LENGTH = 8
 export const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,24}$/
 
-/** 上下文预算（token），超出即触发压缩或截断 */
-export const AI_CONTEXT_BUDGET = {
+/** 上下文档位：省流量 / 均衡 / 完整 */
+export type AiContextTier = 'lean' | 'balanced' | 'full'
+
+/**
+ * 用户可调的上下文限制。档位给一套默认值，四个预算数值可以在高级模式里单独改；
+ * 每次请求按它推导各块可用的 token 预算（见 deriveContextBudget）。
+ */
+export interface AiContextLimits {
+  tier: AiContextTier
+  /** 历史消息条数上限：进来的最近消息先按条数砍一刀，再按 token 预算砍第二刀 */
+  historyMessages: number
+  /** 历史消息 token 预算 */
+  historyTokens: number
+  /** 角色提示词预算：行为指令 + 角色设定 + 示例对话 + 后置指令按比例分配 */
+  personaTokens: number
+  /** 记忆预算：长期画像 + 近期摘要 + 记忆条目按比例分配 */
+  memoryTokens: number
+  /** 连接器资料预算：搜索结果 / B 站内容 / 网页正文按比例分配 */
+  connectorTokens: number
+}
+
+/** 三档预设。均衡档是默认值，完整档对齐改造前的行为 */
+export const AI_CONTEXT_LIMITS: Record<AiContextTier, AiContextLimits> = {
+  lean: {
+    tier: 'lean',
+    historyMessages: 12,
+    historyTokens: 1200,
+    personaTokens: 1200,
+    memoryTokens: 300,
+    connectorTokens: 700,
+  },
+  balanced: {
+    tier: 'balanced',
+    historyMessages: 30,
+    historyTokens: 2200,
+    personaTokens: 1600,
+    memoryTokens: 420,
+    connectorTokens: 1000,
+  },
+  full: {
+    tier: 'full',
+    historyMessages: 60,
+    historyTokens: 3000,
+    personaTokens: 2400,
+    memoryTokens: 520,
+    connectorTokens: 1600,
+  },
+}
+
+export const DEFAULT_AI_CONTEXT_LIMITS: AiContextLimits = AI_CONTEXT_LIMITS.balanced
+
+/** 各块实际可用的 token 预算，由 AiContextLimits 推导；prompt 组装只认这组数 */
+export interface ContextBudget {
   /**
    * 角色段的硬上限：行为指令 + 角色设定两块之和。
    * 两块各自还有更细的子预算（instructions / definition），这一层只是兜底，
    * 防止两个子预算都写满时把后面的记忆、历史挤掉。
    */
-  system: 2400,
-  /** 行为指令：系统提示词 + 说话风格 + 行为规则。与改造前的 1600 对齐，老角色的长提示词不会被截得更短 */
-  instructions: 1600,
+  system: number
+  /** 行为指令：系统提示词 + 说话风格 + 行为规则 */
+  instructions: number
   /** 角色设定：简介 / 性格 / 场景 / 旧版角色卡 + 关系 + 兴趣 */
-  definition: 900,
+  definition: number
   /** 示例对话：学语气用，独立成条，不与人设混在一起 */
-  example: 600,
+  example: number
   /** 历史后指令：每次都在历史之后，属于易变区，预算给得保守 */
-  postHistory: 400,
+  postHistory: number
   /** 当天日程：全天安排 + 使用说明，是跨轮稳定块；「此刻在做什么」单独放在请求尾部 */
-  schedule: 500,
+  schedule: number
   /** 长期画像：每若干个压缩批次重写一次，跨会话都注入 */
-  profile: 350,
+  profile: number
   /** 打分检索后的相关记忆 */
-  memories: 520,
-  summary: 500,
-  recent: 3000,
+  memories: number
+  summary: number
+  recent: number
   /** 连接器检索到的外部资料（搜索结果 / B 站视频内容） */
-  connector: 1600,
+  connector: number
   /** 用户消息里链接的网页正文摘要，独立预算，不挤占搜索/B 站资料 */
-  connectorFetch: 1200,
-} as const
+  connectorFetch: number
+}
+
+/**
+ * 由用户限制推导预算。子预算按固定比例分配，用户只调四个总量，
+ * 不用同时操心「示例对话该给多少」这种细节。
+ */
+export function deriveContextBudget(limits?: Partial<AiContextLimits> | null): ContextBudget {
+  const merged: AiContextLimits = { ...DEFAULT_AI_CONTEXT_LIMITS, ...(limits ?? {}) }
+  const persona = Math.max(200, Math.round(merged.personaTokens))
+  const memory = Math.max(0, Math.round(merged.memoryTokens))
+  const connector = Math.max(0, Math.round(merged.connectorTokens))
+  return {
+    system: persona,
+    instructions: Math.round(persona * 0.68),
+    definition: Math.round(persona * 0.39),
+    example: Math.round(persona * 0.25),
+    postHistory: Math.round(persona * 0.18),
+    schedule: 420,
+    profile: Math.round(memory * 0.7),
+    memories: memory,
+    summary: memory,
+    recent: Math.max(200, Math.round(merged.historyTokens)),
+    connector,
+    connectorFetch: Math.round(connector * 0.75),
+  }
+}
+
+/** 默认（均衡档）预算；没有用户设置可读的场景（日程生成、广场）直接用这组 */
+export const AI_CONTEXT_BUDGET: ContextBudget = deriveContextBudget(DEFAULT_AI_CONTEXT_LIMITS)
 
 /**
  * 历史窗口淘汰的对齐块数：淘汰点向上取整到它的倍数，

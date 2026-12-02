@@ -1,4 +1,11 @@
-import { AI_CONTEXT_BUDGET, AI_HISTORY_EVICT_ALIGN, AI_SKIP_TOKEN } from '../constants'
+import {
+  AI_HISTORY_EVICT_ALIGN,
+  AI_SKIP_TOKEN,
+  DEFAULT_AI_CONTEXT_LIMITS,
+  deriveContextBudget,
+  type AiContextLimits,
+  type ContextBudget,
+} from '../constants'
 import type {
   AiMemoryItem,
   AiMemorySummary,
@@ -106,6 +113,11 @@ export interface BuildContextInput {
   now?: number
   /** 用户时区偏移（分钟，东八区 480）；缺省取当前设备时区 */
   tzOffsetMinutes?: number
+  /**
+   * 上下文限制（历史条数 + 各块 token 预算）。不传时用默认档位，
+   * 传了就把本轮的输入量压到用户设的范围内。
+   */
+  contextLimits?: Partial<AiContextLimits> | null
 }
 
 /** 预览 / 调试用：说明当前请求里每个 system 块来自哪个字段 */
@@ -206,6 +218,8 @@ export function defaultGlobalSystemPrompt(userName: string): string {
 }
 
 function truncateByToken(text: string, budget: number): string {
+  // 预算为 0 表示这一块不要（用户可以把记忆/外部资料关掉），直接返回空串让调用方跳过
+  if (budget <= 0) return ''
   if (estimateTokens(text) <= budget) return text
   // 简单二分截断，保证不超预算
   let low = 0
@@ -272,20 +286,20 @@ function renderMemoryBlock(title: string, items: AiMemoryItem[], budget: number)
 }
 
 /** 画像块：只有一个字符串，长度由压缩阶段控制 */
-function renderProfileBlock(profile: string | null | undefined): string | null {
+function renderProfileBlock(profile: string | null | undefined, budget: number): string | null {
   const text = profile?.trim()
   if (!text) return null
-  return truncateByToken(`【长期记忆】\n${text}`, AI_CONTEXT_BUDGET.profile)
+  return truncateByToken(`【长期记忆】\n${text}`, budget)
 }
 
 /** 近期摘要块：由远到近排列，读起来像回忆的时间线 */
-function renderSummaryBlock(summaries: AiMemorySummary[]): string | null {
+function renderSummaryBlock(summaries: AiMemorySummary[], budget: number): string | null {
   const usable = summaries.filter((item) => item.summary.trim().length > 0)
   if (usable.length === 0) return null
   const text = usable
     .map((item) => item.summary.trim())
     .join('\n\n')
-  return truncateByToken(`【之前聊过的】\n${text}`, AI_CONTEXT_BUDGET.summary)
+  return truncateByToken(`【之前聊过的】\n${text}`, budget)
 }
 
 /** 角色提示词与全局提示词的关系，以及最终解析结果 */
@@ -431,8 +445,9 @@ function renderPersonaMessage(input: {
   vars: PromptVars
   instruction: string
   relationshipEnabled: boolean
+  budget: ContextBudget
 }): string {
-  const { persona, vars } = input
+  const { persona, vars, budget } = input
   const blocks: string[] = []
 
   const instruction = [
@@ -446,14 +461,14 @@ function renderPersonaMessage(input: {
   ]
     .filter((part) => part.length > 0)
     .join('\n\n')
-  if (instruction) blocks.push(truncateByToken(instruction, AI_CONTEXT_BUDGET.instructions))
+  if (instruction) blocks.push(truncateByToken(instruction, budget.instructions))
 
   if (input.relationshipEnabled) {
     const relationshipBlock = renderRelationshipBlock(persona)
     if (relationshipBlock) blocks.push(relationshipBlock)
   }
 
-  const definition = renderPersonaDefinition(persona, vars, AI_CONTEXT_BUDGET.definition)
+  const definition = renderPersonaDefinition(persona, vars, budget.definition)
   if (definition) blocks.push(definition)
 
   const interests = (persona.interests ?? []).filter((item) => item.trim().length > 0)
@@ -469,13 +484,13 @@ function renderPersonaMessage(input: {
  * 单独成条而不是混进人设：它示范的是「怎么说」，不是「你是谁」。
  * 原文不做任何改写，只替换 {{user}} / {{char}} 占位符。
  */
-function renderExampleMessage(persona: AiPersona, vars: PromptVars): string {
+function renderExampleMessage(persona: AiPersona, vars: PromptVars, budget: number): string {
   const raw = (persona.exampleMessages ?? '').trim()
   if (!raw) return ''
   const body = fillPlaceholders(raw, vars)
   return truncateByToken(
     `【示例对话】\n下面是 ${vars.charName} 的说话方式示例，只学语气、称呼和互动节奏，不要照抄里面的内容。\n${body}`,
-    AI_CONTEXT_BUDGET.example,
+    budget,
   )
 }
 
@@ -483,10 +498,10 @@ function renderExampleMessage(persona: AiPersona, vars: PromptVars): string {
  * 历史后指令：放在聊天历史之后，是本轮生成前模型看到的最后一段约束。
  * 用【补充指令】而不是【系统提示词】，免得模型把两段指令对撞时挑错。
  */
-function renderPostHistoryMessage(persona: AiPersona, vars: PromptVars): string {
+function renderPostHistoryMessage(persona: AiPersona, vars: PromptVars, budget: number): string {
   const raw = (persona.postHistoryInstructions ?? '').trim()
   if (!raw) return ''
-  return truncateByToken(`【补充指令】\n${fillPlaceholders(raw, vars)}`, AI_CONTEXT_BUDGET.postHistory)
+  return truncateByToken(`【补充指令】\n${fillPlaceholders(raw, vars)}`, budget)
 }
 
 /**
@@ -532,6 +547,7 @@ function renderNowActivity(schedule: AiSchedule, nowMinutes?: number): string {
 export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const now = input.now ?? Date.now()
   const tzOffset = input.tzOffsetMinutes ?? -new Date().getTimezoneOffset()
+  const budget = deriveContextBudget(input.contextLimits)
   const messages: ChatMessage[] = []
   const parts: PromptPartNote[] = []
   const globalPrompt = input.globalSystemPrompt?.trim() || defaultGlobalSystemPrompt(input.userName)
@@ -569,9 +585,10 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     vars,
     instruction: resolved.instruction,
     relationshipEnabled: input.relationshipEnabled !== false,
+    budget,
   })
   if (personaMessage) {
-    const content = truncateByToken(personaMessage, AI_CONTEXT_BUDGET.system)
+    const content = truncateByToken(personaMessage, budget.system)
     messages.push({ role: 'system', content })
     parts.push({
       label:
@@ -585,24 +602,20 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     })
   }
 
-  const exampleMessage = renderExampleMessage(persona, vars)
+  const exampleMessage = renderExampleMessage(persona, vars, budget.example)
   if (exampleMessage) {
     messages.push({ role: 'system', content: exampleMessage })
     parts.push({ label: '示例对话', source: 'exampleMessages', tokens: estimateTokens(exampleMessage) })
   }
 
   if (input.memory) {
-    const profileBlock = renderProfileBlock(input.memory.profile)
+    const profileBlock = renderProfileBlock(input.memory.profile, budget.profile)
     if (profileBlock) messages.push({ role: 'system', content: profileBlock })
 
-    const summaryBlock = renderSummaryBlock(input.memory.summaries)
+    const summaryBlock = renderSummaryBlock(input.memory.summaries, budget.summary)
     if (summaryBlock) messages.push({ role: 'system', content: summaryBlock })
 
-    const coreBlock = renderMemoryBlock(
-      '关于对方你记得的事：',
-      input.memory.core,
-      AI_CONTEXT_BUDGET.memories,
-    )
+    const coreBlock = renderMemoryBlock('关于对方你记得的事：', input.memory.core, budget.memories)
     if (coreBlock) messages.push({ role: 'system', content: coreBlock })
   }
 
@@ -614,38 +627,51 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   if (input.schedule && input.schedule.items.length > 0) {
     messages.push({
       role: 'system',
-      content: truncateByToken(
-        renderScheduleBlock(input.schedule),
-        AI_CONTEXT_BUDGET.schedule,
-      ),
+      content: truncateByToken(renderScheduleBlock(input.schedule), budget.schedule),
     })
   }
 
-  // 从最新往回填，直到预算用完，再按淘汰对齐截出起点。
+  // 历史先按条数砍一刀（用户设的窗口是硬上限），再从最新往回按 token 预算填。
   // 淘汰点向上取整到 AI_HISTORY_EVICT_ALIGN 的倍数：两次淘汰之间历史头部
   // 字节保持稳定，上游前缀缓存才不会每轮都从头失效；代价是多丢几条最旧消息。
-  let fitFrom = input.recent.length
+  const historyLimit = Math.max(
+    2,
+    Math.round(input.contextLimits?.historyMessages ?? DEFAULT_AI_CONTEXT_LIMITS.historyMessages),
+  )
+  const history =
+    input.recent.length > historyLimit ? input.recent.slice(-historyLimit) : input.recent
+
+  let fitFrom = history.length
   let used = 0
-  for (let i = input.recent.length - 1; i >= 0; i--) {
-    const message = input.recent[i]!
+  for (let i = history.length - 1; i >= 0; i--) {
+    const message = history[i]!
     if (message.deletedAt) continue
     const cost = estimateTokens(message.content) + 4
-    if (used + cost > AI_CONTEXT_BUDGET.recent) break
+    if (used + cost > budget.recent) break
     used += cost
     fitFrom = i
   }
   const aligned =
     fitFrom === 0
       ? 0
-      : Math.min(
-          input.recent.length,
-          Math.ceil(fitFrom / AI_HISTORY_EVICT_ALIGN) * AI_HISTORY_EVICT_ALIGN,
-        )
+      : Math.min(history.length, Math.ceil(fitFrom / AI_HISTORY_EVICT_ALIGN) * AI_HISTORY_EVICT_ALIGN)
 
   const recentLines: Message[] = []
-  for (let i = aligned; i < input.recent.length; i++) {
-    const message = input.recent[i]!
+  for (let i = aligned; i < history.length; i++) {
+    const message = history[i]!
     if (!message.deletedAt) recentLines.push(message)
+  }
+
+  // 最新一条自己就超预算时上面的循环一条都放不进来。与其让模型完全看不到上下文，
+  // 不如把这一条截到预算内——长消息通常是粘贴的日志或文章，截断比全丢划算。
+  if (recentLines.length === 0 && budget.recent > 0) {
+    const newest = [...history].reverse().find((message) => !message.deletedAt)
+    if (newest) {
+      recentLines.push({
+        ...newest,
+        content: truncateByToken(newest.content, Math.max(50, budget.recent - 8)),
+      })
+    }
   }
 
   /**
@@ -716,7 +742,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // 历史后指令必须排在聊天历史之后：模型读到完整对话再看这条约束，
   // 才不会把它当成开场设定而被后面的历史冲淡。它本身跨轮稳定，
   // 但位置由历史长度决定，只能待在易变区。
-  const postHistory = renderPostHistoryMessage(persona, vars)
+  const postHistory = renderPostHistoryMessage(persona, vars, budget.postHistory)
   if (postHistory) {
     messages.push({ role: 'system', content: postHistory })
     parts.push({ label: '历史后指令', source: 'postHistoryInstructions', tokens: estimateTokens(postHistory) })
@@ -728,7 +754,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     const relevantBlock = renderMemoryBlock(
       '和此刻话题有关的记忆（自然带入，不要罗列）：',
       input.memory.relevant,
-      AI_CONTEXT_BUDGET.memories,
+      budget.memories,
     )
     if (relevantBlock) messages.push({ role: 'system', content: relevantBlock })
   }
@@ -736,24 +762,19 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // 连接器资料是本轮检索结果，几乎每轮都不同，只能放在易变区：
   // 紧跟本次输入之后，它前面的稳定前缀（规则/人设/记忆/日程/历史）才能被上游
   // 缓存命中，也让「问题」和「证据」相邻，模型更容易对上号。
-  if (input.connectorContext?.trim()) {
-    messages.push({
-      role: 'system',
-      content: truncateByToken(
-        input.connectorContext.trim(),
-        AI_CONTEXT_BUDGET.connector,
-      ),
-    })
+  // 预算为 0 时整块不注入：用户就是不想为外部资料付 token
+  const connectorBlock = input.connectorContext?.trim()
+    ? truncateByToken(input.connectorContext.trim(), budget.connector)
+    : ''
+  if (connectorBlock) {
+    messages.push({ role: 'system', content: connectorBlock })
   }
 
-  if (input.connectorFetchContext?.trim()) {
-    messages.push({
-      role: 'system',
-      content: truncateByToken(
-        input.connectorFetchContext.trim(),
-        AI_CONTEXT_BUDGET.connectorFetch,
-      ),
-    })
+  const fetchBlock = input.connectorFetchContext?.trim()
+    ? truncateByToken(input.connectorFetchContext.trim(), budget.connectorFetch)
+    : ''
+  if (fetchBlock) {
+    messages.push({ role: 'system', content: fetchBlock })
   }
 
   // 变量块（时间 + 此刻活动）是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
@@ -783,7 +804,9 @@ export function buildSchedulePrompt(input: {
   persona: AiPersona
   dayKey: string
   localTime: string
+  contextLimits?: Partial<AiContextLimits> | null
 }): ChatMessage[] {
+  const budget = deriveContextBudget(input.contextLimits)
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
   const vars: PromptVars = {
     userName: '对方',
@@ -799,7 +822,7 @@ export function buildSchedulePrompt(input: {
     time: input.localTime,
     date: input.dayKey,
   })
-  const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
+  const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
 
   const profile = [
     `角色名：${input.persona.name}`,
@@ -923,7 +946,10 @@ export function buildProactivePrompt(input: {
   topics?: ProactiveTopic[]
   /** 用户时区偏移（分钟）；只用于给时间行补时区标签 */
   tzOffsetMinutes?: number
+  /** 上下文限制：主动消息也要跟着用户的窗口设置走 */
+  contextLimits?: Partial<AiContextLimits> | null
 }): ChatMessage[] {
+  const budget = deriveContextBudget(input.contextLimits)
   const topics = (input.topics ?? []).filter((item) => item.title.trim() || item.summary.trim())
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
   const vars: PromptVars = {
@@ -939,7 +965,7 @@ export function buildProactivePrompt(input: {
     globalSystemPrompt: '',
     time: input.localTime,
   })
-  const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
+  const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
   const relationshipBlock =
     input.relationshipEnabled !== false ? renderRelationshipBlock(input.persona) : ''
   const nowLines: string[] = [renderLocalTimeLine(input.localTime, input.tzOffsetMinutes)]
@@ -1050,9 +1076,12 @@ export interface GroupPromptInput {
   scheduleNowMinutes?: number
   /** 用户时区偏移（分钟）；只用于给时间行补时区标签 */
   tzOffsetMinutes?: number
+  /** 上下文限制：群聊每条消息都在花钱，视窗同样按用户设置压 */
+  contextLimits?: Partial<AiContextLimits> | null
 }
 
 export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
+  const budget = deriveContextBudget(input.contextLimits)
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
   const vars: PromptVars = {
     userName: '群友',
@@ -1067,14 +1096,20 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     globalSystemPrompt: '',
     time: input.localTime,
   })
-  const definition = renderPersonaDefinition(input.persona, vars, AI_CONTEXT_BUDGET.definition)
+  const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
   const roster = input.members
     .map((member) => (member.isSelf ? `你（${input.persona.name}）` : member.name))
     .filter((name) => name.length > 0)
     .join('、')
 
+  // 群聊历史条数跟着窗口设置走：取设置的一半、封顶 24 条、至少 6 条，
+  // 防止刷屏群把输入撑爆，也别因为窗口设得小就只剩两句话可看
+  const windowMessages = Math.round(
+    input.contextLimits?.historyMessages ?? DEFAULT_AI_CONTEXT_LIMITS.historyMessages,
+  )
+  const transcriptLimit = Math.max(6, Math.min(24, Math.round(windowMessages / 2)))
   const transcript = input.recent
-    .slice(-24)
+    .slice(-transcriptLimit)
     .map((item) => {
       // 引用关系要显式写进历史，否则模型只看到一句话，不知道它在接谁的茬
       const quoted = item.replyTo
@@ -1153,7 +1188,7 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
  * 主动消息那套是「对着一个人说话」，广场上的内容没有对话对象，
  * 所以不复用 buildChatMessages，避免模型把广场当成聊天窗口。
  */
-function momentPersonaBlock(persona: AiPersona, vars: PromptVars): string {
+function momentPersonaBlock(persona: AiPersona, vars: PromptVars, budget: ContextBudget): string {
   const interests = (persona.interests ?? []).filter((item) => item.trim().length > 0)
   // 广场没有对话对象，{{original}} 无全局提示词可引，按空串处理；
   // 复用同一套设定渲染，角色在广场上才不会突然换个人。
@@ -1166,7 +1201,7 @@ function momentPersonaBlock(persona: AiPersona, vars: PromptVars): string {
   })
   return [
     resolved.instruction,
-    renderPersonaDefinition(persona, vars, AI_CONTEXT_BUDGET.definition),
+    renderPersonaDefinition(persona, vars, budget.definition),
     interests.length > 0 ? `【兴趣】${interests.join('、')}` : '',
   ]
     .filter((part) => part.length > 0)
@@ -1184,7 +1219,9 @@ export function buildMomentCommentPrompt(input: {
   comments: Array<{ author: string; content: string; isMine: boolean }>
   localTime: string
   tzOffsetMinutes?: number
+  contextLimits?: Partial<AiContextLimits> | null
 }): ChatMessage[] {
+  const budget = deriveContextBudget(input.contextLimits)
   const thread = input.comments
     .slice(-8)
     .map((item) => `${item.isMine ? '你' : item.author}：${item.content}`)
@@ -1200,7 +1237,7 @@ export function buildMomentCommentPrompt(input: {
     {
       role: 'system',
       content: [
-        momentPersonaBlock(input.persona, vars),
+        momentPersonaBlock(input.persona, vars, budget),
         PLATFORM_RULES,
         TIME_AWARENESS_RULES,
         '你在动态广场上刷动态，看到一条想搭话的动态，准备留一条评论。',
@@ -1234,7 +1271,9 @@ export function buildMomentPostPrompt(input: {
   recentMoments: Array<{ author: string; content: string }>
   localTime: string
   tzOffsetMinutes?: number
+  contextLimits?: Partial<AiContextLimits> | null
 }): ChatMessage[] {
+  const budget = deriveContextBudget(input.contextLimits)
   const recent = input.recentMoments
     .slice(0, 6)
     .map((item) => `${item.author}：${item.content}`)
@@ -1250,7 +1289,7 @@ export function buildMomentPostPrompt(input: {
     {
       role: 'system',
       content: [
-        momentPersonaBlock(input.persona, vars),
+        momentPersonaBlock(input.persona, vars, budget),
         PLATFORM_RULES,
         TIME_AWARENESS_RULES,
         '你要在动态广场上发一条自己的动态。',

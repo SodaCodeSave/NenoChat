@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AI_SKIP_TOKEN } from '../constants'
+import { AI_CONTEXT_LIMITS, AI_SKIP_TOKEN } from '../constants'
 import type { AiMemoryItem, AiMemorySummary, AiPersona, AiSchedule, Message } from '../entities'
 import { ReplyStyle } from '../enums'
 import {
@@ -368,6 +368,8 @@ describe('buildChatMessages', () => {
       memory: { profile: null, summaries: [], core: [], relevant: [] },
       userName: '阿岚',
       now: 1_700_000_000_000,
+      // 固定成完整档：这条测的是淘汰对齐，不该被默认档位牵着走
+      contextLimits: AI_CONTEXT_LIMITS.full,
     }
     const inputOf = (count: number) => `第${count - 1}句${'聊'.repeat(300)}`
 
@@ -1138,5 +1140,115 @@ describe('AI 迁移提示词', () => {
     const empty = buildPersonaUpgradePrompt({ name: '空角色', systemPrompt: '   ', card: null })
     expect(String(empty[1]!.content)).toContain('原文为空')
     expect(String(empty[1]!.content)).not.toContain('【旧版角色卡】')
+  })
+})
+
+describe('上下文窗口设置', () => {
+  const longPersona = persona({
+    description: '设定'.repeat(600),
+    exampleMessages: `示例\n${'对话内容'.repeat(400)}`,
+    postHistoryInstructions: '记住'.repeat(300),
+  })
+
+  const history = (count: number): Message[] =>
+    Array.from({ length: count }, (_, i) => ({
+      ...baseMessage,
+      id: `w${i}`,
+      content: line(i),
+      createdAt: baseMessage.createdAt + i * 1000,
+    }))
+
+  const line = (index: number): string => `第${index}条${'话'.repeat(40)}`
+
+  const base = {
+    persona: longPersona,
+    memory: { profile: '做过三年后端', summaries: [], core: [], relevant: [] },
+    userName: '阿岚',
+    now: 1_700_000_000_000,
+  }
+
+  const historyOf = (messages: ReturnType<typeof buildChatMessages>) =>
+    messages.filter((message) => message.role !== 'system')
+
+  it('档位越低，带的历史越少、人设被截得越短', () => {
+    const lean = buildChatMessages({
+      ...base,
+      recent: history(60),
+      userInput: line(59),
+      contextLimits: AI_CONTEXT_LIMITS.lean,
+    })
+    const full = buildChatMessages({
+      ...base,
+      recent: history(60),
+      userInput: line(59),
+      contextLimits: AI_CONTEXT_LIMITS.full,
+    })
+
+    expect(historyOf(lean).length).toBeLessThan(historyOf(full).length)
+    const personaOf = (messages: ReturnType<typeof buildChatMessages>) =>
+      messages.find((message) => String(message.content).includes('【角色简介】'))
+    expect(String(personaOf(lean)?.content ?? '').length).toBeLessThan(
+      String(personaOf(full)?.content ?? '').length,
+    )
+  })
+
+  it('历史条数上限是硬约束，超出的老消息不发出去', () => {
+    const messages = buildChatMessages({
+      ...base,
+      recent: history(40),
+      userInput: line(39),
+      contextLimits: { ...AI_CONTEXT_LIMITS.full, historyMessages: 10 },
+    })
+    const kept = historyOf(messages)
+    expect(kept.length).toBeLessThanOrEqual(10)
+    expect(String(kept[kept.length - 1]!.content)).toContain('第39条')
+  })
+
+  it('单条消息自己就超预算时截断保留，而不是把历史整段丢掉', () => {
+    const huge: Message = {
+      ...baseMessage,
+      id: 'huge',
+      content: '长'.repeat(4000),
+      createdAt: baseMessage.createdAt + 1000,
+    }
+    const messages = buildChatMessages({
+      ...base,
+      recent: [huge],
+      userInput: huge.content,
+      contextLimits: { ...AI_CONTEXT_LIMITS.lean, historyTokens: 300 },
+    })
+    const kept = historyOf(messages)
+    // 历史里至少留下这条，且被截短了（末尾是省略号），不是整段丢弃
+    const truncated = kept.find((message) => String(message.content).endsWith('…'))
+    expect(truncated).toBeDefined()
+    expect(String(truncated!.content).length).toBeLessThan(huge.content.length)
+  })
+
+  it('记忆与外部资料预算调到 0 时整块不注入，也不留空块', () => {
+    const messages = buildChatMessages({
+      ...base,
+      recent: [],
+      userInput: '在吗',
+      memory: {
+        profile: '做过三年后端',
+        summaries: [{ summary: '聊过换工作的事' } as AiMemorySummary],
+        core: [{ content: '怕冷' } as AiMemoryItem],
+        relevant: [],
+      },
+      connectorContext: '搜索结果：今天降温',
+      connectorFetchContext: '网页正文：一篇长文',
+      contextLimits: { ...AI_CONTEXT_LIMITS.balanced, memoryTokens: 0, connectorTokens: 0 },
+    })
+    const systemParts = messages
+      .filter((message) => message.role === 'system')
+      .map((message) => String(message.content))
+    const system = systemParts.join('\n')
+    expect(system).not.toContain('【长期记忆】')
+    expect(system).not.toContain('怕冷')
+    expect(system).not.toContain('搜索结果')
+    expect(system).not.toContain('网页正文')
+    // 预算为 0 时不能留下空串或只有省略号的占位块
+    expect(systemParts.every((part) => part.trim().length > 0)).toBe(true)
+    expect(systemParts.some((part) => part.trim() === '…')).toBe(false)
   })
 })

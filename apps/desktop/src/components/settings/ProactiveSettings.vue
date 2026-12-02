@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
+  DEFAULT_AI_CONTEXT_LIMITS,
   GROUP_AI_DEFAULTS,
   MOMENT_AI_DEFAULTS,
   PROACTIVE_DEFAULTS,
@@ -66,6 +67,7 @@ const DEFAULTS: Editable = {
   segmentPattern: SEGMENT_REPLY_DEFAULTS.pattern,
   streamEnabled: false,
   relationshipEnabled: false,
+  contextLimits: { ...DEFAULT_AI_CONTEXT_LIMITS },
 }
 
 const form = reactive<Editable>({ ...DEFAULTS })

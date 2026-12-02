@@ -725,6 +725,7 @@ export async function previewPersonaPrompt(
     userInput: input.userInput?.trim() || '（这是一条示例消息）',
     userName,
     relationshipEnabled: settings.relationshipEnabled,
+    contextLimits: settings.contextLimits,
   })
 
   return {
@@ -1545,10 +1546,12 @@ async function runGenerationOnServer(
   // 当前输入由 buildChatMessages 统一追加一次，这里把它从 recent 里摘掉，
   // 否则模型会看到两遍同样的话（并发插入的 AI 消息也不影响这个判断）
   // 语音消息在历史里按占位注入：有转写（content）直接用，还没有转写时标注为语音
-  const recentPromise = loadRecentMessages(db, input.conversationId, 61).then((rows) =>
+  // 条数上限来自用户设置：多取一条是为了把刚发出的这条过滤掉之后仍够数
+  const historyLimit = Math.max(2, Math.round(settings.contextLimits.historyMessages))
+  const recentPromise = loadRecentMessages(db, input.conversationId, historyLimit + 1).then((rows) =>
     rows
       .filter((message) => message.id !== userMessageId)
-      .slice(-60)
+      .slice(-historyLimit)
       .map((message) =>
         message.type === 'voice' && !message.content.trim()
           ? { ...message, content: '[语音]（暂无转写）' }
@@ -1692,6 +1695,7 @@ async function runGenerationOnServer(
     connectorFetchContext: connector.fetchContext,
     relationshipEnabled: settings.relationshipEnabled,
     tzOffsetMinutes: tzOffset,
+    contextLimits: settings.contextLimits,
   })
 
   // 语音标记协议只在关键词模式下注入；工具模式的语音由 send_voice 工具承担

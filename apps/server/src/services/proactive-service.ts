@@ -331,6 +331,7 @@ async function fireOnServer(
     // 天气照旧；素材和天气一样是每轮都变的内容，只能进 user 尾行，拼进 system 会让前缀缓存失效
     weather: weatherContext,
     topics,
+    contextLimits: settings.contextLimits,
   })
 
   let reply: string

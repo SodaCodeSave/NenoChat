@@ -1,4 +1,5 @@
 import type {
+  AiContextLimits,
   AiGlobalSettings,
   AiPersona,
   AiProvider,
@@ -13,6 +14,8 @@ import type {
   ReplyStyle,
 } from '@nenochat/shared'
 import {
+  AI_CONTEXT_LIMITS,
+  DEFAULT_AI_CONTEXT_LIMITS,
   GROUP_AI_DEFAULTS,
   MOMENT_AI_DEFAULTS,
   PROACTIVE_DEFAULTS,
@@ -779,11 +782,41 @@ export interface GlobalSettingsRow {
   moments_model_provider_id: string | null
   moments_model: string | null
   advanced_mode: number
+  context_limits: string
   updated_at: number
 }
 
 export async function findGlobalSettings(db: Executor, userId: string): Promise<GlobalSettingsRow | undefined> {
   return one<GlobalSettingsRow>(db, 'SELECT * FROM ai_global_settings WHERE user_id = ?', [userId])
+}
+
+/**
+ * 解析上下文设置：库里存的是用户改过的字段，缺的按默认补齐；
+ * 脏数据（非数字、越界、坏 JSON）一律回退默认值，不让一条坏记录把回复打挂。
+ */
+function parseContextLimits(raw: string | null | undefined): AiContextLimits {
+  const fallback = DEFAULT_AI_CONTEXT_LIMITS
+  if (!raw) return { ...fallback }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return { ...fallback }
+  }
+  if (!parsed || typeof parsed !== 'object') return { ...fallback }
+  const source = parsed as Record<string, unknown>
+  const pick = (value: unknown, base: number, min: number, max: number): number =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(max, Math.max(min, Math.round(value)))
+      : base
+  return {
+    tier: source.tier === 'lean' || source.tier === 'full' ? source.tier : 'balanced',
+    historyMessages: pick(source.historyMessages, fallback.historyMessages, 2, 200),
+    historyTokens: pick(source.historyTokens, fallback.historyTokens, 200, 64000),
+    personaTokens: pick(source.personaTokens, fallback.personaTokens, 200, 64000),
+    memoryTokens: pick(source.memoryTokens, fallback.memoryTokens, 0, 16000),
+    connectorTokens: pick(source.connectorTokens, fallback.connectorTokens, 0, 32000),
+  }
 }
 
 /**
@@ -828,6 +861,7 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     momentsModelProviderId: null,
     momentsModel: null,
     advancedMode: false,
+    contextLimits: { ...DEFAULT_AI_CONTEXT_LIMITS },
     updatedAt: 0,
   }
   if (!row) return fallback
@@ -875,17 +909,34 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     momentsModelProviderId: row.moments_model_provider_id ?? null,
     momentsModel: row.moments_model ?? null,
     advancedMode: row.advanced_mode === 1,
+    contextLimits: parseContextLimits(row.context_limits),
     updatedAt: row.updated_at,
   }
+}
+
+/** 设置补丁：上下文设置允许只传部分字段，由写入侧和现有值合并 */
+export type GlobalSettingsPatch = Partial<Omit<AiGlobalSettings, 'updatedAt' | 'contextLimits'>> & {
+  contextLimits?: Partial<AiContextLimits>
 }
 
 export async function writeGlobalSettings(
   db: Executor,
   userId: string,
-  patch: Partial<Omit<AiGlobalSettings, 'updatedAt'>>,
+  patch: GlobalSettingsPatch,
 ): Promise<AiGlobalSettings> {
   const current = await readGlobalSettings(db, userId)
-  const next = { ...current, ...patch }
+  // 上下文设置按字段合并；换档位时从新档位的预设起步，
+  // 这样只传 tier 也能得到一整套自洽的值，不会和旧档位的数字混在一起
+  const patchLimits = patch.contextLimits
+  const limitsBase =
+    patchLimits?.tier && patchLimits.tier !== current.contextLimits.tier
+      ? { ...AI_CONTEXT_LIMITS[patchLimits.tier] }
+      : { ...current.contextLimits }
+  const next: AiGlobalSettings = {
+    ...current,
+    ...patch,
+    contextLimits: { ...limitsBase, ...(patchLimits ?? {}) },
+  }
   const ts = now()
 
   await run(
@@ -898,8 +949,8 @@ export async function writeGlobalSettings(
         relationship_enabled, debug_mode, default_model_provider_id, default_model,
         vision_model_provider_id, vision_model, memory_model_provider_id, memory_model,
         moments_model_provider_id, moments_model, embedding_model_provider_id, embedding_model,
-        advanced_mode, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        advanced_mode, context_limits, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        proactive_enabled = excluded.proactive_enabled,
        proactive_config = excluded.proactive_config,
@@ -929,6 +980,7 @@ export async function writeGlobalSettings(
        embedding_model_provider_id = excluded.embedding_model_provider_id,
        embedding_model = excluded.embedding_model,
        advanced_mode = excluded.advanced_mode,
+       context_limits = excluded.context_limits,
        updated_at = excluded.updated_at`,
     [
       userId,
@@ -969,6 +1021,7 @@ export async function writeGlobalSettings(
       next.embeddingModelProviderId ?? null,
       next.embeddingModel ?? null,
       next.advancedMode ? 1 : 0,
+      JSON.stringify(next.contextLimits),
       ts,
     ],
   )

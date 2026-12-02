@@ -431,6 +431,56 @@ describe('角色自动进入消息与通讯录', () => {
     expect(cleared.json.settings.advancedMode).toBe(false)
   })
 
+  it('上下文窗口设置：默认均衡档，换档位套预设，单字段改动只动那一项', async () => {
+    const read = await api<{ settings: { contextLimits: Record<string, number | string> } }>(
+      'GET',
+      '/ai/settings',
+      { token },
+    )
+    expect(read.status).toBe(200)
+    expect(read.json.settings.contextLimits).toMatchObject({
+      tier: 'balanced',
+      historyMessages: 30,
+      historyTokens: 2200,
+    })
+
+    // 只传 tier：整套值按新档位预设重算，不与旧档位的数字混搭
+    const lean = await api<{ settings: { contextLimits: Record<string, number | string> } }>(
+      'PATCH',
+      '/ai/settings',
+      { token, body: { contextLimits: { tier: 'lean' } } },
+    )
+    expect(lean.status).toBe(200)
+    expect(lean.json.settings.contextLimits).toMatchObject({
+      tier: 'lean',
+      historyMessages: 12,
+      historyTokens: 1200,
+      personaTokens: 1200,
+      memoryTokens: 300,
+      connectorTokens: 700,
+    })
+
+    // 同档位下只改一个字段：其它值保持不动
+    const tuned = await api<{ settings: { contextLimits: Record<string, number | string> } }>(
+      'PATCH',
+      '/ai/settings',
+      { token, body: { contextLimits: { historyMessages: 20 } } },
+    )
+    expect(tuned.json.settings.contextLimits).toMatchObject({
+      tier: 'lean',
+      historyMessages: 20,
+      historyTokens: 1200,
+      connectorTokens: 700,
+    })
+
+    // 越界值走 schema 校验被拒
+    const invalid = await api<{ error: unknown }>('PATCH', '/ai/settings', {
+      token,
+      body: { contextLimits: { historyMessages: 1 } },
+    })
+    expect(invalid.status).toBe(400)
+  })
+
   it('inContacts=false 不建会话', async () => {
     const created = await api<{ persona: { id: string } }>('POST', '/ai/personas', {
       token,

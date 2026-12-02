@@ -158,6 +158,16 @@ export const AiScheduleQuerySchema = z.object({
   date: z.string().regex(DAY_KEY).optional(),
 })
 
+/** 上下文窗口设置：档位 + 四个预算数值，数值可以在高级模式里单独覆盖 */
+export const AiContextLimitsSchema = z.object({
+  tier: z.enum(['lean', 'balanced', 'full']),
+  historyMessages: z.number().int().min(2).max(200),
+  historyTokens: z.number().int().min(200).max(64000),
+  personaTokens: z.number().int().min(200).max(64000),
+  memoryTokens: z.number().int().min(0).max(16000),
+  connectorTokens: z.number().int().min(0).max(32000),
+})
+
 /** 全局 AI 自动互动设置：主动私聊 + 动态互动共用一条 */
 export const AiGlobalSettingsSchema = z.object({
   proactiveEnabled: z.boolean(),
@@ -202,6 +212,8 @@ export const AiGlobalSettingsSchema = z.object({
   momentsModelProviderId: z.string().min(1).nullable().optional(),
   momentsModel: z.string().trim().min(1).max(200).nullable().optional(),
   advancedMode: z.boolean().optional(),
+  /** 上下文窗口：只传部分字段时服务端按现有值合并 */
+  contextLimits: AiContextLimitsSchema.partial().optional(),
 })
 
 export const AiGlobalSettingsPatchSchema = AiGlobalSettingsSchema.partial()

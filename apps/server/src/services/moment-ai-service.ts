@@ -152,7 +152,7 @@ async function commentOnPost(
   ctx: PersonaContext,
   target: postsRepo.AiPostCandidate,
 ): Promise<void> {
-  const { userId, persona, dayKey, now } = ctx
+  const { userId, persona, settings, dayKey, now } = ctx
 
   // 设置了动态模型就优先用它；关闭的模型不可被选用：不动用量额度，直接跳过
   const momentCall = await resolveMomentCall(db, ctx)
@@ -193,6 +193,7 @@ async function commentOnPost(
           comments,
           localTime: formatLocalTime(now, TZ_OFFSET_MIN),
           tzOffsetMinutes: TZ_OFFSET_MIN,
+          contextLimits: settings.contextLimits,
         }),
         record: {
           db,
@@ -240,7 +241,7 @@ async function publishMoment(
   log: FastifyBaseLogger,
   ctx: PersonaContext,
 ): Promise<void> {
-  const { userId, persona, dayKey, now } = ctx
+  const { userId, persona, settings, dayKey, now } = ctx
 
   // 设置了动态模型就优先用它；关闭的模型不可被选用：不动用量额度，直接跳过
   const momentCall = await resolveMomentCall(db, ctx)
@@ -276,6 +277,7 @@ async function publishMoment(
           recentMoments,
           localTime: formatLocalTime(now, TZ_OFFSET_MIN),
           tzOffsetMinutes: TZ_OFFSET_MIN,
+          contextLimits: settings.contextLimits,
         }),
         record: {
           db,
