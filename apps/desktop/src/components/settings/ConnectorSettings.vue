@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import type { Connector, ConnectorType, RssFeed } from '@nenochat/shared'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
+import Icon from '@/components/ui/Icon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import Field from '@/components/ui/form/Field.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
@@ -13,7 +14,7 @@ import Switch from '@/components/ui/form/Switch.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import { connectorApi } from '@/api/connectors'
-import { CONNECTOR_PRESETS, type ConnectorPreset } from '@/config/connectors'
+import { CONNECTOR_PRESETS, filterConnectorPresets, type ConnectorPreset } from '@/config/connectors'
 import { useAiStore } from '@/stores/ai'
 
 const ai = useAiStore()
@@ -83,6 +84,13 @@ const MIMO_VOICES = [
 function connectorOf(type: ConnectorType): Connector | null {
   return connectors.value.find((item) => item.type === type) ?? null
 }
+
+const connectorQuery = ref('')
+
+/** 按名称、描述与能力标签过滤连接器卡片 */
+const filteredPresets = computed(() =>
+  filterConnectorPresets(CONNECTOR_PRESETS, connectorQuery.value),
+)
 
 /* ------------------------ RSS 订阅源 ------------------------ */
 
@@ -469,82 +477,111 @@ onMounted(() => {
     >
       <p v-if="loading" class="py-2 text-[12px] text-muted">读取中…</p>
 
-      <div v-else class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div
-          v-for="preset in CONNECTOR_PRESETS"
-          :key="preset.id"
-          class="flex flex-col rounded-lg border border-line bg-surface-2 p-3"
+      <template v-else>
+        <div class="relative mb-2.5">
+          <span class="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted">
+            <Icon name="search" :size="15" />
+          </span>
+          <input
+            v-model="connectorQuery"
+            type="text"
+            placeholder="搜索连接器：名称、描述或能力标签"
+            class="field-shell h-9 w-full rounded-lg pl-8 pr-3 text-[13px] outline-none"
+          />
+        </div>
+
+        <p
+          v-if="filteredPresets.length === 0"
+          class="py-4 text-center text-[12.5px] text-muted"
         >
-          <div class="flex items-start gap-2.5">
-            <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface">
-              <SvgIcon :source="preset.icon" :label="preset.label" class="h-5 w-5" />
-            </span>
-            <div class="min-w-0 flex-1">
-              <p class="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-text-strong">
-                <SvgIcon
-                  v-if="preset.textIcon"
-                  :source="preset.textIcon"
-                  :label="preset.label"
-                  auto-width
-                  class="h-3.5 max-w-[84px]"
-                />
-                <span v-else>{{ preset.label }}</span>
-                <span
-                  class="rounded px-1.5 text-[10px] font-normal"
-                  :class="statusClass(connectorOf(preset.type))"
-                >
-                  {{ statusLabel(connectorOf(preset.type)) }}
-                </span>
-              </p>
-              <p class="mt-1 text-[11.5px] leading-relaxed text-muted">{{ preset.description }}</p>
-            </div>
-            <Switch
-              v-if="connectorOf(preset.type)"
-              :model-value="connectorOf(preset.type)!.enabled"
-              :disabled="togglingId === connectorOf(preset.type)!.id"
-              size="sm"
-              :aria-label="`启用 ${preset.label}`"
-              @update:model-value="(value) => toggle(connectorOf(preset.type)!, value)"
-            />
-          </div>
+          没有找到匹配的连接器
+        </p>
 
-          <p class="mt-2 text-[11px] leading-relaxed text-muted/80">{{ preset.capability }}</p>
-
-          <p
-            v-if="connectorOf(preset.type)"
-            class="mt-1.5 truncate text-[10.5px]"
-            :class="connectorOf(preset.type)!.lastTestOk === false ? 'text-danger' : 'text-muted'"
-            :title="lastTestText(connectorOf(preset.type)!)"
+        <div v-else class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div
+            v-for="preset in filteredPresets"
+            :key="preset.id"
+            class="flex flex-col rounded-lg border border-line bg-surface-2 p-3"
           >
-            {{ lastTestText(connectorOf(preset.type)!) }}
-          </p>
+            <div class="flex items-start gap-2.5">
+              <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface">
+                <SvgIcon :source="preset.icon" :label="preset.label" class="h-5 w-5" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-text-strong">
+                  <SvgIcon
+                    v-if="preset.textIcon"
+                    :source="preset.textIcon"
+                    :label="preset.label"
+                    auto-width
+                    class="h-3.5 max-w-[84px]"
+                  />
+                  <span v-else>{{ preset.label }}</span>
+                  <span
+                    class="rounded px-1.5 text-[10px] font-normal"
+                    :class="statusClass(connectorOf(preset.type))"
+                  >
+                    {{ statusLabel(connectorOf(preset.type)) }}
+                  </span>
+                </p>
+                <p class="mt-1 text-[11.5px] leading-relaxed text-muted">{{ preset.description }}</p>
+              </div>
+              <Switch
+                v-if="connectorOf(preset.type)"
+                :model-value="connectorOf(preset.type)!.enabled"
+                :disabled="togglingId === connectorOf(preset.type)!.id"
+                size="sm"
+                :aria-label="`启用 ${preset.label}`"
+                @update:model-value="(value) => toggle(connectorOf(preset.type)!, value)"
+              />
+            </div>
 
-          <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-2.5">
-            <Button size="sm" variant="secondary" icon="edit" @click="openForm(preset)">
-              {{ connectorOf(preset.type) ? '编辑' : '配置' }}
-            </Button>
-            <Button
+            <div class="mt-2 flex flex-wrap gap-1">
+              <span
+                v-for="tag in preset.tags"
+                :key="tag"
+                class="rounded bg-surface-3 px-1.5 py-0.5 text-[10.5px] leading-4 text-muted"
+              >
+                {{ tag }}
+              </span>
+            </div>
+
+            <p
               v-if="connectorOf(preset.type)"
-              size="sm"
-              variant="ghost"
-              icon="refresh"
-              :loading="testingId === connectorOf(preset.type)!.id"
-              @click="test(connectorOf(preset.type)!)"
+              class="mt-1.5 truncate text-[10.5px]"
+              :class="connectorOf(preset.type)!.lastTestOk === false ? 'text-danger' : 'text-muted'"
+              :title="lastTestText(connectorOf(preset.type)!)"
             >
-              测试
-            </Button>
-            <Button
-              v-if="connectorOf(preset.type)"
-              size="sm"
-              variant="ghost"
-              icon="trash"
-              class="ml-auto hover:!bg-danger/10 hover:!text-danger"
-              aria-label="删除连接器"
-              @click="pendingRemove = connectorOf(preset.type)"
-            />
+              {{ lastTestText(connectorOf(preset.type)!) }}
+            </p>
+
+            <div class="mt-auto flex flex-wrap items-center gap-1.5 pt-2.5">
+              <Button size="sm" variant="secondary" icon="edit" @click="openForm(preset)">
+                {{ connectorOf(preset.type) ? '编辑' : '配置' }}
+              </Button>
+              <Button
+                v-if="connectorOf(preset.type)"
+                size="sm"
+                variant="ghost"
+                icon="refresh"
+                :loading="testingId === connectorOf(preset.type)!.id"
+                @click="test(connectorOf(preset.type)!)"
+              >
+                测试
+              </Button>
+              <Button
+                v-if="connectorOf(preset.type)"
+                size="sm"
+                variant="ghost"
+                icon="trash"
+                class="ml-auto hover:!bg-danger/10 hover:!text-danger"
+                aria-label="删除连接器"
+                @click="pendingRemove = connectorOf(preset.type)"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      </template>
 
       <div
         v-if="activePreset"

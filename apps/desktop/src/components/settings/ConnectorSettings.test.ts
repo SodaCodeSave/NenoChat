@@ -23,4 +23,11 @@ describe('ConnectorSettings', () => {
     expect(source).toContain(`v-if="form.mode === 'keyword'"`)
     expect(source).not.toContain('weatherTool')
   })
+
+  it('列表支持搜索，卡片用能力标签替代长句说明', () => {
+    expect(source).toContain('v-model="connectorQuery"')
+    expect(source).toContain('v-for="preset in filteredPresets"')
+    expect(source).toContain('v-for="tag in preset.tags"')
+    expect(source).not.toContain('preset.capability')
+  })
 })

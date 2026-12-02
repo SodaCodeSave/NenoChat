@@ -17,8 +17,8 @@ export interface ConnectorPreset {
   /** 新建连接器时写入的默认名称 */
   name: string
   description: string
-  /** 连接器能做什么，卡片上第二条说明 */
-  capability: string
+  /** 能力标签：卡片上以标签形式展示，同时参与连接器搜索 */
+  tags: string[]
   /** SVG 源码，由 SvgIcon 内联渲染 */
   icon: string
   /** 字标 SVG 源码 */
@@ -33,7 +33,7 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     label: 'DeepSeek 搜索',
     name: 'DeepSeek 搜索',
     description: '接入 DeepSeek 网页搜索，让 AI 能检索最新网页资料',
-    capability: '工具模式下 AI 自己决定何时联网检索；也可切回关键词模式，按「搜索 / 查一下」触发',
+    tags: ['网页搜索', '正文抓取', '实时资料'],
     icon: deepseekIcon,
     textIcon: deepseekTextIcon,
   },
@@ -43,7 +43,7 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     label: '和风天气',
     name: '和风天气',
     description: '接入和风天气实时天气与预报',
-    capability: '工具模式下 AI 按需查询天气；关键词模式按开关自动注入',
+    tags: ['实时天气', '三日预报', '按城市查询'],
     icon: heweatherIcon,
     textIcon: heweatherTextIcon,
   },
@@ -53,7 +53,7 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     label: '哔哩哔哩',
     name: 'B 站视频',
     description: '识别聊天里的 B 站链接，抓取视频信息、字幕并生成总结',
-    capability: '工具模式下 AI 按需读取视频；关键词模式识别聊天里的 B 站链接',
+    tags: ['视频信息', '字幕转写', '热评'],
     icon: bilibiliIcon,
     textIcon: bilibiliTextIcon,
   },
@@ -63,7 +63,7 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     label: 'MiMo 语音',
     name: 'MiMo 语音',
     description: '接入小米 MiMo 语音合成，让 AI 用语音回复',
-    capability: '工具模式下 AI 调用 send_voice 发语音；关键词模式按概率或 [[voice]] 标记',
+    tags: ['语音合成', '预置音色', '风格指令'],
     icon: mimoIcon,
     textIcon: mimoTextIcon,
   },
@@ -73,11 +73,29 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     label: 'RSS 订阅',
     name: 'RSS 订阅',
     description: '给 AI 攒一份话题素材，让它主动开口时有的聊',
-    capability: '只在后台当话题用：AI 用自己的话讲，聊天里不出现源名、链接和原文',
+    tags: ['订阅抓取', '话题素材', '主动开口'],
     icon: rsshubIcon,
   },
 ]
 
 export function connectorPresetOf(type: ConnectorType): ConnectorPreset | null {
   return CONNECTOR_PRESETS.find((preset) => preset.type === type) ?? null
+}
+
+/**
+ * 连接器搜索：名称、描述与能力标签都参与匹配，空格分隔的多个词需要全部命中。
+ * 空查询原样返回，保证新增连接器后无需改过滤逻辑。
+ */
+export function filterConnectorPresets(
+  presets: ConnectorPreset[],
+  query: string,
+): ConnectorPreset[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  if (terms.length === 0) return presets
+  return presets.filter((preset) => {
+    const haystack = [preset.label, preset.name, preset.description, ...preset.tags]
+      .join(' ')
+      .toLowerCase()
+    return terms.every((term) => haystack.includes(term))
+  })
 }
