@@ -85,6 +85,7 @@ function toPublic(row: repo.ConnectorRow): Connector {
 function normalizeConfig(type: ConnectorType, config: ConnectorConfig | undefined): ConnectorConfig {
   const base = DEFAULTS[type]
   const merged: ConnectorConfig = {
+    mode: config?.mode === 'keyword' ? 'keyword' : 'tool',
     baseUrl: config?.baseUrl?.trim() || base.baseUrl || null,
     count:
       config?.count === undefined || config.count === null
@@ -104,7 +105,6 @@ function normalizeConfig(type: ConnectorType, config: ConnectorConfig | undefine
     merged.weatherAlways = config?.weatherAlways ?? false
     merged.weatherOnUserMessage = config?.weatherOnUserMessage ?? false
     merged.weatherOnMention = config?.weatherOnMention ?? true
-    merged.weatherTool = config?.weatherTool ?? false
   }
   if (type === 'mimo_tts') {
     merged.ttsVoice = config?.ttsVoice?.trim() || MIMO_DEFAULT_VOICE
@@ -506,14 +506,19 @@ function weatherUrl(config: ConnectorConfig, endpoint: string, location: string)
   return url.toString()
 }
 
-export async function fetchHeweather(row: repo.ConnectorRow): Promise<string> {
+export async function fetchHeweather(
+  row: repo.ConnectorRow,
+  options: { location?: string } = {},
+): Promise<string> {
   const config = parseConfig(row)
   const secret = readConnectorSecret(row)
   if (!secret.apiKey) throw err.validation('该连接器没有保存和风天气 API Key')
   const coordinates = config.latitude != null && config.longitude != null
     ? { latitude: config.latitude, longitude: config.longitude }
     : null
-  const location = coordinates ? `${coordinates.longitude},${coordinates.latitude}` : config.location?.trim()
+  const location = coordinates
+    ? `${coordinates.longitude},${coordinates.latitude}`
+    : options.location?.trim() || config.location?.trim()
   if (!location) throw err.validation('请先配置默认城市或经纬度')
   const base = (config.baseUrl || DEFAULTS.heweather.baseUrl).replace(/\/+$/, '')
   const isV1 = /\/weather\/v1(?:\/|$)/.test(base) || /qweatherapi\.com$/i.test(new URL(base).hostname)
@@ -548,7 +553,7 @@ export async function fetchHeweather(row: repo.ConnectorRow): Promise<string> {
   const description = legacy?.text ?? current.condition?.text ?? '未知'
   const temperature = legacy?.temp ?? current.temperature?.value ?? '--'
   const feelsLike = legacy?.feelsLike ?? current.feelsLike?.value ?? '--'
-  const lines = [`【天气信息】${config.location ?? location}`, `当前：${description}，${temperature}°C（体感 ${feelsLike}°C）`]
+  const lines = [`【天气信息】${options.location?.trim() || config.location || location}`, `当前：${description}，${temperature}°C（体感 ${feelsLike}°C）`]
   if (legacy?.windDir || current.wind?.direction?.compass || legacy?.windScale || current.wind?.scale) {
     lines.push(`风：${legacy?.windDir ?? current.wind?.direction?.compass ?? ''} ${legacy?.windScale ?? current.wind?.scale ?? ''}级，湿度 ${legacy?.humidity ?? (current.humidity == null ? '--' : Math.round(current.humidity * 100))}%`)
   }

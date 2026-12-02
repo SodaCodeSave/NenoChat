@@ -10,6 +10,7 @@ export const ConnectorTypeSchema = z.enum([
 
 /** 非敏感配置：具体字段按连接器类型在服务端做二次校验 */
 export const ConnectorConfigSchema = z.object({
+  mode: z.enum(['tool', 'keyword']).optional(),
   baseUrl: z.string().trim().max(512).nullable().optional(),
   count: z.number().int().min(1).max(20).nullable().optional(),
   maxComments: z.number().int().min(0).max(20).nullable().optional(),
@@ -19,7 +20,6 @@ export const ConnectorConfigSchema = z.object({
   weatherAlways: z.boolean().optional(),
   weatherOnUserMessage: z.boolean().optional(),
   weatherOnMention: z.boolean().optional(),
-  weatherTool: z.boolean().optional(),
   /** MiMo TTS 预置音色 ID */
   ttsVoice: z.string().trim().max(64).nullable().optional(),
   /** MiMo TTS 风格指令（自然语言） */

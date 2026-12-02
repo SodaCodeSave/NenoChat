@@ -33,6 +33,7 @@ const removing = ref(false)
 
 const form = ref({
   name: '',
+  mode: 'tool' as 'tool' | 'keyword',
   apiKey: '',
   cookie: '',
   baseUrl: '',
@@ -44,13 +45,27 @@ const form = ref({
   weatherAlways: false,
   weatherOnUserMessage: false,
   weatherOnMention: true,
-  weatherTool: false,
   ttsVoice: 'mimo_default',
   ttsInstruction: '',
   /** 发语音概率按百分比填写，保存时换算成 0-1 */
   voiceProbability: 0 as number | null,
   voiceTool: false,
 })
+
+/** 调用方式二选一：工具模式交给 AI 的 function calling，关键词模式由服务端按命中自动触发 */
+const MODE_OPTIONS = [
+  { value: 'tool', label: '工具模式（AI 按需调用）' },
+  { value: 'keyword', label: '关键词模式（自动触发）' },
+]
+
+const MODE_HINTS: Record<ConnectorType, string> = {
+  deepseek_search:
+    '工具模式：AI 自己决定什么时候联网搜索、读网页。关键词模式：你说「搜索 / 查一下 / 最新」时才自动联网。',
+  heweather: '工具模式：AI 觉得需要天气时调用。关键词模式：按下面的开关自动注入天气。',
+  bilibili: '工具模式：AI 需要时才读视频。关键词模式：消息里带 B 站链接就自动抓取。',
+  mimo_tts: '工具模式：AI 主动调 send_voice 发语音。关键词模式：按概率与 [[voice]] 标记发语音。',
+  rsshub: '',
+}
 
 /** MiMo 预置音色：与官方预置音色列表一致，mimo_default 在中国集群映射为「冰糖」 */
 const MIMO_VOICES = [
@@ -244,6 +259,7 @@ function openForm(preset: ConnectorPreset): void {
   editingId.value = existing?.id ?? null
   form.value = {
     name: existing?.name ?? preset.name,
+    mode: existing?.config.mode === 'keyword' ? 'keyword' : 'tool',
     apiKey: '',
     cookie: '',
     baseUrl: existing?.config.baseUrl ?? '',
@@ -255,7 +271,6 @@ function openForm(preset: ConnectorPreset): void {
     weatherAlways: existing?.config.weatherAlways ?? false,
     weatherOnUserMessage: existing?.config.weatherOnUserMessage ?? false,
     weatherOnMention: existing?.config.weatherOnMention ?? true,
-    weatherTool: existing?.config.weatherTool ?? false,
     ttsVoice: existing?.config.ttsVoice ?? 'mimo_default',
     ttsInstruction: existing?.config.ttsInstruction ?? '',
     voiceProbability:
@@ -304,15 +319,17 @@ async function save(): Promise<void> {
   let config: Record<string, unknown>
   if (preset.type === 'deepseek_search') {
     config = {
+      mode: form.value.mode,
       baseUrl: form.value.baseUrl.trim() || null,
       count: form.value.count ?? 5,
     }
   } else if (preset.type === 'bilibili') {
-    config = { maxComments: form.value.maxComments ?? 8 }
+    config = { mode: form.value.mode, maxComments: form.value.maxComments ?? 8 }
   } else if (preset.type === 'rsshub') {
     config = { baseUrl: form.value.baseUrl.trim() || null }
   } else if (preset.type === 'mimo_tts') {
     config = {
+      mode: form.value.mode,
       baseUrl: form.value.baseUrl.trim() || null,
       ttsVoice: form.value.ttsVoice,
       ttsInstruction: form.value.ttsInstruction.trim() || null,
@@ -321,6 +338,7 @@ async function save(): Promise<void> {
     }
   } else {
     config = {
+      mode: form.value.mode,
       baseUrl: form.value.baseUrl.trim() || null,
       location: form.value.location.trim() || null,
       latitude: form.value.latitude,
@@ -328,7 +346,6 @@ async function save(): Promise<void> {
       weatherAlways: form.value.weatherAlways,
       weatherOnUserMessage: form.value.weatherOnUserMessage,
       weatherOnMention: form.value.weatherOnMention,
-      weatherTool: form.value.weatherTool,
     }
   }
 
@@ -544,6 +561,15 @@ onMounted(() => {
           <TextInput id="connector-name" v-model="form.name" :placeholder="activePreset.name" />
         </Field>
 
+        <Field
+          v-if="activePreset.type !== 'rsshub'"
+          label="调用方式"
+          for-id="connector-mode"
+          :hint="MODE_HINTS[activePreset.type]"
+        >
+          <Select id="connector-mode" v-model="form.mode" :options="MODE_OPTIONS" />
+        </Field>
+
         <template v-if="activePreset.type === 'deepseek_search'">
           <Field
             label="API Key"
@@ -598,12 +624,11 @@ onMounted(() => {
             <Field label="纬度" for-id="connector-latitude" optional><NumberInput id="connector-latitude" v-model="form.latitude" :integer="false" :min="-90" :max="90" /></Field>
             <Field label="经度" for-id="connector-longitude" optional><NumberInput id="connector-longitude" v-model="form.longitude" :integer="false" :min="-180" :max="180" /></Field>
           </div>
-          <div class="space-y-2">
+          <div v-if="form.mode === 'keyword'" class="space-y-2">
             <label v-for="setting in [
               { key: 'weatherAlways', label: '每次对话都注入天气' },
               { key: 'weatherOnUserMessage', label: 'AI 主动消息时注入天气' },
               { key: 'weatherOnMention', label: '用户提到天气时注入' },
-              { key: 'weatherTool', label: 'AI 提到天气时自动查询（工具模式）' },
             ]" :key="setting.key" class="flex items-center justify-between gap-3 text-[12px] text-text">
               {{ setting.label }}
               <Switch v-model="form[setting.key]" size="sm" />
@@ -653,19 +678,21 @@ onMounted(() => {
               placeholder="例：用轻快活泼的语气说话，语速稍快，像朋友聊天"
             />
           </Field>
-          <Field label="自动发语音概率" for-id="connector-probability" hint="AI 每条回复按此概率转成语音，0 表示不启用">
-            <NumberInput
-              id="connector-probability"
-              v-model="form.voiceProbability"
-              :min="0"
-              :max="100"
-              suffix="%"
-            />
-          </Field>
-          <label class="flex items-center justify-between gap-3 text-[12px] text-text">
-            允许 AI 主动发语音（模型觉得合适时在回复里带 [[voice]] 标记）
-            <Switch v-model="form.voiceTool" size="sm" />
-          </label>
+          <template v-if="form.mode === 'keyword'">
+            <Field label="自动发语音概率" for-id="connector-probability" hint="AI 每条回复按此概率转成语音，0 表示不启用">
+              <NumberInput
+                id="connector-probability"
+                v-model="form.voiceProbability"
+                :min="0"
+                :max="100"
+                suffix="%"
+              />
+            </Field>
+            <label class="flex items-center justify-between gap-3 text-[12px] text-text">
+              允许 AI 主动发语音（模型觉得合适时在回复里带 [[voice]] 标记）
+              <Switch v-model="form.voiceTool" size="sm" />
+            </label>
+          </template>
         </template>
         <template v-else-if="activePreset && String(activePreset.type) === 'rsshub'">
           <Field

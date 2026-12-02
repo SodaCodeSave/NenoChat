@@ -8,6 +8,7 @@ import {
   buildChatMessages,
   buildPersonaUpgradePrompt,
   composeChatPrompt,
+  connectorModeOf,
   cutStreamingSegments,
   estimateTokens,
   extractStickerMarker,
@@ -34,6 +35,7 @@ import {
   type ChatToolCall,
   type ChatToolDef,
   type ConnectorActionMeta,
+  type ConnectorConfig,
   type Conversation,
   type AttachmentRef,
   type Message,
@@ -70,6 +72,7 @@ import type { EmbeddingTarget } from './embedding-service'
 import { localDayKey, minutesOfDay, serverTzOffsetMinutes } from './proactive-rules'
 import { buildConnectorContext } from './connector-context'
 import * as connectorService from './connector-service'
+import { buildConnectorToolset } from './connector-tools'
 import * as mcpService from './mcp-service'
 import * as skillsRepo from '../db/repo/skills'
 import * as skillService from './skill-service'
@@ -1619,6 +1622,24 @@ async function runGenerationOnServer(
   const voicePromise = connectorService.enabledConnectorOfType(db, input.userId, 'mimo_tts')
   // MCP 工具集：逐服务器连接列工具，失败的服务器静默跳过
   const mcpPromise = mcpService.buildToolset(db, input.userId)
+  // 连接器工具集：只有调用方式为 tool 的连接器才注册成 function calling 工具
+  const pendingVoices: string[] = []
+  const connectorToolsPromise = buildConnectorToolset(db, input.userId, {
+    onActionStart: (kind) => {
+      emitAiConnectorStatus(db, { conversationId: input.conversationId, kind, phase: 'start' })
+    },
+    onActionDone: (action) => {
+      emitAiConnectorStatus(db, {
+        conversationId: input.conversationId,
+        kind: action.kind,
+        phase: 'done',
+      })
+    },
+    // 语音在生成结束后统一合成落库，避免打断主线回复
+    onVoiceRequest: (text) => {
+      if (!pendingVoices.includes(text)) pendingVoices.push(text)
+    },
+  })
   // 技能目录只注入名字+描述，正文留给 read_skill 按需读取
   const skillsPromise = skillsRepo.listEnabledSkills(db, input.userId)
 
@@ -1632,6 +1653,7 @@ async function runGenerationOnServer(
     stickers,
     voiceRow,
     mcpToolset,
+    connectorTools,
     enabledSkills,
   ] = await Promise.all([
     recentPromise,
@@ -1643,6 +1665,7 @@ async function runGenerationOnServer(
     stickersPromise,
     voicePromise,
     mcpPromise,
+    connectorToolsPromise,
     skillsPromise,
   ])
 
@@ -1671,27 +1694,28 @@ async function runGenerationOnServer(
     tzOffsetMinutes: tzOffset,
   })
 
-  // 语音工具模式：连接器开启时把 [[voice]] 协议追加进系统提示词（概率模式无需提示词）
+  // 语音标记协议只在关键词模式下注入；工具模式的语音由 send_voice 工具承担
   if (voiceRow) {
     let voiceTool = false
     try {
-      voiceTool =
-        (JSON.parse(voiceRow.config || '{}') as { voiceTool?: unknown }).voiceTool === true
+      const config = JSON.parse(voiceRow.config || '{}') as ConnectorConfig
+      voiceTool = config.voiceTool === true && connectorModeOf(config) === 'keyword'
     } catch {
       voiceTool = false
     }
     if (voiceTool) chatMessages.push({ role: 'system', content: renderVoiceBlock() })
   }
 
-  /* ----------------- MCP 工具与技能目录（function calling） ----------------- */
+  /* ----------------- MCP 工具、连接器工具与技能目录（function calling） ----------------- */
 
   if (enabledSkills.length > 0) {
     chatMessages.push({ role: 'system', content: skillService.renderSkillCatalog(enabledSkills) })
   }
-  const genTools: ChatToolDef[] = [...mcpToolset.tools]
+  const genTools: ChatToolDef[] = [...mcpToolset.tools, ...connectorTools.tools]
   if (enabledSkills.length > 0) genTools.push(skillService.READ_SKILL_TOOL_DEF)
+  const connectorToolNames = new Set(connectorTools.tools.map((tool) => tool.function.name))
 
-  // 内置 read_skill 与 MCP 工具统一走这一个执行入口
+  // 内置 read_skill、连接器工具与 MCP 工具统一走这一个执行入口
   const executeTool = async (name: string, argsJson: string): Promise<string> => {
     if (name === skillService.READ_SKILL_TOOL_DEF.function.name) {
       let wanted = ''
@@ -1703,14 +1727,22 @@ async function runGenerationOnServer(
       const content = await skillService.resolveSkillContent(db, input.userId, wanted)
       return content ?? `没有找到名为「${wanted.trim() || '（空）'}」的技能，可用技能以系统提示词目录为准`
     }
+    if (connectorToolNames.has(name)) return connectorTools.call(name, argsJson)
     return mcpToolset.call(name, argsJson)
   }
   const onToolStatus = (tool: string, phase: 'start' | 'done'): void => {
-    // 推给客户端的是展示名：read_skill 用中文，MCP 工具用服务器上的原始名
+    // 推给客户端的是展示名：内置工具用中文，MCP 工具用服务器上的原始名
     const label =
-      tool === skillService.READ_SKILL_TOOL_DEF.function.name ? '读取技能' : mcpToolset.labelOf(tool)
+      tool === skillService.READ_SKILL_TOOL_DEF.function.name
+        ? '读取技能'
+        : connectorToolNames.has(tool)
+          ? connectorTools.labelOf(tool)
+          : mcpToolset.labelOf(tool)
     void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase }).catch(() => {})
   }
+
+  /** 关键词模式与工具模式执行过的连接器动作，统一挂到消息 meta */
+  const connectorActions = (): ConnectorActionMeta[] => [...connector.actions, ...connectorTools.actions()]
 
   const rule: SegmentRule = {
     enabled: settings.segmentEnabled,
@@ -1763,7 +1795,12 @@ async function runGenerationOnServer(
     const reply = result.content
 
     const segments = splitSegments(reply, rule)
-    if (segments.length === 0) {
+    // send_voice 登记的语音排在文字分段之后，各自成为独立的语音消息
+    const deliveries: Array<{ kind: 'text' | 'voice'; content: string }> = [
+      ...segments.map((content) => ({ kind: 'text' as const, content })),
+      ...pendingVoices.splice(0).map((content) => ({ kind: 'voice' as const, content })),
+    ]
+    if (deliveries.length === 0) {
       await aiRepo.finishGeneration(db, generationId, { status: 'done', messageIds: [] })
       await emitAiDone(db, { generationId, conversationId: input.conversationId, messageIds: [], model })
       return { generationId, segments: 0 }
@@ -1773,24 +1810,46 @@ async function runGenerationOnServer(
     let delay = 0
     const deliveredIds: string[] = []
     let settled = false
-    segments.forEach((segment, index) => {
-      delay += index === 0 ? 0 : segmentDelay(segment)
+    deliveries.forEach((item, index) => {
+      delay += index === 0 ? 0 : segmentDelay(item.content)
       setTimeout(() => {
         void (async () => {
           try {
-            const message = await appendAiSegment(db, input.conversationId, {
-              generationId,
-              index,
-              content: segment,
-              model,
-              totalSegments: segments.length,
-              personaId: persona.id,
-              connector: connector.actions,
-            })
+            const message =
+              item.kind === 'voice'
+                ? ((await voiceService.appendVoiceMessage(db, {
+                    conversationId: input.conversationId,
+                    ownerId: input.userId,
+                    text: item.content,
+                    generationId,
+                    index,
+                    personaId: persona.id,
+                    model,
+                    totalSegments: deliveries.length,
+                    connector: connectorActions(),
+                  })) ??
+                  (await appendAiSegment(db, input.conversationId, {
+                    generationId,
+                    index,
+                    content: item.content,
+                    model,
+                    totalSegments: deliveries.length,
+                    personaId: persona.id,
+                    connector: connectorActions(),
+                  })))
+                : await appendAiSegment(db, input.conversationId, {
+                    generationId,
+                    index,
+                    content: item.content,
+                    model,
+                    totalSegments: deliveries.length,
+                    personaId: persona.id,
+                    connector: connectorActions(),
+                  })
             deliveredIds.push(message.id)
             // 每送出一段就把进度落库：终态还没到，进程挂了也不丢已送达的分段
             await aiRepo.trackGenerationMessages(db, generationId, deliveredIds)
-            if (deliveredIds.length === segments.length) {
+            if (deliveredIds.length === deliveries.length) {
               await aiRepo.finishGeneration(db, generationId, {
                 status: 'done',
                 messageIds: deliveredIds,
@@ -1882,7 +1941,7 @@ async function runGenerationOnServer(
         content: segments[i]!,
         model,
         personaId: persona.id,
-        connector: connector.actions,
+        connector: connectorActions(),
       })
       messageIds.push(message.id)
     }
@@ -1948,6 +2007,36 @@ async function runGenerationOnServer(
     flushDelta()
     await appendChain
     if (appendError !== null) throw appendError
+
+    // send_voice 登记的语音排在所有文字分段之后；合成失败降级为文字
+    const voices = pendingVoices.splice(0)
+    for (let i = 0; i < voices.length; i++) {
+      const index = segIndex + i
+      const voiceMessage = await voiceService.appendVoiceMessage(db, {
+        conversationId: input.conversationId,
+        ownerId: input.userId,
+        text: voices[i]!,
+        generationId,
+        index,
+        personaId: persona.id,
+        model,
+        connector: connectorActions(),
+      })
+      if (voiceMessage) {
+        messageIds.push(voiceMessage.id)
+        continue
+      }
+      const fallback = await appendAiSegment(db, input.conversationId, {
+        generationId,
+        index,
+        content: voices[i]!,
+        model,
+        personaId: persona.id,
+        connector: connectorActions(),
+      })
+      messageIds.push(fallback.id)
+    }
+
     await aiRepo.finishGeneration(db, generationId, {
       status: 'done',
       messageIds,
@@ -2734,8 +2823,17 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
       : usage
   }
 
+  // 上游不接受 tools 字段时（部分模型直接回 400）去掉工具再要一次，不让整条回复失败
+  let toolsDropped = false
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const result = await callOnce(messages, true)
+    let result: UpstreamResult
+    try {
+      result = await callOnce(messages, !toolsDropped)
+    } catch (e) {
+      if (toolsDropped || round > 0) throw e
+      toolsDropped = true
+      result = await callOnce(messages, false)
+    }
     addUsage(result.usage)
     if (!result.toolCalls || result.toolCalls.length === 0) {
       return { ...result, usage: usageSum ?? result.usage }

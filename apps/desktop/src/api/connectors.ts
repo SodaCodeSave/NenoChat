@@ -17,6 +17,7 @@ export interface ConnectorInput {
   name: string
   enabled?: boolean
   config?: {
+    mode?: 'tool' | 'keyword'
     baseUrl?: string | null
     count?: number | null
     maxComments?: number | null
@@ -26,7 +27,6 @@ export interface ConnectorInput {
     weatherAlways?: boolean
     weatherOnUserMessage?: boolean
     weatherOnMention?: boolean
-    weatherTool?: boolean
     ttsVoice?: string | null
     ttsInstruction?: string | null
     voiceProbability?: number | null

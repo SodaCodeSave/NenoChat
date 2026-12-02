@@ -128,6 +128,7 @@ beforeAll(async () => {
       type: 'mimo_tts',
       name: 'MiMo 语音',
       config: {
+        mode: 'keyword',
         baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
         ttsVoice: '冰糖',
         ttsInstruction: '温柔一点',
@@ -169,12 +170,13 @@ describe('MiMo 语音连接器配置', () => {
     configUserId = reg.json.user.id
   })
 
-  it('未填配置时补齐默认值：默认音色、概率 0、工具关闭', async () => {
+  it('未填配置时补齐默认值：工具模式、默认音色、概率 0、标记开关关闭', async () => {
     const connector = await connectorService.createConnector(db, configUserId, {
       type: 'mimo_tts',
       name: 'MiMo 默认',
       secret: { apiKey: 'mimo-default-key' },
     })
+    expect(connector.config.mode).toBe('tool')
     expect(connector.config.ttsVoice).toBe('mimo_default')
     expect(connector.config.voiceProbability).toBe(0)
     expect(connector.config.voiceTool).toBe(false)

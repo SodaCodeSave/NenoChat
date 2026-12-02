@@ -11,4 +11,16 @@ describe('ConnectorSettings', () => {
       '<NumberInput id="connector-longitude" v-model="form.longitude" :integer="false" :min="-180" :max="180" />',
     )
   })
+
+  it('调用方式默认工具模式，老配置按 mode 字段还原', () => {
+    expect(source).toContain("mode: 'tool' as 'tool' | 'keyword'")
+    expect(source).toContain('<Select id="connector-mode" v-model="form.mode" :options="MODE_OPTIONS" />')
+    expect(source).toContain("existing?.config.mode === 'keyword' ? 'keyword' : 'tool'")
+  })
+
+  it('关键词模式专属的自动注入开关只在 keyword 下展示', () => {
+    // 天气注入与语音概率/标记属于关键词模式，工具模式下由 function calling 承担
+    expect(source).toContain(`v-if="form.mode === 'keyword'"`)
+    expect(source).not.toContain('weatherTool')
+  })
 })

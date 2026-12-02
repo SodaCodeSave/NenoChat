@@ -1,5 +1,7 @@
 import type {
   BilibiliVideoMaterial,
+  ConnectorConfig,
+  ConnectorMode,
   ConnectorSearchResult,
   FetchedPage,
 } from '../entities'
@@ -120,6 +122,11 @@ function clip(text: string, limit: number): string {
   return trimmed.length > limit ? `${trimmed.slice(0, limit)}…` : trimmed
 }
 
+/** 解析连接器的调用方式；老配置没有该字段时按工具模式处理 */
+export function connectorModeOf(config: ConnectorConfig | null | undefined): ConnectorMode {
+  return config?.mode === 'keyword' ? 'keyword' : 'tool'
+}
+
 /** 把搜索命中的网页资料渲染成给模型看的系统块 */
 export function renderWebSearchContext(
   query: string,
@@ -141,6 +148,40 @@ export function renderWebSearchContext(
     '这些资料可能不完整或过时：只采用和问题相关的内容，不要编造资料里没有的事实或链接。',
     ...lines,
   ].join('\n')
+}
+
+/** 工具模式下 web_search 的返回文本：由模型自己判断资料够不够用 */
+export function renderWebSearchToolResult(
+  query: string,
+  results: ConnectorSearchResult[],
+): string {
+  const usable = results.filter((item) => item.title && item.url).slice(0, 8)
+  if (usable.length === 0) {
+    return `没有检索到「${clip(query, 60)}」的相关网页。可以如实告诉用户没查到，或换一组关键词再调用一次。`
+  }
+  const lines = usable.map((item, index) => {
+    const parts = [`${index + 1}. ${item.title}`]
+    if (item.siteName) parts.push(`（${item.siteName}）`)
+    parts.push(`\n   URL：${item.url}`)
+    const body = item.summary?.trim() || item.snippet?.trim()
+    if (body) parts.push(`\n   摘要：${clip(body, 600)}`)
+    return parts.join('')
+  })
+  return [
+    `以下是用「${clip(query, 60)}」检索到的网页结果。`,
+    '只采用和问题相关的部分，不要编造结果里没有的事实或链接；需要正文时再调用 open_webpage。',
+    ...lines,
+  ].join('\n')
+}
+
+/** 工具模式下 open_webpage 的返回文本，超长正文截断 */
+export function renderPageToolResult(page: FetchedPage, limit = 8000): string {
+  const title = page.title.trim() || page.url
+  const body = clip(page.content, limit)
+  if (!body.trim()) {
+    return `网页 ${page.url} 没有抓到可用正文，可能需要登录或被站点拦截。`
+  }
+  return [`网页：${title}`, `URL：${page.url}`, `正文：\n${body}`].join('\n')
 }
 
 /** 把 B 站视频材料渲染成给模型看的系统块；无字幕时明确标注 */

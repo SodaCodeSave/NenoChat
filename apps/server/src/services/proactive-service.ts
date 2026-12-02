@@ -3,10 +3,12 @@ import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
 import {
   PROACTIVE_DEFAULTS,
   buildProactivePrompt,
+  connectorModeOf,
   extractTopicMarker,
   isSkipReply,
   splitSegments,
   ulid,
+  type ConnectorConfig,
   type ProactiveConfig,
   type ProactiveTopic,
 } from '@nenochat/shared'
@@ -303,8 +305,11 @@ async function fireOnServer(
   const weather = await enabledConnectorOfType(db, candidate.owner_id, 'heweather')
   if (weather) {
     try {
-      const weatherConfig = JSON.parse(weather.config || '{}') as Record<string, unknown>
-      if (weatherConfig.weatherOnUserMessage) weatherContext = await fetchHeweather(weather)
+      const weatherConfig = JSON.parse(weather.config || '{}') as ConnectorConfig
+      // 主动消息不跑工具循环，只有关键词模式才有注入天气这条路径
+      if (connectorModeOf(weatherConfig) === 'keyword' && weatherConfig.weatherOnUserMessage) {
+        weatherContext = await fetchHeweather(weather)
+      }
     } catch { /* weather is optional context */ }
   }
 

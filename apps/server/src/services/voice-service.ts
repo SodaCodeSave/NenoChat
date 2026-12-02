@@ -1,9 +1,11 @@
 import {
   SenderType,
+  connectorModeOf,
   extractVoiceMarker,
   stripStickerMarkers,
   ulid,
   type ConnectorActionMeta,
+  type ConnectorConfig,
   type Message,
   type MessageMeta,
 } from '@nenochat/shared'
@@ -47,15 +49,22 @@ export async function planVoiceSegment(
   const row = await connectorService.enabledConnectorOfType(db, ownerId, 'mimo_tts')
   if (!row) return { voice: false, marked, text: clean }
 
+  let config: { voiceProbability?: unknown; mode?: unknown } = {}
+  try {
+    const parsed = JSON.parse(row.config || '{}') as unknown
+    config = parsed && typeof parsed === 'object' ? (parsed as typeof config) : {}
+  } catch {
+    config = {}
+  }
+
+  // 工具模式下语音只由 send_voice 工具触发，标记与概率都不再生效
+  if (connectorModeOf(config as ConnectorConfig) === 'tool') {
+    return { voice: false, marked, text: clean }
+  }
+
   if (marked) return { voice: true, marked: true, text: clean }
 
-  let probability = 0
-  try {
-    const config = JSON.parse(row.config || '{}') as { voiceProbability?: unknown }
-    probability = typeof config.voiceProbability === 'number' ? config.voiceProbability : 0
-  } catch {
-    probability = 0
-  }
+  const probability = typeof config.voiceProbability === 'number' ? config.voiceProbability : 0
   if (probability > 0 && Math.random() < probability) {
     return { voice: true, marked, text: clean }
   }

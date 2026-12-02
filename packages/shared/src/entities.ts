@@ -837,8 +837,17 @@ export interface ServerInstance {
 /** 连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（TTS，ASR 预留）/ RSS 订阅 */
 export type ConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo_tts' | 'rsshub'
 
+/**
+ * 连接器调用方式：
+ * - tool：注册成标准 function calling 工具，由模型自己决定何时调用；
+ * - keyword：服务端按关键词、链接命中后自动抓取并注入提示词。
+ */
+export type ConnectorMode = 'tool' | 'keyword'
+
 /** 非敏感配置，随连接器一起下发给客户端 */
 export interface ConnectorConfig {
+  /** 调用方式，缺省按工具模式处理 */
+  mode?: ConnectorMode
   /** DeepSeek 搜索端点，留空使用官方地址 */
   baseUrl?: string | null
   /** 搜索返回条数 */
@@ -851,7 +860,6 @@ export interface ConnectorConfig {
   weatherAlways?: boolean
   weatherOnUserMessage?: boolean
   weatherOnMention?: boolean
-  weatherTool?: boolean
   /** MiMo TTS 预置音色 ID，如 mimo_default / 冰糖 / Mia */
   ttsVoice?: string | null
   /** MiMo TTS 风格指令（自然语言），传给 user 消息控制语气 */
