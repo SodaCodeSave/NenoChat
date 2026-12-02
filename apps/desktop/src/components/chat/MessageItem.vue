@@ -11,6 +11,7 @@ import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import MomentShareCard from '@/components/cards/MomentShareCard.vue'
+import NenoActionCard from '@/components/ai/NenoActionCard.vue'
 import LinkCard from './LinkCard.vue'
 import LinkInline from './LinkInline.vue'
 import { connectorPresetOf } from '@/config/connectors'
@@ -91,6 +92,9 @@ const momentCard = computed<MomentCard | null>(() => {
     coverUrl: metaCard?.coverUrl || shared?.coverUrl || null,
   }
 })
+
+/** 助手消息附带的客户端指令；空数组时不渲染卡片 */
+const nenoActions = computed(() => props.message.meta?.actions ?? [])
 
 /** 动态卡片自带版式，不再套 QQ 气泡 */
 const bubbleNeeded = computed(
@@ -562,6 +566,9 @@ const liveConnectorLabel = computed(() => {
               >
                 <LinkCard v-for="url in linkUrls" :key="url" :url="url" />
               </div>
+
+              <!-- 助手给出的可执行指令：点了才落地 -->
+              <NenoActionCard v-if="nenoActions.length > 0" :actions="nenoActions" />
             </template>
           </template>
 

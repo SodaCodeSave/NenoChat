@@ -11,6 +11,7 @@ import {
   connectorModeOf,
   cutStreamingSegments,
   estimateTokens,
+  extractNenoActions,
   extractStickerMarker,
   packProviderMessages,
   resolveProviderProfile,
@@ -480,6 +481,7 @@ async function syncPersonaToConversations(db: DB, persona: aiRepo.PersonaRow): P
 export async function updatePersona(db: DB, ownerId: string, id: string, input: Partial<PersonaPayload>): Promise<AiPersona> {
   const current = await aiRepo.findPersona(db, id)
   if (!current || current.owner_id !== ownerId) throw err.notFound('角色不存在')
+  if (current.is_system === 1) throw err.forbidden('内置助手不可修改')
 
   const result = await withTx(db, async (tx) => {
     const row = await aiRepo.updatePersona(tx, id, input)
@@ -561,6 +563,7 @@ export async function updatePersona(db: DB, ownerId: string, id: string, input: 
 export async function deletePersona(db: DB, ownerId: string, id: string): Promise<void> {
   const current = await aiRepo.findPersona(db, id)
   if (!current || current.owner_id !== ownerId) throw err.notFound('角色不存在')
+  if (current.is_system === 1) throw err.forbidden('内置助手不可删除')
 
   const result = await withTx(db, async (tx) => {
     await aiRepo.softDeletePersona(tx, id)
@@ -1075,25 +1078,28 @@ export async function appendAiSegment(
 
   // 表情标记解析：按角色的表情包授权取有效编号（没授权任何表情包时按普通文字处理）
   const personaRow = personaId ? await aiRepo.findPersona(db, personaId) : undefined
+  // 助手回复里的客户端指令先剥出来：正文不留指令块，指令随消息 meta 下发给客户端
+  const agentActions = personaRow?.is_system === 1 ? extractNenoActions(input.content) : null
+  const body = agentActions ? agentActions.text : input.content
   const enabledIds = ownerId
     ? personaRow
       ? await aiEnabledStickerIds(db, personaRow)
       : new Set((await stickersRepo.listAiStickers(db, ownerId)).map((row) => row.id))
     : new Set<string>()
-  const marker = enabledIds.size > 0 ? extractStickerMarker(input.content, enabledIds) : null
+  const marker = enabledIds.size > 0 ? extractStickerMarker(body, enabledIds) : null
 
   // 语音：[[voice]] 标记（工具模式）或连接器概率命中时整条分段转语音；
   // 与表情标记同段出现时表情优先，语音只吃纯文字分段，合成失败降级为文字。
   const voicePlan =
     ownerId && !marker?.stickerId
-      ? await voiceService.planVoiceSegment(db, ownerId, input.content)
+      ? await voiceService.planVoiceSegment(db, ownerId, body)
       : null
   const text =
     voicePlan && (voicePlan.voice || voicePlan.marked)
       ? voicePlan.text
       : marker?.stickerId
         ? marker.text
-        : input.content
+        : body
 
   if (voicePlan?.voice && voicePlan.text && ownerId) {
     const voiceMessage = await voiceService.appendVoiceMessage(db, {
@@ -1127,6 +1133,7 @@ export async function appendAiSegment(
       ...(input.proactive ? { proactive: true } : {}),
       ...(input.connector?.length ? { connector: input.connector } : {}),
     },
+    ...(agentActions?.actions.length ? { actions: agentActions.actions } : {}),
   })
 
   const stickerPayload = (index: number, clientNonce: string | null) => ({
@@ -1166,7 +1173,7 @@ export async function appendAiSegment(
       stickerPayload(textMessage ? input.index + 1 : input.index, input.clientNonce ? `${input.clientNonce}-s` : null),
     )
     // 文字与表情都没落成时退回原文，宁可显示标记也不能丢整条回复
-    first = textMessage ?? sticker ?? (await appendText(input.content, input.index))
+    first = textMessage ?? sticker ?? (await appendText(body, input.index))
   } else {
     first = await appendText(text, input.index)
   }
@@ -1332,6 +1339,8 @@ async function compactMemoryAfterGeneration(
     userName: string
   },
 ): Promise<void> {
+  // 内置助手不沉淀记忆：它的对话只关于设置，写进画像只会污染后续所有角色
+  if (input.persona.is_system === 1) return
   try {
     const session = await aiRepo.findSession(db, input.conversationId)
     if (!session || session.messages_since_compact < MEMORY_COMPACT.messagesSinceCompact) return
@@ -1560,14 +1569,17 @@ async function runGenerationOnServer(
   )
 
   // 记忆上下文：常驻块（画像/摘要/高权重）进稳定区，相关块由本轮输入检索出来进易变区
+  // 内置助手不接记忆：它谈的是设置，不该把用户的私事写进画像
   const memoryPromise = (async () =>
-    memoryService.loadMemory(db, {
-      ownerId: input.userId,
-      personaId: persona.id,
-      conversationId: input.conversationId,
-      query: input.content,
-      embedding: await resolveEmbeddingTarget(db, input.userId, provider),
-    }))()
+    persona.is_system === 1
+      ? { profile: null, summaries: [], core: [], relevant: [] }
+      : memoryService.loadMemory(db, {
+          ownerId: input.userId,
+          personaId: persona.id,
+          conversationId: input.conversationId,
+          query: input.content,
+          embedding: await resolveEmbeddingTarget(db, input.userId, provider),
+        }))()
 
   const ownerPromise = one<{ display_name: string }>(
     db,
@@ -1749,7 +1761,8 @@ async function runGenerationOnServer(
   const connectorActions = (): ConnectorActionMeta[] => [...connector.actions, ...connectorTools.actions()]
 
   const rule: SegmentRule = {
-    enabled: settings.segmentEnabled,
+    // 助手回复整轮出完再解析指令，不切段也不走流式，避免指令块在气泡里闪现
+    enabled: persona.is_system === 1 ? false : settings.segmentEnabled,
     pattern: settings.segmentPattern,
   }
   const model = persona.model_override ?? provider.model
@@ -1766,7 +1779,7 @@ async function runGenerationOnServer(
 
   // 流式开关与自动分段任一开启就走流式上游：
   // 前者为了逐字打字气泡，后者为了「切好一段就立刻发出一段」
-  if (!settings.streamEnabled && !settings.segmentEnabled) {
+  if (persona.is_system === 1 || (!settings.streamEnabled && !settings.segmentEnabled)) {
     let result: UpstreamResult
     try {
       result = await runToolLoop({

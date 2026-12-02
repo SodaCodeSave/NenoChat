@@ -18,6 +18,7 @@ import { conversationRoutes } from './http/routes/conversations'
 import { messageRoutes } from './http/routes/messages'
 import { syncRoutes } from './http/routes/sync'
 import { aiRoutes } from './http/routes/ai'
+import { agentRoutes } from './http/routes/agent'
 import { fileRoutes } from './http/routes/files'
 import { postRoutes } from './http/routes/posts'
 import { stickerRoutes } from './http/routes/stickers'
@@ -149,6 +150,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(messageRoutes)
       await scope.register(syncRoutes)
       await scope.register(aiRoutes)
+      await scope.register(agentRoutes)
       await scope.register(fileRoutes)
       await scope.register(postRoutes)
       await scope.register(stickerRoutes)

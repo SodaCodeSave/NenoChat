@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/stores/auth'
+import { useAgentStore } from '@/stores/agent'
 import { useAiStore } from '@/stores/ai'
 import { useContactsStore } from '@/stores/contacts'
 import { useConversationsStore } from '@/stores/conversations'
@@ -93,6 +94,8 @@ export function resetWorkspace(): void {
   useContactsStore().reset()
   // 角色、服务商与互动设置都跟着服务器走，不清理会在新服务器上显示旧服务器的角色
   useAiStore().reset()
+  // 助手会话与配置进度同样按服务器隔离
+  useAgentStore().reset()
   // 通知条属于上一个账号的内容，退出时就地清掉
   useSystemNotificationsStore().clearAll()
   useSyncStore().disconnect()

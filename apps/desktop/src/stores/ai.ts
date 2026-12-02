@@ -81,6 +81,8 @@ export const useAiStore = defineStore('ai', () => {
 
   const providerById = computed(() => new Map(providers.value.map((p) => [p.id, p])))
   const personaById = computed(() => new Map(personas.value.map((p) => [p.id, p])))
+  /** 用户自己的角色：内置助手不进任何选人列表，但仍留在 personas 里供会话解析 */
+  const userPersonas = computed(() => personas.value.filter((p) => !p.isSystem))
 
   /** 当前服务器 id：角色、服务商与全局设置都按服务器隔离 */
   function currentServerId(): string {
@@ -611,6 +613,7 @@ export const useAiStore = defineStore('ai', () => {
     saveSettings,
     upsertLocal,
     removeLocal,
+    userPersonas,
     personaOf,
     providerOf,
     streamTextOf,

@@ -85,7 +85,7 @@ const chanceUnitOptions = [
   { value: 'hour', label: '每小时' },
 ]
 
-const followers = computed(() => ai.personas.filter((persona) => persona.proactiveMode === 'global').length)
+const followers = computed(() => ai.userPersonas.filter((persona) => persona.proactiveMode === 'global').length)
 
 watch(
   () => ai.globalSettings,
@@ -177,7 +177,7 @@ function setQuotaUnlimited(key: QuotaKey, unlimited: boolean, fallback: number):
 
 /** 一键把所有角色切回跟随全局，省得逐个进角色编辑器 */
 async function followAll(): Promise<void> {
-  const targets = ai.personas.filter((persona) => persona.proactiveMode !== 'global')
+  const targets = ai.userPersonas.filter((persona) => persona.proactiveMode !== 'global')
   if (targets.length === 0) return
 
   saving.value = true
@@ -534,7 +534,7 @@ onBeforeUnmount(() => {
     </p>
 
     <Button
-      v-if="followers < ai.personas.length"
+      v-if="followers < ai.userPersonas.length"
       class="mt-2"
       size="sm"
       block
@@ -547,7 +547,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog
       v-model:open="confirmFollowAll"
       title="让全部角色跟随全局？"
-      :description="`${ai.personas.length - followers} 个角色当前的单独配置会被忽略，改为使用这份全局设置。`"
+      :description="`${ai.userPersonas.length - followers} 个角色当前的单独配置会被忽略，改为使用这份全局设置。`"
       confirm-text="全部跟随"
       tone="primary"
       :loading="saving"

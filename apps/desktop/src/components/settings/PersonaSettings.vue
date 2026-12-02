@@ -66,7 +66,7 @@ onBeforeUnmount(() => {
 })
 
 /** 角色列表以 ai store 为准，通讯录与消息分区读的是同一份 */
-const personas = computed(() => ai.personas)
+const personas = computed(() => ai.userPersonas)
 const hasProvider = computed(() => providers.value.length > 0)
 
 /** 跟随全局的角色是否真的会主动发消息，要看那条总开关 */

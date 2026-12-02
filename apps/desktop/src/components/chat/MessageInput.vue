@@ -22,6 +22,8 @@ const props = defineProps<{
   aiMode?: boolean
   /** 群聊才显示「全体成员」提及项 */
   mentionAllEnabled?: boolean
+  /** 纯输入模式：隐藏表情、附件、语音与发送快捷键提示，只留输入框与发送 */
+  plain?: boolean
 }>()
 
 /** 发送时从正文解析出的提及信息 */
@@ -587,31 +589,33 @@ onMounted(() => {
       />
 
       <div class="flex items-center gap-0.5 px-1.5 pb-1.5">
-        <IconButton icon="smile" label="表情" :size="17" @click="openPanel" />
-        <input
-          ref="fileInput"
-          type="file"
-          multiple
-          :accept="aiMode ? 'image/*' : undefined"
-          class="hidden"
-          @change="onPickFiles"
-        />
-        <IconButton
-          icon="paperclip"
-          :label="aiMode ? '发送图片（AI 可识别）' : '发送图片或文件'"
-          :size="17"
-          @click="fileInput?.click()"
-        />
-        <IconButton
-          icon="mic"
-          :label="recorderState === 'recording' ? '停止并发送语音' : '发语音消息'"
-          :size="17"
-          :class="recorderState === 'recording' ? 'text-danger' : ''"
-          @click="toggleRecording"
-        />
-        <span v-if="!ui.isMobile" class="ml-auto text-[11px] text-muted">
-          {{ ui.sendKey === 'enter' ? 'Enter 发送' : 'Ctrl+Enter 发送' }}
-        </span>
+        <template v-if="!plain">
+          <IconButton icon="smile" label="表情" :size="17" @click="openPanel" />
+          <input
+            ref="fileInput"
+            type="file"
+            multiple
+            :accept="aiMode ? 'image/*' : undefined"
+            class="hidden"
+            @change="onPickFiles"
+          />
+          <IconButton
+            icon="paperclip"
+            :label="aiMode ? '发送图片（AI 可识别）' : '发送图片或文件'"
+            :size="17"
+            @click="fileInput?.click()"
+          />
+          <IconButton
+            icon="mic"
+            :label="recorderState === 'recording' ? '停止并发送语音' : '发语音消息'"
+            :size="17"
+            :class="recorderState === 'recording' ? 'text-danger' : ''"
+            @click="toggleRecording"
+          />
+          <span v-if="!ui.isMobile" class="ml-auto text-[11px] text-muted">
+            {{ ui.sendKey === 'enter' ? 'Enter 发送' : 'Ctrl+Enter 发送' }}
+          </span>
+        </template>
         <button
           type="button"
           class="flex items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-medium transition-colors"

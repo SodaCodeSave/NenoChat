@@ -13,10 +13,12 @@ import ChatScreenshotSheet from '@/components/chat/ChatScreenshotSheet.vue'
 import DebugInfoBar from '@/components/chat/DebugInfoBar.vue'
 import MemoryPanel from '@/components/ai/MemoryPanel.vue'
 import SchedulePanel from '@/components/ai/SchedulePanel.vue'
+import NenoGuide from '@/components/ai/NenoGuide.vue'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useConversationTitle } from '@/composables/conversation'
 import { useAuthStore } from '@/stores/auth'
+import { useAgentStore } from '@/stores/agent'
 import { useAiStore } from '@/stores/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useDebugStore } from '@/stores/debug'
@@ -33,6 +35,7 @@ const route = useRoute()
 const router = useRouter()
 
 const auth = useAuthStore()
+const agent = useAgentStore()
 const ai = useAiStore()
 const conversations = useConversationsStore()
 const members = useMembersStore()
@@ -47,6 +50,17 @@ const conversationId = computed(() => String(route.params.conversationId ?? ''))
 const conversation = computed(() => conversations.byId.get(conversationId.value) ?? null)
 const isGroup = computed(() => conversation.value?.type === 'group')
 const isAi = computed(() => conversation.value?.type === 'ai')
+
+/** 助手会话还没配好模型时，输入框退化成配置表单，不再当聊天用 */
+const agentGuide = computed(
+  () => agent.isAgentConversation(conversationId.value) && !agent.configured,
+)
+const composerDisabled = computed(() => agentGuide.value && !agent.inputEnabled)
+const composerPlaceholder = computed(() => {
+  if (agentGuide.value) return agent.placeholder
+  if (isAi.value) return ui.isMobile ? '和 AI 说点什么' : '和 AI 说点什么，长回复会自动分条'
+  return '输入消息'
+})
 
 const replyTo = ref<Message | null>(null)
 const editing = ref<Message | null>(null)
@@ -322,6 +336,13 @@ async function handleSend(
     return
   }
 
+  // 引导期：输入框里的内容当密钥处理，绝不发送成消息
+  if (agentGuide.value) {
+    const ok = await agent.submitKey(content)
+    if (!ok) showToast(agent.error ?? '验证失败')
+    return
+  }
+
   if (isAi.value) {
     if (turnBusy.value) return
     const target = replyTo.value
@@ -580,19 +601,17 @@ onBeforeUnmount(() => {
           {{ aiError }}
         </p>
 
+        <NenoGuide v-if="agentGuide" />
+
         <MessageInput
           ref="messageInput"
           :conversation-id="conversationId"
           :reply-to="replyTo"
           :editing="editing"
-          :placeholder="
-            isAi
-              ? ui.isMobile
-                ? '和 AI 说点什么'
-                : '和 AI 说点什么，长回复会自动分条'
-              : '输入消息'
-          "
-          :ai-mode="isAi"
+          :placeholder="composerPlaceholder"
+          :disabled="composerDisabled"
+          :plain="agentGuide"
+          :ai-mode="isAi && !agentGuide"
           :mention-all-enabled="isGroup"
           @send="handleSend"
           @typing="typing.notifyTyping(conversationId)"

@@ -17,6 +17,7 @@ import type {
   ThemeMode,
 } from './enums'
 import type { AiContextLimits } from './constants'
+import type { NenoAction } from './ai/agent-actions'
 
 /** 对外可见的用户资料 */
 export interface PublicUser {
@@ -175,6 +176,8 @@ export interface MessageMeta {
   forwardedFrom?: string
   /** 动态分享卡片：正文改为卡片展示，点击可回到原动态 */
   momentCard?: MomentCard
+  /** Neno 助手给出的可执行指令，客户端渲染成确认卡片 */
+  actions?: NenoAction[]
 }
 
 export interface Message {
@@ -479,6 +482,8 @@ export interface AiPersona {
   /** 与用户的关系；未设置（描述为空）时为 null */
   relationship?: PersonaRelationship | null
   lastProactiveAt?: number | null
+  /** 系统内置角色（Neno 助手）：不出现在人格列表、不可编辑与删除 */
+  isSystem?: boolean
   createdAt: number
   updatedAt: number
 }

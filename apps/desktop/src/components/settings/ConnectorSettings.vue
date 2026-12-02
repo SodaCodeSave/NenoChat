@@ -123,7 +123,7 @@ const feedForm = ref({
 
 const rssConnector = computed(() => connectorOf('rsshub'))
 const personaOptions = computed(() =>
-  ai.personas.map((persona) => ({ value: persona.id, label: persona.name })),
+  ai.userPersonas.map((persona) => ({ value: persona.id, label: persona.name })),
 )
 
 async function loadFeeds(): Promise<void> {

@@ -94,7 +94,7 @@ function togglePickable(candidate: Pickable): void {
   }
 }
 
-const groupPersonas = computed(() => ai.personas.filter((persona) => Boolean(persona.userId)))
+const groupPersonas = computed(() => ai.userPersonas.filter((persona) => Boolean(persona.userId)))
 
 const canSubmit = computed(() => {
   if (busy.value) return false
@@ -199,11 +199,11 @@ async function submit(): Promise<void> {
         </div>
 
         <div v-if="mode === 'ai'" class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
-          <p v-if="ai.personas.length === 0" class="py-6 text-center text-[12.5px] text-muted">
+          <p v-if="ai.userPersonas.length === 0" class="py-6 text-center text-[12.5px] text-muted">
             还没有角色，先到「设置 → AI 与模型」创建一个
           </p>
           <button
-            v-for="persona in ai.personas"
+            v-for="persona in ai.userPersonas"
             :key="persona.id"
             type="button"
             class="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-60"

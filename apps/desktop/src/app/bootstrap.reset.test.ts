@@ -7,6 +7,7 @@ const stores = vi.hoisted(() => ({
   membersReset: vi.fn(),
   contactsReset: vi.fn(),
   aiReset: vi.fn(),
+  agentReset: vi.fn(),
   notificationsClearAll: vi.fn(),
   syncDisconnect: vi.fn(),
   syncReset: vi.fn(),
@@ -15,6 +16,7 @@ const stores = vi.hoisted(() => ({
 
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ bootstrap: vi.fn(), bindServer: vi.fn() }) }))
 vi.mock('@/stores/ai', () => ({ useAiStore: () => ({ reset: stores.aiReset, load: vi.fn() }) }))
+vi.mock('@/stores/agent', () => ({ useAgentStore: () => ({ reset: stores.agentReset }) }))
 vi.mock('@/stores/contacts', () => ({ useContactsStore: () => ({ reset: stores.contactsReset, load: vi.fn() }) }))
 vi.mock('@/stores/conversations', () => ({
   useConversationsStore: () => ({
@@ -50,6 +52,11 @@ describe('resetWorkspace', () => {
   it('切换服务器时清空角色、服务商与互动设置', () => {
     resetWorkspace()
     expect(stores.aiReset).toHaveBeenCalledTimes(1)
+  })
+
+  it('清掉内置助手的会话与引导进度', () => {
+    resetWorkspace()
+    expect(stores.agentReset).toHaveBeenCalledTimes(1)
   })
 
   it('同时清掉会话、成员、通讯录与实时连接', () => {

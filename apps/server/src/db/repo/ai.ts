@@ -332,6 +332,8 @@ export interface PersonaRow {
   proactive_config: string | null
   proactive_mode: string
   last_proactive_at: number | null
+  /** 1 = 系统内置角色，不可编辑与删除 */
+  is_system: number
   created_at: number
   updated_at: number
   deleted_at: number | null
@@ -451,6 +453,7 @@ export function mapPersona(row: PersonaRow): AiPersona {
     proactive: parseProactive(row),
     proactiveMode: row.proactive_mode === 'custom' ? 'custom' : 'global',
     lastProactiveAt: row.last_proactive_at,
+    isSystem: row.is_system === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

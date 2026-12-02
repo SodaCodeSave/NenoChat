@@ -191,6 +191,12 @@ export const MEMORY_SUMMARY = {
   rollingKeep: 2,
 } as const
 
+/**
+ * 内置助手的头像占位值。
+ * 客户端见到它就渲染软件 LOGO，不走图片加载，因此不依赖任何上传文件。
+ */
+export const BRAND_AVATAR_SRC = 'brand:neno'
+
 /** 主动消息默认值 */
 export const PROACTIVE_DEFAULTS = {
   minIdleHours: 6,

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Button from '@/components/ui/form/Button.vue'
 import { useServersStore, normalizeServerUrl } from '@/stores/servers'
+import { useAgentStore } from '@/stores/agent'
 import { isTauri, platformName } from '@/platform/device'
 import { updateHost } from '@/platform/update/bridge'
 import {
@@ -21,7 +23,9 @@ import {
 } from '@/platform/local-network'
 import { CLIENT_VERSION } from '@/version'
 
+const router = useRouter()
 const servers = useServersStore()
+const agent = useAgentStore()
 const diagnostics = ref<NativeDiagnostics | null>(null)
 const updates = updaterState()
 
@@ -109,6 +113,13 @@ const permissionHint = computed(() => {
   return ''
 })
 
+/** 打开内置助手；之前点过「以后再说」的会重新开启引导 */
+async function openAgent(): Promise<void> {
+  agent.reopen()
+  if (!agent.conversationId) await agent.ensure().catch(() => undefined)
+  if (agent.conversationId) await router.push(`/c/${agent.conversationId}`)
+}
+
 onMounted(() => {
   diagnostics.value = nativeDiagnostics()
   void servers.refreshInfo()
@@ -148,6 +159,12 @@ onMounted(() => {
         <span class="max-w-[240px] truncate font-mono text-[11.5px] text-muted">
           {{ normalizeServerUrl(servers.current?.baseUrl ?? 'http://localhost').baseUrl }}
         </span>
+      </SettingRow>
+    </SettingsCard>
+
+    <SettingsCard id="agent" title="内置助手" icon="sparkles">
+      <SettingRow label="Neno" description="可以帮你配置模型、改设置、排查问题">
+        <Button size="sm" variant="secondary" @click="openAgent">打开</Button>
       </SettingRow>
     </SettingsCard>
 
