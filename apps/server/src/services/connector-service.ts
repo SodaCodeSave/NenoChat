@@ -16,7 +16,7 @@ const DEFAULTS = {
   deepseek_search: { baseUrl: 'https://api.deepseek.com', count: 5, maxComments: 8 },
   bilibili: { baseUrl: '', count: 0, maxComments: 8 },
   heweather: { baseUrl: 'https://api.qweather.com/v7', count: 0, maxComments: 0 },
-  mimo_tts: { baseUrl: 'https://api.xiaomimimo.com/v1', count: 0, maxComments: 0 },
+  mimo: { baseUrl: 'https://api.xiaomimimo.com/v1', count: 0, maxComments: 0 },
   rsshub: { baseUrl: 'https://rsshub.app', count: 0, maxComments: 0 },
 } satisfies Record<ConnectorType, { baseUrl: string; count: number; maxComments: number }>
 
@@ -106,14 +106,14 @@ function normalizeConfig(type: ConnectorType, config: ConnectorConfig | undefine
     merged.weatherOnUserMessage = config?.weatherOnUserMessage ?? false
     merged.weatherOnMention = config?.weatherOnMention ?? true
   }
-  if (type === 'mimo_tts') {
+  if (type === 'mimo') {
     merged.ttsVoice = config?.ttsVoice?.trim() || MIMO_DEFAULT_VOICE
     merged.ttsInstruction = config?.ttsInstruction?.trim() || null
-    merged.voiceProbability = Math.min(
-      1,
-      Math.max(0, config?.voiceProbability ?? 0),
-    )
+    merged.voiceProbability = Math.min(1, Math.max(0, config?.voiceProbability ?? 0))
     merged.voiceTool = config?.voiceTool ?? false
+    merged.asrEnabled = config?.asrEnabled ?? true
+    merged.asrLanguage =
+      config?.asrLanguage === 'zh' || config?.asrLanguage === 'en' ? config.asrLanguage : 'auto'
   }
   return merged
 }
@@ -125,7 +125,7 @@ function assertSecret(type: ConnectorType, secret: ConnectorSecret): void {
   if (type === 'heweather' && !secret.apiKey?.trim()) {
     throw err.validation('和风天气连接器需要填写 API Key')
   }
-  if (type === 'mimo_tts' && !secret.apiKey?.trim()) {
+  if (type === 'mimo' && !secret.apiKey?.trim()) {
     throw err.validation('MiMo 语音连接器需要填写 API Key')
   }
 }
@@ -593,7 +593,7 @@ export async function synthesizeMimoTts(row: repo.ConnectorRow, text: string): P
   const target = text.trim().slice(0, MIMO_TTS_MAX_CHARS)
   if (!target) throw err.validation('没有可合成的文本')
 
-  const base = (config.baseUrl || DEFAULTS.mimo_tts.baseUrl).trim().replace(/\/+$/, '')
+  const base = (config.baseUrl || DEFAULTS.mimo.baseUrl).trim().replace(/\/+$/, '')
   const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`
   // 兼容用户填了根域名或 /v1 的写法
   const messages: Array<{ role: string; content: string }> = []
@@ -642,15 +642,99 @@ export function wavDurationSeconds(bytes: Buffer): number {
 }
 
 /**
- * MiMo 语音识别（ASR，预留）：用户语音消息转文字。
- * 计划接入 MiMo ASR 接口（同一个 API Key 与 baseUrl），当前一律抛出未开放，
- * 语音消息会以无转写占位的形式进入 AI 上下文。
+ * MiMo 语音识别（ASR）：音频走 chat.completions 的 input_audio 内容块，
+ * 上游只接受 mp3 / wav，其他格式在进请求前就会被拒掉。
  */
+
+/** MiMo 语音识别模型 */
+export const MIMO_ASR_MODEL = 'mimo-v2.5-asr'
+
+/** 上游对输入音频的上限：base64 文本不得超过这个大小 */
+const MIMO_ASR_MAX_BYTES = 10 * 1024 * 1024
+
+export interface MimoAsrInput {
+  base64: string
+  mime: string
+}
+
+interface MimoAsrPayload {
+  choices?: Array<{ message?: { content?: string } }>
+}
+
+/** 把客户端录音的 MIME 收敛到上游支持的两种；其余格式没有转码链路直接拒绝 */
+export function normalizeAsrMime(mime: string): 'audio/wav' | 'audio/mpeg' {
+  const clean = mime.split(';')[0]!.trim().toLowerCase()
+  if (clean === 'audio/wav' || clean === 'audio/x-wav' || clean === 'audio/wave') return 'audio/wav'
+  if (clean === 'audio/mpeg' || clean === 'audio/mp3') return 'audio/mpeg'
+  throw err.validation('语音识别只支持 wav / mp3 音频')
+}
+
 export async function transcribeMimoAsr(
-  _row: repo.ConnectorRow,
-  _audio: { base64: string; mime: string },
+  row: repo.ConnectorRow,
+  audio: MimoAsrInput,
 ): Promise<string> {
-  throw err.validation('语音识别暂未开放，敬请期待')
+  const config = parseConfig(row)
+  const secret = readConnectorSecret(row)
+  if (!secret.apiKey) throw err.validation('该连接器没有保存 MiMo API Key')
+
+  const mime = normalizeAsrMime(audio.mime)
+  const base64 = audio.base64.trim()
+  if (!base64) throw err.validation('没有可识别的音频')
+  // base64 大约膨胀 4/3，按上限换算后拒绝超长请求，省得白跑一趟上游
+  if (base64.length > Math.ceil(MIMO_ASR_MAX_BYTES / 3) * 4) {
+    throw err.validation('音频超过 10MB 上限，请缩短录音')
+  }
+
+  const base = (config.baseUrl || DEFAULTS.mimo.baseUrl).trim().replace(/\/+$/, '')
+  const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`
+  const language =
+    config.asrLanguage === 'zh' || config.asrLanguage === 'en' ? config.asrLanguage : 'auto'
+
+  const payload = await fetchConnectorJson<MimoAsrPayload>(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${secret.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: MIMO_ASR_MODEL,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_audio', input_audio: { data: `data:${mime};base64,${base64}` } },
+          ],
+        },
+      ],
+      asr_options: { language },
+    }),
+    timeoutMs: 60_000,
+    maxBytes: 2 * 1024 * 1024,
+  })
+
+  const text = payload.choices?.[0]?.message?.content
+  if (typeof text !== 'string') throw new ConnectorRequestError('MiMo 没有返回识别结果')
+  return text.trim()
+}
+
+/** 生成一段静音 WAV，仅用于测试连接的接口可达性 */
+function silentWavBytes(seconds = 0.5, sampleRate = 16_000): Buffer {
+  const dataSize = Math.floor(seconds * sampleRate) * 2
+  const buf = Buffer.alloc(44 + dataSize)
+  buf.write('RIFF', 0, 'ascii')
+  buf.writeUInt32LE(36 + dataSize, 4)
+  buf.write('WAVE', 8, 'ascii')
+  buf.write('fmt ', 12, 'ascii')
+  buf.writeUInt32LE(16, 16)
+  buf.writeUInt16LE(1, 20)
+  buf.writeUInt16LE(1, 22)
+  buf.writeUInt32LE(sampleRate, 24)
+  buf.writeUInt32LE(sampleRate * 2, 28)
+  buf.writeUInt16LE(2, 32)
+  buf.writeUInt16LE(16, 34)
+  buf.write('data', 36, 'ascii')
+  buf.writeUInt32LE(dataSize, 40)
+  return buf
 }
 
 /**
@@ -709,15 +793,28 @@ export async function testConnector(
     } else if (type === 'heweather') {
       await fetchHeweather(row)
       result = { ok: true, message: '连接成功，天气数据获取正常' }
-    } else if (type === 'mimo_tts') {
+    } else if (type === 'mimo') {
+      // 同一个连接器同时验合成与识别，任何一项失败都算测试失败
       const audio = await synthesizeMimoTts(row, '你好呀，很高兴认识你。')
       const seconds = wavDurationSeconds(audio.bytes)
-      result = {
-        ok: seconds > 0,
-        message:
-          seconds > 0
-            ? `连接成功，语音合成正常（试听片段 ${seconds.toFixed(1)} 秒）`
-            : '连接成功，但返回的音频为空',
+      if (seconds <= 0) {
+        result = { ok: false, message: '连接成功，但语音合成返回的音频为空' }
+      } else if (!mimoAsrEnabledOf(row)) {
+        result = {
+          ok: true,
+          message: `连接成功，语音合成正常（试听片段 ${seconds.toFixed(1)} 秒），语音识别已关闭`,
+        }
+      } else {
+        const text = await transcribeMimoAsr(row, {
+          base64: silentWavBytes().toString('base64'),
+          mime: 'audio/wav',
+        })
+        result = {
+          ok: true,
+          message: `连接成功，合成正常（${seconds.toFixed(1)} 秒），识别接口可用${
+            text ? `（试听转写：${text.slice(0, 40)}）` : ''
+          }`,
+        }
       }
     } else if (type === 'rsshub') {
       result = await probeRssHub(row)
@@ -745,6 +842,23 @@ export async function enabledConnectorOfType(
 ): Promise<repo.ConnectorRow | null> {
   const rows = await repo.listEnabledByType(db, ownerId, type)
   return rows[0] ?? null
+}
+
+/** MiMo 连接器是否开放了语音识别；没配连接器或显式关掉都算不可用 */
+export function mimoAsrEnabledOf(row: repo.ConnectorRow | null): boolean {
+  if (!row) return false
+  return parseConfig(row).asrEnabled !== false
+}
+
+/** 用已启用的 MiMo 连接器转写音频；连接器不存在或识别关闭时返回 null，由调用方降级 */
+export async function transcribeWithEnabledAsr(
+  db: DB,
+  ownerId: string,
+  audio: MimoAsrInput,
+): Promise<string | null> {
+  const row = await enabledConnectorOfType(db, ownerId, 'mimo')
+  if (!mimoAsrEnabledOf(row)) return null
+  return transcribeMimoAsr(row!, audio)
 }
 
 /** 用用户已启用的 DeepSeek 搜索连接器检索网页 */

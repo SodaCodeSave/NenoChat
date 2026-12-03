@@ -1636,7 +1636,7 @@ async function runGenerationOnServer(
 
   const stickersPromise = aiStickerOptionsForPersona(db, persona)
   // 语音工具模式与 MCP/技能同属提示词附加项，一并并发
-  const voicePromise = connectorService.enabledConnectorOfType(db, input.userId, 'mimo_tts')
+  const voicePromise = connectorService.enabledConnectorOfType(db, input.userId, 'mimo')
   // MCP 工具集：逐服务器连接列工具，失败的服务器静默跳过
   const mcpPromise = mcpService.buildToolset(db, input.userId)
   // 连接器工具集：只有调用方式为 tool 的连接器才注册成 function calling 工具
@@ -1693,11 +1693,14 @@ async function runGenerationOnServer(
     persona: aiRepo.mapPersona(persona),
     memory,
     recent,
-    // 用户发的是语音时，输入用转写文本；ASR 还没接入时给占位说明，模型不至于对着空输入胡编
+    // 用户发的是语音时，输入用转写文本：优先本轮正文，其次库里已转写好的消息内容，
+    // 都没有才给占位说明，模型不至于对着空输入胡编
     userInput:
       input.systemNote ??
       (userRow?.type === 'voice'
-        ? input.content.trim() || '[语音]（暂无转写，用户刚发来一条语音消息）'
+        ? input.content.trim() ||
+          userRow.content.trim() ||
+          '[语音]（暂无转写，用户刚发来一条语音消息）'
         : input.content),
     userName: owner?.display_name ?? '用户',
     quoted,

@@ -4,7 +4,7 @@ export const ConnectorTypeSchema = z.enum([
   'deepseek_search',
   'bilibili',
   'heweather',
-  'mimo_tts',
+  'mimo',
   'rsshub',
 ])
 
@@ -28,6 +28,10 @@ export const ConnectorConfigSchema = z.object({
   voiceProbability: z.number().min(0).max(1).nullable().optional(),
   /** 允许 AI 用 [[voice]] 标记主动发语音 */
   voiceTool: z.boolean().optional(),
+  /** 开放语音识别，缺省视为开启 */
+  asrEnabled: z.boolean().optional(),
+  /** MiMo ASR 识别语种，auto 交给模型判断 */
+  asrLanguage: z.enum(['auto', 'zh', 'en']).optional(),
 })
 
 /** 敏感配置：创建/更新时随请求传入，服务端加密后只回掩码 */
@@ -61,6 +65,12 @@ export const ConnectorSearchSchema = z.object({
 
 export const ConnectorFetchSchema = z.object({
   url: z.string().trim().min(8).max(8192),
+})
+
+/** 语音识别请求：base64 音频 + MIME，上限对应上游 10MB 音频 */
+export const AsrTranscribeSchema = z.object({
+  base64: z.string().min(32).max(14_000_000),
+  mime: z.string().trim().min(3).max(64),
 })
 
 export const BilibiliPrepareSchema = z.object({
@@ -99,3 +109,4 @@ export type RssFeedPatchInput = z.infer<typeof RssFeedPatchSchema>
 
 export type ConnectorCreateInput = z.infer<typeof ConnectorCreateSchema>
 export type ConnectorPatchInput = z.infer<typeof ConnectorPatchSchema>
+export type AsrTranscribeInput = z.infer<typeof AsrTranscribeSchema>

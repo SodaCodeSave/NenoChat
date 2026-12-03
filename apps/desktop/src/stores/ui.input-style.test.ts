@@ -45,21 +45,18 @@ describe('输入框样式切换', () => {
     expect(inputSource).toContain('<Icon name="paperclip" :size="15" class="text-muted" />')
     expect(inputSource).toContain('<Icon name="smile" :size="15" class="text-muted" />')
     expect(inputSource).not.toContain('<Icon v-else name="mic" :size="16" />')
-    expect(inputSource).toContain(":class=\"voiceListening ? 'voice-input-bar' : ''\"")
   })
 
-  it('空输入显示语音按钮，按下摆动、再按结束并填入识别文案', () => {
-    expect(inputSource).toContain('const voiceListening = ref(false)')
+  it('空输入显示语音按钮，转写结果写回输入框', () => {
     expect(inputSource).toContain('v-else-if="canSend"')
-    expect(inputSource).toContain("aria-label=\"voiceListening ? '结束语音输入' : '开始语音输入'\"")
-    expect(inputSource).toContain('class="flex h-3 items-center gap-[2px]" aria-hidden="true"')
-    expect(inputSource).toContain('bg-surface-3 text-muted transition-colors hover:text-text')
-    expect(inputSource).toContain('toggleVoiceInput()')
-    expect(inputSource).toContain(
-      'text.value = text.value ? `${text.value}${VOICE_TRANSCRIPT_MOCK}` : VOICE_TRANSCRIPT_MOCK',
-    )
-    expect(cssSource).toContain('.voice-input-bar {')
-    expect(cssSource).toContain('transform-origin: center;')
+    expect(inputSource).toContain('v-else-if="asrReady"')
+    expect(inputSource).toContain('aria-label="语音转文字"')
+    expect(inputSource).toContain('@click="toggleAsr"')
+    expect(inputSource).toContain('connectorApi.transcribe(')
+    expect(inputSource).toContain('text.value = current ? `${current}${needsSpace ? \' \' : \'\'}${transcript}` : transcript')
+    // 模拟识别文案已经下线，不再硬编码假文本
+    expect(inputSource).not.toContain('VOICE_TRANSCRIPT_MOCK')
+    expect(inputSource).not.toContain('voiceListening')
   })
 
   it('胶囊发送按钮用向上箭头图标', () => {

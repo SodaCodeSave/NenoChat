@@ -165,7 +165,7 @@ export async function buildConnectorToolset(
     connectorService.enabledConnectorOfType(db, ownerId, 'deepseek_search'),
     connectorService.enabledConnectorOfType(db, ownerId, 'bilibili'),
     connectorService.enabledConnectorOfType(db, ownerId, 'heweather'),
-    connectorService.enabledConnectorOfType(db, ownerId, 'mimo_tts'),
+    connectorService.enabledConnectorOfType(db, ownerId, 'mimo'),
   ])
 
   const tools: ChatToolDef[] = []

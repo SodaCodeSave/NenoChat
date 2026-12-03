@@ -575,7 +575,7 @@ export const useAiStore = defineStore('ai', () => {
   /**
    * 发送一条语音消息并触发 AI 生成。
    * 语音消息本体按普通消息先发（类型 voice + 附件），生成请求正文传空：
-   * 服务端识别语音消息后按转写文本（ASR 未接入时为占位说明）组装上下文。
+   * 服务端在落库前用 ASR 把音频转成正文，生成时直接读库里那条消息的转写。
    */
   async function sendVoiceTurn(
     conversationId: string,

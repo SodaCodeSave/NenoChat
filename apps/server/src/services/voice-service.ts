@@ -4,12 +4,16 @@ import {
   extractVoiceMarker,
   stripStickerMarkers,
   ulid,
+  type AttachmentRef,
   type ConnectorActionMeta,
   type ConnectorConfig,
   type Message,
   type MessageMeta,
 } from '@nenochat/shared'
-import type { DB } from '../db'
+import fs from 'node:fs'
+import path from 'node:path'
+import { dataDir, type DB } from '../db'
+import * as attachmentsRepo from '../db/repo/attachments'
 import * as connectorService from './connector-service'
 import { saveUpload } from './file-service'
 import { appendSystemMessage } from './message-service'
@@ -46,7 +50,7 @@ export async function planVoiceSegment(
   if (!clean) return { voice: false, marked: false, text: '' }
   if (!ownerId) return { voice: false, marked, text: clean }
 
-  const row = await connectorService.enabledConnectorOfType(db, ownerId, 'mimo_tts')
+  const row = await connectorService.enabledConnectorOfType(db, ownerId, 'mimo')
   if (!row) return { voice: false, marked, text: clean }
 
   let config: { voiceProbability?: unknown; mode?: unknown } = {}
@@ -95,7 +99,7 @@ export async function appendVoiceMessage(
   input: AppendVoiceMessageInput,
 ): Promise<Message | null> {
   try {
-    const row = await connectorService.enabledConnectorOfType(db, input.ownerId, 'mimo_tts')
+    const row = await connectorService.enabledConnectorOfType(db, input.ownerId, 'mimo')
     if (!row) return null
     connectorService.takeRateLimit(`tts:${input.ownerId}`, 20, 60_000)
 
@@ -145,5 +149,30 @@ export async function appendVoiceMessage(
   } catch {
     // 合成失败只降级为文字，不打断整轮回复
     return null
+  }
+}
+
+/**
+ * 用户语音消息转写：取消息里的音频附件跑一遍 ASR。
+ * 没配连接器、格式不支持、上游失败一律返回空串，语音消息本身照常保留。
+ */
+export async function transcribeVoiceMessage(
+  db: DB,
+  ownerId: string,
+  attachments: AttachmentRef[] | undefined,
+): Promise<string> {
+  const voice = attachments?.find((item) => item.kind === 'voice')
+  if (!voice) return ''
+  try {
+    const row = await attachmentsRepo.findById(db, voice.id)
+    if (!row) return ''
+    const bytes = await fs.promises.readFile(path.join(dataDir(), 'files', row.storage_key))
+    const text = await connectorService.transcribeWithEnabledAsr(db, ownerId, {
+      base64: bytes.toString('base64'),
+      mime: voice.mime || row.mime,
+    })
+    return text?.trim() ?? ''
+  } catch {
+    return ''
   }
 }

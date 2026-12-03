@@ -31,6 +31,8 @@ export interface ConnectorInput {
     ttsInstruction?: string | null
     voiceProbability?: number | null
     voiceTool?: boolean
+    asrEnabled?: boolean
+    asrLanguage?: 'auto' | 'zh' | 'en'
   }
   secret?: {
     apiKey?: string
@@ -52,6 +54,10 @@ export const connectorApi = {
   /** 用已启用的 DeepSeek 搜索连接器检索网页 */
   search: (query: string) =>
     http.post<{ results: ConnectorSearchResult[] }>(p('/connectors/search'), { query }),
+
+  /** 语音识别：把录音（base64 wav/mp3）转成文字 */
+  transcribe: (body: { base64: string; mime: string }) =>
+    http.post<{ text: string }>(p('/connectors/asr/transcribe'), body),
 
   weather: () => http.get<{ weather: string }>(p('/connectors/heweather/current')),
 

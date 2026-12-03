@@ -4,10 +4,13 @@ import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import type { AttachmentRef, Message, Sticker } from '@nenochat/shared'
+import { connectorApi } from '@/api/connectors'
 import { uploadFile } from '@/api/files'
 import { resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
+import { blobToBase64 } from '@/platform/voice-recorder'
 import { useAuthStore } from '@/stores/auth'
+import { useConnectorsStore } from '@/stores/connectors'
 import { useMembersStore } from '@/stores/members'
 import { useStickersStore } from '@/stores/stickers'
 import { useUiStore } from '@/stores/ui'
@@ -38,7 +41,6 @@ const emit = defineEmits<{
   (e: 'cancel-reply'): void
   (e: 'cancel-edit'): void
   (e: 'attachment', payload: { attachment: AttachmentRef; type: 'image' | 'file' }): void
-  (e: 'voice', attachment: AttachmentRef): void
   (e: 'sticker', sticker: Sticker): void
 }>()
 
@@ -46,6 +48,7 @@ const ui = useUiStore()
 const auth = useAuthStore()
 const stickers = useStickersStore()
 const members = useMembersStore()
+const connectors = useConnectorsStore()
 
 const text = ref('')
 const textarea = ref<HTMLTextAreaElement | null>(null)
@@ -55,8 +58,8 @@ const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref<{ name: string; percent: number } | null>(null)
 const uploadError = ref<string | null>(null)
 const plusOpen = ref(false)
-const voiceListening = ref(false)
-const VOICE_TRANSCRIPT_MOCK = '这是一段语音识别的示例文字'
+/** 语音识别进行中：转写还没回来时不让发送 */
+const asrTranscribing = ref(false)
 const sending = ref(false)
 const sendError = ref<string | null>(null)
 const failedText = ref('')
@@ -75,7 +78,8 @@ const canSend = computed(
     (text.value.trim().length > 0 || pendingAttachments.value.length > 0) &&
     !props.disabled &&
     !sending.value &&
-    !sendError.value,
+    !sendError.value &&
+    !asrTranscribing.value,
 )
 
 /** 胶囊样式只在正常聊天输入下启用，纯输入模式仍用经典布局 */
@@ -226,8 +230,8 @@ function beginSend(): void {
   sending.value = true
   sendError.value = null
   shaking.value = false
-  voiceListening.value = false
   plusOpen.value = false
+  void cancelAsr()
 }
 
 function dispatchSend(): void {
@@ -365,26 +369,7 @@ function openEmojiFromPlus(): void {
   openPanel()
 }
 
-/** 语音输入交互壳：再按一次结束摆动并把识别文案写入正文 */
-function toggleVoiceInput(): void {
-  if (!voiceListening.value) {
-    voiceListening.value = true
-    return
-  }
-  voiceListening.value = false
-  text.value = text.value ? `${text.value}${VOICE_TRANSCRIPT_MOCK}` : VOICE_TRANSCRIPT_MOCK
-  void nextTick(() => {
-    textarea.value?.focus()
-    autoGrow()
-  })
-}
-
-/* --------------------------- 附件上传 --------------------------- */
-
-/** AI 会话模式下先缓冲的图片，发送时随正文一起交出去 */
-const pendingAttachments = ref<AttachmentRef[]>([])
-
-/* --------------------------- 语音录制 --------------------------- */
+/* --------------------------- 语音识别 --------------------------- */
 
 const {
   state: recorderState,
@@ -394,7 +379,10 @@ const {
   stop: recorderStop,
   cancel: recorderCancel,
 } = useVoiceRecorder()
-const voiceUploading = ref(false)
+
+/** 有没有可用的语音识别：MiMo 连接器没配、停用或关掉识别都隐藏麦克风 */
+const asrReady = computed(() => connectors.asrReady)
+const asrError = ref<string | null>(null)
 
 function formatRecordSeconds(total: number): string {
   const minutes = Math.floor(total / 60)
@@ -402,43 +390,56 @@ function formatRecordSeconds(total: number): string {
   return minutes > 0 ? `${minutes}:${String(rest).padStart(2, '0')}` : `${rest}″`
 }
 
-/** 点麦克风开始录音；再次点（或点发送）结束并上传发送 */
-async function toggleRecording(): Promise<void> {
+/** 点麦克风开始收音；再点一次结束并转写，结果追加进输入框 */
+async function toggleAsr(): Promise<void> {
+  if (props.disabled || asrTranscribing.value) return
   if (recorderState.value === 'recording') {
-    await sendRecording()
+    await finishAsr()
     return
   }
   if (recorderState.value === 'processing') return
+  asrError.value = null
   await recorderStart()
 }
 
-async function sendRecording(): Promise<void> {
-  const result = await recorderStop()
-  if (!result) return
-  voiceUploading.value = true
-  uploadError.value = null
+async function finishAsr(): Promise<void> {
+  const recording = await recorderStop()
+  if (!recording) return
+  asrTranscribing.value = true
+  asrError.value = null
   try {
-    const attachment = await uploadFile(result.file, { kind: 'file' })
-    emit('voice', {
-      id: attachment.id,
-      kind: 'voice',
-      filename: attachment.filename,
-      mime: attachment.mime,
-      size: attachment.size,
-      duration: Math.round((result.durationMs / 1000) * 10) / 10,
-      url: attachment.url,
-      thumbUrl: attachment.thumbUrl,
+    const result = await connectorApi.transcribe({
+      base64: await blobToBase64(recording.file),
+      mime: recording.file.type || 'audio/wav',
+    })
+    const transcript = result.text.trim()
+    if (!transcript) {
+      asrError.value = '没有听清，再说一次试试'
+      return
+    }
+    const current = text.value
+    const needsSpace = current.length > 0 && !/\s$/.test(current)
+    text.value = current ? `${current}${needsSpace ? ' ' : ''}${transcript}` : transcript
+    void nextTick(() => {
+      textarea.value?.focus()
+      autoGrow()
     })
   } catch (e) {
-    uploadError.value = e instanceof Error ? e.message : '语音发送失败'
+    asrError.value = e instanceof Error ? e.message : '语音识别失败'
   } finally {
-    voiceUploading.value = false
+    asrTranscribing.value = false
   }
 }
 
-async function cancelRecording(): Promise<void> {
+async function cancelAsr(): Promise<void> {
+  asrError.value = null
   await recorderCancel()
 }
+
+/* --------------------------- 附件上传 --------------------------- */
+
+/** AI 会话模式下先缓冲的图片，发送时随正文一起交出去 */
+const pendingAttachments = ref<AttachmentRef[]>([])
 
 function removePending(id: string): void {
   pendingAttachments.value = pendingAttachments.value.filter((a) => a.id !== id)
@@ -562,7 +563,7 @@ watch(
     closeMention()
     pendingAttachments.value = []
     plusOpen.value = false
-    voiceListening.value = false
+    void cancelAsr()
     sending.value = false
     sendError.value = null
     shaking.value = false
@@ -573,7 +574,7 @@ watch(
   () => ui.inputStyle,
   () => {
     plusOpen.value = false
-    voiceListening.value = false
+    void cancelAsr()
   },
 )
 
@@ -583,15 +584,17 @@ watch(text, (next) => {
     failedMentions.value = null
   }
   if (next.length > 0) emit('typing')
-  if (voiceListening.value && next.length > 0) voiceListening.value = false
 })
 
 onMounted(() => {
   void stickers.load()
+  // 语音按钮的显隐取决于 MiMo 连接器与识别开关，进页面时拉一次
+  void connectors.load()
 })
 
 onBeforeUnmount(() => {
   window.clearTimeout(shakeTimer)
+  void recorderCancel()
 })
 </script>
 
@@ -633,33 +636,36 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="uploadError" class="mb-1.5 text-[11.5px] text-danger">{{ uploadError }}</p>
-    <p v-else-if="recorderError" class="mb-1.5 text-[11.5px] text-danger">{{ recorderError }}</p>
+    <p v-else-if="recorderError || asrError" class="mb-1.5 text-[11.5px] text-danger">
+      {{ recorderError || asrError }}
+    </p>
 
-    <!-- 录音中：计时 + 取消/发送，盖在输入区上方 -->
+    <!-- 语音输入中：计时 + 取消/完成，盖在输入区上方 -->
     <div
-      v-if="recorderState !== 'idle'"
-      class="mb-1.5 flex items-center gap-2 rounded-lg bg-danger/10 px-2.5 py-2"
+      v-if="recorderState !== 'idle' || asrTranscribing"
+      class="mb-1.5 flex items-center gap-2 rounded-lg bg-accent/10 px-2.5 py-2"
     >
-      <Icon name="mic" :size="14" class="animate-pulse text-danger" />
+      <Icon name="mic" :size="14" class="animate-pulse text-accent" />
       <span class="text-[13px] tabular-nums text-text">{{ formatRecordSeconds(recorderSeconds) }}</span>
       <span class="min-w-0 flex-1 truncate text-[11.5px] text-muted">
-        {{ recorderState === 'processing' || voiceUploading ? '正在发送…' : '正在录音…' }}
+        {{ asrTranscribing ? '正在识别…' : '正在听…（再点一次麦克风结束）' }}
       </span>
       <Button
         size="sm"
         variant="ghost"
-        :disabled="recorderState === 'processing' || voiceUploading"
-        @click="cancelRecording"
+        :disabled="asrTranscribing"
+        @click="cancelAsr"
       >
         取消
       </Button>
       <Button
         size="sm"
         variant="primary"
-        :loading="recorderState === 'processing' || voiceUploading"
-        @click="sendRecording"
+        :loading="asrTranscribing"
+        :disabled="recorderState === 'processing'"
+        @click="finishAsr"
       >
-        发送
+        完成
       </Button>
     </div>
 
@@ -753,6 +759,17 @@ onBeforeUnmount(() => {
             <Icon name="refresh" :size="14" />
           </button>
           <button
+            v-else-if="recorderState === 'recording' || asrTranscribing"
+            type="button"
+            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
+            :aria-label="asrTranscribing ? '正在识别语音' : '结束语音输入'"
+            :disabled="asrTranscribing"
+            @click="toggleAsr"
+          >
+            <Icon v-if="asrTranscribing" name="refresh" :size="14" class="animate-spin" />
+            <Icon v-else name="mic" :size="14" class="animate-pulse" />
+          </button>
+          <button
             v-else-if="canSend"
             type="button"
             class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
@@ -762,34 +779,14 @@ onBeforeUnmount(() => {
             <Icon name="arrowUp" :size="14" />
           </button>
           <button
-            v-else
+            v-else-if="asrReady"
             type="button"
             class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted transition-colors hover:text-text"
             :disabled="disabled"
-            :aria-label="voiceListening ? '结束语音输入' : '开始语音输入'"
-            @click="toggleVoiceInput"
+            aria-label="语音转文字"
+            @click="toggleAsr"
           >
-            <span class="flex h-3 items-center gap-[2px]" aria-hidden="true">
-              <i
-                class="block h-1.5 w-[2px] rounded-full bg-current"
-                :class="voiceListening ? 'voice-input-bar' : ''"
-              />
-              <i
-                class="block h-3 w-[2px] rounded-full bg-current"
-                :class="voiceListening ? 'voice-input-bar' : ''"
-                style="animation-delay: 0.12s"
-              />
-              <i
-                class="block h-2.5 w-[2px] rounded-full bg-current"
-                :class="voiceListening ? 'voice-input-bar' : ''"
-                style="animation-delay: 0.24s"
-              />
-              <i
-                class="block h-2.5 w-[2px] rounded-full bg-current"
-                :class="voiceListening ? 'voice-input-bar' : ''"
-                style="animation-delay: 0.36s"
-              />
-            </span>
+            <Icon name="mic" :size="14" />
           </button>
         </template>
       </div>
@@ -804,11 +801,12 @@ onBeforeUnmount(() => {
             @click="fileInput?.click()"
           />
           <IconButton
+            v-if="asrReady"
             icon="mic"
-            :label="recorderState === 'recording' ? '停止并发送语音' : '发语音消息'"
+            :label="recorderState === 'recording' ? '结束并转写' : '语音转文字'"
             :size="17"
             :class="recorderState === 'recording' ? 'text-danger' : ''"
-            @click="toggleRecording"
+            @click="toggleAsr"
           />
           <span v-if="!ui.isMobile" class="ml-auto text-[11px] text-muted">
             {{ ui.sendKey === 'enter' ? 'Enter 发送' : 'Ctrl+Enter 发送' }}

@@ -13,13 +13,14 @@ import type { ConnectorType } from '@nenochat/shared'
  * 功能标签：比能力标签更高一层的分类，卡片上可点击筛选。
  * 新增连接器从这里取值，避免各处手写字符串不一致。
  */
-export const CONNECTOR_FEATURES = ['外部信息获取', '工具调用', '文件操作'] as const
+export const CONNECTOR_FEATURES = ['外部信息获取', '工具调用', '语音处理', '文件操作'] as const
 export type ConnectorFeature = (typeof CONNECTOR_FEATURES)[number]
 
 /** 功能标签的说明，用作标签按钮的悬浮提示 */
 export const CONNECTOR_FEATURE_HINTS: Record<ConnectorFeature, string> = {
   外部信息获取: '能从外部拉取资料：网页、视频、天气、订阅源',
   工具调用: '注册成 function calling 工具，AI 可按需调用',
+  语音处理: '负责输入输出声音：语音合成、语音识别',
   文件操作: '读写本地或远端文件，目前还没有连接器使用',
 }
 
@@ -77,13 +78,13 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     textIcon: bilibiliTextIcon,
   },
   {
-    id: 'mimo-tts',
-    type: 'mimo_tts',
+    id: 'mimo',
+    type: 'mimo',
     label: 'MiMo 语音',
     name: 'MiMo 语音',
-    description: '接入小米 MiMo 语音合成，让 AI 用语音回复',
-    features: ['工具调用'],
-    tags: ['语音合成', '预置音色', '风格指令'],
+    description: '接入小米 MiMo：让 AI 用语音回复，也能把你说的话转成文字',
+    features: ['工具调用', '语音处理'],
+    tags: ['语音合成', '语音转文字', '预置音色', '风格指令'],
     icon: mimoIcon,
     textIcon: mimoTextIcon,
   },

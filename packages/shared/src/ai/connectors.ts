@@ -3,6 +3,7 @@ import type {
   ConnectorConfig,
   ConnectorMode,
   ConnectorSearchResult,
+  ConnectorType,
   FetchedPage,
 } from '../entities'
 
@@ -125,6 +126,22 @@ function clip(text: string, limit: number): string {
 /** 解析连接器的调用方式；老配置没有该字段时按工具模式处理 */
 export function connectorModeOf(config: ConnectorConfig | null | undefined): ConnectorMode {
   return config?.mode === 'keyword' ? 'keyword' : 'tool'
+}
+
+/**
+ * 从连接器列表里找出指定类型且已启用的第一个。
+ * 停用的连接器不算可用，语音按钮的显隐就靠它判断。
+ */
+export function findEnabledConnector<T extends { type: ConnectorType; enabled: boolean }>(
+  connectors: readonly T[],
+  type: ConnectorType,
+): T | null {
+  return connectors.find((item) => item.type === type && item.enabled) ?? null
+}
+
+/** MiMo 连接器里的语音识别是否开启：没显式关掉就按可用处理 */
+export function mimoAsrEnabled(config: ConnectorConfig | null | undefined): boolean {
+  return config?.asrEnabled !== false
 }
 
 /** 把搜索命中的网页资料渲染成给模型看的系统块 */

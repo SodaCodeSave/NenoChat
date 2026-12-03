@@ -842,8 +842,8 @@ export interface ServerInstance {
 
 /* ------------------------------ 连接器 ------------------------------ */
 
-/** 连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（TTS，ASR 预留）/ RSS 订阅 */
-export type ConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo_tts' | 'rsshub'
+/** 连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（合成 + 识别）/ RSS 订阅 */
+export type ConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo' | 'rsshub'
 
 /**
  * 连接器调用方式：
@@ -876,6 +876,10 @@ export interface ConnectorConfig {
   voiceProbability?: number | null
   /** 允许 AI 用 [[voice]] 标记主动发语音（工具模式） */
   voiceTool?: boolean
+  /** 开放语音识别：关闭后输入框不显示麦克风，语音消息也不再转写 */
+  asrEnabled?: boolean
+  /** MiMo ASR 识别语种，auto 为自动判断 */
+  asrLanguage?: 'auto' | 'zh' | 'en'
 }
 
 /** 敏感配置只回掩码，明文永远不上客户端 */

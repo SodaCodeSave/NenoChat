@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
@@ -21,6 +23,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -42,11 +47,16 @@ class MainActivity : TauriActivity() {
 
     /** 通知运行时权限自 Android 13（API 33）引入 */
     private const val MIN_NOTIFICATION_API = 33
+
+    /** 录音采样率：语音识别按 16k 单声道即可，降采样在这里一次做完 */
+    private const val VOICE_SAMPLE_RATE = 16_000
   }
 
-  /** 原生录音器状态；只允许同一时刻一段录音 */
-  private var voiceRecorder: MediaRecorder? = null
+  /** 原生录音状态；只允许同一时刻一段录音 */
+  private var voiceRecorder: AudioRecord? = null
   private var voiceFile: File? = null
+  private var voiceThread: Thread? = null
+  @Volatile private var voiceRecording: Boolean = false
   private var voiceStartedAt: Long = 0
 
   /** 通知点击带过来的会话 id，等页面就绪后由 JS 取走；跨线程读写所以加 @Volatile */
@@ -88,7 +98,7 @@ class MainActivity : TauriActivity() {
     this.webView = webView
     webView.addJavascriptInterface(LocalNetworkBridge(), "NenoLocalNetwork")
     // WebView 里 getUserMedia 需要 WebChromeClient 接管权限弹窗，与 Tauri 自身的
-    // chrome client 冲突，所以语音消息的录音走原生 MediaRecorder 桥
+    // chrome client 冲突，所以语音输入的录音走原生 PCM 采集桥
     webView.addJavascriptInterface(VoiceBridge(), "NenoVoiceBridge")
     // 聊天截图等生成的图片通过这座桥写入系统相册
     webView.addJavascriptInterface(MediaBridge(), "NenoMediaBridge")
@@ -381,7 +391,7 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  /* ------------------------------ 语音消息录音 ------------------------------ */
+  /* ------------------------------ 语音输入录音 ------------------------------ */
 
   private fun micPermissionGranted(): Boolean =
     ContextCompat.checkSelfPermission(this, RECORD_AUDIO_PERMISSION) ==
@@ -391,6 +401,10 @@ class MainActivity : TauriActivity() {
     ActivityCompat.requestPermissions(this, arrayOf(RECORD_AUDIO_PERMISSION), REQUEST_RECORD_AUDIO)
   }
 
+  /**
+   * 启动 PCM 采集。语音识别只吃 wav/mp3，MediaRecorder 在 Android 上给不了 wav，
+   * 所以这里直接收 16k 单声道 PCM，停止时再补 WAV 头。
+   */
   private fun startVoiceRecording(): JSONObject {
     if (!micPermissionGranted()) {
       runOnUiThread { requestMicPermission() }
@@ -399,30 +413,68 @@ class MainActivity : TauriActivity() {
     if (voiceRecorder != null) {
       return JSONObject().put("ok", false).put("error", "已经在录音中")
     }
-    val file = File(cacheDir, "voice-${System.currentTimeMillis()}.m4a")
-    try {
-      // MediaRecorder 构造器在 API 31 标记过时但仍可用；保持旧写法避免分版本适配
-      @Suppress("DEPRECATION")
-      val recorder = MediaRecorder()
-      recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-      recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-      recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-      recorder.setAudioSamplingRate(44100)
-      recorder.setAudioChannels(1)
-      recorder.setAudioEncodingBitRate(96000)
-      recorder.setOutputFile(file.absolutePath)
-      recorder.prepare()
-      recorder.start()
-      voiceRecorder = recorder
-      voiceFile = file
-      voiceStartedAt = System.currentTimeMillis()
-      return JSONObject().put("ok", true)
+
+    val minBuffer = AudioRecord.getMinBufferSize(
+      VOICE_SAMPLE_RATE,
+      AudioFormat.CHANNEL_IN_MONO,
+      AudioFormat.ENCODING_PCM_16BIT,
+    )
+    if (minBuffer <= 0) {
+      return JSONObject().put("ok", false).put("error", "设备不支持录音")
+    }
+
+    val recorder = try {
+      AudioRecord(
+        MediaRecorder.AudioSource.MIC,
+        VOICE_SAMPLE_RATE,
+        AudioFormat.CHANNEL_IN_MONO,
+        AudioFormat.ENCODING_PCM_16BIT,
+        minBuffer * 2,
+      )
     } catch (e: Exception) {
-      file.delete()
-      voiceRecorder = null
-      voiceFile = null
       return JSONObject().put("ok", false).put("error", "无法启动录音：${e.message ?: "未知错误"}")
     }
+    if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+      recorder.release()
+      return JSONObject().put("ok", false).put("error", "无法启动录音：麦克风被占用")
+    }
+
+    val file = File(cacheDir, "voice-${System.currentTimeMillis()}.pcm")
+    voiceRecording = true
+    try {
+      recorder.startRecording()
+    } catch (e: Exception) {
+      voiceRecording = false
+      recorder.release()
+      return JSONObject().put("ok", false).put("error", "无法启动录音：${e.message ?: "未知错误"}")
+    }
+
+    voiceRecorder = recorder
+    voiceFile = file
+    voiceStartedAt = System.currentTimeMillis()
+    voiceThread = Thread {
+      try {
+        FileOutputStream(file).use { out ->
+          val buffer = ShortArray(minBuffer)
+          while (voiceRecording) {
+            val read = recorder.read(buffer, 0, buffer.size)
+            if (read > 0) {
+              val bytes = ByteArray(read * 2)
+              for (i in 0 until read) {
+                val sample = buffer[i].toInt()
+                bytes[i * 2] = (sample and 0xFF).toByte()
+                bytes[i * 2 + 1] = ((sample shr 8) and 0xFF).toByte()
+              }
+              out.write(bytes)
+            }
+          }
+        }
+      } catch (_: Exception) {
+        // 采集异常按无结果处理，停止时统一兜底
+      }
+    }.apply { start() }
+
+    return JSONObject().put("ok", true)
   }
 
   private fun deliverVoiceResult(payload: JSONObject?) {
@@ -435,49 +487,80 @@ class MainActivity : TauriActivity() {
     target.post { target.evaluateJavascript(script, null) }
   }
 
-  /** 停止录音并把文件读成 base64 回传；结果通过 window.__nenoVoiceResult 送回页面 */
+  /** 给裸 PCM 补 44 字节 WAV 头，16bit 单声道 */
+  private fun pcmToWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+    val out = ByteArray(44 + pcm.size)
+    val header = ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN)
+    header.put("RIFF".toByteArray())
+    header.putInt(36 + pcm.size)
+    header.put("WAVE".toByteArray())
+    header.put("fmt ".toByteArray())
+    header.putInt(16)
+    header.putShort(1.toShort())
+    header.putShort(1.toShort())
+    header.putInt(sampleRate)
+    header.putInt(sampleRate * 2)
+    header.putShort(2.toShort())
+    header.putShort(16.toShort())
+    header.put("data".toByteArray())
+    header.putInt(pcm.size)
+    System.arraycopy(pcm, 0, out, 44, pcm.size)
+    return out
+  }
+
+  /** 停止采集，把 PCM 包成 WAV 后 base64 回传；结果通过 window.__nenoVoiceResult 送回页面 */
   private fun stopVoiceRecording() {
     val recorder = voiceRecorder
     val file = voiceFile
+    val thread = voiceThread
     if (recorder == null || file == null) {
       deliverVoiceResult(null)
       return
     }
     val durationMs = System.currentTimeMillis() - voiceStartedAt
-    try {
-      recorder.stop()
-    } catch (e: Exception) {
-      // 录音太短等场景 stop 会抛异常，按无结果处理
-      recorder.release()
-      voiceRecorder = null
-      file.delete()
-      voiceFile = null
-      deliverVoiceResult(null)
-      return
-    }
-    recorder.release()
     voiceRecorder = null
     voiceFile = null
+    voiceThread = null
+    voiceRecording = false
     try {
-      val bytes = file.readBytes()
-      val base64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-      val payload = JSONObject()
-        .put("base64", base64)
-        .put("mime", "audio/mp4")
-        .put("durationMs", if (durationMs > 0) durationMs.toLong() else 0L)
-      file.delete()
-      deliverVoiceResult(payload)
-    } catch (e: Exception) {
-      file.delete()
-      deliverVoiceResult(null)
+      recorder.stop()
+    } catch (_: Exception) {
+      // 录音太短等场景 stop 会抛异常，按无结果处理
     }
+    recorder.release()
+    try {
+      thread?.join(500)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+    }
+
+    Thread {
+      try {
+        val pcm = file.readBytes()
+        file.delete()
+        if (pcm.isEmpty()) {
+          deliverVoiceResult(null)
+        } else {
+          val wav = pcmToWav(pcm, VOICE_SAMPLE_RATE)
+          val payload = JSONObject()
+            .put("base64", Base64.encodeToString(wav, Base64.NO_WRAP))
+            .put("mime", "audio/wav")
+            .put("durationMs", if (durationMs > 0) durationMs.toLong() else 0L)
+          deliverVoiceResult(payload)
+        }
+      } catch (_: Exception) {
+        file.delete()
+        deliverVoiceResult(null)
+      }
+    }.start()
   }
 
   private fun cancelVoiceRecording() {
     val recorder = voiceRecorder
+    val thread = voiceThread
     voiceRecorder = null
-    val file = voiceFile
-    voiceFile = null
+    voiceThread = null
+    voiceRecording = false
     if (recorder != null) {
       try {
         recorder.stop()
@@ -486,7 +569,13 @@ class MainActivity : TauriActivity() {
       }
       recorder.release()
     }
-    file?.delete()
+    try {
+      thread?.join(300)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+    }
+    voiceFile?.delete()
+    voiceFile = null
   }
 
   override fun onDestroy() {
@@ -494,7 +583,7 @@ class MainActivity : TauriActivity() {
     cancelVoiceRecording()
   }
 
-  /** 暴露给页面的原生录音桥；录出来的音频以 base64 回传给页面转 File 上传 */
+  /** 暴露给页面的原生录音桥；录出来的 WAV 以 base64 回传给页面做语音识别 */
   private inner class VoiceBridge {
     @JavascriptInterface
     fun start(): String = startVoiceRecording().toString()

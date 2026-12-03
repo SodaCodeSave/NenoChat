@@ -2,15 +2,15 @@
  * 原生录音桥（Android）。
  * Android WebView 里 getUserMedia/MediaRecorder 需要给 WebChromeClient 接管
  * onPermissionRequest，容易与 Tauri 自己的 chrome client 冲突，所以录音走原生
- * MediaRecorder：JS 通过 NenoVoiceBridge 下发 start/stop/cancel，
- * 原生侧把录音文件以 base64 回传（回调 window.__nenoVoiceResult）。
+ * PCM 采集：JS 通过 NenoVoiceBridge 下发 start/stop/cancel，
+ * 原生侧把 16k 单声道 WAV 以 base64 回传（回调 window.__nenoVoiceResult）。
  */
 
 /** 原生侧回传的录音结果 */
 export interface NativeVoiceRecording {
   /** base64 编码的音频文件内容（不含 data: 前缀） */
   base64: string
-  /** 音频 MIME，如 audio/webm */
+  /** 音频 MIME，如 audio/wav */
   mime: string
   /** 实际录音时长（毫秒） */
   durationMs: number
@@ -125,4 +125,15 @@ export function base64ToBlob(base64: string, mime: string): Blob {
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
   return new Blob([bytes], { type: mime })
+}
+
+/** 录音转 base64（不带 data: 前缀），语音识别接口按这个格式收音频 */
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  const step = 0x8000
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + step))
+  }
+  return btoa(binary)
 }

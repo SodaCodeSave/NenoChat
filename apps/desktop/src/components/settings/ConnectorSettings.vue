@@ -22,10 +22,12 @@ import {
   type ConnectorPreset,
 } from '@/config/connectors'
 import { useAiStore } from '@/stores/ai'
+import { useConnectorsStore } from '@/stores/connectors'
 
 const ai = useAiStore()
+const connectorStore = useConnectorsStore()
 
-const connectors = ref<Connector[]>([])
+const connectors = computed(() => connectorStore.items)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -57,6 +59,8 @@ const form = ref({
   /** 发语音概率按百分比填写，保存时换算成 0-1 */
   voiceProbability: 0 as number | null,
   voiceTool: false,
+  asrEnabled: true,
+  asrLanguage: 'auto' as 'auto' | 'zh' | 'en',
 })
 
 /** 调用方式二选一：工具模式交给 AI 的 function calling，关键词模式由服务端按命中自动触发 */
@@ -70,7 +74,7 @@ const MODE_HINTS: Record<ConnectorType, string> = {
     '工具模式：AI 自己决定什么时候联网搜索、读网页。关键词模式：你说「搜索 / 查一下 / 最新」时才自动联网。',
   heweather: '工具模式：AI 觉得需要天气时调用。关键词模式：按下面的开关自动注入天气。',
   bilibili: '工具模式：AI 需要时才读视频。关键词模式：消息里带 B 站链接就自动抓取。',
-  mimo_tts: '工具模式：AI 主动调 send_voice 发语音。关键词模式：按概率与 [[voice]] 标记发语音。',
+  mimo: '工具模式：AI 主动调 send_voice 发语音。关键词模式：按概率与 [[voice]] 标记发语音。语音识别只作用于输入框，不参与触发。',
   rsshub: '',
 }
 
@@ -85,6 +89,13 @@ const MIMO_VOICES = [
   { value: 'Chloe', label: 'Chloe · 英文女声' },
   { value: 'Milo', label: 'Milo · 英文男声' },
   { value: 'Dean', label: 'Dean · 英文男声' },
+]
+
+/** MiMo ASR 识别语种：不知道就交给模型自动判断 */
+const ASR_LANGUAGES = [
+  { value: 'auto', label: '自动识别' },
+  { value: 'zh', label: '中文' },
+  { value: 'en', label: '英文' },
 ]
 
 function connectorOf(type: ConnectorType): Connector | null {
@@ -264,10 +275,8 @@ const editingConnector = computed(() =>
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const result = await connectorApi.list()
-    connectors.value = result.connectors
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取连接器失败'
+    await connectorStore.load(true)
+    if (connectorStore.error) error.value = connectorStore.error
   } finally {
     loading.value = false
   }
@@ -298,6 +307,11 @@ function openForm(preset: ConnectorPreset): void {
         ? 0
         : Math.round(existing.config.voiceProbability * 100),
     voiceTool: existing?.config.voiceTool ?? false,
+    asrEnabled: existing?.config.asrEnabled ?? true,
+    asrLanguage:
+      existing?.config.asrLanguage === 'zh' || existing?.config.asrLanguage === 'en'
+        ? existing.config.asrLanguage
+        : 'auto',
   }
   error.value = null
   notice.value = null
@@ -327,7 +341,7 @@ async function save(): Promise<void> {
     error.value = '和风天气需要填写 API Key'
     return
   }
-  if (preset.type === 'mimo_tts' && !editingId.value && !form.value.apiKey.trim()) {
+  if (preset.type === 'mimo' && !editingId.value && !form.value.apiKey.trim()) {
     error.value = 'MiMo 语音需要填写 API Key'
     return
   }
@@ -347,7 +361,7 @@ async function save(): Promise<void> {
     config = { mode: form.value.mode, maxComments: form.value.maxComments ?? 8 }
   } else if (preset.type === 'rsshub') {
     config = { baseUrl: form.value.baseUrl.trim() || null }
-  } else if (preset.type === 'mimo_tts') {
+  } else if (preset.type === 'mimo') {
     config = {
       mode: form.value.mode,
       baseUrl: form.value.baseUrl.trim() || null,
@@ -355,6 +369,8 @@ async function save(): Promise<void> {
       ttsInstruction: form.value.ttsInstruction.trim() || null,
       voiceProbability: Math.min(1, Math.max(0, (form.value.voiceProbability ?? 0) / 100)),
       voiceTool: form.value.voiceTool,
+      asrEnabled: form.value.asrEnabled,
+      asrLanguage: form.value.asrLanguage,
     }
   } else {
     config = {
@@ -371,7 +387,10 @@ async function save(): Promise<void> {
 
   // 编辑时留空表示保持原凭据不变，避免误清空
   const secret: { apiKey?: string; cookie?: string } = {}
-  if ((preset.type === 'deepseek_search' || preset.type === 'heweather' || preset.type === 'mimo_tts') && form.value.apiKey.trim()) {
+  if (
+    (preset.type === 'deepseek_search' || preset.type === 'heweather' || preset.type === 'mimo') &&
+    form.value.apiKey.trim()
+  ) {
     secret.apiKey = form.value.apiKey.trim()
   }
   if (preset.type === 'bilibili' && form.value.cookie.trim()) {
@@ -400,9 +419,7 @@ async function save(): Promise<void> {
 }
 
 function replaceConnector(next: Connector): void {
-  const index = connectors.value.findIndex((item) => item.id === next.id)
-  if (index >= 0) connectors.value[index] = next
-  else connectors.value.push(next)
+  connectorStore.replace(next)
 }
 
 async function toggle(connector: Connector, enabled: boolean): Promise<void> {
@@ -441,7 +458,7 @@ async function remove(): Promise<void> {
   error.value = null
   try {
     await connectorApi.remove(target.id)
-    connectors.value = connectors.value.filter((item) => item.id !== target.id)
+    connectorStore.remove(target.id)
     if (editingId.value === target.id) closeForm()
     pendingRemove.value = null
     notice.value = '连接器已删除'
@@ -708,7 +725,7 @@ onMounted(() => {
             </label>
           </div>
         </template>
-        <template v-else-if="activePreset && String(activePreset.type) === 'mimo_tts'">
+        <template v-else-if="activePreset && String(activePreset.type) === 'mimo'">
           <Field
             label="MiMo API Key"
             for-id="connector-key"
@@ -766,6 +783,32 @@ onMounted(() => {
               <Switch v-model="form.voiceTool" size="sm" />
             </label>
           </template>
+
+          <div class="space-y-2 border-t border-line pt-3">
+            <label class="flex items-center justify-between gap-3 text-[12px] text-text">
+              语音转文字（输入框麦克风与语音消息转写）
+              <Switch v-model="form.asrEnabled" size="sm" />
+            </label>
+            <Field
+              v-if="form.asrEnabled"
+              label="识别语种"
+              for-id="connector-asr-language"
+              hint="明确语种识别更准，中英混说交给自动识别"
+            >
+              <Select
+                id="connector-asr-language"
+                v-model="form.asrLanguage"
+                :options="ASR_LANGUAGES"
+              />
+            </Field>
+            <p class="text-[11.5px] leading-relaxed text-muted">
+              {{
+                form.asrEnabled
+                  ? '开启后输入框会出现麦克风：点一下开始说话，再点结束，识别结果直接写进输入框。'
+                  : '关闭后不显示语音按钮，语音消息也不会转写。'
+              }}
+            </p>
+          </div>
         </template>
         <template v-else-if="activePreset && String(activePreset.type) === 'rsshub'">
           <Field

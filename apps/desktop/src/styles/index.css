@@ -706,12 +706,6 @@ a {
   animation: neno-voice-bar 0.9s ease-in-out infinite;
 }
 
-/* 输入区波浪：从线条中心起伏，静息不摆动 */
-.voice-input-bar {
-  transform-origin: center;
-  animation: neno-voice-bar 0.9s ease-in-out infinite;
-}
-
 /* 发送失败：输入框左右弹两下 */
 @keyframes neno-shake {
   0%,

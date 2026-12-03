@@ -10,6 +10,7 @@ import { ulid } from '@nenochat/shared'
 import { all, dataDir, getDb, run, type DB } from '../src/db'
 import * as connectorService from '../src/services/connector-service'
 import * as voiceService from '../src/services/voice-service'
+import { saveUpload } from '../src/services/file-service'
 import { appendAiSegment } from '../src/services/ai-service'
 
 const dataDirectory = mkdtempSync(path.join(tmpdir(), 'nenochat-voice-'))
@@ -85,11 +86,14 @@ beforeAll(async () => {
       req.on('end', () => {
         const body = Buffer.concat(chunks).toString('utf8')
         lastSeen.body = body
-        const parsed = JSON.parse(body) as { audio?: unknown }
-        // 带 audio 参数的是 TTS 调用；其余按普通 chat 处理
-        const payload = 'audio' in parsed
-          ? { choices: [{ message: { audio: { data: makeWav(1).toString('base64') } } }] }
-          : { choices: [{ message: { content: '连接成功' } }] }
+        const parsed = JSON.parse(body) as { audio?: unknown; asr_options?: unknown }
+        // 带 audio 参数的是 TTS 调用；带 asr_options 的是语音识别
+        const payload =
+          'audio' in parsed
+            ? { choices: [{ message: { audio: { data: makeWav(1).toString('base64') } } }] }
+            : 'asr_options' in parsed
+              ? { choices: [{ message: { content: '今天天气不错' } }] }
+              : { choices: [{ message: { content: '连接成功' } }] }
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify(payload))
       })
@@ -125,7 +129,7 @@ beforeAll(async () => {
   const created = await api<{ connector: { id: string } }>('POST', '/connectors', {
     token,
     body: {
-      type: 'mimo_tts',
+      type: 'mimo',
       name: 'MiMo 语音',
       config: {
         mode: 'keyword',
@@ -134,6 +138,8 @@ beforeAll(async () => {
         ttsInstruction: '温柔一点',
         voiceProbability: 0.5,
         voiceTool: true,
+        asrEnabled: true,
+        asrLanguage: 'zh',
       },
       secret: { apiKey: 'mimo-secret-key' },
     },
@@ -172,7 +178,7 @@ describe('MiMo 语音连接器配置', () => {
 
   it('未填配置时补齐默认值：工具模式、默认音色、概率 0、标记开关关闭', async () => {
     const connector = await connectorService.createConnector(db, configUserId, {
-      type: 'mimo_tts',
+      type: 'mimo',
       name: 'MiMo 默认',
       secret: { apiKey: 'mimo-default-key' },
     })
@@ -181,12 +187,14 @@ describe('MiMo 语音连接器配置', () => {
     expect(connector.config.voiceProbability).toBe(0)
     expect(connector.config.voiceTool).toBe(false)
     expect(connector.config.ttsInstruction).toBeNull()
+    expect(connector.config.asrEnabled).toBe(true)
+    expect(connector.config.asrLanguage).toBe('auto')
     expect(connector.secretMasked.apiKey).not.toBeNull()
   })
 
   it('概率越界被收敛到 0-1', async () => {
     const connector = await connectorService.createConnector(db, configUserId, {
-      type: 'mimo_tts',
+      type: 'mimo',
       name: 'MiMo 概率',
       config: { voiceProbability: 7 },
       secret: { apiKey: 'mimo-clamp-key' },
@@ -196,14 +204,14 @@ describe('MiMo 语音连接器配置', () => {
 
   it('没填 API Key 时创建直接被拒绝', async () => {
     await expect(
-      connectorService.createConnector(db, configUserId, { type: 'mimo_tts', name: '无密钥' }),
+      connectorService.createConnector(db, configUserId, { type: 'mimo', name: '无密钥' }),
     ).rejects.toThrow('MiMo 语音连接器需要填写 API Key')
   })
 })
 
 describe('MiMo TTS 合成', () => {
   it('调用 chat.completions 并解析出 WAV 音频', async () => {
-    const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo_tts')
+    const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo')
     expect(row).not.toBeNull()
     const result = await connectorService.synthesizeMimoTts(row!, '你好呀，很高兴认识你。')
     expect(result.mime).toBe('audio/wav')
@@ -242,12 +250,151 @@ describe('MiMo TTS 合成', () => {
   })
 })
 
-describe('MiMo ASR（预留函数）', () => {
-  it('当前一律抛出「暂未开放」', async () => {
-    const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo_tts')
+describe('MiMo 语音识别', () => {
+  let conversationId = ''
+  let peerToken = ''
+  let peerId = ''
+
+  beforeAll(async () => {
+    const peer = await api<{ user: { id: string }; tokens: { accessToken: string } }>(
+      'POST',
+      '/auth/register',
+      {
+        body: {
+          username: 'voice_peer',
+          password: 'pass12345',
+          displayName: '语音对手',
+          device: device('dev-voice-peer'),
+        },
+      },
+    )
+    peerToken = peer.json.tokens.accessToken
+    peerId = peer.json.user.id
+    const conv = await api<{ conversation: { id: string } }>('POST', '/conversations', {
+      token,
+      body: { type: 'direct', targetUserId: peer.json.user.id },
+    })
+    conversationId = conv.json.conversation.id
+  })
+
+  it('同一个连接器既能合成也能识别，缺 API Key 依然被拒', async () => {
+    const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo')
+    expect(row).not.toBeNull()
+    expect(connectorService.mimoAsrEnabledOf(row)).toBe(true)
+
+    await expect(
+      connectorService.createConnector(db, userId, { type: 'mimo', name: '无密钥' }),
+    ).rejects.toThrow('MiMo 语音连接器需要填写 API Key')
+  })
+
+  it('调用 chat.completions 的 input_audio 并解析转写', async () => {
+    const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo')
+    const text = await connectorService.transcribeMimoAsr(row!, {
+      base64: makeWav(1).toString('base64'),
+      mime: 'audio/wav',
+    })
+    expect(text).toBe('今天天气不错')
+
+    expect(lastSeen.url).toBe('/v1/chat/completions')
+    expect(lastSeen.authorization).toBe('Bearer mimo-secret-key')
+    const body = JSON.parse(lastSeen.body) as {
+      model?: string
+      asr_options?: { language?: string }
+      messages?: Array<{ role: string; content: Array<{ type: string; input_audio: { data: string } }> }>
+    }
+    expect(body.model).toBe('mimo-v2.5-asr')
+    expect(body.asr_options).toEqual({ language: 'zh' })
+    expect(body.messages?.[0]?.content[0]).toEqual({
+      type: 'input_audio',
+      input_audio: { data: `data:audio/wav;base64,${makeWav(1).toString('base64')}` },
+    })
+  })
+
+  it('非 wav / mp3 音频直接拒绝，不白跑上游', async () => {
+    const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo')
     await expect(
       connectorService.transcribeMimoAsr(row!, { base64: 'aGk=', mime: 'audio/webm' }),
-    ).rejects.toThrow('语音识别暂未开放')
+    ).rejects.toThrow('语音识别只支持 wav / mp3 音频')
+  })
+
+  it('测试连接同时验证合成与识别', async () => {
+    const res = await api<{ ok: boolean; message: string }>(
+      'POST',
+      `/connectors/${connectorId}/test`,
+      { token },
+    )
+    expect(res.status).toBe(200)
+    expect(res.json.ok).toBe(true)
+    expect(res.json.message).toContain('合成正常')
+    expect(res.json.message).toContain('识别接口可用')
+  })
+
+  it('转写接口返回文字', async () => {
+    const res = await api<{ text: string }>('POST', '/connectors/asr/transcribe', {
+      token,
+      body: { base64: makeWav(1).toString('base64'), mime: 'audio/wav' },
+    })
+    expect(res.status).toBe(200)
+    expect(res.json.text).toBe('今天天气不错')
+  })
+
+  it('没有 MiMo 连接器的用户调用转写接口被拒绝', async () => {
+    const res = await api<{ error: { message: string } }>('POST', '/connectors/asr/transcribe', {
+      token: peerToken,
+      body: { base64: makeWav(1).toString('base64'), mime: 'audio/wav' },
+    })
+    expect(res.status).toBe(400)
+    expect(res.json.error.message).toContain('还没有启用 MiMo 语音识别')
+  })
+
+  it('关掉语音识别后不再转写，语音消息也不带正文', async () => {
+    const connector = await connectorService.createConnector(db, peerId, {
+      type: 'mimo',
+      name: '只合成不识别',
+      config: { asrEnabled: false },
+      secret: { apiKey: 'mimo-peer-key' },
+    })
+    expect(connector.config.asrEnabled).toBe(false)
+    await expect(
+      connectorService.transcribeWithEnabledAsr(db, peerId, {
+        base64: makeWav(1).toString('base64'),
+        mime: 'audio/wav',
+      }),
+    ).resolves.toBeNull()
+  })
+
+  it('发送语音消息时正文自动填上转写结果', async () => {
+    const attachment = await saveUpload(db, {
+      userId,
+      buffer: makeWav(1),
+      filename: 'voice-test.wav',
+      mime: 'audio/wav',
+      kind: 'file',
+    })
+    const res = await api<{ message: { content: string; type: string } }>('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: `voice-msg-${ulid()}`,
+        type: 'voice',
+        content: '',
+        meta: {
+          attachments: [
+            {
+              id: attachment.id,
+              kind: 'voice',
+              filename: attachment.filename,
+              mime: attachment.mime,
+              size: attachment.size,
+              url: attachment.url,
+            },
+          ],
+        },
+      },
+    })
+    expect(res.status).toBe(200)
+    expect(res.json.message.type).toBe('voice')
+    expect(res.json.message.content).toBe('今天天气不错')
   })
 })
 

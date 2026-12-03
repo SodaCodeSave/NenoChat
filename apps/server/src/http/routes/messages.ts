@@ -11,6 +11,7 @@ import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
 import * as messageService from '../../services/message-service'
+import * as voiceService from '../../services/voice-service'
 import * as agentService from '../../services/agent-service'
 import { scheduleGroupResponse } from '../../services/group-ai-service'
 import * as messagesRepo from '../../db/repo/messages'
@@ -55,12 +56,23 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(SendMessageSchema, request.body)
     await agentService.assertAgentConversationAvailable(db, input.conversationId)
 
+    // 语音消息落库前先转写：识别结果写进正文，历史与 AI 上下文都能直接读到
+    let content = input.content
+    if (input.type === 'voice' && !content.trim()) {
+      const transcript = await voiceService.transcribeVoiceMessage(
+        db,
+        userId,
+        input.meta?.attachments,
+      )
+      if (transcript) content = transcript
+    }
+
     const result = await messageService.send(db, {
       conversationId: input.conversationId,
       senderId: userId,
       clientNonce: input.clientNonce,
       type: input.type,
-      content: input.content,
+      content,
       meta: input.meta ?? null,
       replyToId: input.replyToId ?? null,
       deviceId: deviceIdOf(request),

@@ -5,14 +5,16 @@ import {
   extractUrls,
   findBilibiliInput,
   findBilibiliVideoId,
+  findEnabledConnector,
   isBilibiliUrl,
+  mimoAsrEnabled,
   parseBilibiliVideoId,
   renderBilibiliContext,
   renderFetchedPagesContext,
   renderWebSearchContext,
   shouldSearchWeb,
 } from './connectors'
-import type { BilibiliVideoMaterial, ConnectorSearchResult } from '../entities'
+import type { BilibiliVideoMaterial, ConnectorSearchResult, ConnectorType } from '../entities'
 
 describe('extractUrls', () => {
   it('提取链接并去掉末尾标点', () => {
@@ -177,5 +179,33 @@ describe('B 站上下文与总结提示词', () => {
   it('总结提示词区分有无字幕', () => {
     expect(buildBilibiliSummaryPrompt(material)).toContain('没有可用字幕')
     expect(buildBilibiliSummaryPrompt({ ...material, transcript: '字幕内容' })).toContain('字幕转写')
+  })
+})
+
+describe('findEnabledConnector', () => {
+  const item = (id: string, type: ConnectorType, enabled: boolean) => ({ id, type, enabled })
+
+  it('只返回已启用的指定类型', () => {
+    const list = [
+      item('weather', 'heweather', true),
+      item('mimo-off', 'mimo', false),
+      item('mimo-on', 'mimo', true),
+    ]
+    expect(findEnabledConnector(list, 'mimo')?.id).toBe('mimo-on')
+  })
+
+  it('没有匹配或全部停用时返回 null', () => {
+    expect(findEnabledConnector([item('weather', 'heweather', true)], 'mimo')).toBeNull()
+    expect(findEnabledConnector([item('mimo', 'mimo', false)], 'mimo')).toBeNull()
+    expect(findEnabledConnector([], 'mimo')).toBeNull()
+  })
+})
+
+describe('mimoAsrEnabled', () => {
+  it('缺省视为开启，显式 false 才关闭', () => {
+    expect(mimoAsrEnabled(undefined)).toBe(true)
+    expect(mimoAsrEnabled({})).toBe(true)
+    expect(mimoAsrEnabled({ asrEnabled: true })).toBe(true)
+    expect(mimoAsrEnabled({ asrEnabled: false })).toBe(false)
   })
 })

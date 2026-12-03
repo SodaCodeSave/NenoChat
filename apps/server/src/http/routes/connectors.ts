@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import {
+  AsrTranscribeSchema,
   BilibiliPrepareSchema,
   BilibiliSummaryQuerySchema,
   BilibiliSummarySaveSchema,
@@ -75,6 +76,23 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
     if (!row) throw err.validation('还没有启用和风天气连接器')
     return { weather: await connectorService.fetchHeweather(row) }
   })
+
+  /** 语音识别：客户端录音转文字，输入框的语音输入走这里 */
+  app.post(
+    '/connectors/asr/transcribe',
+    // 音频走 base64，2 分钟 16k WAV 约 5MB，默认 4MB 会直接 413
+    { bodyLimit: 16 * 1024 * 1024 },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(AsrTranscribeSchema, request.body)
+      await connectorService.takeRateLimit(`asr:${userId}`, 30, 60_000)
+      const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo')
+      if (!connectorService.mimoAsrEnabledOf(row)) {
+        throw err.validation('还没有启用 MiMo 语音识别，请到连接器里开启')
+      }
+      return { text: await connectorService.transcribeMimoAsr(row!, input) }
+    },
+  )
 
   /** 用 DeepSeek fetch 抓取网页正文；客户端模式拿到正文后本地总结再注入 */
   app.post('/connectors/deepseek/fetch', async (request) => {
