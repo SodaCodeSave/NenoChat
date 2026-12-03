@@ -774,6 +774,7 @@ export interface GlobalSettingsRow {
   stream_enabled: number
   relationship_enabled: number
   debug_mode: number
+  galgame_enabled: number
   default_model_provider_id: string | null
   default_model: string | null
   vision_model_provider_id: string | null
@@ -853,6 +854,7 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     streamEnabled: false,
     relationshipEnabled: true,
     debugMode: false,
+    galgameEnabled: false,
     defaultModelProviderId: null,
     defaultModel: null,
     visionModelProviderId: null,
@@ -901,6 +903,7 @@ export async function readGlobalSettings(db: Executor, userId: string): Promise<
     streamEnabled: row.stream_enabled === 1,
     relationshipEnabled: row.relationship_enabled === 1,
     debugMode: row.debug_mode === 1,
+    galgameEnabled: row.galgame_enabled === 1,
     defaultModelProviderId: row.default_model_provider_id ?? null,
     defaultModel: row.default_model ?? null,
     visionModelProviderId: row.vision_model_provider_id ?? null,
@@ -949,11 +952,11 @@ export async function writeGlobalSettings(
         moments_comments_per_day, moments_likes_per_day, group_enabled, group_replies_per_day,
         group_replies_per_message, group_reply_probability, group_reply_cooldown_minutes,
         group_autonomy_per_day, segment_enabled, segment_pattern, stream_enabled,
-        relationship_enabled, debug_mode, default_model_provider_id, default_model,
+        relationship_enabled, debug_mode, galgame_enabled, default_model_provider_id, default_model,
         vision_model_provider_id, vision_model, memory_model_provider_id, memory_model,
         moments_model_provider_id, moments_model, embedding_model_provider_id, embedding_model,
         advanced_mode, context_limits, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET
        proactive_enabled = excluded.proactive_enabled,
        proactive_config = excluded.proactive_config,
@@ -972,6 +975,7 @@ export async function writeGlobalSettings(
        stream_enabled = excluded.stream_enabled,
        relationship_enabled = excluded.relationship_enabled,
        debug_mode = excluded.debug_mode,
+       galgame_enabled = excluded.galgame_enabled,
        default_model_provider_id = excluded.default_model_provider_id,
        default_model = excluded.default_model,
        vision_model_provider_id = excluded.vision_model_provider_id,
@@ -1013,6 +1017,7 @@ export async function writeGlobalSettings(
       next.streamEnabled ? 1 : 0,
       next.relationshipEnabled ? 1 : 0,
       next.debugMode ? 1 : 0,
+      next.galgameEnabled ? 1 : 0,
       next.defaultModelProviderId ?? null,
       next.defaultModel ?? null,
       next.visionModelProviderId ?? null,

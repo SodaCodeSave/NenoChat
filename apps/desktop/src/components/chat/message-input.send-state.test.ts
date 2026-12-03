@@ -37,7 +37,7 @@ describe('输入框发送中 / 失败态', () => {
     expect(inputSource).toContain('bg-danger text-white')
     expect(inputSource).toContain('aria-label="重试发送"')
     expect(inputSource).toContain('@click="retrySend"')
-    expect(inputSource).toContain('defineExpose({ insertMention, handleFiles, failSend, finishSend })')
+    expect(inputSource).toContain('defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText })')
   })
 
   it('父组件把发送结果回传输入框，普通会话走可回滚发送', () => {

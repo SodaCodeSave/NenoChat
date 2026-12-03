@@ -221,6 +221,10 @@ export const aiApi = {
   }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations'), body),
   cancelGeneration: (id: string) => http.post<{ ok: boolean }>(p(`/ai/generations/${id}/cancel`)),
 
+  /** 快捷回复候选：exclude 是本轮已经丢弃的候选，服务端补足时避开 */
+  replySuggestions: (body: { conversationId: string; exclude?: string[] }) =>
+    http.post<{ suggestions: string[] }>(p('/ai/reply-suggestions'), body),
+
   /* ------------------------------ 调试模式 ------------------------------ */
 
   /** 会话用量汇总：缓存命中率、token 消耗、上下文水位 */

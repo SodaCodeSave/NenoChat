@@ -199,6 +199,8 @@ export const AiGlobalSettingsSchema = z.object({
   streamEnabled: z.boolean(),
   relationshipEnabled: z.boolean(),
   debugMode: z.boolean(),
+  /** GalGame 模式：AI 回复后自动生成快捷回复候选 */
+  galgameEnabled: z.boolean(),
   /** 默认模型槽位都是 服务商 + 模型 的组合，模型或服务商任一为空视为未设置 */
   defaultModelProviderId: z.string().min(1).nullable().optional(),
   defaultModel: z.string().trim().min(1).max(200).nullable().optional(),
@@ -251,6 +253,12 @@ export const StartGenerationSchema = z.object({
   providerId: z.string().min(1).optional(),
   /** 客户端时区偏移（分钟，东八区 480）：提示词里的时间必须按它渲染 */
   tzOffset: z.coerce.number().int().min(-840).max(840).optional(),
+})
+
+/** 生成快捷回复：exclude 是本轮已经丢弃的候选，服务端补足时要避开 */
+export const ReplySuggestionsSchema = z.object({
+  conversationId: z.string().min(1),
+  exclude: z.array(z.string().max(64)).max(20).optional(),
 })
 
 export const MemoryWriteSchema = z.object({

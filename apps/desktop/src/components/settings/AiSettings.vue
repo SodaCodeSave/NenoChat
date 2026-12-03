@@ -91,6 +91,13 @@ const debugSaved = ref(false)
 const debugError = ref<string | null>(null)
 let debugTimer: ReturnType<typeof setTimeout> | null = null
 
+/** GalGame 模式跟随全局设置；读不到时按默认关闭展示 */
+const galgameEnabled = ref(false)
+const galgameSaving = ref(false)
+const galgameSaved = ref(false)
+const galgameError = ref<string | null>(null)
+let galgameTimer: ReturnType<typeof setTimeout> | null = null
+
 /* ------------------------------ 上下文与输入 ------------------------------ */
 
 /** 上下文窗口设置：档位 + 四个预算数值，改完即时保存（防抖） */
@@ -184,6 +191,7 @@ watch(
     segmentPattern.value = value?.segmentPattern ?? SEGMENT_FALLBACK.pattern
     streamEnabled.value = value?.streamEnabled ?? STREAM_FALLBACK
     debugMode.value = value?.debugMode ?? DEBUG_FALLBACK
+    galgameEnabled.value = value?.galgameEnabled ?? false
     advancedMode.value = value?.advancedMode ?? false
     contextLimits.value = { ...(value?.contextLimits ?? DEFAULT_AI_CONTEXT_LIMITS) }
     modelSlots.value = {
@@ -215,6 +223,24 @@ async function saveDebugMode(): Promise<void> {
     debugError.value = e instanceof Error ? e.message : '保存失败'
   } finally {
     debugSaving.value = false
+  }
+}
+
+/** GalGame 模式开关即时保存：关掉后不再生成任何候选 */
+async function saveGalgame(): Promise<void> {
+  galgameError.value = null
+  galgameSaving.value = true
+  try {
+    await ai.saveSettings({ galgameEnabled: galgameEnabled.value })
+    galgameSaved.value = true
+    if (galgameTimer) clearTimeout(galgameTimer)
+    galgameTimer = setTimeout(() => {
+      galgameSaved.value = false
+    }, 1600)
+  } catch (e) {
+    galgameError.value = e instanceof Error ? e.message : '保存失败'
+  } finally {
+    galgameSaving.value = false
   }
 }
 
@@ -1334,6 +1360,27 @@ onBeforeUnmount(() => {
             (value) => {
               debugMode = value
               saveDebugMode()
+            }
+          "
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="GalGame 模式"
+        description="每轮 AI 回复结束后，在输入框上方自动生成几条可以直接发送的快捷回复；点击即发出。"
+      >
+        <template #hint>
+          <p v-if="galgameError" class="mt-1 text-[11px] text-danger">{{ galgameError }}</p>
+          <p v-else-if="galgameSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
+          <p v-else-if="galgameSaved" class="mt-1 text-[11px] text-success">已保存</p>
+        </template>
+        <Switch
+          :model-value="galgameEnabled"
+          aria-label="GalGame 模式"
+          @update:model-value="
+            (value) => {
+              galgameEnabled = value
+              saveGalgame()
             }
           "
         />

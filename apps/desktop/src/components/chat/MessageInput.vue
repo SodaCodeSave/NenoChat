@@ -278,7 +278,20 @@ function retrySend(): void {
   dispatchSend()
 }
 
-defineExpose({ insertMention, handleFiles, failSend, finishSend })
+/** 快捷回复：把候选填进输入框后立刻走与手动发送相同的提交路径 */
+function sendText(content: string): void {
+  const value = content.trim()
+  if (!value || props.disabled || sending.value) return
+  sendError.value = null
+  failedMentions.value = null
+  text.value = value
+  void nextTick(() => {
+    autoGrow()
+    submit()
+  })
+}
+
+defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText })
 
 function onKeydown(event: KeyboardEvent): void {
   // 中文输入法组词中的 Enter 是「选词」，不能当成发送

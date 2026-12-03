@@ -20,6 +20,7 @@ import {
   ProviderPatchSchema,
   ProviderSchema,
   ProviderStoredTestSchema,
+  ReplySuggestionsSchema,
   StartGenerationSchema,
   TestProviderSchema,
 
@@ -35,6 +36,7 @@ import * as billing from '../../services/ai-billing-service'
 import { getAiRechargeUrl, getProviderAd, getSharedAiMode } from '../../services/server-settings-service'
 import * as groupAiService from '../../services/group-ai-service'
 import * as scheduleService from '../../services/schedule-service'
+import * as replySuggestionService from '../../services/reply-suggestion-service'
 import { emitConversationUpdated } from '../../ws/emitter'
 import { err } from '../../util/errors'
 
@@ -291,6 +293,24 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(AiGlobalSettingsPatchSchema, request.body)
     return { settings: await aiRepo.writeGlobalSettings(db, userId, input) }
   })
+
+  /* --------------------------- 快捷回复候选 --------------------------- */
+
+  /** GalGame 模式：按当前对话生成用户下一句可选的回复，服务端负责去重与补足 */
+  app.post(
+    '/ai/reply-suggestions',
+    { preHandler: rateLimit({ max: 30, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(ReplySuggestionsSchema, request.body)
+      const suggestions = await replySuggestionService.generateReplySuggestions(db, {
+        userId,
+        conversationId: input.conversationId,
+        exclude: input.exclude,
+      })
+      return { suggestions }
+    },
+  )
 
   /* ------------------------------ 会话 ------------------------------ */
 

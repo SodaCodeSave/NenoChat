@@ -52,6 +52,7 @@ const DEFAULTS: Editable = {
   groupReplyCooldownMinutes: null,
   groupAutonomyPerDay: GROUP_AI_DEFAULTS.autonomyPerDay,
   debugMode: false,
+  galgameEnabled: false,
   defaultModelProviderId: null,
   defaultModel: null,
   visionModelProviderId: null,

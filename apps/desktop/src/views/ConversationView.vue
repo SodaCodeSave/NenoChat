@@ -6,6 +6,7 @@ import ChatHeader from '@/components/chat/ChatHeader.vue'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import MessageInput from '@/components/chat/MessageInput.vue'
+import ReplySuggestions from '@/components/chat/ReplySuggestions.vue'
 import MessageContextMenu from '@/components/chat/MessageContextMenu.vue'
 import MessageSelectionBar from '@/components/chat/MessageSelectionBar.vue'
 import ForwardDialog from '@/components/chat/ForwardDialog.vue'
@@ -202,6 +203,33 @@ watch(
   { immediate: true },
 )
 
+/** GalGame 模式的候选：只在 AI 单聊、且模式开着时展示 */
+const galgameEnabled = computed(() => ai.globalSettings?.galgameEnabled ?? false)
+const replySuggestions = computed(() =>
+  isAi.value && galgameEnabled.value ? (ai.suggestions[conversationId.value] ?? []) : [],
+)
+const suggestionLoading = computed(
+  () =>
+    isAi.value &&
+    galgameEnabled.value &&
+    Boolean(ai.suggestionLoading[conversationId.value]) &&
+    replySuggestions.value.length === 0,
+)
+
+// 关掉模式时把已经挂在界面上的候选一起撤掉，重新打开不留旧内容
+watch(galgameEnabled, (on) => {
+  if (!on) ai.clearSuggestions(conversationId.value)
+})
+
+/** 点击候选即发送：与手动输入走同一条发送路径，输入框负责清空与失败回填 */
+function handleSuggestionPick(text: string): void {
+  if (!text.trim()) return
+  // 快捷回复永远是「发一条新消息」，不能落进编辑态把上一条改掉
+  editing.value = null
+  ai.clearSuggestions(conversationId.value)
+  messageInput.value?.sendText(text)
+}
+
 /** AI 生成中的占位行状态：思考阶段灰字，流式出字后跟着长 */
 const aiStreamRow = computed(() => {
   if (!isAi.value) return null
@@ -284,6 +312,7 @@ watch(
     replyTo.value = null
     editing.value = null
     exitSelectionMode()
+    if (prev && prev !== next) ai.clearSuggestions(prev)
     await loadConversation()
   },
   { immediate: true },
@@ -597,6 +626,13 @@ onBeforeUnmount(() => {
         </p>
 
         <NenoGuide v-if="agentGuide" />
+
+        <ReplySuggestions
+          v-if="!agentGuide && (replySuggestions.length > 0 || suggestionLoading)"
+          :suggestions="replySuggestions"
+          :loading="suggestionLoading"
+          @pick="handleSuggestionPick"
+        />
 
         <MessageInput
           ref="messageInput"

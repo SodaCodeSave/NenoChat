@@ -570,6 +570,8 @@ export interface AiGlobalSettings {
   advancedMode: boolean
   /** 调试模式：显示 token 消耗、缓存命中率、群聊成员决策过程等信息 */
   debugMode: boolean
+  /** GalGame 模式：每轮 AI 回复后自动生成可选快捷回复，显示在输入框上方 */
+  galgameEnabled: boolean
   /** 上下文窗口设置：历史条数、各块 token 预算，决定单轮输入多大 */
   contextLimits: AiContextLimits
   updatedAt: number
@@ -587,6 +589,7 @@ export type AiUsageKind =
   | 'vision'
   | 'title'
   | 'persona_upgrade'
+  | 'suggestion'
   | 'client_report'
 
 /** 一次上游 AI 调用的真实 token 用量 */

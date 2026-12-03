@@ -70,6 +70,10 @@ export const useAiStore = defineStore('ai', () => {
   const connectorLive = ref<Record<string, ConnectorActionMeta['kind'] | null>>({})
   /** 生成中正在调用的 MCP / 技能工具（人类可读名），占位气泡实时提示 */
   const toolLive = ref<Record<string, string | null>>({})
+  /** GalGame 模式的快捷回复候选：按会话保存，AI 完成一轮回复后刷新 */
+  const suggestions = ref<Record<string, string[]>>({})
+  /** 候选生成中：界面显示占位胶囊 */
+  const suggestionLoading = ref<Record<string, boolean>>({})
   const lastError = ref<string | null>(null)
   /** 各服务商的模型列表缓存；刷新后由设置页重新拉取 */
   const modelsByProvider = ref<Record<string, string[]>>({})
@@ -200,6 +204,11 @@ export const useAiStore = defineStore('ai', () => {
     return globalSettings.value?.debugMode ?? false
   }
 
+  /** GalGame 模式：全局设置里的 galgameEnabled */
+  function galgameEnabled(): boolean {
+    return globalSettings.value?.galgameEnabled ?? false
+  }
+
   /**
    * 全局自动互动设置；读取失败时保持 null，界面按默认值渲染。
    * guard 用来丢弃切服之后才回来的旧响应，避免旧服务器的开关盖住新服务器。
@@ -260,6 +269,9 @@ export const useAiStore = defineStore('ai', () => {
     generating.value = {}
     connectorLive.value = {}
     toolLive.value = {}
+    suggestions.value = {}
+    suggestionLoading.value = {}
+    suggestionSeq.clear()
   }
 
   /** 切换服务器 / 退出登录时清空内存态，交由下一次 load 重新按当前服务器拉取 */
@@ -497,7 +509,7 @@ export const useAiStore = defineStore('ai', () => {
     }
   }
 
-  function applyServerDone(payload: { generationId: string; conversationId: string }): void {
+  function applyServerDone(payload: { generationId: string; conversationId: string }, failed = false): void {
     const target = streaming.value[payload.conversationId]
     if (target && target.generationId !== payload.generationId) return
     disarmServerWatchdog(payload.conversationId)
@@ -507,10 +519,12 @@ export const useAiStore = defineStore('ai', () => {
     generating.value[payload.conversationId] = false
     setConnectorLive(payload.conversationId, null)
     setToolLive(payload.conversationId, null)
+    // 一轮回复结束才值得给用户出选项；失败的轮次没有语境可接
+    if (!failed) void generateSuggestions(payload.conversationId)
   }
 
   function applyServerError(payload: { generationId: string; conversationId: string; message: string }): void {
-    applyServerDone(payload)
+    applyServerDone(payload, true)
     lastError.value = payload.message
   }
 
@@ -521,6 +535,57 @@ export const useAiStore = defineStore('ai', () => {
   function markServerTurn(conversationId: string): void {
     generating.value = { ...generating.value, [conversationId]: true }
     armServerWatchdog(conversationId)
+  }
+
+  /* --------------------------- GalGame 快捷回复 --------------------------- */
+
+  /** 每个会话的请求代次：候选被清掉后，迟到的响应不能再塞回界面 */
+  const suggestionSeq = new Map<string, number>()
+
+  /** 清掉某会话的候选：用户已经开口、切走会话或关掉开关时调用 */
+  function clearSuggestions(conversationId: string): void {
+    suggestionSeq.set(conversationId, (suggestionSeq.get(conversationId) ?? 0) + 1)
+    if (suggestions.value[conversationId]) {
+      const next = { ...suggestions.value }
+      delete next[conversationId]
+      suggestions.value = next
+    }
+    if (suggestionLoading.value[conversationId]) {
+      const loading = { ...suggestionLoading.value }
+      delete loading[conversationId]
+      suggestionLoading.value = loading
+    }
+  }
+
+  /**
+   * 按当前对话生成候选。
+   * 关掉 GalGame 模式、正在生成回复、已有请求在飞时一律跳过；
+   * 失败静默返回空数组，绝不打断正常聊天。
+   */
+  async function generateSuggestions(conversationId: string): Promise<string[]> {
+    if (!conversationId || !galgameEnabled()) return []
+    if (generating.value[conversationId] || suggestionLoading.value[conversationId]) return []
+
+    const seq = (suggestionSeq.get(conversationId) ?? 0) + 1
+    suggestionSeq.set(conversationId, seq)
+    const serverId = currentServerId()
+    suggestionLoading.value = { ...suggestionLoading.value, [conversationId]: true }
+    try {
+      const result = await aiApi.replySuggestions({ conversationId })
+      // 切服、清空或用户已经发下一条：这批候选作废
+      if (suggestionSeq.get(conversationId) !== seq || currentServerId() !== serverId) return []
+      const list = result.suggestions.map((text) => text.trim()).filter((text) => text.length > 0)
+      suggestions.value = { ...suggestions.value, [conversationId]: list }
+      return list
+    } catch {
+      return []
+    } finally {
+      if (suggestionSeq.get(conversationId) === seq) {
+        const loading = { ...suggestionLoading.value }
+        delete loading[conversationId]
+        suggestionLoading.value = loading
+      }
+    }
   }
 
   /** 同一句话的重复提交（双击/旧事件处理器）在 700ms 内只放行一次 */
@@ -544,6 +609,8 @@ export const useAiStore = defineStore('ai', () => {
     if (last && last.content === content.trim() && now - last.at < 700) return
     recentTurns.set(conversationId, { content: content.trim(), at: now })
 
+    // 用户已经开口，上一轮的候选就该收起来
+    clearSuggestions(conversationId)
     lastError.value = null
     const persona = personaOf(conversationId)
     if (!persona) throw new Error('这个会话没有绑定 AI 角色')
@@ -588,6 +655,7 @@ export const useAiStore = defineStore('ai', () => {
     const provider = providerOf(persona)
     if (!provider) throw new Error('还没有配置 AI 服务商')
 
+    clearSuggestions(conversationId)
     await ensureSchedule(persona.id).catch(() => null)
 
     const nonce = ulid()
@@ -615,6 +683,8 @@ export const useAiStore = defineStore('ai', () => {
     setConnectorLive,
     toolLive,
     setToolLive,
+    suggestions,
+    suggestionLoading,
     lastError,
     modelsByProvider,
     loadingModels,
@@ -637,6 +707,9 @@ export const useAiStore = defineStore('ai', () => {
     applyServerSegment,
     applyServerDone,
     applyServerError,
+    generateSuggestions,
+    clearSuggestions,
+    galgameEnabled,
     schedules,
     cachedSchedule,
     ensureSchedule,
