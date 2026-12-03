@@ -61,6 +61,8 @@ export interface SendOptions {
    * 不传则内部生成，保证每次发送都有唯一幂等键。
    */
   clientNonce?: string
+  /** 输入框发送：失败时撤掉乐观行交由输入框回填重试，不落 failed 行与 outbox */
+  composerSend?: boolean
 }
 
 /**
@@ -241,6 +243,16 @@ export const useMessagesStore = defineStore('messages', () => {
       await applyConfirmed(conversationId, nonce, confirmed)
       return confirmed
     } catch (e) {
+      if (options.composerSend) {
+        patchBucket(conversationId, (bucket) => ({
+          ...bucket,
+          messages: bucket.messages.filter(
+            (m) => m.id !== optimistic.id && m.clientNonce !== nonce,
+          ),
+        }))
+        if (hasLocalDb() && serverId.value) await deleteByNonce(serverId.value, nonce)
+        throw e
+      }
       const reason = e instanceof Error ? e.message : '发送失败'
       // shallowRef 下原地改乐观行属性不会触发更新，整体替换成失败态
       patchBucket(conversationId, (bucket) => ({

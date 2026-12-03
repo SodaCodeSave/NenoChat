@@ -178,7 +178,10 @@ watch(previewUrl, (url) => {
   else window.removeEventListener('keydown', onPreviewKeydown)
 })
 
-const allMessages = computed(() => messages.messagesOf(conversationId.value))
+/** 发送失败的消息不进消息列表，也不参与选择与截图 */
+const allMessages = computed(() =>
+  messages.messagesOf(conversationId.value).filter((message) => message.localStatus !== 'failed'),
+)
 const messageBucket = computed(() => messages.buckets[conversationId.value])
 const hasMoreOlder = computed(() => messageBucket.value?.hasMoreOlder ?? false)
 const messagesLoading = computed(() => messageBucket.value?.loading ?? false)
@@ -329,47 +332,68 @@ async function handleSend(
   attachments?: AttachmentRef[],
 ): Promise<void> {
   const id = conversationId.value
-  if (editing.value) {
-    const target = editing.value
-    editing.value = null
-    await messages.edit(target.id, content)
-    return
+  const fail = (e: unknown, fallback: string): void => {
+    const reason = e instanceof Error ? e.message : fallback
+    messageInput.value?.failSend(content, reason, attachments)
   }
-
-  // 引导期：输入框里的内容当密钥处理，绝不发送成消息
-  if (agentGuide.value) {
-    const ok = await agent.submitKey(content)
-    if (!ok) showToast(agent.error ?? '验证失败')
-    return
-  }
-
-  if (isAi.value) {
-    if (turnBusy.value) return
-    const target = replyTo.value
-    replyTo.value = null
-    turnBusy.value = true
-    try {
-      await ai.sendTurn(id, content, target, attachments ?? [])
-    } catch (e) {
-      aiError.value = e instanceof Error ? e.message : 'AI 生成失败'
-    } finally {
-      turnBusy.value = false
+  try {
+    if (editing.value) {
+      const target = editing.value
+      editing.value = null
+      await messages.edit(target.id, content)
+      messageInput.value?.finishSend()
+      return
     }
-    return
-  }
 
-  typing.stopTyping(id)
-  await messages.send({
-    conversationId: id,
-    content,
-    meta:
-      mentions && (mentions.mentionAll || mentions.userIds.length > 0)
-        ? { mentions: mentions.userIds, mentionAll: mentions.mentionAll }
-        : undefined,
-    replyToId: replyTo.value?.id ?? null,
-  })
-  replyTo.value = null
-  void nextTick(() => messageList.value?.scrollToBottom(true))
+    // 引导期：输入框里的内容当密钥处理，绝不发送成消息
+    if (agentGuide.value) {
+      const ok = await agent.submitKey(content)
+      if (!ok) showToast(agent.error ?? '验证失败')
+      messageInput.value?.finishSend()
+      return
+    }
+
+    if (isAi.value) {
+      if (turnBusy.value) {
+        messageInput.value?.finishSend()
+        return
+      }
+      const target = replyTo.value
+      replyTo.value = null
+      turnBusy.value = true
+      try {
+        await ai.sendTurn(id, content, target, attachments ?? [], undefined, () => {
+          // 输入框的「发送中」只覆盖用户消息发出，不含 AI 生成
+          messageInput.value?.finishSend()
+        })
+        messageInput.value?.finishSend()
+      } catch (e) {
+        const reason = e instanceof Error ? e.message : 'AI 生成失败'
+        aiError.value = reason
+        fail(e, 'AI 生成失败')
+      } finally {
+        turnBusy.value = false
+      }
+      return
+    }
+
+    typing.stopTyping(id)
+    await messages.send({
+      conversationId: id,
+      content,
+      meta:
+        mentions && (mentions.mentionAll || mentions.userIds.length > 0)
+          ? { mentions: mentions.userIds, mentionAll: mentions.mentionAll }
+          : undefined,
+      replyToId: replyTo.value?.id ?? null,
+      composerSend: true,
+    })
+    replyTo.value = null
+    messageInput.value?.finishSend()
+    void nextTick(() => messageList.value?.scrollToBottom(true))
+  } catch (e) {
+    fail(e, '发送失败')
+  }
 }
 
 async function handleAttachment(payload: {

@@ -537,6 +537,7 @@ export const useAiStore = defineStore('ai', () => {
     replyTo?: Message | null,
     attachments: AttachmentRef[] = [],
     extraMeta?: MessageMeta,
+    onSent?: (message: Message) => void,
   ): Promise<void> {
     const now = Date.now()
     const last = recentTurns.get(conversationId)
@@ -556,7 +557,7 @@ export const useAiStore = defineStore('ai', () => {
     const nonce = ulid()
     // clientNonce 必须与下面 generation 用的完全一致：
     // 服务端按 (sender, nonce) 做幂等，两个不同的值会插出第二条同样的用户消息
-    await messages.send({
+    const sent = await messages.send({
       conversationId,
       content,
       clientNonce: nonce,
@@ -564,7 +565,9 @@ export const useAiStore = defineStore('ai', () => {
       type: images.length > 0 ? 'image' : 'text',
       meta: { ...(extraMeta ?? {}), ...(attachments.length > 0 ? { attachments } : {}), clientNonce: nonce },
       replyToId: replyTo?.id ?? null,
+      composerSend: true,
     })
+    onSent?.(sent)
 
     await generateOnServer(conversationId, persona, provider, content, nonce)
   }

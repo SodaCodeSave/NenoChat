@@ -133,6 +133,7 @@ html[data-native-insets='true'] {
   --animate-rise-in: neno-rise-in 140ms ease-out both;
   --animate-sheet-up: neno-sheet-up 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-sheet-side: neno-sheet-side 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-shake: neno-shake 400ms ease-in-out 1;
 }
 
 /*
@@ -562,13 +563,20 @@ a {
 .field-shell-capsule {
   box-shadow: var(--field-shadow-focus);
 }
-/* 校验失败：环换成危险色，底色渗一点红，不用描边喊话 */
+/* 校验失败：未聚焦也常驻红框，背景保持原样 */
 .field-shell[data-invalid='true'] {
-  background-color: color-mix(in srgb, var(--danger) 5%, var(--field-bg));
+  box-shadow:
+    0 0 0 1px var(--danger),
+    var(--field-shadow);
+}
+.field-shell-capsule[data-invalid='true'] {
+  box-shadow:
+    0 0 0 1px var(--danger),
+    var(--field-shadow-focus);
 }
 .field-shell[data-invalid='true']:focus-within {
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent),
+    0 0 0 1px var(--danger),
     var(--field-shadow-focus);
 }
 
@@ -702,6 +710,22 @@ a {
 .voice-input-bar {
   transform-origin: center;
   animation: neno-voice-bar 0.9s ease-in-out infinite;
+}
+
+/* 发送失败：输入框左右弹两下 */
+@keyframes neno-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-4px);
+  }
+  40%,
+  80% {
+    transform: translateX(4px);
+  }
 }
 
 /* ---------------------------- 反馈动效 ---------------------------- */

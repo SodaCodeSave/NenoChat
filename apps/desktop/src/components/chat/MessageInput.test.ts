@@ -4,7 +4,7 @@ import viewSource from '@/views/ConversationView.vue?raw'
 
 describe('拖拽上传附件', () => {
   it('MessageInput 暴露 handleFiles，拖拽投递与文件选择器、粘贴共用同一条上传管线', () => {
-    expect(inputSource).toContain('defineExpose({ insertMention, handleFiles })')
+    expect(inputSource).toContain('defineExpose({ insertMention, handleFiles, failSend, finishSend })')
   })
 
   it('聊天列挂四个拖拽事件，悬停遮罩盖住整个会话区', () => {

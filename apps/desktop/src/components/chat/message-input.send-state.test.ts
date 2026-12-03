@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it } from 'vitest'
+import inputSource from './MessageInput.vue?raw'
+import conversationSource from '@/views/ConversationView.vue?raw'
+import messagesSource from '@/stores/messages.ts?raw'
+import aiSource from '@/stores/ai.ts?raw'
+
+const cssSource = readFileSync(
+  fileURLToPath(new URL('../../styles/index.css', import.meta.url)),
+  'utf8',
+)
+
+describe('输入框发送中 / 失败态', () => {
+  it('发送中禁用输入框，按钮显示加载圆环', () => {
+    expect(inputSource).toContain('const sending = ref(false)')
+    expect(inputSource).toContain(':disabled="disabled || sending"')
+    expect(inputSource).toContain('<Icon name="refresh" :size="14" class="animate-spin" />')
+    expect(inputSource).toContain('aria-label="发送中"')
+  })
+
+  it('发送失败把正文回填输入框，红框并左右晃动', () => {
+    expect(inputSource).toContain('function failSend(content: string, reason: string, attachments?: AttachmentRef[]): void')
+    expect(inputSource).toContain('text.value = content')
+    expect(inputSource).toContain(":data-invalid=\"sendError ? 'true' : undefined\"")
+    expect(inputSource).toContain("shaking ? 'animate-shake' : ''")
+    expect(cssSource).toContain('--animate-shake: neno-shake 400ms ease-in-out 1;')
+    expect(cssSource).toContain('@keyframes neno-shake')
+    expect(cssSource).toMatch(
+      /\.field-shell\[data-invalid='true'\]\s*\{[^}]*0 0 0 1px var\(--danger\)[^}]*var\(--field-shadow\)/,
+    )
+    expect(cssSource).not.toContain('color-mix(in srgb, var(--danger) 5%, var(--field-bg))')
+  })
+
+  it('失败后发送按钮变红并显示重试图标，点击直接重发', () => {
+    expect(inputSource).toContain('function retrySend(): void')
+    expect(inputSource).toContain('bg-danger text-white')
+    expect(inputSource).toContain('aria-label="重试发送"')
+    expect(inputSource).toContain('@click="retrySend"')
+    expect(inputSource).toContain('defineExpose({ insertMention, handleFiles, failSend, finishSend })')
+  })
+
+  it('父组件把发送结果回传输入框，普通会话走可回滚发送', () => {
+    expect(conversationSource).toContain('messageInput.value?.failSend(content, reason, attachments)')
+    expect(conversationSource).toContain('messageInput.value?.finishSend()')
+    expect(conversationSource).toContain('composerSend: true')
+  })
+
+  it('可回滚发送失败时撤掉乐观行且不入 outbox', () => {
+    expect(messagesSource).toContain('composerSend?: boolean')
+    expect(messagesSource).toContain('if (options.composerSend) {')
+    expect(messagesSource).toContain('m.id !== optimistic.id && m.clientNonce !== nonce')
+    expect(messagesSource).toContain('await deleteByNonce(serverId.value, nonce)')
+  })
+
+  it('AI 消息发出后立刻解除输入框发送中状态', () => {
+    expect(aiSource).toContain('onSent?: (message: Message) => void')
+    expect(aiSource).toContain('composerSend: true')
+    expect(aiSource).toContain('onSent?.(sent)')
+  })
+
+  it('失败消息不显示在消息列表，也不进入 AI 上下文', () => {
+    expect(conversationSource).toContain(
+      "messages.messagesOf(conversationId.value).filter((message) => message.localStatus !== 'failed')",
+    )
+    expect(aiSource).not.toContain('messagesOf(')
+    expect(aiSource).toContain('await generateOnServer(')
+    expect(aiSource).toContain('messages.send({')
+    expect(aiSource.indexOf('await generateOnServer(')).toBeGreaterThan(
+      aiSource.indexOf('composerSend: true'),
+    )
+  })
+})

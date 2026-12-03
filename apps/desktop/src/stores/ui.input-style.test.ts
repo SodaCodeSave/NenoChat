@@ -50,7 +50,7 @@ describe('输入框样式切换', () => {
 
   it('空输入显示语音按钮，按下摆动、再按结束并填入识别文案', () => {
     expect(inputSource).toContain('const voiceListening = ref(false)')
-    expect(inputSource).toContain('v-if="canSend"')
+    expect(inputSource).toContain('v-else-if="canSend"')
     expect(inputSource).toContain("aria-label=\"voiceListening ? '结束语音输入' : '开始语音输入'\"")
     expect(inputSource).toContain('class="flex h-3 items-center gap-[2px]" aria-hidden="true"')
     expect(inputSource).toContain('bg-surface-3 text-muted transition-colors hover:text-text')

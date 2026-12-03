@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -57,6 +57,12 @@ const uploadError = ref<string | null>(null)
 const plusOpen = ref(false)
 const voiceListening = ref(false)
 const VOICE_TRANSCRIPT_MOCK = '这是一段语音识别的示例文字'
+const sending = ref(false)
+const sendError = ref<string | null>(null)
+const failedText = ref('')
+const failedMentions = ref<MentionSummary | null>(null)
+const shaking = ref(false)
+let shakeTimer = 0
 
 const QUICK_EMOJI = [
   '😀', '😂', '🥹', '😊', '😍', '🤔', '😅', '😭',
@@ -65,7 +71,11 @@ const QUICK_EMOJI = [
 ]
 
 const canSend = computed(
-  () => (text.value.trim().length > 0 || pendingAttachments.value.length > 0) && !props.disabled,
+  () =>
+    (text.value.trim().length > 0 || pendingAttachments.value.length > 0) &&
+    !props.disabled &&
+    !sending.value &&
+    !sendError.value,
 )
 
 /** 胶囊样式只在正常聊天输入下启用，纯输入模式仍用经典布局 */
@@ -193,7 +203,6 @@ function insertMention(_userId: string, displayName: string): void {
 }
 
 /** 拖拽投递的文件也走这条上传管线，与文件选择器、Ctrl+V 粘贴共用 */
-defineExpose({ insertMention, handleFiles })
 
 /** 从正文解析 @ 提及：按显示名匹配成员，@全体成员 触发全体提醒 */
 function collectMentions(): MentionSummary | null {
@@ -213,20 +222,59 @@ function collectMentions(): MentionSummary | null {
   return { userIds: [...userIds], mentionAll }
 }
 
-function submit(): void {
-  if (!canSend.value) return
+function beginSend(): void {
+  sending.value = true
+  sendError.value = null
+  shaking.value = false
   voiceListening.value = false
   plusOpen.value = false
-  const now = Date.now()
-  if (now - lastSubmitAt < 300) return
-  lastSubmitAt = now
+}
+
+function dispatchSend(): void {
   const attachments = props.aiMode ? [...pendingAttachments.value] : undefined
-  emit('send', text.value.trim(), collectMentions() ?? undefined, attachments)
+  failedMentions.value = collectMentions()
+  emit('send', text.value.trim(), failedMentions.value ?? undefined, attachments)
   text.value = ''
   if (props.aiMode) pendingAttachments.value = []
   closeMention()
   void nextTick(autoGrow)
 }
+
+function submit(): void {
+  if (!canSend.value) return
+  const now = Date.now()
+  if (now - lastSubmitAt < 300) return
+  lastSubmitAt = now
+  beginSend()
+  dispatchSend()
+}
+
+/** 发送失败后把正文交回输入框，并触发红框与左右摆动 */
+function failSend(content: string, reason: string, attachments?: AttachmentRef[]): void {
+  sending.value = false
+  sendError.value = reason
+  failedText.value = content
+  text.value = content
+  if (attachments?.length && props.aiMode) pendingAttachments.value = attachments
+  shaking.value = true
+  window.clearTimeout(shakeTimer)
+  shakeTimer = window.setTimeout(() => {
+    shaking.value = false
+  }, 420)
+  void nextTick(autoGrow)
+}
+
+function finishSend(): void {
+  sending.value = false
+}
+
+function retrySend(): void {
+  if (!sendError.value || sending.value || props.disabled) return
+  beginSend()
+  dispatchSend()
+}
+
+defineExpose({ insertMention, handleFiles, failSend, finishSend })
 
 function onKeydown(event: KeyboardEvent): void {
   // 中文输入法组词中的 Enter 是「选词」，不能当成发送
@@ -256,6 +304,11 @@ function onKeydown(event: KeyboardEvent): void {
   const sendWithEnter = ui.sendKey === 'enter'
 
   if (event.key === 'Enter') {
+    if (sendError.value && (sendWithEnter ? !event.shiftKey : event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      retrySend()
+      return
+    }
     if (sendWithEnter && !event.shiftKey) {
       event.preventDefault()
       submit()
@@ -510,6 +563,9 @@ watch(
     pendingAttachments.value = []
     plusOpen.value = false
     voiceListening.value = false
+    sending.value = false
+    sendError.value = null
+    shaking.value = false
   },
 )
 
@@ -521,13 +577,21 @@ watch(
   },
 )
 
-watch(text, () => {
-  if (text.value.length > 0) emit('typing')
-  if (voiceListening.value && text.value.length > 0) voiceListening.value = false
+watch(text, (next) => {
+  if (sendError.value && next !== failedText.value) {
+    sendError.value = null
+    failedMentions.value = null
+  }
+  if (next.length > 0) emit('typing')
+  if (voiceListening.value && next.length > 0) voiceListening.value = false
 })
 
 onMounted(() => {
   void stickers.load()
+})
+
+onBeforeUnmount(() => {
+  window.clearTimeout(shakeTimer)
 })
 </script>
 
@@ -632,7 +696,11 @@ onMounted(() => {
 
     <div
       class="field-shell relative"
-      :class="capsule ? 'field-shell-capsule rounded-[22px]' : 'rounded-xl'"
+      :class="[
+        capsule ? 'field-shell-capsule rounded-[22px]' : 'rounded-xl',
+        shaking ? 'animate-shake' : '',
+      ]"
+      :data-invalid="sendError ? 'true' : undefined"
     >
       <div :class="capsule ? 'flex items-center gap-2 px-2 py-1.5' : ''">
         <button
@@ -651,7 +719,7 @@ onMounted(() => {
           ref="textarea"
           v-model="text"
           rows="1"
-          :disabled="disabled"
+          :disabled="disabled || sending"
           :placeholder="placeholder ?? '输入消息，Enter 发送，Shift+Enter 换行'"
           class="max-h-[168px] resize-none bg-transparent leading-[1.55] outline-none placeholder:text-muted"
           :class="[
@@ -666,7 +734,26 @@ onMounted(() => {
 
         <template v-if="capsule">
           <button
-            v-if="canSend"
+            v-if="sending"
+            type="button"
+            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
+            aria-label="发送中"
+            disabled
+          >
+            <Icon name="refresh" :size="14" class="animate-spin" />
+          </button>
+          <button
+            v-else-if="sendError"
+            type="button"
+            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger text-white transition-opacity hover:opacity-90"
+            aria-label="重试发送"
+            :title="sendError"
+            @click="retrySend"
+          >
+            <Icon name="refresh" :size="14" />
+          </button>
+          <button
+            v-else-if="canSend"
             type="button"
             class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
             aria-label="发送"
@@ -728,6 +815,28 @@ onMounted(() => {
           </span>
         </template>
         <button
+          v-if="sending"
+          type="button"
+          class="flex items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-medium text-accent-text"
+          :class="ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1'"
+          disabled
+        >
+          <Icon name="refresh" :size="14" class="animate-spin" />
+          发送中
+        </button>
+        <button
+          v-else-if="sendError"
+          type="button"
+          class="flex items-center gap-1 rounded-lg bg-danger px-2.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+          :class="ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1'"
+          :title="sendError"
+          @click="retrySend"
+        >
+          <Icon name="refresh" :size="14" />
+          重试
+        </button>
+        <button
+          v-else
           type="button"
           class="flex items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-medium transition-colors"
           :class="[
