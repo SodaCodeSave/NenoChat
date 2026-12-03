@@ -830,7 +830,7 @@ onMounted(() => {
           <div class="min-w-0">
             <p class="text-[12.5px] font-medium text-text-strong">外部连接器</p>
             <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
-              导入插件包（含 connector.json 与入口模块）。插件在服务端进程内运行，只装可信来源。
+              导入插件包（含 connector.json 与入口模块）。插件在服务端沙箱子进程里运行，不能读写服务器文件。
             </p>
           </div>
           <Button

@@ -78,7 +78,7 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
 
   /**
    * 导入外部连接器：只有管理员能装。
-   * 插件是进程内代码，服务端开关关闭时一律拒绝，并给出明确提示。
+   * 插件在沙箱子进程里运行，服务端开关关闭时一律拒绝，并给出明确提示。
    */
   app.post('/connectors/plugins/import', { bodyLimit: 6 * 1024 * 1024 }, async (request) => {
     await requireAdmin(request)

@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { unzipSync } from 'fflate'
 import {
   CONNECTOR_ENTRY_FILES,
@@ -16,11 +15,11 @@ import { all, one, run, dataDir, type DB } from '../db'
 import { now } from '../util/clock'
 import { err } from '../util/errors'
 import { getExternalConnectorsEnabled } from '../services/server-settings-service'
-import { assertPluginModule, createPluginContext, ConnectorPluginError, type PluginModule } from './context'
+import { ConnectorPluginError, probeSandbox, runSandbox, type SandboxRequest } from './sandbox'
 import { ConnectorRequestError } from './http'
 import { parseManifest } from './manifest'
 import { getRuntime, registerRuntime, unregisterRuntime, listRuntimes } from './registry'
-import type { ConnectorRuntime, KeywordContribution } from './types'
+import type { ConnectorInvocation, ConnectorRuntime, KeywordContribution } from './types'
 
 /**
  * 外部连接器的安装、加载与卸载。
@@ -211,7 +210,7 @@ function normalizeExternalConfig(
 
 function buildExternalRuntime(
   manifest: ConnectorManifest,
-  module: PluginModule,
+  pluginDir: string,
   entry: string,
   installedAt: number | null,
 ): ConnectorRuntime {
@@ -222,6 +221,19 @@ function buildExternalRuntime(
     toolMap.set(namespacedTools[index]!, tool.name)
     toolLabels[namespacedTools[index]!] = tool.description.slice(0, 24)
   })
+
+  const invoke = (
+    inv: ConnectorInvocation,
+    extra: Pick<SandboxRequest, 'action'> & Partial<SandboxRequest>,
+  ): Promise<unknown> =>
+    runSandbox({
+      pluginDir,
+      entry,
+      manifest,
+      config: inv.config as Record<string, unknown>,
+      secret: inv.secret,
+      ...extra,
+    })
 
   return {
     id: manifest.id,
@@ -244,27 +256,20 @@ function buildExternalRuntime(
       }
     },
     test: async (inv) => {
-      if (typeof module.test !== 'function') {
-        return { ok: true, message: `连接器「${manifest.name}」已加载，未实现自检接口` }
-      }
-      const ctx = createPluginContext({
-        manifest,
-        config: inv.config,
-        secret: inv.secret,
-        logger: (level, message) => {
-          console.warn(`[connector:${manifest.id}] ${level} ${message}`)
-        },
-      })
       try {
-        const result = await module.test(ctx)
+        const result = await invoke(inv, { action: 'test' })
+        if (result === null || result === undefined) {
+          return { ok: true, message: `连接器「${manifest.name}」已加载，未实现自检接口` }
+        }
         if (typeof result === 'boolean') return { ok: result, message: result ? '连接正常' : '自检未通过' }
-        if (result && typeof result === 'object') {
+        if (typeof result === 'object') {
+          const record = result as { ok?: unknown; message?: unknown }
           return {
-            ok: result.ok !== false,
-            message: String(result.message ?? (result.ok === false ? '自检未通过' : '连接正常')),
+            ok: record.ok !== false,
+            message: String(record.message ?? (record.ok === false ? '自检未通过' : '连接正常')),
           }
         }
-        return { ok: true, message: '连接正常' }
+        return { ok: true, message: String(result) }
       } catch (e) {
         return { ok: false, message: e instanceof Error ? e.message : '自检失败' }
       }
@@ -272,41 +277,25 @@ function buildExternalRuntime(
     callTool: async (inv, toolName, args) => {
       const declared = toolMap.get(toolName)
       if (declared === undefined) throw new ConnectorPluginError(`没有名为「${toolName}」的工具`)
-      if (typeof module.callTool !== 'function') throw new ConnectorPluginError('该连接器没有实现工具调用')
-      const ctx = createPluginContext({
-        manifest,
-        config: inv.config,
-        secret: inv.secret,
-        logger: (level, message) => {
-          console.warn(`[connector:${manifest.id}] ${level} ${message}`)
-        },
-      })
-      const result = await module.callTool(ctx, { name: declared, args })
+      const result = await invoke(inv, { action: 'tool', toolName: declared, args })
       const text = typeof result === 'string' ? result : String(result ?? '')
       return text.trim().slice(0, TOOL_RESULT_LIMIT) || '工具没有返回任何内容。'
     },
     keyword: async (inv, input): Promise<KeywordContribution | null> => {
-      if (typeof module.keyword !== 'function') return null
-      const ctx = createPluginContext({
-        manifest,
-        config: inv.config,
-        secret: inv.secret,
-        logger: (level, message) => {
-          console.warn(`[connector:${manifest.id}] ${level} ${message}`)
-        },
-      })
-      const raw = await module.keyword(ctx, { text: input.text })
+      const raw = (await invoke(inv, { action: 'keyword', text: input.text })) as
+        | string
+        | { context?: string; fetchContext?: string; detail?: string; kind?: string }
+        | null
+        | undefined
       if (raw === null || raw === undefined) return null
       if (typeof raw === 'string') return { context: raw }
-      const kind = raw.kind === 'fetch' || raw.kind === 'weather' || raw.kind === 'bilibili' ? raw.kind : 'web_search'
+      const kind =
+        raw.kind === 'fetch' || raw.kind === 'weather' || raw.kind === 'bilibili' ? raw.kind : 'web_search'
       return {
         context: raw.context ?? null,
         fetchContext: raw.fetchContext ?? null,
         actions: [{ kind, detail: raw.detail }],
       }
-    },
-    dispose: async () => {
-      if (typeof module.dispose === 'function') await module.dispose()
     },
   }
 }
@@ -382,21 +371,6 @@ async function writeFiles(dir: string, files: Map<string, Uint8Array>): Promise<
   }
 }
 
-async function importEntry(
-  manifest: ConnectorManifest,
-  entryFile: string,
-): Promise<unknown> {
-  const url = `${pathToFileURL(entryFile).href}?v=${Date.now()}`
-  try {
-    const ns = (await import(url)) as { default?: unknown }
-    return ns.default ?? ns
-  } catch (e) {
-    throw new ConnectorPluginError(
-      `入口模块加载失败：${e instanceof Error ? e.message : String(e)}`,
-    )
-  }
-}
-
 function pickEntry(files: Map<string, Uint8Array>): string | null {
   for (const name of CONNECTOR_ENTRY_FILES) {
     if (files.has(name)) return name
@@ -462,13 +436,8 @@ export async function importPlugin(
   const dir = pluginDirOf(manifest.id)
   await writeFiles(dir, files)
 
-  let module: PluginModule
   try {
-    const rawModule = await importEntry(manifest, path.join(dir, entry))
-    module = assertPluginModule(rawModule, {
-      tools: manifest.modes.includes('tool'),
-      keyword: manifest.modes.includes('keyword'),
-    })
+    await probeSandbox(dir, entry, manifest)
   } catch (e) {
     fs.rmSync(dir, { recursive: true, force: true })
     const message = e instanceof Error ? e.message : '入口模块不合法'
@@ -476,7 +445,7 @@ export async function importPlugin(
     throw err.validation(message)
   }
 
-  const runtime = buildExternalRuntime(manifest, module, entry, existing?.installed_at ?? now())
+  const runtime = buildExternalRuntime(manifest, dir, entry, existing?.installed_at ?? now())
   registerRuntime(runtime)
   iconCache.delete(manifest.id)
   await upsertRow(db, manifest, entry)
@@ -539,12 +508,8 @@ export async function loadExternalPlugins(db: DB): Promise<LoadPluginsResult> {
       if (!fs.existsSync(entryFile)) {
         throw new ConnectorPluginError(`入口文件缺失：${row.entry}`)
       }
-      const rawModule = await importEntry(manifest, entryFile)
-      const module = assertPluginModule(rawModule, {
-        tools: manifest.modes.includes('tool'),
-        keyword: manifest.modes.includes('keyword'),
-      })
-      registerRuntime(buildExternalRuntime(manifest, module, row.entry, row.installed_at))
+      await probeSandbox(dir, row.entry, manifest)
+      registerRuntime(buildExternalRuntime(manifest, dir, row.entry, row.installed_at))
       loaded += 1
     } catch (e) {
       failed += 1

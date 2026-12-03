@@ -2,7 +2,7 @@
 
 面向想给 NenoChat 写连接器的开发者。读完这份文档，你应该能独立产出一个可被服务端加载、被模型调用、被界面正确渲染的连接器包。
 
-> **先读这一句**：外部连接器是**跑在服务端进程内的 JavaScript 代码**，不是沙箱。开关、管理员权限与网络白名单是仅有的三道边界。只在你自己信任的来源上启用。
+> **先读这一句**：外部连接器跑在**独立的 Node 子进程**里，带 `--permission` 启动。文件读写、`child_process`、`worker_threads`、原生插件在运行时层被直接拒绝，只能读自己目录里的文件。出网只能走带主机白名单的 `ctx.fetch`。
 
 ---
 
@@ -11,21 +11,28 @@
 ```
 插件包 (zip)
   ├── connector.json     清单：声明身份、配置、凭据、权限、工具
-  └── index.mjs          入口：导出 test / callTool / keyword / dispose
+  └── index.mjs          入口：导出 test / callTool / keyword
         │
         ▼  导入（管理员 + 服务端开关打开）
 <DATA_DIR>/connectors/<id>/       落盘
         │
         ▼  加载（启动时 / 开关切换时 / 导入后立即）
+   沙箱探针：子进程 import 一次，确认该有的钩子都在
+        │
+        ▼
 注册表 ConnectorRuntime          与内置连接器同一套接口
         │
         ├── tool 模式   → 注册成 function calling 工具，模型按需调用
         └── keyword 模式 → 服务端在组装提示词时调用，产出资料块
+                │
+                ▼  每次调用
+       node --permission → 一次性子进程 → 传 ctx → 收回 JSON 结果 → 进程退出
 ```
 
 关键点：
 
 - **磁盘是唯一真相**。`connector.json` 决定一切，数据库里的 `connector_plugins` 只是索引（用于列目录、记录上次失败原因）。
+- **每次调用一个进程**。进程之间不共享内存，模块级变量不会跨调用保留；插件崩溃只会死掉那一次调用。
 - **单个插件加载失败不影响其他插件**，更不会影响服务启动。
 - 内置连接器（DeepSeek 搜索 / B 站 / 和风天气 / MiMo 语音 / RSS）走同一套接口，只是实现留在服务端代码里。它们是新接口的参照实现。
 
@@ -147,8 +154,6 @@ export default {
     return { context: '要注入的资料', detail: '显示在消息上的简述' }
   },
 
-  /** 卸载 / 关闭开关时调用，用来释放定时器、连接等资源 */
-  async dispose() {},
 }
 ```
 
@@ -187,22 +192,23 @@ export default {
 ## 5. 生命周期
 
 ```
-导入 → 落盘 → 校验清单 → import 入口 → 校验模块形状 → 注册 → ready
-                                          └─ 失败：删目录、记录 last_error，导入接口返回 400
+导入 → 落盘 → 校验清单 → 沙箱探针（子进程 import 一次） → 注册 → ready
+                              └─ 失败：删目录、记录 last_error，导入接口返回 400
 
-服务启动 → 读索引表 → 逐个加载（开关关闭则整体跳过）
+服务启动 → 读索引表 → 逐个探针并注册（开关关闭则整体跳过）
           └─ 单个失败：status=error，last_error 记原因，其余插件照常
 
-运行期 → 每次调用都新建 ctx（配置与凭据现取现用）
-      → 看不到「上一个请求」的状态，需要缓存请自己在模块内维护
+运行期 → 每次调用起一个全新子进程，传入 ctx，收回 JSON 结果后退出
+      → 进程之间不共享内存，模块级变量不跨调用保留
+      → 需要跨调用缓存请落到插件自己的目录（可读可写，但写不出去）
 
-开关关闭 → 所有外部运行时被摘除并 dispose，文件与配置保留
-开关打开 → 全量重新加载
+开关关闭 → 所有外部运行时移出注册表，文件与配置保留
+开关打开 → 全量重新探针并加载
 
-卸载 → dispose → 摘注册表 → 删目录 → 删索引
+卸载 → 移出注册表 → 删目录 → 删索引
 ```
 
-`dispose` 是唯一的清理时机。长连接、定时器、临时文件都挂在这里。
+**没有 `dispose`**：进程在调用结束时就没了，不需要也不该在插件里挂清理逻辑。定时器、长连接在子进程退出时自然消失——反过来说，**别指望后台常驻任务**，插件只在被调用的那几百毫秒里存在。
 
 ---
 
@@ -275,13 +281,35 @@ curl -X PATCH "$BASE/api/v1/admin/settings/external-connectors" \
 
 ## 9. 安全约束（请认真读）
 
-1. **进程内执行，没有沙箱。** 模块可以直接 `import('node:fs')`、`import('node:child_process')`。`ctx` 是便利设施，不是安全边界。唯一真正的防线是「管理员授权 + 服务端开关」。
-2. 不要安装来源不明的连接器包。安装即等于把服务进程的权限交给插件作者。
-3. `permissions.network` 只约束 `ctx.fetch`。绕过它直接调全局 `fetch` 是可能的——但那是明确的越权行为，评审插件时应把它当作红线。
-4. `secrets` 加密落库，客户端只拿到掩码；但 `ctx.secret()` 拿到的是明文，别把它写进日志、返回给模型或拼进 URL。
-5. `config` 是明文且会下发客户端，**任何敏感信息都必须放 `secrets`**。清单里配置键与凭据键重名会被直接拒绝（防止有人把密钥塞进 config）。
-6. 工具返回值会进模型上下文，属于不可信输入。不要在返回值里伪造系统指令。
-7. 服务端开关默认关闭。关掉时插件不加载、不执行，只是文件还在。
+### 运行时被禁掉的能力
+
+子进程以 `--permission --allow-fs-read=<插件目录> --allow-fs-read=<runner>` 启动，下面这些**在 Node 运行时层面**直接失败，不是靠自觉：
+
+| 能力 | 结果 |
+| --- | --- |
+| `fs.readFileSync` / `writeFile` / 任何文件读写 | `ERR_ACCESS_DENIED`，只能访问插件自己的目录 |
+| `child_process` / `exec` / `spawn` | `ERR_ACCESS_DENIED` |
+| `worker_threads` 新建线程 | `ERR_ACCESS_DENIED` |
+| 原生插件 `.node` 加载 | 拒绝（未开启 `--allow-addons`） |
+| `process.binding(...)` 绕过 | `ERR_ACCESS_DENIED` |
+| `import('node:*')` / 任何内建模块 | 模块解析钩子直接抛错 |
+| `globalThis.fetch` | 已删除 |
+| `process.kill` | 已覆盖为抛错，不能给宿主发信号 |
+
+唯一被允许的对外通道是 `ctx.fetch`，它只放行 `permissions.network` 里声明过的主机。
+
+### 还有哪些边界取决于服务端
+
+1. **开关默认关闭**。关掉时插件不加载、不执行，文件还在。关掉才安全这句话现在只对「不装」成立——装了但关掉，插件不会被启动。
+2. **导入需要管理员**。接口层已鉴权，但别给不可信的人管理员账号。
+3. `secrets` 加密落库，客户端只拿到掩码；`ctx.secret()` 拿到明文，别写进日志、别返回给模型、别拼进 URL。
+4. `config` 明文且下发客户端，**敏感信息必须放 `secrets`**。配置键与凭据键重名会被清单校验直接拒绝。
+5. 工具返回值会进模型上下文，属于不可信输入。不要在返回值里伪造系统指令。
+6. 插件目录内文件可读**也可写**（自己的目录），所以别把服务端数据往插件目录里放。
+
+### 性能代价
+
+每次调用都会起一个 Node 进程，Windows 上约 300ms、Linux 上约 60ms。工具调用本身有模型延迟，这点开销可以忽略；但**关键词模式的插件会给每条消息增加一次进程启动**，装太多会拖慢聊天。
 
 ---
 
@@ -351,7 +379,8 @@ export default {
 | --- | --- |
 | `packages/shared/src/connectors/spec.ts` | 清单 schema、权限判定、工具命名，前后端共用 |
 | `apps/server/src/connectors/manifest.ts` | 清单校验 |
-| `apps/server/src/connectors/context.ts` | `ctx` 构造与模块形状校验 |
+| `apps/server/src/connectors/sandbox.ts` | 子进程启动、IPC 协议、超时与并发控制 |
+| `apps/server/src/connectors/sandbox/runner-source.ts` | 沙箱内运行的 runner 源码（含 ctx 构造） |
 | `apps/server/src/connectors/loader.ts` | 解包、落盘、加载、卸载、目录视图 |
 | `apps/server/src/connectors/registry.ts` | 运行时注册表 |
 | `apps/server/src/services/connector-builtins.ts` | 5 个内置连接器的适配实现（最好的参照） |

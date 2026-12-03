@@ -16,7 +16,11 @@ import { testDatabaseName, TEST_PG_PORT_ENV, preferredPgPort, pgUrl } from './he
  * 换备用端口拉内嵌 PG，并通过环境变量把端口传给各 worker 进程。
  */
 
-const PG_DATA = path.join(os.tmpdir(), 'nenochat-vitest-pg')
+/**
+ * 数据目录与端口都允许环境变量覆盖：同机并行跑多份测试时，
+ * 各自用独立的目录与端口，避免互相把对方的 cluster 删掉或复用错实例。
+ */
+const PG_DATA = process.env.NENOCHAT_TEST_PG_DIR ?? path.join(os.tmpdir(), 'nenochat-vitest-pg')
 /** 首选端口被普通进程占用时，从这里开始找空闲端口 */
 const FALLBACK_PORTS = [54330, 54331, 54332, 54333, 54334]
 
@@ -25,7 +29,8 @@ let activePort = preferredPgPort()
 export async function setup(): Promise<void> {
   const preferred = preferredPgPort()
   if (!(await isPortFree(preferred))) {
-    if (await isPgAlive(pgUrl('postgres', preferred))) {
+    // 指定了专属数据目录时不复用别人的实例：那大概率是上一次没退干净的残留
+    if (process.env.NENOCHAT_TEST_PG_DIR === undefined && (await isPgAlive(pgUrl('postgres', preferred)))) {
       // 外部已启动的测试 PG，直接复用
       activePort = preferred
       process.env[TEST_PG_PORT_ENV] = String(activePort)

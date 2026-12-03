@@ -180,7 +180,7 @@ function modeDescription(mode: string): string {
           label="允许导入与运行外部连接器"
           :description="
             externalConnectorsEnabled
-              ? '已开启：管理员可以导入第三方连接器包，插件代码会在服务端进程内运行，只应接入可信来源'
+              ? '已开启：管理员可以导入第三方连接器包，插件在独立沙箱子进程里运行，无法读写服务器文件'
               : '已关闭：导入接口直接拒绝，已安装的插件也会停止加载（文件与配置保留，重新开启即恢复）'
           "
         >
@@ -191,7 +191,7 @@ function modeDescription(mode: string): string {
           />
         </SettingRow>
         <p class="mt-2 text-[11px] text-muted">
-          外部连接器是进程内代码，开启即等于信任插件作者。开关关闭状态下，任何导入请求都会被拒绝并返回明确提示。
+          外部连接器运行在带 Node 权限模型的沙箱子进程里：文件读写、child_process、worker 与内建模块都被拒绝，出网只走主机白名单。开关关闭时任何导入请求都会被拒绝并返回明确提示。
         </p>
       </section>
 

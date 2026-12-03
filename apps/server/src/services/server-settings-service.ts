@@ -95,7 +95,7 @@ export async function setAgentEnabled(db: DB, enabled: boolean): Promise<void> {
 /**
  * 外部连接器总开关：默认关闭。
  * 关闭时拒绝导入，并停止加载已安装的外部插件（文件保留，重新开启即恢复）——
- * 外部插件是进程内代码，开关就是这道边界。
+ * 外部插件跑在沙箱子进程里，开关决定要不要让它们存在。
  */
 export async function getExternalConnectorsEnabled(db: Executor): Promise<boolean> {
   const row = await one<{ value: string }>(db, 'SELECT value FROM server_settings WHERE key = ?', [
