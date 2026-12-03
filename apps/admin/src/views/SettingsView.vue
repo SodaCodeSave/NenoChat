@@ -19,6 +19,8 @@ const serverName = ref('')
 const registrationMode = ref<string>('open')
 const agentEnabled = ref(false)
 const savingAgent = ref(false)
+const externalConnectorsEnabled = ref(false)
+const savingExternal = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -28,6 +30,7 @@ async function load(): Promise<void> {
     serverName.value = res.serverName
     registrationMode.value = res.registrationMode
     agentEnabled.value = res.agentEnabled
+    externalConnectorsEnabled.value = res.externalConnectorsEnabled
   } catch (e) {
     errorMessage.value = e instanceof Error ? e.message : '加载失败'
   } finally {
@@ -77,6 +80,28 @@ async function toggleAgent(enabled: boolean): Promise<void> {
     agentEnabled.value = !enabled
   } finally {
     savingAgent.value = false
+  }
+}
+
+async function toggleExternalConnectors(enabled: boolean): Promise<void> {
+  savingExternal.value = true
+  errorMessage.value = ''
+  notice.value = ''
+  try {
+    const res = await adminApi.settings.setExternalConnectors(enabled)
+    externalConnectorsEnabled.value = res.externalConnectorsEnabled
+    if (!enabled) {
+      notice.value = '已关闭：不能再导入外部连接器，已安装的插件也已停止运行（文件保留）'
+    } else if (res.failed > 0) {
+      errorMessage.value = `已开启，但有 ${res.failed} 个插件加载失败，请检查插件目录与清单`
+    } else {
+      notice.value = `已开启：${res.loaded} 个外部连接器已加载，刷新客户端设置页即可看到`
+    }
+  } catch (e) {
+    errorMessage.value = e instanceof Error ? e.message : '切换失败'
+    externalConnectorsEnabled.value = !enabled
+  } finally {
+    savingExternal.value = false
   }
 }
 
@@ -147,6 +172,27 @@ function modeDescription(mode: string): string {
         >
           <Switch :model-value="agentEnabled" :disabled="savingAgent" @update:model-value="toggleAgent" />
         </SettingRow>
+      </section>
+
+      <section class="mb-3 rounded-xl border border-line bg-surface p-4">
+        <h2 class="mb-3 text-[14px] font-semibold text-text-strong">外部连接器</h2>
+        <SettingRow
+          label="允许导入与运行外部连接器"
+          :description="
+            externalConnectorsEnabled
+              ? '已开启：管理员可以导入第三方连接器包，插件代码会在服务端进程内运行，只应接入可信来源'
+              : '已关闭：导入接口直接拒绝，已安装的插件也会停止加载（文件与配置保留，重新开启即恢复）'
+          "
+        >
+          <Switch
+            :model-value="externalConnectorsEnabled"
+            :disabled="savingExternal"
+            @update:model-value="toggleExternalConnectors"
+          />
+        </SettingRow>
+        <p class="mt-2 text-[11px] text-muted">
+          外部连接器是进程内代码，开启即等于信任插件作者。开关关闭状态下，任何导入请求都会被拒绝并返回明确提示。
+        </p>
       </section>
 
       <section class="rounded-xl border border-line bg-surface p-4">

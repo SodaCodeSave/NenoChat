@@ -1,15 +1,11 @@
 import { z } from 'zod'
+import { ConnectorPluginIdSchema } from '../connectors/spec'
 
-export const ConnectorTypeSchema = z.enum([
-  'deepseek_search',
-  'bilibili',
-  'heweather',
-  'mimo',
-  'rsshub',
-])
+/** 连接器类型：内置类型与外部插件 id 共用同一条规则 */
+export const ConnectorTypeSchema = ConnectorPluginIdSchema
 
-/** 非敏感配置：具体字段按连接器类型在服务端做二次校验 */
-export const ConnectorConfigSchema = z.object({
+/** 非敏感配置：具体字段按连接器类型在服务端做二次校验；外部连接器的自定义字段原样保留 */
+export const ConnectorConfigSchema = z.looseObject({
   mode: z.enum(['tool', 'keyword']).optional(),
   baseUrl: z.string().trim().max(512).nullable().optional(),
   count: z.number().int().min(1).max(20).nullable().optional(),
@@ -67,6 +63,21 @@ export const ConnectorFetchSchema = z.object({
   url: z.string().trim().min(8).max(8192),
 })
 
+/**
+ * 导入外部连接器：二选一。
+ * - package：zip 包（含 connector.json 与入口模块）的 base64，供界面选择文件后直接上传；
+ * - manifest + entry：清单对象与入口源码文本，供脚本或 curl 一步导入。
+ */
+export const ConnectorPluginImportSchema = z
+  .object({
+    package: z.string().trim().min(32).max(4_000_000).optional(),
+    manifest: z.record(z.string(), z.unknown()).optional(),
+    entry: z.string().min(1).max(1_000_000).optional(),
+  })
+  .refine((input) => Boolean(input.package) || Boolean(input.manifest && input.entry), {
+    message: '需要提供 package（zip 的 base64），或同时提供 manifest 与 entry 源码',
+  })
+
 /** 语音识别请求：base64 音频 + MIME，上限对应上游 10MB 音频 */
 export const AsrTranscribeSchema = z.object({
   base64: z.string().min(32).max(14_000_000),
@@ -110,3 +121,4 @@ export type RssFeedPatchInput = z.infer<typeof RssFeedPatchSchema>
 export type ConnectorCreateInput = z.infer<typeof ConnectorCreateSchema>
 export type ConnectorPatchInput = z.infer<typeof ConnectorPatchSchema>
 export type AsrTranscribeInput = z.infer<typeof AsrTranscribeSchema>
+export type ConnectorPluginImportInput = z.infer<typeof ConnectorPluginImportSchema>

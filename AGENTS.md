@@ -48,3 +48,13 @@
 - RSS 连接器是整套功能的**总开关**：`listDueFeeds` 与 `pickTopicItems` 都带 `EXISTS (connectors … type='rsshub' AND enabled=1)`，停用连接器后既不抓也不再供话题。别只在前端隐藏。
 - 轮询是「一个全局 cron（5 分钟）+ 每源 `next_due_at`」，不要改成每源一个定时器。失败按 2 的幂退避，最多 8 倍间隔。
 - 解析器要同时吃 RSS 2.0 / Atom / RDF，去重键按 `guid → link → 标题时间哈希` 三级兜底。别自己写正则解析 XML。
+
+## 连接器插件
+- 连接器已经插件化：内置 5 个（`deepseek_search` / `bilibili` / `heweather` / `mimo` / `rsshub`）与外部导入的插件走同一套 `ConnectorRuntime` 接口，定义在 `apps/server/src/connectors/types.ts`。新增类型**不要**再往 `connector-service` 里加 `if (type === ...)` 分支，写一个运行时注册进 `connectors/registry`。
+- 内置实现留在 `services/connector-builtins.ts`，只做「现有 service 函数的薄封装」，保证行为逐字不变；配置归一化与凭据校验也放在适配器里，不要上移到核心。
+- 外部插件是**进程内代码**，没有沙箱。边界只有三道：管理员权限、`server_settings.external_connectors_enabled` 开关（默认关）、`ctx.fetch` 的主机白名单。关闭开关必须同时停止加载与执行，不能只拦导入接口。
+- 磁盘是清单的唯一真相：`<DATA_DIR>/connectors/<id>/connector.json` + 入口文件；`connector_plugins` 表只是索引（列目录与记录 `last_error`），不要在表里存代码或凭据。
+- 清单校验统一走 `packages/shared/src/connectors/spec.ts` 的 `ConnectorManifestSchema`：`apiVersion` 必须精确匹配，关键词模式必须声明 `readMessage`，配置键与凭据键不能重名（否则密钥会明文下发客户端）。
+- 外部插件的工具名一律带命名空间 `connector_<插件 id>_<工具名>`，内置连接器的历史工具名（`connector_web_search` 等）不能改动，动了下游模型侧的工具调用全废。
+- 插件加载失败只记录 `status=error` + `last_error`，绝不允许让 `initConnectorRuntime` 抛出中断启动。
+- 新增配置项时同步 `spec.ts` 的字段表与 `docs/connector-plugins.md`，那份文档是插件作者的唯一依据。

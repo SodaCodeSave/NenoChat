@@ -23,17 +23,20 @@ import {
   REGISTRATION_MODES,
   getAgentEnabled,
   getAiRechargeUrl,
+  getExternalConnectorsEnabled,
   getProviderAd,
   getRegistrationMode,
   getServerName,
   getSharedAiMode,
   setAgentEnabled,
   setAiRechargeUrl,
+  setExternalConnectorsEnabled,
   setProviderAd,
   setRegistrationMode,
   setServerName,
   setSharedAiMode,
 } from '../../services/server-settings-service'
+import { reloadExternalConnectors } from '../../connectors/bootstrap'
 import * as adminAuditRepo from '../../db/repo/admin-audit'
 import * as aiRepo from '../../db/repo/ai'
 import { err } from '../../util/errors'
@@ -83,6 +86,7 @@ const UpdateSettingsBody = z.object({
 })
 const SharedModeBody = z.object({ enabled: z.boolean() })
 const AgentEnabledBody = z.object({ enabled: z.boolean() })
+const ExternalConnectorsBody = z.object({ enabled: z.boolean() })
 const RechargeUrlBody = z.object({
   url: z
     .string()
@@ -316,15 +320,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/admin/settings', async (request) => {
     await requireAdmin(request)
-    const [serverName, registrationMode, agentEnabled] = await Promise.all([
+    const [serverName, registrationMode, agentEnabled, externalConnectorsEnabled] = await Promise.all([
       getServerName(db),
       getRegistrationMode(db),
       getAgentEnabled(db),
+      getExternalConnectorsEnabled(db),
     ])
     return {
       serverName,
       registrationMode,
       agentEnabled,
+      externalConnectorsEnabled,
       env: { serverName: env.SERVER_NAME, registrationMode: env.REGISTRATION_MODE },
       version: APP_VERSION,
       buildStamp: BUILD_STAMP,
@@ -362,6 +368,27 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       enabled: input.enabled,
     })
     return { agentEnabled: input.enabled }
+  })
+
+  /**
+   * 外部连接器总开关：开启后允许导入并加载外部插件，关闭立即卸载已加载的插件。
+   * 切换后马上重载，不需要重启服务。
+   */
+  app.patch('/admin/settings/external-connectors', async (request) => {
+    const admin = await requireAdmin(request)
+    const input = parse(ExternalConnectorsBody, request.body)
+    await setExternalConnectorsEnabled(db, input.enabled)
+    const reloaded = await reloadExternalConnectors(db)
+    await recordAudit(db, admin, 'settings.external_connectors', 'server_settings', null, {
+      enabled: input.enabled,
+      loaded: reloaded.loaded,
+      failed: reloaded.failed,
+    })
+    return {
+      externalConnectorsEnabled: input.enabled,
+      loaded: reloaded.loaded,
+      failed: reloaded.failed,
+    }
   })
 
   /* ------------------------ AI 配置（全服共享供应商与余额） ------------------------ */

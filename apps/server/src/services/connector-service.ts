@@ -1,6 +1,7 @@
 import type {
   Connector,
   ConnectorConfig,
+  ConnectorPluginView,
   ConnectorSearchResult,
   ConnectorSecretMask,
   ConnectorType,
@@ -10,20 +11,36 @@ import type { DB } from '../db'
 import * as repo from '../db/repo/connectors'
 import { decryptSecret, encryptSecret, maskSecret } from '../util/crypto'
 import { err } from '../util/errors'
+import { ConnectorRequestError, fetchConnectorJson } from '../connectors/http'
+import { getRuntime } from '../connectors/registry'
+import { listPluginViews } from '../connectors/loader'
+import type { ConnectorInvocation } from '../connectors/types'
 
-/** 各类连接器的默认配置 */
-const DEFAULTS = {
+/**
+ * 连接器核心服务。
+ *
+ * 具体类型的差异（默认配置、凭据要求、自检、调用实现）全部由注册表里的运行时提供，
+ * 这里只负责持久化、加解密与统一校验，不再出现按 type 分支的逻辑。
+ */
+
+export { ConnectorRequestError, fetchConnectorJson }
+
+/** 各类连接器的默认端点与默认值，供上游封装函数与内置适配器共用 */
+export const DEFAULTS = {
   deepseek_search: { baseUrl: 'https://api.deepseek.com', count: 5, maxComments: 8 },
   bilibili: { baseUrl: '', count: 0, maxComments: 8 },
   heweather: { baseUrl: 'https://api.qweather.com/v7', count: 0, maxComments: 0 },
   mimo: { baseUrl: 'https://api.xiaomimimo.com/v1', count: 0, maxComments: 0 },
   rsshub: { baseUrl: 'https://rsshub.app', count: 0, maxComments: 0 },
-} satisfies Record<ConnectorType, { baseUrl: string; count: number; maxComments: number }>
+} as const
 
 export interface ConnectorSecret {
   apiKey?: string
   cookie?: string
+  /** 外部连接器自定义凭据键 */
+  [key: string]: string | undefined
 }
+
 
 export interface ConnectorCreatePayload {
   type: ConnectorType
@@ -61,9 +78,9 @@ export function readConnectorSecret(row: repo.ConnectorRow): ConnectorSecret {
 
 function toPublic(row: repo.ConnectorRow): Connector {
   const secret = readConnectorSecret(row)
-  const secretMasked: ConnectorSecretMask = {
-    apiKey: secret.apiKey ? maskSecret(secret.apiKey) : null,
-    cookie: secret.cookie ? maskSecret(secret.cookie) : null,
+  const secretMasked: ConnectorSecretMask = {}
+  for (const [key, value] of Object.entries(secret)) {
+    if (typeof value === 'string' && value.length > 0) secretMasked[key] = maskSecret(value)
   }
   return {
     id: row.id,
@@ -81,59 +98,36 @@ function toPublic(row: repo.ConnectorRow): Connector {
   }
 }
 
-/** 按类型补齐默认值并校验必填项 */
-function normalizeConfig(type: ConnectorType, config: ConnectorConfig | undefined): ConnectorConfig {
-  const base = DEFAULTS[type]
-  const merged: ConnectorConfig = {
-    mode: config?.mode === 'keyword' ? 'keyword' : 'tool',
-    baseUrl: config?.baseUrl?.trim() || base.baseUrl || null,
-    count:
-      config?.count === undefined || config.count === null
-        ? type === 'deepseek_search'
-          ? base.count
-          : null
-        : Math.min(20, Math.max(1, Math.round(config.count))),
-    maxComments:
-      config?.maxComments === undefined || config.maxComments === null
-        ? base.maxComments
-        : Math.min(20, Math.max(0, Math.round(config.maxComments))),
+/** 取类型对应的运行时；未注册（不存在、被卸载或服务端关闭外部连接器）时报错 */
+function requireRuntime(type: string) {
+  const runtime = getRuntime(type)
+  if (!runtime) {
+    throw err.validation(`连接器类型「${type}」不可用：插件未安装，或服务端已关闭外部连接器`)
   }
-  if (type === 'heweather') {
-    merged.location = config?.location?.trim() || null
-    merged.latitude = config?.latitude ?? null
-    merged.longitude = config?.longitude ?? null
-    merged.weatherAlways = config?.weatherAlways ?? false
-    merged.weatherOnUserMessage = config?.weatherOnUserMessage ?? false
-    merged.weatherOnMention = config?.weatherOnMention ?? true
-  }
-  if (type === 'mimo') {
-    merged.ttsVoice = config?.ttsVoice?.trim() || MIMO_DEFAULT_VOICE
-    merged.ttsInstruction = config?.ttsInstruction?.trim() || null
-    merged.voiceProbability = Math.min(1, Math.max(0, config?.voiceProbability ?? 0))
-    merged.voiceTool = config?.voiceTool ?? false
-    merged.asrEnabled = config?.asrEnabled ?? true
-    merged.asrLanguage =
-      config?.asrLanguage === 'zh' || config?.asrLanguage === 'en' ? config.asrLanguage : 'auto'
-  }
-  return merged
+  return runtime
 }
 
-function assertSecret(type: ConnectorType, secret: ConnectorSecret): void {
-  if (type === 'deepseek_search' && !secret.apiKey?.trim()) {
-    throw err.validation('DeepSeek 搜索连接器需要填写 API Key')
-  }
-  if (type === 'heweather' && !secret.apiKey?.trim()) {
-    throw err.validation('和风天气连接器需要填写 API Key')
-  }
-  if (type === 'mimo' && !secret.apiKey?.trim()) {
-    throw err.validation('MiMo 语音连接器需要填写 API Key')
-  }
+/** 按类型补齐默认值并裁剪越界值 */
+function normalizeConfig(
+  type: string,
+  config: ConnectorConfig | undefined,
+  base?: ConnectorConfig,
+): ConnectorConfig {
+  return requireRuntime(type).normalizeConfig(config, base)
+}
+
+function assertSecret(type: string, secret: ConnectorSecret, current: ConnectorSecret = {}): void {
+  requireRuntime(type).validateSecrets(
+    secret as Record<string, string>,
+    current as Record<string, string>,
+  )
 }
 
 function encodeSecret(secret: ConnectorSecret): string | null {
-  const cleaned: ConnectorSecret = {}
-  if (secret.apiKey?.trim()) cleaned.apiKey = secret.apiKey.trim()
-  if (secret.cookie?.trim()) cleaned.cookie = secret.cookie.trim()
+  const cleaned: Record<string, string> = {}
+  for (const [key, value] of Object.entries(secret)) {
+    if (typeof value === 'string' && value.trim()) cleaned[key] = value.trim()
+  }
   if (Object.keys(cleaned).length === 0) return null
   return encryptSecret(JSON.stringify(cleaned))
 }
@@ -180,16 +174,17 @@ export async function updateConnector(
   if (input.secret) {
     const existing = readConnectorSecret(current)
     const merged: ConnectorSecret = { ...existing }
-    if (input.secret.apiKey !== undefined) merged.apiKey = input.secret.apiKey
-    if (input.secret.cookie !== undefined) merged.cookie = input.secret.cookie
-    assertSecret(type, merged)
+    for (const [key, value] of Object.entries(input.secret)) {
+      if (value !== undefined) merged[key] = value
+    }
+    assertSecret(type, merged, existing)
     secretEnc = encodeSecret(merged)
   }
 
   const config =
     input.config === undefined
       ? undefined
-      : JSON.stringify(normalizeConfig(type, { ...parseConfig(current), ...input.config }))
+      : JSON.stringify(normalizeConfig(type, input.config, parseConfig(current)))
 
   const row = await repo.updateConnector(db, id, {
     name: input.name,
@@ -239,106 +234,7 @@ export function takeRateLimit(key: string, limit: number, windowMs: number): voi
 
 /* --------------------------- 外部请求工具 --------------------------- */
 
-export class ConnectorRequestError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ConnectorRequestError'
-  }
-}
-
-interface FetchJsonInit {
-  method?: string
-  headers?: Record<string, string>
-  body?: string
-  timeoutMs?: number
-  maxBytes?: number
-}
-
-async function readBodyLimited(response: Response, maxBytes: number): Promise<string> {
-  const declared = Number(response.headers.get('content-length') ?? '0')
-  if (declared > maxBytes) throw new ConnectorRequestError('上游响应过大')
-
-  if (!response.body) return ''
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let received = 0
-  let text = ''
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    received += value.byteLength
-    if (received > maxBytes) {
-      await reader.cancel().catch(() => undefined)
-      throw new ConnectorRequestError('上游响应过大')
-    }
-    text += decoder.decode(value, { stream: true })
-  }
-  text += decoder.decode()
-  return text
-}
-
-/** 带超时与响应体上限的 JSON 请求，错误信息直接给用户看 */
-export async function fetchConnectorJson<T>(
-  url: string,
-  init: FetchJsonInit = {},
-): Promise<T> {
-  const { timeoutMs = 15_000, maxBytes = 2 * 1024 * 1024, method, headers, body } = init
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-
-  let response: Response
-  let text: string
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      body,
-      signal: controller.signal,
-    })
-    text = await readBodyLimited(response, maxBytes)
-  } catch (e) {
-    if (e instanceof Error && e.name === 'AbortError') {
-      throw new ConnectorRequestError('连接超时，请检查网络或稍后重试')
-    }
-    if (e instanceof ConnectorRequestError) throw e
-    throw new ConnectorRequestError('无法连接到上游服务，请检查地址与网络')
-  } finally {
-    clearTimeout(timer)
-  }
-
-  let payload: unknown = null
-  try {
-    payload = text ? (JSON.parse(text) as unknown) : null
-  } catch {
-    payload = null
-  }
-
-  if (!response.ok) {
-    const message =
-      payload && typeof payload === 'object'
-        ? extractErrorMessage(payload)
-        : ''
-    throw new ConnectorRequestError(
-      message ? `上游返回 ${response.status}：${message}` : `上游返回 ${response.status}`,
-    )
-  }
-  if (payload === null) throw new ConnectorRequestError('上游返回了无法解析的内容')
-  return payload as T
-}
-
-function extractErrorMessage(payload: object): string {
-  const record = payload as Record<string, unknown>
-  const nested = record.error
-  if (nested && typeof nested === 'object') {
-    const message = (nested as Record<string, unknown>).message
-    if (typeof message === 'string') return message.slice(0, 160)
-  }
-  if (typeof record.message === 'string' && record.message && record.message !== 'OK') {
-    return record.message.slice(0, 160)
-  }
-  return ''
-}
-
+// 通用 HTTP 工具下沉到 connectors/http，这里重新导出以保持既有调用方不变
 /* ------------------------------ 测试连接 ------------------------------ */
 
 interface DeepSeekSearchPayload {
@@ -717,26 +613,6 @@ export async function transcribeMimoAsr(
   return text.trim()
 }
 
-/** 生成一段静音 WAV，仅用于测试连接的接口可达性 */
-function silentWavBytes(seconds = 0.5, sampleRate = 16_000): Buffer {
-  const dataSize = Math.floor(seconds * sampleRate) * 2
-  const buf = Buffer.alloc(44 + dataSize)
-  buf.write('RIFF', 0, 'ascii')
-  buf.writeUInt32LE(36 + dataSize, 4)
-  buf.write('WAVE', 8, 'ascii')
-  buf.write('fmt ', 12, 'ascii')
-  buf.writeUInt32LE(16, 16)
-  buf.writeUInt16LE(1, 20)
-  buf.writeUInt16LE(1, 22)
-  buf.writeUInt32LE(sampleRate, 24)
-  buf.writeUInt32LE(sampleRate * 2, 28)
-  buf.writeUInt16LE(2, 32)
-  buf.writeUInt16LE(16, 34)
-  buf.write('data', 36, 'ascii')
-  buf.writeUInt32LE(dataSize, 40)
-  return buf
-}
-
 /**
  * RSSHub 实例连通性探测。只验证实例本身能不能访问；
  * 具体订阅地址能不能解析，要靠订阅源自己的「立即拉取」验证。
@@ -780,47 +656,12 @@ export async function testConnector(
   id: string,
 ): Promise<{ connector: Connector; ok: boolean; message: string }> {
   const row = await findOwnedConnector(db, ownerId, id)
-  const type = row.type as ConnectorType
   takeRateLimit(`test:${ownerId}:${id}`, 6, 60_000)
 
   let result: { ok: boolean; message: string }
   try {
-    if (type === 'deepseek_search') {
-      const results = await searchDeepSeek(row, 'DeepSeek', 1)
-      result = { ok: true, message: `连接成功，返回 ${results.length} 条结果` }
-    } else if (type === 'bilibili') {
-      result = await probeBilibili(readConnectorSecret(row))
-    } else if (type === 'heweather') {
-      await fetchHeweather(row)
-      result = { ok: true, message: '连接成功，天气数据获取正常' }
-    } else if (type === 'mimo') {
-      // 同一个连接器同时验合成与识别，任何一项失败都算测试失败
-      const audio = await synthesizeMimoTts(row, '你好呀，很高兴认识你。')
-      const seconds = wavDurationSeconds(audio.bytes)
-      if (seconds <= 0) {
-        result = { ok: false, message: '连接成功，但语音合成返回的音频为空' }
-      } else if (!mimoAsrEnabledOf(row)) {
-        result = {
-          ok: true,
-          message: `连接成功，语音合成正常（试听片段 ${seconds.toFixed(1)} 秒），语音识别已关闭`,
-        }
-      } else {
-        const text = await transcribeMimoAsr(row, {
-          base64: silentWavBytes().toString('base64'),
-          mime: 'audio/wav',
-        })
-        result = {
-          ok: true,
-          message: `连接成功，合成正常（${seconds.toFixed(1)} 秒），识别接口可用${
-            text ? `（试听转写：${text.slice(0, 40)}）` : ''
-          }`,
-        }
-      }
-    } else if (type === 'rsshub') {
-      result = await probeRssHub(row)
-    } else {
-      throw err.validation('不支持的连接器类型')
-    }
+    const runtime = requireRuntime(row.type)
+    result = await runtime.test(invocationOf(row, ownerId))
   } catch (e) {
     result = { ok: false, message: e instanceof Error ? e.message : '测试失败' }
   }
@@ -832,6 +673,21 @@ export async function testConnector(
     ok: result.ok,
     message: result.message,
   }
+}
+
+/** 组装运行时调用需要的实例上下文 */
+export function invocationOf(row: repo.ConnectorRow, ownerId: string): ConnectorInvocation {
+  return {
+    row,
+    ownerId,
+    config: parseConfig(row),
+    secret: readConnectorSecret(row) as Record<string, string>,
+  }
+}
+
+/** 已安装的连接器插件清单：内置 + 外部 */
+export async function listConnectorPlugins(db: DB): Promise<ConnectorPluginView[]> {
+  return await listPluginViews(db)
 }
 
 /** 供其他服务取「已启用的某类连接器」，没有时返回 null */

@@ -7,7 +7,7 @@ import heweatherTextIcon from '@/assets/heweather-text.svg?raw'
 import rsshubIcon from '@/assets/rsshub-icon.svg?raw'
 import mimoIcon from '@lobehub/icons-static-svg/icons/xiaomimimo.svg?raw'
 import mimoTextIcon from '@lobehub/icons-static-svg/icons/xiaomimimo-text.svg?raw'
-import type { ConnectorType } from '@nenochat/shared'
+import type { ConnectorPluginView, ConnectorType } from '@nenochat/shared'
 
 /**
  * 功能标签：比能力标签更高一层的分类，卡片上可点击筛选。
@@ -27,6 +27,8 @@ export const CONNECTOR_FEATURE_HINTS: Record<ConnectorFeature, string> = {
 export interface ConnectorPreset {
   id: string
   type: ConnectorType
+  /** builtin 由客户端内置，external 来自服务端插件目录（缺省按 builtin 处理） */
+  kind?: 'builtin' | 'external'
   /** 卡片标题 */
   label: string
   /** 新建连接器时写入的默认名称 */
@@ -99,6 +101,34 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     icon: rsshubIcon,
   },
 ]
+
+/** 外部连接器的通用图标：内置插件各有品牌图标，插件包只给 data URI 或留空 */
+const EXTERNAL_ICON = `<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 3v3M15 3v3M7 6h10a1 1 0 0 1 1 1v4.5a6 6 0 0 1-6 6 6 6 0 0 1-6-6V7a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12 17.5V21" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`
+
+/**
+ * 把服务端下发的插件视图转成卡片。
+ * 外部连接器没有内置的功能标签体系，按能力粗略归类，保证筛选与搜索仍可用。
+ */
+export function pluginPresetOf(plugin: ConnectorPluginView): ConnectorPreset {
+  const features: ConnectorFeature[] = ['外部信息获取']
+  if (plugin.modes.includes('tool') || plugin.modes.includes('keyword')) features.push('工具调用')
+  return {
+    id: `plugin-${plugin.id}`,
+    type: plugin.id,
+    kind: 'external',
+    label: plugin.name,
+    name: plugin.name,
+    description: plugin.description || `外部连接器 v${plugin.version}`,
+    features,
+    tags: [
+      `v${plugin.version}`,
+      ...(plugin.modes.includes('tool') ? ['工具模式'] : []),
+      ...(plugin.modes.includes('keyword') ? ['关键词模式'] : []),
+      ...plugin.tools.slice(0, 2).map((tool) => tool.name),
+    ],
+    icon: plugin.icon || EXTERNAL_ICON,
+  }
+}
 
 export function connectorPresetOf(type: ConnectorType): ConnectorPreset | null {
   return CONNECTOR_PRESETS.find((preset) => preset.type === type) ?? null

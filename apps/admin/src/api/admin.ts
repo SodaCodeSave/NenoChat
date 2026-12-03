@@ -130,6 +130,7 @@ export interface AdminSettings {
   serverName: string
   registrationMode: 'open' | 'invite' | 'closed'
   agentEnabled: boolean
+  externalConnectorsEnabled: boolean
   env: { serverName: string; registrationMode: string }
   version: string
   buildStamp: string
@@ -272,6 +273,11 @@ export const adminApi = {
       http.patch<{ serverName: string; registrationMode: string }>('/admin/settings', patch),
     setAgentEnabled: (enabled: boolean) =>
       http.patch<{ agentEnabled: boolean }>('/admin/settings/agent', { enabled }),
+    setExternalConnectors: (enabled: boolean) =>
+      http.patch<{ externalConnectorsEnabled: boolean; loaded: number; failed: number }>(
+        '/admin/settings/external-connectors',
+        { enabled },
+      ),
   },
 
   aiUsage: (window: '24h' | '7d' | '30d') => http.get<AdminAiUsage>('/admin/ai/usage', { query: { window } }),

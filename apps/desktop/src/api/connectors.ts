@@ -2,6 +2,7 @@ import {
   API_PREFIX,
   type BilibiliVideoMaterial,
   type Connector,
+  type ConnectorPluginView,
   type ConnectorSearchResult,
   type ConnectorType,
   type FetchedPage,
@@ -17,6 +18,8 @@ export interface ConnectorInput {
   name: string
   enabled?: boolean
   config?: {
+    /** 外部连接器的自定义配置键 */
+    [key: string]: unknown
     mode?: 'tool' | 'keyword'
     baseUrl?: string | null
     count?: number | null
@@ -37,7 +40,17 @@ export interface ConnectorInput {
   secret?: {
     apiKey?: string
     cookie?: string
+    /** 外部连接器的自定义凭据键 */
+    [key: string]: string | undefined
   }
+}
+
+export interface ConnectorPluginImportBody {
+  /** zip 包的 base64 */
+  package?: string
+  /** 直接提交清单与入口源码 */
+  manifest?: Record<string, unknown>
+  entry?: string
 }
 
 export const connectorApi = {
@@ -50,6 +63,20 @@ export const connectorApi = {
     http.post<{ connector: Connector }>(p(`/connectors/${id}/toggle`), { enabled }),
   test: (id: string) =>
     http.post<{ connector: Connector; ok: boolean; message: string }>(p(`/connectors/${id}/test`)),
+
+  /* ------------------------ 连接器插件 ------------------------ */
+
+  /** 插件目录与导入开关 */
+  plugins: () =>
+    http.get<{ plugins: ConnectorPluginView[]; importEnabled: boolean }>(p('/connectors/plugins')),
+
+  /** 导入外部连接器（仅管理员） */
+  importPlugin: (body: ConnectorPluginImportBody) =>
+    http.post<{ plugin: ConnectorPluginView }>(p('/connectors/plugins/import'), body),
+
+  /** 卸载外部连接器（仅管理员） */
+  uninstallPlugin: (id: string) =>
+    http.delete<{ ok: boolean }>(p(`/connectors/plugins/${id}`)),
 
   /** 用已启用的 DeepSeek 搜索连接器检索网页 */
   search: (query: string) =>

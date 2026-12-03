@@ -30,6 +30,7 @@ import { mcpServerRoutes } from './http/routes/mcp-servers'
 import { skillRoutes } from './http/routes/skills'
 import { adminRoutes } from './http/routes/admin'
 import { registerWs } from './ws/server'
+import { initConnectorRuntime } from './connectors/bootstrap'
 import { startProactiveScheduler } from './services/proactive-service'
 import { startRssScheduler } from './services/rss-service'
 import { startMomentsScheduler } from './services/moment-ai-service'
@@ -52,6 +53,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // 打开数据库并跑迁移，失败即启动失败（快速失败优于半可用）
   await initDb()
+
+  // 连接器运行时：注册内置插件并按服务端开关加载外部插件
+  await initConnectorRuntime(getDb())
 
   // 允许「带 JSON content-type 但没有 body」的请求（常见的 DELETE/POST 空体场景）
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {

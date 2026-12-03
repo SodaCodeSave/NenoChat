@@ -824,7 +824,7 @@ export interface ServerInfo {
   buildStamp?: string | null
   registration: { open: boolean; inviteRequired: boolean }
   limits: { maxUploadMb: number; maxGroupMembers: number }
-  features: { ai: boolean; proactive: boolean; moments: boolean; agent: boolean }
+  features: { ai: boolean; proactive: boolean; moments: boolean; agent: boolean; externalConnectors: boolean }
 }
 
 /** 服务器实例（仅客户端本地保存） */
@@ -842,8 +842,14 @@ export interface ServerInstance {
 
 /* ------------------------------ 连接器 ------------------------------ */
 
-/** 连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（合成 + 识别）/ RSS 订阅 */
-export type ConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo' | 'rsshub'
+/** 内置连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（合成 + 识别）/ RSS 订阅 */
+export type BuiltinConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo' | 'rsshub'
+
+/**
+ * 连接器类型标识：内置类型 + 外部插件 id。
+ * 用 `string & {}` 保留字面量补全，同时允许运行时注册的任意插件 id。
+ */
+export type ConnectorType = BuiltinConnectorType | (string & {})
 
 /**
  * 连接器调用方式：
@@ -854,6 +860,8 @@ export type ConnectorMode = 'tool' | 'keyword'
 
 /** 非敏感配置，随连接器一起下发给客户端 */
 export interface ConnectorConfig {
+  /** 外部连接器自定义配置项，字段由清单的 config 声明 */
+  [key: string]: unknown
   /** 调用方式，缺省按工具模式处理 */
   mode?: ConnectorMode
   /** DeepSeek 搜索端点，留空使用官方地址 */
@@ -886,6 +894,8 @@ export interface ConnectorConfig {
 export interface ConnectorSecretMask {
   apiKey?: string | null
   cookie?: string | null
+  /** 外部连接器自定义凭据键，值一律为掩码 */
+  [key: string]: string | null | undefined
 }
 
 export interface Connector {

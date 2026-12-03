@@ -38,6 +38,17 @@ export async function listEnabledByType(db: Executor, ownerId: string, type: str
   )
 }
 
+/** 某个用户所有已启用的连接器，供注册表驱动的工具集与上下文装配使用 */
+export async function listEnabledConnectors(db: Executor, ownerId: string): Promise<ConnectorRow[]> {
+  return all<ConnectorRow>(
+    db,
+    `SELECT * FROM connectors
+     WHERE owner_id = ? AND enabled = 1 AND deleted_at IS NULL
+     ORDER BY created_at`,
+    [ownerId],
+  )
+}
+
 export async function findConnector(db: Executor, id: string): Promise<ConnectorRow | undefined> {
   return one<ConnectorRow>(db, 'SELECT * FROM connectors WHERE id = ? AND deleted_at IS NULL', [id])
 }

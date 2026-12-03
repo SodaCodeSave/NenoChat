@@ -7,6 +7,7 @@ import {
   ConnectorCreateSchema,
   ConnectorFetchSchema,
   ConnectorPatchSchema,
+  ConnectorPluginImportSchema,
   ConnectorSearchSchema,
   ConnectorToggleSchema,
   LinkPreviewQuerySchema,
@@ -15,11 +16,13 @@ import {
 } from '@nenochat/shared'
 import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
-import { requireUserId } from '../plugins/auth'
+import { requireAdmin, requireUserId } from '../plugins/auth'
 import * as connectorService from '../../services/connector-service'
 import * as bilibiliService from '../../services/bilibili-service'
 import * as linkPreviewService from '../../services/link-preview-service'
 import * as rssService from '../../services/rss-service'
+import { getExternalConnectorsEnabled } from '../../services/server-settings-service'
+import { importPlugin, uninstallPlugin } from '../../connectors/loader'
 import { err } from '../../util/errors'
 
 export async function connectorRoutes(app: FastifyInstance): Promise<void> {
@@ -59,6 +62,37 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/connectors/:id/test', async (request) => {
     const userId = await requireUserId(request)
     return await connectorService.testConnector(db, userId, request.params.id)
+  })
+
+  /* ------------------------ 连接器插件 ------------------------ */
+
+  /** 插件目录：内置 + 已安装的外部连接器；importEnabled 决定界面上的导入入口是否可用 */
+  app.get('/connectors/plugins', async (request) => {
+    await requireUserId(request)
+    const [plugins, importEnabled] = await Promise.all([
+      connectorService.listConnectorPlugins(db),
+      getExternalConnectorsEnabled(db),
+    ])
+    return { plugins, importEnabled }
+  })
+
+  /**
+   * 导入外部连接器：只有管理员能装。
+   * 插件是进程内代码，服务端开关关闭时一律拒绝，并给出明确提示。
+   */
+  app.post('/connectors/plugins/import', { bodyLimit: 6 * 1024 * 1024 }, async (request) => {
+    await requireAdmin(request)
+    if (!(await getExternalConnectorsEnabled(db))) {
+      throw err.forbidden('服务端已关闭外部连接器导入，请先在后台「服务器设置」里开启')
+    }
+    const input = parse(ConnectorPluginImportSchema, request.body)
+    return { plugin: await importPlugin(db, input) }
+  })
+
+  app.delete<{ Params: { id: string } }>('/connectors/plugins/:id', async (request) => {
+    await requireAdmin(request)
+    await uninstallPlugin(db, request.params.id)
+    return { ok: true }
   })
 
   /** 用已启用的搜索连接器检索网页；本机密钥模式由客户端拿到结果后自行注入上下文 */

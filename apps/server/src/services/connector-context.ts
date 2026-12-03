@@ -1,20 +1,13 @@
 import {
-  buildPageSummaryPrompt,
   connectorModeOf,
-  extractUrls,
-  findBilibiliInput,
-  isBilibiliUrl,
-  renderBilibiliContext,
-  renderFetchedPagesContext,
-  renderWebSearchContext,
-  shouldSearchWeb,
   type ConnectorActionMeta,
   type ConnectorConfig,
-  type FetchedPageSummary,
 } from '@nenochat/shared'
 import type { DB } from '../db'
-import * as connectorService from './connector-service'
-import * as bilibiliService from './bilibili-service'
+import * as repo from '../db/repo/connectors'
+import { listKeywordRuntimes } from '../connectors/registry'
+import { invocationOf } from './connector-service'
+import type * as bilibiliService from './bilibili-service'
 
 export interface ConnectorContextOptions {
   /** 总结模型通道：服务端用托管密钥；客户端模式不传（由客户端自己总结） */
@@ -58,102 +51,30 @@ export async function buildConnectorContext(
   const actions: ConnectorActionMeta[] = []
   let fetchContext: string | null = null
 
-  const weather = await connectorService.enabledConnectorOfType(db, ownerId, 'heweather')
-  if (weather) {
-    const config = configOf(weather)
-    const mentioned = /天气|气温|温度|下雨|降雨|晴天|阴天|预报|几度|穿什么/.test(text)
-    if (connectorModeOf(config) === 'keyword' && (config.weatherAlways || (config.weatherOnMention && mentioned))) {
-      const action: ConnectorActionMeta = { kind: 'weather' }
-      options.onActionStart?.('weather')
-      try {
-        const block = await connectorService.fetchHeweather(weather)
-        if (block) {
-          blocks.push(block)
-          actions.push(action)
-        }
-      } catch {
-        /* 天气失败不阻断回复 */
-      } finally {
-        options.onActionDone?.(action)
-      }
-    }
+  const rows = await repo.listEnabledConnectors(db, ownerId)
+  const rowOfType = new Map<string, repo.ConnectorRow>()
+  for (const row of rows) {
+    if (!rowOfType.has(row.type)) rowOfType.set(row.type, row)
   }
 
-  const bilibili = await connectorService.enabledConnectorOfType(db, ownerId, 'bilibili')
-  const videoInput = bilibili && connectorModeOf(configOf(bilibili)) === 'keyword' ? findBilibiliInput(text) : null
-  if (videoInput) {
+  for (const runtime of listKeywordRuntimes()) {
+    const row = rowOfType.get(runtime.id)
+    if (!row) continue
+    if (connectorModeOf(configOf(row)) !== 'keyword') continue
     try {
-      options.onActionStart?.('bilibili')
-      const material = await bilibiliService.prepareVideoMaterial(db, ownerId, videoInput)
-      if (material) {
-        if (options.summarize) {
-          await bilibiliService.ensureVideoSummary(db, ownerId, material, options.summarize)
-        }
-        blocks.push(renderBilibiliContext(material))
-        const action: ConnectorActionMeta = { kind: 'bilibili', detail: material.video.title }
-        actions.push(action)
-        options.onActionDone?.(action)
-      }
+      const contribution = await runtime.keyword!(invocationOf(row, ownerId), {
+        db,
+        text,
+        summarize: options.summarize,
+        onActionStart: options.onActionStart,
+        onActionDone: options.onActionDone,
+      })
+      if (!contribution) continue
+      if (contribution.fetchContext) fetchContext = contribution.fetchContext
+      if (contribution.context) blocks.push(contribution.context)
+      if (contribution.actions) actions.push(...contribution.actions)
     } catch {
-      /* 抓取或总结失败不阻断对话 */
-    }
-  }
-
-  // 只抓当前这条用户消息里的非 B 站链接，最多 3 条；B 站链接走上面的视频流程
-  const searchRow = await connectorService.enabledConnectorOfType(db, ownerId, 'deepseek_search')
-  const keywordSearch = searchRow !== null && connectorModeOf(configOf(searchRow)) === 'keyword'
-  const pageUrls = keywordSearch
-    ? extractUrls(text)
-        .filter((url) => !isBilibiliUrl(url))
-        .slice(0, 3)
-    : []
-  if (pageUrls.length > 0 && options.summarize && searchRow) {
-    try {
-      options.onActionStart?.('fetch')
-      connectorService.takeRateLimit(`ai-fetch:${ownerId}`, 20, 60_000)
-      const summaries: FetchedPageSummary[] = []
-      for (const url of pageUrls) {
-        try {
-          const page = await connectorService.fetchDeepSeekPage(searchRow, url)
-          const summarized = await options.summarize(buildPageSummaryPrompt(page))
-          summaries.push({
-            url: page.url,
-            title: page.title,
-            summary: summarized.text.trim() || page.content,
-          })
-        } catch {
-          /* 单条抓取/总结失败不影响其他链接 */
-        }
-      }
-      fetchContext = renderFetchedPagesContext(summaries) || null
-      if (summaries.length > 0) {
-        const action: ConnectorActionMeta = {
-          kind: 'fetch',
-          detail: `${summaries.length} 个网页`,
-        }
-        actions.push(action)
-        options.onActionDone?.(action)
-      }
-    } catch {
-      /* 连接器不可用或限流时静默跳过 */
-    }
-  }
-
-  // 明确检索意图：走用户已启用的 DeepSeek 搜索
-  if (keywordSearch && searchRow && shouldSearchWeb(text)) {
-    try {
-      options.onActionStart?.('web_search')
-      connectorService.takeRateLimit(`ai-search:${ownerId}`, 20, 60_000)
-      const results = await connectorService.searchDeepSeek(searchRow, text)
-      const block = renderWebSearchContext(text, results)
-      if (block) {
-        blocks.push(block)
-        const action: ConnectorActionMeta = { kind: 'web_search' }
-        actions.push(action)
-        options.onActionDone?.(action)
-      }
-    } catch {
-      /* 搜索失败降级为不注入 */
+      /* 单个连接器失败不阻断对话 */
     }
   }
 

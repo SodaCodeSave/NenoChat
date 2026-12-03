@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { Connector, ConnectorType, RssFeed } from '@nenochat/shared'
+import type { Connector, ConnectorPluginView, ConnectorType, RssFeed } from '@nenochat/shared'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import Icon from '@/components/ui/Icon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -18,6 +18,7 @@ import {
   CONNECTOR_FEATURE_HINTS,
   CONNECTOR_PRESETS,
   filterConnectorPresets,
+  pluginPresetOf,
   type ConnectorFeature,
   type ConnectorPreset,
 } from '@/config/connectors'
@@ -39,6 +40,17 @@ const testingId = ref<string | null>(null)
 const togglingId = ref<string | null>(null)
 const pendingRemove = ref<Connector | null>(null)
 const removing = ref(false)
+
+/** 外部连接器插件目录（服务端下发）与导入开关 */
+const plugins = ref<ConnectorPluginView[]>([])
+const importEnabled = ref(false)
+const importing = ref(false)
+const importInput = ref<HTMLInputElement | null>(null)
+const pendingUninstall = ref<ConnectorPluginView | null>(null)
+const uninstalling = ref(false)
+/** 动态表单：键由插件清单的 config / secrets 声明决定，值类型随之变化 */
+const pluginForm = ref<Record<string, any>>({})
+const pluginSecrets = ref<Record<string, string>>({})
 
 const form = ref({
   name: '',
@@ -69,7 +81,7 @@ const MODE_OPTIONS = [
   { value: 'keyword', label: '关键词模式（自动触发）' },
 ]
 
-const MODE_HINTS: Record<ConnectorType, string> = {
+const MODE_HINTS: Record<string, string> = {
   deepseek_search:
     '工具模式：AI 自己决定什么时候联网搜索、读网页。关键词模式：你说「搜索 / 查一下 / 最新」时才自动联网。',
   heweather: '工具模式：AI 觉得需要天气时调用。关键词模式：按下面的开关自动注入天气。',
@@ -102,6 +114,29 @@ function connectorOf(type: ConnectorType): Connector | null {
   return connectors.value.find((item) => item.type === type) ?? null
 }
 
+function pluginOf(type: ConnectorType): ConnectorPluginView | null {
+  return plugins.value.find((item) => item.id === type) ?? null
+}
+
+/** 外部插件卡片与内置预置一起参与搜索与筛选 */
+const allPresets = computed<ConnectorPreset[]>(() => [
+  ...CONNECTOR_PRESETS,
+  ...plugins.value.filter((plugin) => plugin.kind === 'external').map(pluginPresetOf),
+])
+
+/** 当前编辑的是外部插件时，它的清单；内置连接器为 null */
+const activePlugin = computed(() =>
+  activePreset.value?.kind === 'external' ? pluginOf(activePreset.value.type) : null,
+)
+
+/** 只有插件同时声明了两种调用方式时才让用户选 */
+const showModeField = computed(() => {
+  const preset = activePreset.value
+  if (!preset) return false
+  if (preset.kind === 'external') return (pluginOf(preset.type)?.modes.length ?? 1) > 1
+  return preset.type !== 'rsshub'
+})
+
 const connectorQuery = ref('')
 /** 点选的功能标签：与搜索词叠加过滤，再点一次取消 */
 const activeFeature = ref<ConnectorFeature | null>(null)
@@ -112,7 +147,7 @@ function toggleFeature(feature: ConnectorFeature): void {
 
 /** 按名称、描述、功能标签与能力标签过滤连接器卡片 */
 const filteredPresets = computed(() =>
-  filterConnectorPresets(CONNECTOR_PRESETS, connectorQuery.value, activeFeature.value),
+  filterConnectorPresets(allPresets.value, connectorQuery.value, activeFeature.value),
 )
 
 /* ------------------------ RSS 订阅源 ------------------------ */
@@ -277,8 +312,77 @@ async function load(): Promise<void> {
   try {
     await connectorStore.load(true)
     if (connectorStore.error) error.value = connectorStore.error
+    await loadPlugins()
   } finally {
     loading.value = false
+  }
+}
+
+async function loadPlugins(): Promise<void> {
+  try {
+    const result = await connectorApi.plugins()
+    plugins.value = result.plugins
+    importEnabled.value = result.importEnabled
+  } catch {
+    // 插件目录不可用时不影响内置连接器的展示
+    plugins.value = []
+    importEnabled.value = false
+  }
+}
+
+/** 按块转 base64：直接对整包做 String.fromCharCode(...bytes) 会撑爆调用栈 */
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const chunk = 0x8000
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk))
+  }
+  return btoa(binary)
+}
+
+/** 读取 zip 包并转成 base64 上传；服务端会校验清单与入口模块 */
+async function onImportFile(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!importEnabled.value) {
+    error.value = '服务端已关闭外部连接器导入，请管理员在后台「服务器设置」中开启'
+    return
+  }
+  importing.value = true
+  error.value = null
+  notice.value = null
+  try {
+    const base64 = await fileToBase64(file)
+    const result = await connectorApi.importPlugin({ package: base64 })
+    await loadPlugins()
+    notice.value = `${result.plugin.name} v${result.plugin.version} 已导入`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '导入失败'
+  } finally {
+    importing.value = false
+  }
+}
+
+async function uninstallPlugin(): Promise<void> {
+  const target = pendingUninstall.value
+  if (!target) return
+  uninstalling.value = true
+  error.value = null
+  notice.value = null
+  try {
+    await connectorApi.uninstallPlugin(target.id)
+    await loadPlugins()
+    await connectorStore.load(true)
+    pendingUninstall.value = null
+    if (activePreset.value?.type === target.id) closeForm()
+    notice.value = `${target.name} 已卸载`
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '卸载失败'
+  } finally {
+    uninstalling.value = false
   }
 }
 
@@ -313,6 +417,23 @@ function openForm(preset: ConnectorPreset): void {
         ? existing.config.asrLanguage
         : 'auto',
   }
+
+  // 外部插件：按清单声明初始化动态表单
+  pluginForm.value = {}
+  pluginSecrets.value = {}
+  if (preset.kind === 'external') {
+    const plugin = pluginOf(preset.type)
+    const next: Record<string, unknown> = {}
+    for (const field of plugin?.config ?? []) {
+      const saved = existing?.config[field.key]
+      next[field.key] =
+        saved !== undefined && saved !== null
+          ? saved
+          : (field.default ?? (field.type === 'boolean' ? false : field.type === 'number' ? null : ''))
+    }
+    pluginForm.value = next
+  }
+
   error.value = null
   notice.value = null
 }
@@ -347,6 +468,57 @@ async function save(): Promise<void> {
   }
   if (preset.type === 'heweather' && !form.value.location.trim() && (form.value.latitude === null || form.value.longitude === null)) {
     error.value = '请填写默认城市，或同时填写经纬度'
+    return
+  }
+
+  // 外部插件：校验必填项后按清单收集配置与凭据
+  if (preset.kind === 'external') {
+    const plugin = pluginOf(preset.type)
+    if (!plugin) {
+      error.value = '这个插件已被卸载，请刷新页面'
+      return
+    }
+    const config: Record<string, unknown> = {}
+    for (const field of plugin.config) {
+      const value = pluginForm.value[field.key]
+      const empty = value === '' || value === null || value === undefined
+      if (field.required && empty) {
+        error.value = `请填写「${field.label}」`
+        return
+      }
+      config[field.key] = empty ? null : value
+    }
+    if (plugin.modes.length > 1) config.mode = form.value.mode
+
+    const secret: Record<string, string> = {}
+    for (const field of plugin.secrets) {
+      const value = pluginSecrets.value[field.key]?.trim()
+      if (value) secret[field.key] = value
+      else if (field.required && !editingId.value) {
+        error.value = `请填写「${field.label}」`
+        return
+      }
+    }
+
+    saving.value = true
+    try {
+      if (editingId.value) {
+        await connectorApi.update(editingId.value, {
+          name,
+          config,
+          ...(Object.keys(secret).length > 0 ? { secret } : {}),
+        })
+      } else {
+        await connectorApi.create({ type: preset.type, name, enabled: true, config, secret })
+      }
+      await load()
+      closeForm()
+      notice.value = `${name} 已保存`
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : '保存失败'
+    } finally {
+      saving.value = false
+    }
     return
   }
 
@@ -600,6 +772,13 @@ onMounted(() => {
             </div>
 
             <p
+              v-if="preset.kind === 'external' && pluginOf(preset.type)?.status !== 'ready'"
+              class="mt-1.5 truncate text-[10.5px] text-danger"
+              :title="pluginOf(preset.type)?.statusMessage ?? ''"
+            >
+              {{ pluginOf(preset.type)?.statusMessage || '插件未就绪' }}
+            </p>
+            <p
               v-if="connectorOf(preset.type)"
               class="mt-1.5 truncate text-[10.5px]"
               :class="connectorOf(preset.type)!.lastTestOk === false ? 'text-danger' : 'text-muted'"
@@ -627,14 +806,55 @@ onMounted(() => {
                 size="sm"
                 variant="ghost"
                 icon="trash"
-                class="ml-auto hover:!bg-danger/10 hover:!text-danger"
+                :class="preset.kind === 'external' ? '' : 'ml-auto hover:!bg-danger/10 hover:!text-danger'"
                 aria-label="删除连接器"
                 @click="pendingRemove = connectorOf(preset.type)"
               />
+              <Button
+                v-if="preset.kind === 'external'"
+                size="sm"
+                variant="ghost"
+                class="ml-auto hover:!bg-danger/10 hover:!text-danger"
+                :loading="uninstalling && pendingUninstall?.id === preset.type"
+                @click="pendingUninstall = pluginOf(preset.type)"
+              >
+                卸载插件
+              </Button>
             </div>
           </div>
         </div>
       </template>
+
+      <div class="mt-3 rounded-lg border border-dashed border-line bg-surface-2 p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p class="text-[12.5px] font-medium text-text-strong">外部连接器</p>
+            <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
+              导入插件包（含 connector.json 与入口模块）。插件在服务端进程内运行，只装可信来源。
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon="plus"
+            :disabled="!importEnabled"
+            :loading="importing"
+            @click="importInput?.click()"
+          >
+            导入 .zip
+          </Button>
+        </div>
+        <Alert v-if="!importEnabled" tone="info" class="mt-2">
+          服务端已关闭外部连接器：导入会被拒绝，已安装的插件也不会运行。请联系服务器管理员在后台「服务器设置」中开启。
+        </Alert>
+        <input
+          ref="importInput"
+          type="file"
+          accept=".zip,application/zip"
+          class="hidden"
+          @change="onImportFile"
+        />
+      </div>
 
       <div
         v-if="activePreset"
@@ -652,10 +872,10 @@ onMounted(() => {
         </Field>
 
         <Field
-          v-if="activePreset.type !== 'rsshub'"
+          v-if="showModeField"
           label="调用方式"
           for-id="connector-mode"
-          :hint="MODE_HINTS[activePreset.type]"
+          :hint="MODE_HINTS[String(activePreset.type)]"
         >
           <Select id="connector-mode" v-model="form.mode" :options="MODE_OPTIONS" />
         </Field>
@@ -828,6 +1048,78 @@ onMounted(() => {
             保存后到下方「订阅源」里添加具体地址。抓到的内容不会出现在聊天里，只会作为 AI
             主动开口时的话题素材，由它用自己的话讲出来。
           </p>
+        </template>
+        <template v-else-if="activePlugin">
+          <Alert v-if="activePlugin.status !== 'ready'" tone="danger">
+            {{ activePlugin.statusMessage || '插件当前不可用' }}
+          </Alert>
+          <p class="text-[11.5px] leading-relaxed text-muted">
+            由外部插件「{{ activePlugin.name }}」v{{ activePlugin.version }} 提供。
+            工具：{{ activePlugin.tools.length > 0 ? activePlugin.tools.map((tool) => tool.name).join('、') : '无' }}；
+            网络权限：{{ activePlugin.permissions.network.length > 0 ? activePlugin.permissions.network.join('、') : '不访问外网' }}
+          </p>
+          <Field
+            v-for="field in activePlugin.config"
+            :key="field.key"
+            :label="field.label"
+            :for-id="`plugin-${field.key}`"
+            :optional="!field.required"
+            :hint="field.hint"
+          >
+            <Switch
+              v-if="field.type === 'boolean'"
+              v-model="pluginForm[field.key]"
+              size="sm"
+            />
+            <Select
+              v-else-if="field.type === 'enum'"
+              :id="`plugin-${field.key}`"
+              v-model="pluginForm[field.key]"
+              :options="field.options ?? []"
+            />
+            <NumberInput
+              v-else-if="field.type === 'number'"
+              :id="`plugin-${field.key}`"
+              v-model="pluginForm[field.key]"
+              :min="field.min"
+              :max="field.max"
+              :integer="false"
+            />
+            <Textarea
+              v-else-if="field.type === 'text'"
+              :id="`plugin-${field.key}`"
+              v-model="pluginForm[field.key]"
+              :rows="3"
+              :placeholder="field.placeholder"
+            />
+            <TextInput
+              v-else
+              :id="`plugin-${field.key}`"
+              v-model="pluginForm[field.key]"
+              :placeholder="field.placeholder"
+              spellcheck="false"
+            />
+          </Field>
+          <Field
+            v-for="field in activePlugin.secrets"
+            :key="field.key"
+            :label="field.label"
+            :for-id="`plugin-secret-${field.key}`"
+            :optional="!field.required"
+            :hint="
+              editingConnector?.secretMasked[field.key]
+                ? `已保存：${editingConnector.secretMasked[field.key]}，留空表示不修改`
+                : (field.hint ?? '服务端加密保存，接口只回显掩码')
+            "
+          >
+            <TextInput
+              :id="`plugin-secret-${field.key}`"
+              v-model="pluginSecrets[field.key]"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </Field>
         </template>
         <template v-else>
           <Field
@@ -1005,6 +1297,16 @@ onMounted(() => {
       :loading="feedRemoving"
       @update:open="(value) => !value && (pendingFeedRemove = null)"
       @confirm="removeFeed"
+    />
+
+    <ConfirmDialog
+      :open="Boolean(pendingUninstall)"
+      title="卸载这个连接器插件？"
+      :description="`「${pendingUninstall?.name ?? ''}」的插件文件会被删除，基于它的连接器实例将不可用；已保存的凭据需要重新配置。`"
+      confirm-text="卸载插件"
+      :loading="uninstalling"
+      @update:open="(value) => !value && (pendingUninstall = null)"
+      @confirm="uninstallPlugin"
     />
 
     <ConfirmDialog
