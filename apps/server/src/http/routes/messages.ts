@@ -11,6 +11,7 @@ import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
 import * as messageService from '../../services/message-service'
+import * as agentService from '../../services/agent-service'
 import { scheduleGroupResponse } from '../../services/group-ai-service'
 import * as messagesRepo from '../../db/repo/messages'
 import * as readCursorsRepo from '../../db/repo/read-cursors'
@@ -52,6 +53,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
   app.post('/messages', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(SendMessageSchema, request.body)
+    await agentService.assertAgentConversationAvailable(db, input.conversationId)
 
     const result = await messageService.send(db, {
       conversationId: input.conversationId,

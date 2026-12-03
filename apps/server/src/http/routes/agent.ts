@@ -50,6 +50,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post('/agent/ensure', async (request) => {
     const userId = await requireUserId(request)
+    await agentService.assertAgentEnabled(db)
     const state = await agentService.ensureAgent(db, userId)
     if (state.conversationId) {
       const conversation = await conversationsRepo.findById(db, state.conversationId)
@@ -60,12 +61,14 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/agent/state', async (request) => {
     const userId = await requireUserId(request)
+    await agentService.assertAgentEnabled(db)
     return { state: await agentService.getAgentState(db, userId) }
   })
 
   /** 引导收尾：写入默认模型并回一条打码回执 */
   app.post('/agent/complete', async (request) => {
     const userId = await requireUserId(request)
+    await agentService.assertAgentEnabled(db)
     const input = parse(CompleteSchema, request.body)
     const state = await agentService.completeAgentSetup(db, userId, input)
     return { state }
@@ -77,6 +80,7 @@ export async function agentRoutes(app: FastifyInstance): Promise<void> {
    */
   app.post('/agent/actions/result', async (request) => {
     const userId = await requireUserId(request)
+    await agentService.assertAgentEnabled(db)
     const input = parse(ActionResultSchema, request.body)
 
     const conversation = await conversationsRepo.findById(db, input.conversationId)

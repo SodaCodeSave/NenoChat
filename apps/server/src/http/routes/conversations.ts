@@ -12,6 +12,7 @@ import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
 import * as conversationService from '../../services/conversation-service'
+import * as agentService from '../../services/agent-service'
 import { err } from '../../util/errors'
 import { toMemberPatch } from './member-patch'
 
@@ -20,7 +21,14 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/conversations', async (request) => {
     const userId = await requireUserId(request)
-    return { conversations: await conversationService.list(db, userId) }
+    const conversations = await conversationService.list(db, userId)
+    // 助手关闭时只隐藏会话，数据库里的消息原样保留
+    const hiddenPersonaId = await agentService.hiddenAgentPersonaId(db, userId)
+    return {
+      conversations: hiddenPersonaId
+        ? conversations.filter((c) => c.aiPersonaId !== hiddenPersonaId)
+        : conversations,
+    }
   })
 
   app.post('/conversations', async (request) => {
@@ -48,6 +56,7 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
 
   app.get<{ Params: { id: string } }>('/conversations/:id', async (request) => {
     const userId = await requireUserId(request)
+    await agentService.assertAgentConversationAvailable(db, request.params.id)
     return await conversationService.detail(db, request.params.id, userId)
   })
 

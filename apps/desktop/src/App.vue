@@ -46,12 +46,16 @@ async function start(): Promise<void> {
   const ok = await bootstrap()
   ready.value = true
   if (ok) {
-    // 内置助手会话登录即就绪；没配模型就直接把人送进去走引导
-    const agent = useAgentStore()
-    await agent.ensure().catch(() => undefined)
-    if (agent.shouldGuide && agent.conversationId) {
-      await router.replace(`/c/${agent.conversationId}`)
-      return
+    // 助手由服务器统一控制；能力未知时照常尝试，服务端会兜底拒绝
+    await servers.refreshInfo()
+    if (servers.serverInfo?.features.agent !== false) {
+      // 内置助手会话登录即就绪；没配模型就直接把人送进去走引导
+      const agent = useAgentStore()
+      await agent.ensure().catch(() => undefined)
+      if (agent.shouldGuide && agent.conversationId) {
+        await router.replace(`/c/${agent.conversationId}`)
+        return
+      }
     }
     // 自动登录成功：地址栏若还停在登录/设置页，回到首页
     if (route.meta.layout === 'bare') await router.replace('/')

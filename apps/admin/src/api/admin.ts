@@ -129,6 +129,7 @@ export interface AdminFile {
 export interface AdminSettings {
   serverName: string
   registrationMode: 'open' | 'invite' | 'closed'
+  agentEnabled: boolean
   env: { serverName: string; registrationMode: string }
   version: string
   buildStamp: string
@@ -269,6 +270,8 @@ export const adminApi = {
     get: () => http.get<AdminSettings>('/admin/settings'),
     update: (patch: { serverName?: string; registrationMode?: string }) =>
       http.patch<{ serverName: string; registrationMode: string }>('/admin/settings', patch),
+    setAgentEnabled: (enabled: boolean) =>
+      http.patch<{ agentEnabled: boolean }>('/admin/settings/agent', { enabled }),
   },
 
   aiUsage: (window: '24h' | '7d' | '30d') => http.get<AdminAiUsage>('/admin/ai/usage', { query: { window } }),

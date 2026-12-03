@@ -162,7 +162,7 @@ onMounted(() => {
       </SettingRow>
     </SettingsCard>
 
-    <SettingsCard id="agent" title="内置助手" icon="sparkles">
+    <SettingsCard v-if="servers.serverInfo?.features.agent !== false" id="agent" title="内置助手" icon="sparkles">
       <SettingRow label="Neno" description="可以帮你配置模型、改设置、排查问题">
         <Button size="sm" variant="secondary" @click="openAgent">打开</Button>
       </SettingRow>

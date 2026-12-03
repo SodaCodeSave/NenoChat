@@ -6,6 +6,7 @@ import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
 import { now } from '../util/clock'
 import { err } from '../util/errors'
+import { getAgentEnabled } from './server-settings-service'
 import * as aiService from './ai-service'
 import * as conversationService from './conversation-service'
 
@@ -247,4 +248,21 @@ export async function isAgentConversationId(db: DB, conversationId: string): Pro
   const conv = await conversationsRepo.findById(db, conversationId)
   if (!conv) return false
   return isAgentConversation(db, conversationsRepo.mapConversation(conv))
+}
+
+/** 服务器关闭助手后，所有助手入口都要拒绝 */
+export async function assertAgentEnabled(db: DB): Promise<void> {
+  if (!(await getAgentEnabled(db))) throw err.forbidden('服务器已关闭内置助手')
+}
+
+/** 关闭状态下访问助手会话时拒绝；数据保留，重新开启后自然恢复 */
+export async function assertAgentConversationAvailable(db: DB, conversationId: string): Promise<void> {
+  if (await getAgentEnabled(db)) return
+  if (await isAgentConversationId(db, conversationId)) throw err.forbidden('服务器已关闭内置助手')
+}
+
+/** 助手关闭时返回系统角色 id，供会话列表剔除；开启时返回 null 表示不过滤 */
+export async function hiddenAgentPersonaId(db: DB, userId: string): Promise<string | null> {
+  if (await getAgentEnabled(db)) return null
+  return (await findSystemPersona(db, userId))?.id ?? null
 }

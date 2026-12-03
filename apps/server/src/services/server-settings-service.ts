@@ -15,6 +15,7 @@ const KEY_REGISTRATION_MODE = 'registration_mode'
 const KEY_SHARED_AI_MODE = 'ai_shared_mode'
 const KEY_AI_RECHARGE_URL = 'ai_recharge_url'
 const KEY_PROVIDER_AD = 'provider_ad'
+const KEY_AGENT_ENABLED = 'agent_enabled'
 
 export type RegistrationMode = 'open' | 'invite' | 'closed'
 
@@ -66,6 +67,28 @@ export async function setServerName(db: DB, name: string): Promise<void> {
 
 export async function setRegistrationMode(db: DB, mode: RegistrationMode): Promise<void> {
   await writeRaw(db, KEY_REGISTRATION_MODE, mode)
+}
+
+/** 内置 Neno 助手：默认关闭，老库没有这一行时全程不启用 */
+export async function getAgentEnabled(db: Executor): Promise<boolean> {
+  const row = await one<{ value: string }>(db, 'SELECT value FROM server_settings WHERE key = ?', [
+    KEY_AGENT_ENABLED,
+  ])
+  if (!row) return false
+  try {
+    return JSON.parse(row.value) === true
+  } catch {
+    return false
+  }
+}
+
+export async function setAgentEnabled(db: DB, enabled: boolean): Promise<void> {
+  await run(
+    db,
+    `INSERT INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
+    [KEY_AGENT_ENABLED, JSON.stringify(enabled), now()],
+  )
 }
 
 /** 全服共享 AI 模式：开启后成员没配供应商时回退到服务器供应商并计费扣余额 */

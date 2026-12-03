@@ -21,11 +21,13 @@ import * as billing from '../../services/ai-billing-service'
 import * as usersRepo from '../../db/repo/users'
 import {
   REGISTRATION_MODES,
+  getAgentEnabled,
   getAiRechargeUrl,
   getProviderAd,
   getRegistrationMode,
   getServerName,
   getSharedAiMode,
+  setAgentEnabled,
   setAiRechargeUrl,
   setProviderAd,
   setRegistrationMode,
@@ -80,6 +82,7 @@ const UpdateSettingsBody = z.object({
   registrationMode: z.enum(['open', 'invite', 'closed']).optional(),
 })
 const SharedModeBody = z.object({ enabled: z.boolean() })
+const AgentEnabledBody = z.object({ enabled: z.boolean() })
 const RechargeUrlBody = z.object({
   url: z
     .string()
@@ -313,13 +316,15 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/admin/settings', async (request) => {
     await requireAdmin(request)
-    const [serverName, registrationMode] = await Promise.all([
+    const [serverName, registrationMode, agentEnabled] = await Promise.all([
       getServerName(db),
       getRegistrationMode(db),
+      getAgentEnabled(db),
     ])
     return {
       serverName,
       registrationMode,
+      agentEnabled,
       env: { serverName: env.SERVER_NAME, registrationMode: env.REGISTRATION_MODE },
       version: APP_VERSION,
       buildStamp: BUILD_STAMP,
@@ -346,6 +351,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       getRegistrationMode(db),
     ])
     return { serverName, registrationMode }
+  })
+
+  /** 内置助手开关：独立于基础设置，切换后立即对所有客户端生效 */
+  app.patch('/admin/settings/agent', async (request) => {
+    const admin = await requireAdmin(request)
+    const input = parse(AgentEnabledBody, request.body)
+    await setAgentEnabled(db, input.enabled)
+    await recordAudit(db, admin, 'settings.agent', 'server_settings', null, {
+      enabled: input.enabled,
+    })
+    return { agentEnabled: input.enabled }
   })
 
   /* ------------------------ AI 配置（全服共享供应商与余额） ------------------------ */

@@ -824,7 +824,7 @@ export interface ServerInfo {
   buildStamp?: string | null
   registration: { open: boolean; inviteRequired: boolean }
   limits: { maxUploadMb: number; maxGroupMembers: number }
-  features: { ai: boolean; proactive: boolean; moments: boolean }
+  features: { ai: boolean; proactive: boolean; moments: boolean; agent: boolean }
 }
 
 /** 服务器实例（仅客户端本地保存） */

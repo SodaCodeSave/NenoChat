@@ -56,6 +56,10 @@ beforeAll(async () => {
   const { buildApp } = await import('../src/app')
   app = await buildApp()
   await app.ready()
+  // 这些用例验证助手本身的行为，先把服务器总开关打开
+  const { getDb } = await import('../src/db')
+  const { setAgentEnabled } = await import('../src/services/server-settings-service')
+  await setAgentEnabled(getDb(), true)
 })
 
 afterAll(async () => {

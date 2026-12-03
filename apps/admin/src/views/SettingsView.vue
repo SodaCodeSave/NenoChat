@@ -4,6 +4,8 @@ import { adminApi, type AdminSettings } from '@/api/admin'
 import Button from '@/components/ui/form/Button.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import Segmented from '@/components/ui/form/Segmented.vue'
+import SettingRow from '@/components/ui/form/SettingRow.vue'
+import Switch from '@/components/ui/form/Switch.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import { formatTime } from '@/utils/format'
 
@@ -15,6 +17,8 @@ const notice = ref('')
 
 const serverName = ref('')
 const registrationMode = ref<string>('open')
+const agentEnabled = ref(false)
+const savingAgent = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -23,6 +27,7 @@ async function load(): Promise<void> {
     settings.value = res
     serverName.value = res.serverName
     registrationMode.value = res.registrationMode
+    agentEnabled.value = res.agentEnabled
   } catch (e) {
     errorMessage.value = e instanceof Error ? e.message : '加载失败'
   } finally {
@@ -54,6 +59,24 @@ async function save(): Promise<void> {
     errorMessage.value = e instanceof Error ? e.message : '保存失败'
   } finally {
     saving.value = false
+  }
+}
+
+async function toggleAgent(enabled: boolean): Promise<void> {
+  savingAgent.value = true
+  errorMessage.value = ''
+  notice.value = ''
+  try {
+    const res = await adminApi.settings.setAgentEnabled(enabled)
+    agentEnabled.value = res.agentEnabled
+    notice.value = enabled
+      ? '内置助手已开启：客户端下次启动即可使用'
+      : '内置助手已关闭：客户端不再显示助手，已有数据保留'
+  } catch (e) {
+    errorMessage.value = e instanceof Error ? e.message : '保存失败'
+    agentEnabled.value = !enabled
+  } finally {
+    savingAgent.value = false
   }
 }
 
@@ -112,6 +135,20 @@ function modeDescription(mode: string): string {
         </div>
       </section>
 
+      <section class="mb-3 rounded-xl border border-line bg-surface p-4">
+        <h2 class="mb-3 text-[14px] font-semibold text-text-strong">内置助手</h2>
+        <SettingRow
+          label="Neno 助手"
+          :description="
+            agentEnabled
+              ? '已开启：客户端启动时会准备好助手会话，设置页显示入口'
+              : '已关闭：客户端不再创建或显示助手会话，已有数据保留，随时可重新开启'
+          "
+        >
+          <Switch :model-value="agentEnabled" :disabled="savingAgent" @update:model-value="toggleAgent" />
+        </SettingRow>
+      </section>
+
       <section class="rounded-xl border border-line bg-surface p-4">
         <h2 class="mb-3 text-[14px] font-semibold text-text-strong">服务器信息（只读）</h2>
         <dl class="grid grid-cols-2 gap-x-8 gap-y-2 text-[12.5px] lg:grid-cols-3">
@@ -137,7 +174,7 @@ function modeDescription(mode: string): string {
           </div>
         </dl>
         <p class="mt-3 text-[11px] text-muted">
-          上传上限等容量类配置仍由环境变量控制；面板可改的是名称与注册模式这两项运行时配置。
+          上传上限等容量类配置仍由环境变量控制；面板可改的是名称、注册模式与助手开关这三项运行时配置。
         </p>
       </section>
     </template>
