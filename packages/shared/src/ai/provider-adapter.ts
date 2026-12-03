@@ -26,7 +26,7 @@ export interface ProviderPromptProfile {
 
 export interface PackedMessage {
   role: 'system' | 'developer' | 'user' | 'assistant' | 'tool'
-  content: string | ChatContentPart[]
+  content: string | ChatContentPart[] | null
   tool_call_id?: string
   tool_calls?: ChatToolCall[]
 }
@@ -72,6 +72,7 @@ export function resolveProviderProfile(input: {
 }
 
 function textOf(message: PackedMessage): string {
+  if (!message.content) return ''
   if (typeof message.content === 'string') return message.content
   return message.content
     .map((part) => (part.type === 'text' ? part.text : ''))
@@ -136,7 +137,7 @@ export function packProviderMessages(
         rest[firstUser] =
           typeof target.content === 'string'
             ? { ...target, content: `${prefix}\n\n${target.content}` }
-            : { ...target, content: [{ type: 'text', text: prefix }, ...target.content] }
+            : { ...target, content: [{ type: 'text', text: prefix }, ...(target.content ?? [])] }
       } else {
         rest.push({ role: 'user', content: prefix })
       }

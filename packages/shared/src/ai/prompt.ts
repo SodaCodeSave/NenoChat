@@ -29,7 +29,8 @@ export type ChatContentPart =
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string | ChatContentPart[]
+  /** 携带 tool_calls 的 assistant 轮次用 null：空串会被部分上游当成空的 text 分片而拒绝 */
+  content: string | ChatContentPart[] | null
   /**
    * role='tool' 时对应的调用 id。ChatMessage 会原样 JSON.stringify 进上游请求体，
    * 所以这里用 OpenAI 线上格式（snake_case），与 image_url 同理。

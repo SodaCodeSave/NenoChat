@@ -737,7 +737,9 @@ export async function previewPersonaPrompt(
       content:
         typeof message.content === 'string'
           ? message.content
-          : message.content.map((part) => (part.type === 'text' ? part.text : '[图片]')).join('\n'),
+          : (message.content ?? [])
+              .map((part) => (part.type === 'text' ? part.text : '[图片]'))
+              .join('\n'),
     })),
     parts: composition.parts,
     systemPromptMode: composition.systemPromptMode,
@@ -2633,19 +2635,36 @@ interface UpstreamToolCallPayload {
   function?: { name?: string; arguments?: string }
 }
 
-/** 剔除缺 name 的残片，id 缺失时按序补一个 */
+/** 剔除缺 name 的残片；上游没给 id 时补一个全局唯一的 id */
 function normalizeToolCalls(raw: UpstreamToolCallPayload[] | undefined): ChatToolCall[] {
   if (!raw || raw.length === 0) return []
   const calls: ChatToolCall[] = []
-  raw.forEach((item, index) => {
+  raw.forEach((item) => {
     if (!item.function?.name) return
     calls.push({
-      id: item.id || `call_${index}`,
+      id: item.id || `call_${nextSyntheticCallId()}`,
       type: 'function',
-      function: { name: item.function.name, arguments: item.function.arguments ?? '' },
+      function: { name: item.function.name, arguments: normalizeToolArguments(item.function.arguments) },
     })
   })
   return calls
+}
+
+/**
+ * 兜底 id 用进程内自增：tool_call_id 必须与 tool 结果一一配对且唯一，
+ * 按轮内序号生成会在多轮里撞车。
+ */
+let syntheticCallSeq = 0
+
+function nextSyntheticCallId(): number {
+  syntheticCallSeq += 1
+  return syntheticCallSeq
+}
+
+/** arguments 必须是合法 JSON 字符串，无参调用回填空串会被部分上游判为非法请求体 */
+function normalizeToolArguments(value: string | undefined): string {
+  const text = (value ?? '').trim()
+  return text.length > 0 ? text : '{}'
 }
 
 /**
@@ -2733,6 +2752,27 @@ export async function callUpstreamStream(input: {
     // delta.tool_calls 按 index 分片到达，逐个累积到齐再归一化
     const toolAcc: Array<{ id?: string; name?: string; arguments: string }> = []
 
+    /**
+     * 定位分片所属的调用槽。标准上游每片都带 index；漏发 index 时按 id 归槽，
+     * 否则并行调用的参数会被拼进同一个 arguments。
+     */
+    const slotOf = (fragment: {
+      index?: number
+      id?: string
+    }): { id?: string; name?: string; arguments: string } => {
+      if (typeof fragment.index === 'number' && Number.isFinite(fragment.index)) {
+        return (toolAcc[Math.max(0, fragment.index)] ??= { arguments: '' })
+      }
+      if (fragment.id) {
+        const hit = toolAcc.find((acc) => acc?.id === fragment.id)
+        if (hit) return hit
+        const fresh: { id?: string; name?: string; arguments: string } = { arguments: '' }
+        toolAcc.push(fresh)
+        return fresh
+      }
+      return toolAcc[toolAcc.length - 1] ?? (toolAcc[0] ??= { arguments: '' })
+    }
+
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
@@ -2764,8 +2804,7 @@ export async function callUpstreamStream(input: {
             input.onDelta(piece)
           }
           for (const fragment of choice?.delta?.tool_calls ?? []) {
-            const idx = Math.max(0, fragment.index ?? 0)
-            const acc = (toolAcc[idx] ??= { arguments: '' })
+            const acc = slotOf(fragment)
             if (fragment.id) acc.id = fragment.id
             if (fragment.function?.name) acc.name = fragment.function.name
             if (fragment.function?.arguments) acc.arguments += fragment.function.arguments
@@ -2861,8 +2900,13 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
     if (!result.toolCalls || result.toolCalls.length === 0) {
       return { ...result, usage: usageSum ?? result.usage }
     }
-    // 工具中转轮次：原样回填 assistant 的 tool_calls，再逐个补 tool 结果
-    messages.push({ role: 'assistant', content: result.content, tool_calls: result.toolCalls })
+    // 工具中转轮次：原样回填 assistant 的 tool_calls，再逐个补 tool 结果。
+    // content 为空时必须给 null 而不是空串：空串会被部分上游当成非法的 text 分片
+    messages.push({
+      role: 'assistant',
+      content: result.content.trim().length > 0 ? result.content : null,
+      tool_calls: result.toolCalls,
+    })
     for (const call of result.toolCalls) {
       input.onToolStatus?.(call.function.name, 'start')
       const output = await input.executeTool(call.function.name, call.function.arguments)

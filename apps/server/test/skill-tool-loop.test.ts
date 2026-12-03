@@ -209,12 +209,70 @@ describe('AI 生成 function calling 循环', () => {
     // 第二轮：assistant 回填 tool_calls，tool 结果带 tool_call_id 与技能全文
     const assistantTurn = second.messages.find((m) => m.role === 'assistant' && Array.isArray(m.tool_calls))
     expect(assistantTurn).toBeDefined()
+    // 上游给的是 content: null，回填时必须保持 null，空串会被部分上游拒绝
+    expect(assistantTurn?.content).toBeNull()
     const toolTurn = second.messages.find((m) => m.role === 'tool')
     expect(toolTurn?.tool_call_id).toBe('call_read_1')
     expect(String(toolTurn?.content)).toContain('先报城市再报温度')
 
     const reply = await waitForAiReply('25 度')
     expect(reply).not.toBeNull()
+  })
+
+  it('上游省略 arguments 时回填成合法 JSON 的 {}', async () => {
+    script.push({
+      choices: [
+        {
+          message: {
+            content: null,
+            // 无参调用：上游干脆不给 arguments 字段
+            tool_calls: [{ id: 'call_noargs', type: 'function', function: { name: 'read_skill' } }],
+          },
+        },
+      ],
+    })
+    script.push({ choices: [{ message: { content: '无参调用完毕。' } }] })
+
+    const before = capturedRequests.length
+    const res = await api('POST', '/ai/generations', { conversationId, content: '读个技能', clientNonce: 'loop-noargs' })
+    expect(res.status).toBe(200)
+
+    const echoed = capturedRequests[before + 1]!.messages.find(
+      (m) => m.role === 'assistant' && Array.isArray(m.tool_calls),
+    )
+    const call = (echoed?.tool_calls as Array<{ function: { arguments: string } }>)[0]!
+    expect(call.function.arguments).toBe('{}')
+    await waitForAiReply('无参调用完毕')
+  })
+
+  it('上游两轮都不给 id 时，补出来的 tool_call_id 不重复', async () => {
+    const noIdCall = {
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [{ type: 'function', function: { name: 'read_skill', arguments: '{"name":"天气查询"}' } }],
+          },
+        },
+      ],
+    }
+    script.push(noIdCall, noIdCall)
+    script.push({ choices: [{ message: { content: '两轮都读完了。' } }] })
+
+    const before = capturedRequests.length
+    const res = await api('POST', '/ai/generations', { conversationId, content: '连读两次', clientNonce: 'loop-noid' })
+    expect(res.status).toBe(200)
+
+    // 第三轮请求里带上两轮工具往返：四个 id（两次调用 + 两次结果）必须两两配对且不重复
+    const third = capturedRequests[before + 2]!
+    const callIds = third.messages
+      .filter((m) => m.role === 'assistant' && Array.isArray(m.tool_calls))
+      .flatMap((m) => (m.tool_calls as Array<{ id: string }>).map((call) => call.id))
+    const resultIds = third.messages.filter((m) => m.role === 'tool').map((m) => String(m.tool_call_id))
+    expect(callIds).toHaveLength(2)
+    expect(new Set(callIds).size).toBe(2)
+    expect(resultIds).toEqual(callIds)
+    await waitForAiReply('两轮都读完了')
   })
 
   it('MCP 工具经真实握手列出并在循环中执行，结果回传上游', async () => {

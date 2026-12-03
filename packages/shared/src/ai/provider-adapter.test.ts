@@ -69,7 +69,7 @@ describe('Provider 消息装箱', () => {
       { role: 'user', content: '帮我查天气' },
       {
         role: 'assistant',
-        content: '',
+        content: null,
         tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'weather', arguments: '{}' } }],
       },
       { role: 'tool', content: '晴', tool_call_id: 'call_1' },
@@ -79,7 +79,25 @@ describe('Provider 消息装箱', () => {
     const packed = packProviderMessages(withTools, OPENAI_COMPATIBLE_PROFILE)
     expect(packed.map((message) => message.role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant'])
     expect(packed[2]!.tool_calls?.[0]?.id).toBe('call_1')
+    // 空 content 必须保持 null，不能退化成空串
+    expect(packed[2]!.content).toBeNull()
     expect(packed[3]!.tool_call_id).toBe('call_1')
+  })
+
+  it('null content 的 assistant 轮次不会被相邻消息合并掉', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: '查天气' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{ id: 'call_9', type: 'function', function: { name: 'weather', arguments: '{}' } }],
+      },
+      { role: 'tool', content: '晴', tool_call_id: 'call_9' },
+    ]
+    const packed = packProviderMessages(messages, REASONING_MODEL_PROFILE)
+    // 推理模型会把 system 上提，但工具轮次的结构不能被打散
+    expect(packed.map((message) => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(packed[1]!.content).toBeNull()
   })
 
   it('多模态分片不参与合并，图片原样保留', () => {
