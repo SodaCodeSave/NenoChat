@@ -558,6 +558,10 @@ a {
     0 0 0 1px var(--field-ring),
     var(--field-shadow-focus);
 }
+/* 胶囊输入框静息时就抬高一档，保持悬浮层次 */
+.field-shell-capsule {
+  box-shadow: var(--field-shadow-focus);
+}
 /* 校验失败：环换成危险色，底色渗一点红，不用描边喊话 */
 .field-shell[data-invalid='true'] {
   background-color: color-mix(in srgb, var(--danger) 5%, var(--field-bg));
@@ -691,6 +695,12 @@ a {
 
 .voice-bar {
   transform-origin: bottom;
+  animation: neno-voice-bar 0.9s ease-in-out infinite;
+}
+
+/* 输入区波浪：从线条中心起伏，静息不摆动 */
+.voice-input-bar {
+  transform-origin: center;
   animation: neno-voice-bar 0.9s ease-in-out infinite;
 }
 

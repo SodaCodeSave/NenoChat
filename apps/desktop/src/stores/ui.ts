@@ -7,6 +7,7 @@ import { accentVariants, normalizeHex, surfaceTints } from '@/platform/bg-accent
 const THEME_KEY = 'nenochat.theme'
 const ACCENT_KEY = 'nenochat.accent'
 const MESSAGE_STYLE_KEY = 'nenochat.messageStyle'
+const INPUT_STYLE_KEY = 'nenochat.inputStyle'
 const LINK_DISPLAY_KEY = 'nenochat.linkDisplay'
 const SEND_KEY_KEY = 'nenochat.sendKey'
 const REDUCE_MOTION_KEY = 'nenochat.reduceMotion'
@@ -55,6 +56,8 @@ export type MobileTab = 'messages' | 'contacts' | 'moments' | 'me'
 export type RightPanel = 'none' | 'members' | 'memory' | 'detail'
 /** 消息排版风格：discord 扁平流式，qq 气泡式（自己靠右） */
 export type MessageStyle = 'discord' | 'qq'
+/** 输入样式：classic 多行工具条，capsule 胶囊单行并收起工具入口 */
+export type InputStyle = 'classic' | 'capsule'
 /** 链接展示样式：card 正文后追加信息卡片，logo 正文链接替换为 LOGO + 标题 */
 export type LinkDisplay = 'card' | 'logo'
 /** 侧边栏头像位置：top 导航栏顶部入口，bottom 底部工具区 */
@@ -66,6 +69,12 @@ const FONT_PRESETS: readonly FontPreset[] = ['sans', 'serif', 'kai', 'custom']
 
 function readFontPreset(raw: string | null): FontPreset {
   return FONT_PRESETS.includes(raw as FontPreset) ? (raw as FontPreset) : 'sans'
+}
+
+const INPUT_STYLES: readonly InputStyle[] = ['classic', 'capsule']
+
+function readInputStyle(raw: string | null): InputStyle {
+  return INPUT_STYLES.includes(raw as InputStyle) ? (raw as InputStyle) : 'classic'
 }
 
 const AVATAR_POSITIONS: readonly AvatarPosition[] = ['top', 'bottom']
@@ -100,6 +109,8 @@ export const useUiStore = defineStore('ui', () => {
   const messageStyle = ref<MessageStyle>(
     localStorage.getItem(MESSAGE_STYLE_KEY) === 'qq' ? 'qq' : 'discord',
   )
+  /** 输入样式，纯本地偏好不进服务器设置 */
+  const inputStyle = ref<InputStyle>(readInputStyle(localStorage.getItem(INPUT_STYLE_KEY)))
   /** 链接展示样式，纯本地偏好不进服务器设置 */
   const linkDisplay = ref<LinkDisplay>(
     localStorage.getItem(LINK_DISPLAY_KEY) === 'logo' ? 'logo' : 'card',
@@ -203,6 +214,11 @@ export const useUiStore = defineStore('ui', () => {
   function setMessageStyle(next: MessageStyle): void {
     messageStyle.value = next
     localStorage.setItem(MESSAGE_STYLE_KEY, next)
+  }
+
+  function setInputStyle(next: InputStyle): void {
+    inputStyle.value = next
+    localStorage.setItem(INPUT_STYLE_KEY, next)
   }
 
   function setLinkDisplay(next: LinkDisplay): void {
@@ -317,6 +333,7 @@ export const useUiStore = defineStore('ui', () => {
     showThinkingAnimation,
     sendKey,
     messageStyle,
+    inputStyle,
     linkDisplay,
     fontPreset,
     fontCustom,
@@ -342,6 +359,7 @@ export const useUiStore = defineStore('ui', () => {
     toggleTheme,
     setAccent,
     setMessageStyle,
+    setInputStyle,
     setLinkDisplay,
     setFontPreset,
     setFontCustom,

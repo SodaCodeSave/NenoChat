@@ -54,6 +54,9 @@ const panelTab = ref<string>('emoji')
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref<{ name: string; percent: number } | null>(null)
 const uploadError = ref<string | null>(null)
+const plusOpen = ref(false)
+const voiceListening = ref(false)
+const VOICE_TRANSCRIPT_MOCK = '这是一段语音识别的示例文字'
 
 const QUICK_EMOJI = [
   '😀', '😂', '🥹', '😊', '😍', '🤔', '😅', '😭',
@@ -64,6 +67,9 @@ const QUICK_EMOJI = [
 const canSend = computed(
   () => (text.value.trim().length > 0 || pendingAttachments.value.length > 0) && !props.disabled,
 )
+
+/** 胶囊样式只在正常聊天输入下启用，纯输入模式仍用经典布局 */
+const capsule = computed(() => ui.inputStyle === 'capsule' && !props.plain)
 
 const activePack = computed(
   () => stickers.packs.find((entry) => entry.pack.id === panelTab.value) ?? null,
@@ -209,6 +215,8 @@ function collectMentions(): MentionSummary | null {
 
 function submit(): void {
   if (!canSend.value) return
+  voiceListening.value = false
+  plusOpen.value = false
   const now = Date.now()
   if (now - lastSubmitAt < 300) return
   lastSubmitAt = now
@@ -287,6 +295,35 @@ function openPanel(): void {
 function sendSticker(sticker: Sticker): void {
   emojiOpen.value = false
   emit('sticker', sticker)
+}
+
+function togglePlusMenu(): void {
+  plusOpen.value = !plusOpen.value
+  if (plusOpen.value) void stickers.load()
+}
+
+function openAttachmentFromPlus(): void {
+  plusOpen.value = false
+  fileInput.value?.click()
+}
+
+function openEmojiFromPlus(): void {
+  plusOpen.value = false
+  openPanel()
+}
+
+/** 语音输入交互壳：再按一次结束摆动并把识别文案写入正文 */
+function toggleVoiceInput(): void {
+  if (!voiceListening.value) {
+    voiceListening.value = true
+    return
+  }
+  voiceListening.value = false
+  text.value = text.value ? `${text.value}${VOICE_TRANSCRIPT_MOCK}` : VOICE_TRANSCRIPT_MOCK
+  void nextTick(() => {
+    textarea.value?.focus()
+    autoGrow()
+  })
 }
 
 /* --------------------------- 附件上传 --------------------------- */
@@ -471,11 +508,22 @@ watch(
   () => {
     closeMention()
     pendingAttachments.value = []
+    plusOpen.value = false
+    voiceListening.value = false
+  },
+)
+
+watch(
+  () => ui.inputStyle,
+  () => {
+    plusOpen.value = false
+    voiceListening.value = false
   },
 )
 
 watch(text, () => {
   if (text.value.length > 0) emit('typing')
+  if (voiceListening.value && text.value.length > 0) voiceListening.value = false
 })
 
 onMounted(() => {
@@ -485,7 +533,7 @@ onMounted(() => {
 
 <template>
   <div
-    class="border-t border-line bg-surface px-3 pt-2"
+    class="px-3 pt-2"
     :class="ui.isMobile ? 'pb-[calc(0.75rem+var(--safe-bottom))]' : 'pb-3'"
   >
     <!-- 引用 / 编辑提示条 -->
@@ -573,32 +621,95 @@ onMounted(() => {
       </div>
     </div>
 
-    <div class="field-shell relative rounded-xl">
-      <textarea
-        ref="textarea"
-        v-model="text"
-        rows="1"
-        :disabled="disabled"
-        :placeholder="placeholder ?? '输入消息，Enter 发送，Shift+Enter 换行'"
-        class="block max-h-[168px] w-full resize-none bg-transparent px-3 py-2.5 leading-[1.55] outline-none placeholder:text-muted"
-        :class="ui.isMobile ? 'text-[15px]' : 'text-[13.5px]'"
-        @input="autoGrow(); updateMention()"
-        @click="updateMention"
-        @keydown="onKeydown"
-        @paste="onPaste"
-      />
+    <input
+      ref="fileInput"
+      type="file"
+      multiple
+      :accept="aiMode ? 'image/*' : undefined"
+      class="hidden"
+      @change="onPickFiles"
+    />
 
-      <div class="flex items-center gap-0.5 px-1.5 pb-1.5">
+    <div
+      class="field-shell relative"
+      :class="capsule ? 'field-shell-capsule rounded-[22px]' : 'rounded-xl'"
+    >
+      <div :class="capsule ? 'flex items-center gap-2 px-2 py-1.5' : ''">
+        <button
+          v-if="capsule"
+          type="button"
+          class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-text transition-colors hover:bg-surface-2 disabled:opacity-50"
+          :disabled="disabled"
+          aria-label="更多输入选项"
+            :aria-expanded="plusOpen"
+            @click="togglePlusMenu"
+          >
+            <Icon name="plus" :size="14" />
+        </button>
+
+        <textarea
+          ref="textarea"
+          v-model="text"
+          rows="1"
+          :disabled="disabled"
+          :placeholder="placeholder ?? '输入消息，Enter 发送，Shift+Enter 换行'"
+          class="max-h-[168px] resize-none bg-transparent leading-[1.55] outline-none placeholder:text-muted"
+          :class="[
+            ui.isMobile ? 'text-[15px]' : 'text-[13.5px]',
+            capsule ? 'min-w-0 flex-1 px-0 py-1.5' : 'block w-full px-3 py-2.5',
+          ]"
+          @input="autoGrow(); updateMention()"
+          @click="updateMention(); plusOpen = false"
+          @keydown="onKeydown"
+          @paste="onPaste"
+        />
+
+        <template v-if="capsule">
+          <button
+            v-if="canSend"
+            type="button"
+            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
+            aria-label="发送"
+            @click="submit"
+          >
+            <Icon name="arrowUp" :size="14" />
+          </button>
+          <button
+            v-else
+            type="button"
+            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted transition-colors hover:text-text"
+            :disabled="disabled"
+            :aria-label="voiceListening ? '结束语音输入' : '开始语音输入'"
+            @click="toggleVoiceInput"
+          >
+            <span class="flex h-3 items-center gap-[2px]" aria-hidden="true">
+              <i
+                class="block h-1.5 w-[2px] rounded-full bg-current"
+                :class="voiceListening ? 'voice-input-bar' : ''"
+              />
+              <i
+                class="block h-3 w-[2px] rounded-full bg-current"
+                :class="voiceListening ? 'voice-input-bar' : ''"
+                style="animation-delay: 0.12s"
+              />
+              <i
+                class="block h-2.5 w-[2px] rounded-full bg-current"
+                :class="voiceListening ? 'voice-input-bar' : ''"
+                style="animation-delay: 0.24s"
+              />
+              <i
+                class="block h-2.5 w-[2px] rounded-full bg-current"
+                :class="voiceListening ? 'voice-input-bar' : ''"
+                style="animation-delay: 0.36s"
+              />
+            </span>
+          </button>
+        </template>
+      </div>
+
+      <div v-if="!capsule" class="flex items-center gap-0.5 px-1.5 pb-1.5">
         <template v-if="!plain">
           <IconButton icon="smile" label="表情" :size="17" @click="openPanel" />
-          <input
-            ref="fileInput"
-            type="file"
-            multiple
-            :accept="aiMode ? 'image/*' : undefined"
-            class="hidden"
-            @change="onPickFiles"
-          />
           <IconButton
             icon="paperclip"
             :label="aiMode ? '发送图片（AI 可识别）' : '发送图片或文件'"
@@ -630,6 +741,29 @@ onMounted(() => {
         >
           <Icon name="send" :size="14" />
           发送
+        </button>
+      </div>
+
+      <!-- 加号菜单：附件与表情入口 -->
+      <div
+        v-if="capsule && plusOpen"
+        class="animate-rise-in absolute bottom-full left-2 mb-2 w-[152px] rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)]"
+      >
+        <button
+          type="button"
+          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          @click="openAttachmentFromPlus"
+        >
+          <Icon name="paperclip" :size="15" class="text-muted" />
+          附件
+        </button>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          @click="openEmojiFromPlus"
+        >
+          <Icon name="smile" :size="15" class="text-muted" />
+          表情 / 贴纸
         </button>
       </div>
 

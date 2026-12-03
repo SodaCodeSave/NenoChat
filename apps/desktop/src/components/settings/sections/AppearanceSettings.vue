@@ -10,6 +10,7 @@ import {
   useUiStore,
   type AvatarPosition,
   type FontPreset,
+  type InputStyle,
   type LinkDisplay,
   type MessageStyle,
 } from '@/stores/ui'
@@ -283,6 +284,23 @@ async function removeBackground(): Promise<void> {
           ]"
           aria-label="消息样式"
           @update:model-value="ui.setMessageStyle($event as MessageStyle)"
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="输入样式"
+        description="胶囊样式把附件与表情收进加号，空输入时发送按钮变为语音按钮"
+        stacked
+      >
+        <Segmented
+          :model-value="ui.inputStyle"
+          full
+          :options="[
+            { value: 'classic', label: '经典' },
+            { value: 'capsule', label: '胶囊' },
+          ]"
+          aria-label="输入样式"
+          @update:model-value="ui.setInputStyle($event as InputStyle)"
         />
       </SettingRow>
 

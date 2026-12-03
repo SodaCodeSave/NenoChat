@@ -42,7 +42,8 @@ describe('层级不靠边框', () => {
   })
 
   it('输入框外壳不再画边框，只留明度分层', () => {
-    expect(messageInput).toContain('class="field-shell relative rounded-xl"')
+    expect(messageInput).toContain('class="field-shell relative"')
+    expect(messageInput).toContain("capsule ? 'field-shell-capsule rounded-[22px]' : 'rounded-xl'")
     expect(messageInput).not.toContain('focus-within:border-accent')
   })
 })
