@@ -609,6 +609,7 @@ onBeforeUnmount(() => {
           :streaming="aiStreamRow"
           :select-mode="selectionMode"
           :selected-ids="selectedIds"
+          :is-group="isGroup"
           @load-older="loadOlder"
           @load-around="handleLoadAround"
           @visible-last="handleVisibleLast"

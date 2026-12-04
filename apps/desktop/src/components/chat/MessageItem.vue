@@ -52,6 +52,8 @@ const props = defineProps<{
   /** 多选模式：点击整行切换选中，隐藏菜单与操作条 */
   selectMode?: boolean
   selected?: boolean
+  /** 群聊会话：简洁样式下靠它决定是否显示发送者名字 */
+  isGroup?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -70,13 +72,15 @@ const deleted = computed(() => Boolean(props.message.deletedAt))
 /** 系统与撤回消息不参与多选 */
 const selectable = computed(() => !deleted.value && props.message.type !== 'system')
 
-/* ------------------------- 消息样式（Discord / QQ） ------------------------- */
+/* ------------------------- 消息样式（Discord / QQ / 简洁） ------------------------- */
 
 const isQq = computed(() => ui.messageStyle === 'qq')
-/** QQ 风格下自己的消息：整行镜像（头像在右、气泡靠右、用主题色气泡） */
-const qqOwn = computed(() => isQq.value && props.isOwn)
+/** 简洁对话样式：无头像无名字，自己的消息有气泡，对方消息平铺 */
+const isSimple = computed(() => ui.messageStyle === 'simple')
+/** 自己的消息靠右排布：QQ 与简洁样式共用同一套镜像与主题色 */
+const ownSide = computed(() => (isQq.value || isSimple.value) && props.isOwn)
 
-/** QQ 风格下包进气泡的内容：仅文本类消息；贴纸/图片/文件/系统与撤回消息保持平铺 */
+/** 包进气泡的内容：QQ 风格为全部文本消息，简洁样式仅自己的消息；贴纸/图片/文件/系统与撤回消息保持平铺 */
 const momentShare = computed(() => parseMomentShare(props.message.content))
 const momentCard = computed<MomentCard | null>(() => {
   const metaCard = props.message.meta?.momentCard ?? null
@@ -96,27 +100,34 @@ const momentCard = computed<MomentCard | null>(() => {
 /** 助手消息附带的客户端指令；空数组时不渲染卡片 */
 const nenoActions = computed(() => props.message.meta?.actions ?? [])
 
-/** 动态卡片自带版式，不再套 QQ 气泡 */
+/** 动态卡片自带版式，不再套气泡 */
 const bubbleNeeded = computed(
-  () => isQq.value && props.message.type === 'text' && !deleted.value && !momentCard.value,
+  () =>
+    (isQq.value || (isSimple.value && props.isOwn)) &&
+    props.message.type === 'text' &&
+    !deleted.value &&
+    !momentCard.value,
 )
 
 /** 引用块随自己的彩色气泡时需要换成白色系配色，避免白底上白字 */
-const inOwnBubble = computed(() => bubbleNeeded.value && qqOwn.value)
+const inOwnBubble = computed(() => bubbleNeeded.value && ownSide.value)
 
 const bubbleClass = computed(() => {
   if (!bubbleNeeded.value) return ''
-  return qqOwn.value
+  return ownSide.value
     ? 'max-w-[78%] rounded-2xl rounded-tr-md bg-accent px-3 py-2'
     : 'max-w-[78%] rounded-2xl rounded-tl-md bg-surface-2 px-3 py-2'
 })
 
-/** QQ 风格下内容列改为纵向 flex，按发送方对齐；系统消息居中 */
+/** 气泡风格（QQ / 简洁）下内容列改为纵向 flex，按发送方对齐；系统消息居中 */
 const contentAlign = computed(() => {
-  if (!isQq.value) return ''
+  if (!isQq.value && !isSimple.value) return ''
   if (props.message.type === 'system') return 'flex flex-col items-center'
-  return qqOwn.value ? 'flex flex-col items-end' : 'flex flex-col items-start'
+  return ownSide.value ? 'flex flex-col items-end' : 'flex flex-col items-start'
 })
+
+/** 简洁样式下的头部：仅群聊里别人的消息显示一个纯名字，不显示时间与「我」标 */
+const simpleHeader = computed(() => isSimple.value && props.isGroup === true && !props.isOwn)
 
 /** 把正文按 @提及 与链接切开，其余原样保留 */
 const segments = computed(() => {
@@ -417,15 +428,15 @@ const liveConnectorLabel = computed(() => {
 
     <div
       class="flex gap-2.5"
-      :class="qqOwn ? 'flex-row-reverse' : ''"
+      :class="ownSide ? 'flex-row-reverse' : ''"
       @contextmenu="openContextMenu"
       @touchstart.passive="onTouchStart"
       @touchmove.passive="press.onTouchMove"
       @touchend="press.onTouchEnd"
       @touchcancel="press.onTouchEnd"
     >
-      <!-- 头像列：同一组内只有首条显示 -->
-      <div class="w-9 shrink-0">
+      <!-- 头像列：同一组内只有首条显示；简洁样式整体不显示头像 -->
+      <div v-if="!isSimple" class="w-9 shrink-0">
         <Avatar
           v-if="showHeader"
           :name="senderName"
@@ -436,15 +447,16 @@ const liveConnectorLabel = computed(() => {
       </div>
 
       <div class="min-w-0 flex-1" :class="contentAlign">
+        <!-- 头部：简洁样式只在群聊里别人的消息上保留纯名字 -->
         <div
-          v-if="showHeader"
+          v-if="showHeader && (!isSimple || simpleHeader)"
           class="flex items-baseline gap-1.5"
-          :class="qqOwn ? 'justify-end' : ''"
+          :class="ownSide ? 'justify-end' : ''"
         >
           <span class="text-[13.5px] font-medium text-text-strong">{{ senderName }}</span>
-          <span v-if="isOwn" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
-          <span class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
-          <span v-if="message.editedAt && !deleted" class="text-[11px] text-muted">（已编辑）</span>
+          <span v-if="isOwn && !isSimple" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
+          <span v-if="!isSimple" class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
+          <span v-if="message.editedAt && !deleted && !isSimple" class="text-[11px] text-muted">（已编辑）</span>
         </div>
 
         <!-- 气泡容器：QQ 风格下文本消息包进气泡（引用也随气泡对齐），其余风格保持平铺 -->
@@ -488,10 +500,10 @@ const liveConnectorLabel = computed(() => {
               <div
                 v-if="connectorHints.length > 0"
                 class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]"
-                :class="qqOwn ? 'text-accent-text/75' : 'text-muted'"
+                :class="ownSide ? 'text-accent-text/75' : 'text-muted'"
               >
                 <template v-for="(hint, index) in connectorHints" :key="hint.kind">
-                  <span v-if="index > 0" :class="qqOwn ? 'text-accent-text/40' : 'text-muted/50'">·</span>
+                  <span v-if="index > 0" :class="ownSide ? 'text-accent-text/40' : 'text-muted/50'">·</span>
                   <span class="flex items-center gap-1">
                     <SvgIcon v-if="hint.icon" :source="hint.icon" class="h-3 w-3" />
                     <Icon v-else :name="hint.kind === 'web_search' ? 'search' : 'globe'" :size="12" />
@@ -504,7 +516,7 @@ const liveConnectorLabel = computed(() => {
               <div
                 v-if="liveConnectorLabel"
                 class="mt-1 flex items-center gap-1 text-[11px]"
-                :class="qqOwn ? 'text-accent-text/75' : 'text-muted'"
+                :class="ownSide ? 'text-accent-text/75' : 'text-muted'"
               >
                 <Icon name="refresh" :size="12" class="animate-spin" />
                 {{ liveConnectorLabel }}
@@ -513,9 +525,9 @@ const liveConnectorLabel = computed(() => {
               <p
                 class="text-pretty text-[13.5px] leading-[1.6] whitespace-pre-wrap break-words"
                 :class="[
-                  qqOwn ? 'text-accent-text' : 'text-text',
+                  ownSide ? 'text-accent-text' : 'text-text',
                   message.type === 'system' ? 'text-[12px] text-muted' : '',
-                  thinking ? (qqOwn ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
+                  thinking ? (ownSide ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
                 ]"
               >
                 <!-- 出字中：逐字从虚到实，结构文本（链接、提及）等出完再解析 -->
@@ -536,7 +548,7 @@ const liveConnectorLabel = computed(() => {
                     <LinkInline
                       v-if="segment.kind === 'link' && linkLogo && !streaming && !thinking"
                       :url="segment.text"
-                      :inherit-color="qqOwn"
+                      :inherit-color="ownSide"
                     />
                     <a
                       v-else-if="segment.kind === 'link'"
@@ -544,13 +556,13 @@ const liveConnectorLabel = computed(() => {
                       target="_blank"
                       rel="noreferrer"
                       class="hover:underline"
-                      :class="qqOwn ? 'text-accent-text underline decoration-accent-text/50' : 'text-accent'"
+                      :class="ownSide ? 'text-accent-text underline decoration-accent-text/50' : 'text-accent'"
                       >{{ segment.text }}</a
                     >
                     <span
                       v-else-if="segment.kind === 'mention'"
                       class="rounded px-1 font-medium"
-                      :class="qqOwn ? 'bg-accent-text/25 text-accent-text' : 'bg-accent-soft text-accent'"
+                      :class="ownSide ? 'bg-accent-text/25 text-accent-text' : 'bg-accent-soft text-accent'"
                       >{{ segment.text }}</span
                     >
                     <span v-else>{{ segment.text }}</span>
@@ -581,7 +593,7 @@ const liveConnectorLabel = computed(() => {
             <button
               type="button"
               class="flex items-center gap-2 rounded-full bg-surface-2 py-2 pl-3 pr-4 transition-colors hover:bg-surface-3"
-              :class="qqOwn ? 'bg-accent-text/15 text-accent-text hover:bg-accent-text/25' : 'text-text'"
+              :class="ownSide ? 'bg-accent-text/15 text-accent-text hover:bg-accent-text/25' : 'text-text'"
               :aria-label="isVoicePlaying ? '停止播放' : '播放语音'"
               @click="playVoice"
             >
@@ -590,7 +602,7 @@ const liveConnectorLabel = computed(() => {
                 :size="16"
                 :class="[
                   isVoiceLoading ? 'animate-pulse text-accent' : isVoicePlaying ? 'text-accent' : '',
-                  qqOwn && !isVoicePlaying && !isVoiceLoading ? 'text-accent-text' : '',
+                  ownSide && !isVoicePlaying && !isVoiceLoading ? 'text-accent-text' : '',
                 ]"
               />
               <span class="flex items-end gap-[2px]" aria-hidden="true">
@@ -598,7 +610,7 @@ const liveConnectorLabel = computed(() => {
                   v-for="bar in [10, 16, 7]"
                   :key="bar"
                   class="w-[2px] rounded-full"
-                  :class="isVoicePlaying ? 'bg-accent voice-bar' : qqOwn ? 'bg-accent-text/50' : 'bg-muted/60'"
+                  :class="isVoicePlaying ? 'bg-accent voice-bar' : ownSide ? 'bg-accent-text/50' : 'bg-muted/60'"
                   :style="{ height: `${bar}px`, animationDelay: `${bar % 3 * 120}ms` }"
                 />
               </span>
@@ -609,7 +621,7 @@ const liveConnectorLabel = computed(() => {
             <p
               v-if="message.content"
               class="mt-1 text-[12.5px] leading-relaxed"
-              :class="qqOwn ? 'text-accent-text/85' : 'text-muted'"
+              :class="ownSide ? 'text-accent-text/85' : 'text-muted'"
             >
               {{ message.content }}
             </p>
@@ -687,7 +699,7 @@ const liveConnectorLabel = computed(() => {
     <div
       v-if="!ui.isMobile && !deleted && !ephemeral && !selectMode"
       class="invisible absolute -top-3 flex items-center gap-0.5 rounded-lg bg-surface px-1 py-0.5 opacity-0 shadow-[var(--shadow-soft)] transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
-      :class="qqOwn ? 'left-4' : 'right-4'"
+      :class="ownSide ? 'left-4' : 'right-4'"
     >
       <button
         type="button"

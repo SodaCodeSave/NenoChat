@@ -281,6 +281,7 @@ async function removeBackground(): Promise<void> {
           :options="[
             { value: 'discord', label: '扁平流式' },
             { value: 'qq', label: 'QQ 气泡' },
+            { value: 'simple', label: '简洁对话' },
           ]"
           aria-label="消息样式"
           @update:model-value="ui.setMessageStyle($event as MessageStyle)"

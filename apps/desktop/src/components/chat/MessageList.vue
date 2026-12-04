@@ -32,6 +32,8 @@ const props = defineProps<{
   selectMode?: boolean
   /** 已选中的消息 id 集合 */
   selectedIds?: Set<string>
+  /** 群聊会话：简洁样式下发送者名字只在这里显示 */
+  isGroup?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -606,6 +608,7 @@ defineExpose({ scrollToBottom })
         :debug-line="row.debugLine"
         :select-mode="selectMode"
         :selected="Boolean(selectMode && selectedIds?.has(row.message.id))"
+        :is-group="isGroup"
         @reply="(id) => emit('reply', id)"
         @recall="(id) => emit('recall', id)"
         @edit="(id) => emit('edit', id)"
