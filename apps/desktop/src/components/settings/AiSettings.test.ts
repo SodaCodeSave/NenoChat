@@ -37,17 +37,40 @@ describe('AiSettings', () => {
     expect(source).not.toContain('loadProviderKey')
   })
 
-  it('默认模型卡片提供基础/高级模式切换，即时保存', () => {
+  it('默认模型卡片提供基础/高级模式切换', () => {
     expect(source).toContain('id="defaultModels"')
-    expect(source).toContain('const advancedMode = ref(false)')
-    expect(source).toContain('async function saveAdvancedMode')
-    expect(source).toContain("ai.saveSettings({ advancedMode: value })")
     // 高级模式才显示记忆与动态模型
-    expect(source).toContain('<template v-if="advancedMode">')
+    expect(source).toContain('<template v-if="modelAdvanced">')
     expect(source).toContain('label="记忆模型"')
     expect(source).toContain('label="动态模型"')
     // 设置导航里登记锚点
     expect(source).toContain("id=\"defaultModels\"")
+    // 模式切换抽成独立组件，两张卡片各自一个开关
+    expect(source).toContain("import AdvancedModeToggle from '@/components/settings/AdvancedModeToggle.vue'")
+    expect(source.match(/<AdvancedModeToggle/g)).toHaveLength(2)
+  })
+
+  it('两张卡片的高级开关互不联动，也不会互相带开', () => {
+    expect(source).toContain('const modelAdvanced = ref(false)')
+    expect(source).toContain('const contextAdvanced = ref(false)')
+    expect(source).toContain('<AdvancedModeToggle :model-value="modelAdvanced"')
+    expect(source).toContain('<AdvancedModeToggle :model-value="contextAdvanced"')
+    // 上下文数值只认自己的开关
+    expect(source).toContain('<template v-if="contextAdvanced">')
+    expect(source).not.toContain('const advancedMode = ref(false)')
+    expect(source).not.toContain('saveAdvancedMode')
+  })
+
+  it('上下文档位用预设进度条选，数值留在高级模式里改', () => {
+    expect(source).toContain("import PresetSlider from '@/components/ui/form/PresetSlider.vue'")
+    expect(source).toContain('const contextSteps = computed(')
+    // 档位按钮已被进度条取代
+    expect(source).not.toContain('CONTEXT_TIERS')
+    expect(source).toContain('<PresetSlider')
+    expect(source).toContain('@update:model-value="onContextTier"')
+    // 说明里带上每档的实际总量，拖动前就知道贵多少
+    expect(source).toContain('function budgetCeiling')
+    expect(source).toContain('每轮约 ${Math.round(budgetCeiling(AI_CONTEXT_LIMITS[tier]) / 100) * 100} token')
   })
 
   it('默认模型槽位是服务商加模型的组合，清空任一即取消', () => {

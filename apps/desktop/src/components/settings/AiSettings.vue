@@ -11,6 +11,7 @@ import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Field from '@/components/ui/form/Field.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import NumberInput from '@/components/ui/form/NumberInput.vue'
+import PresetSlider from '@/components/ui/form/PresetSlider.vue'
 import Select from '@/components/ui/form/Select.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -23,6 +24,7 @@ import { AI_PROVIDER_PRESETS, matchProviderIcon } from '@/config/ai-providers'
 import type { ProviderAdData } from '@/config/provider-ad'
 import { isTauri } from '@/platform/device'
 import ProviderAdBanner from '@/components/settings/ProviderAdBanner.vue'
+import AdvancedModeToggle from '@/components/settings/AdvancedModeToggle.vue'
 import ModelPicker from '@/components/settings/ModelPicker.vue'
 
 const ai = useAiStore()
@@ -104,11 +106,11 @@ let galgameTimer: ReturnType<typeof setTimeout> | null = null
 /* ------------------------------ 上下文与输入 ------------------------------ */
 
 /** 上下文窗口设置：档位 + 四个预算数值，改完即时保存（防抖） */
-const CONTEXT_TIERS: Array<{ value: AiContextTier; label: string }> = [
-  { value: 'lean', label: '省流量' },
-  { value: 'balanced', label: '均衡' },
-  { value: 'full', label: '完整' },
-]
+const CONTEXT_TIER_LABELS: Record<AiContextTier, string> = {
+  lean: '省流量',
+  balanced: '均衡',
+  full: '完整',
+}
 const contextLimits = ref<AiContextLimits>({ ...DEFAULT_AI_CONTEXT_LIMITS })
 const contextSaving = ref(false)
 const contextSaved = ref(false)
@@ -116,8 +118,8 @@ const contextError = ref<string | null>(null)
 let contextTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 各块预算合计，给用户一个「这一轮最多要花多少」的直观数字 */
-const contextCeiling = computed(() => {
-  const budget = deriveContextBudget(contextLimits.value)
+function budgetCeiling(limits: AiContextLimits): number {
+  const budget = deriveContextBudget(limits)
   return (
     budget.recent +
     budget.system +
@@ -129,7 +131,18 @@ const contextCeiling = computed(() => {
     budget.connectorFetch +
     budget.schedule
   )
-})
+}
+
+const contextCeiling = computed(() => budgetCeiling(contextLimits.value))
+
+/** 三档各自的总量写进进度条说明里，让用户在拖动前就知道贵多少 */
+const contextSteps = computed(() =>
+  (Object.keys(AI_CONTEXT_LIMITS) as AiContextTier[]).map((tier) => ({
+    value: tier,
+    label: CONTEXT_TIER_LABELS[tier],
+    caption: `每轮约 ${Math.round(budgetCeiling(AI_CONTEXT_LIMITS[tier]) / 100) * 100} token`,
+  })),
+)
 
 async function saveContextLimits(): Promise<void> {
   contextError.value = null
@@ -163,6 +176,12 @@ async function applyContextTier(tier: AiContextTier): Promise<void> {
   await saveContextLimits()
 }
 
+/** 进度条给的是档位名，转成具体档位再落库 */
+function onContextTier(value: string | number | null): void {
+  if (typeof value !== 'string') return
+  void applyContextTier(value as AiContextTier)
+}
+
 /* ------------------------------ 默认模型设置 ------------------------------ */
 
 /** 默认模型槽位：服务商 + 模型，空串表示未设置 */
@@ -173,8 +192,13 @@ interface ModelSlot {
 
 type ModelSlotKind = 'default' | 'vision' | 'memory' | 'embedding' | 'moments'
 
-/** 基础模式只展示主模型与识图模型，高级模式额外展示记忆与动态 */
-const advancedMode = ref(false)
+/**
+ * 两张卡片各有一个「高级」开关，只管自己露出多少细节：
+ * 默认模型卡片控制记忆 / 向量 / 动态模型，上下文卡片控制各项预算数值。
+ * 两者互不联动，也不落库——它只是当前这次查看的展示方式。
+ */
+const modelAdvanced = ref(false)
+const contextAdvanced = ref(false)
 const modelSlots = ref<Record<ModelSlotKind, ModelSlot>>({
   default: { providerId: '', model: '' },
   vision: { providerId: '', model: '' },
@@ -195,7 +219,6 @@ watch(
     streamEnabled.value = value?.streamEnabled ?? STREAM_FALLBACK
     debugMode.value = value?.debugMode ?? DEBUG_FALLBACK
     galgameEnabled.value = value?.galgameEnabled ?? false
-    advancedMode.value = value?.advancedMode ?? false
     contextLimits.value = { ...(value?.contextLimits ?? DEFAULT_AI_CONTEXT_LIMITS) }
     modelSlots.value = {
       default: { providerId: value?.defaultModelProviderId ?? '', model: value?.defaultModel ?? '' },
@@ -620,18 +643,6 @@ const slotProviderOptions = computed(() => [
 
 function providerById(id: string | null | undefined): AiProvider | null {
   return id ? (providers.value.find((p) => p.id === id) ?? null) : null
-}
-
-/** 切换基础 / 高级模式，即时保存 */
-async function saveAdvancedMode(value: boolean): Promise<void> {
-  if (advancedMode.value === value) return
-  advancedMode.value = value
-  try {
-    await ai.saveSettings({ advancedMode: value })
-  } catch (e) {
-    advancedMode.value = !value
-    modelSlotError.value = e instanceof Error ? e.message : '保存失败'
-  }
 }
 
 /** 默认模型槽位即时保存：服务商或模型任一清空都视为取消该项 */
@@ -1082,21 +1093,9 @@ onBeforeUnmount(() => {
       description="角色没有单独指定模型时按这里调用，识别图片、记记忆、发动态也可以各用各的模型"
       icon="memory"
     >
-      <div class="mb-3 flex w-fit items-center gap-1 rounded-lg border border-line bg-surface-2 p-1">
-        <button
-          v-for="mode in [
-            { value: false, label: '基础' },
-            { value: true, label: '高级' },
-          ]"
-          :key="String(mode.value)"
-          type="button"
-          class="rounded-md px-3 py-1 text-[12px] transition-colors"
-          :class="advancedMode === mode.value ? 'bg-accent/10 font-medium text-accent' : 'text-muted hover:text-text'"
-          @click="saveAdvancedMode(mode.value)"
-        >
-          {{ mode.label }}
-        </button>
-      </div>
+      <template #actions>
+        <AdvancedModeToggle :model-value="modelAdvanced" @update:model-value="modelAdvanced = $event" />
+      </template>
 
       <SettingRow
         stacked
@@ -1146,7 +1145,7 @@ onBeforeUnmount(() => {
         </div>
       </SettingRow>
 
-      <template v-if="advancedMode">
+      <template v-if="modelAdvanced">
         <SettingRow
           stacked
           label="记忆模型"
@@ -1231,30 +1230,24 @@ onBeforeUnmount(() => {
       description="每轮请求都要重发规则、人设、记忆和历史。调低这里能直接省钱提速，代价是角色记得的细节变少。"
       icon="memory"
     >
+      <template #actions>
+        <AdvancedModeToggle :model-value="contextAdvanced" @update:model-value="contextAdvanced = $event" />
+      </template>
+
       <SettingRow
         stacked
         label="窗口档位"
-        description="省流量适合日常闲聊；均衡是默认；完整对齐旧版本，输入最贵。切档会覆盖下面的数值。"
+        description="省流量适合日常闲聊；均衡是默认；完整对齐旧版本，输入最贵。切档会覆盖下面手改过的数值。"
       >
-        <div class="flex w-fit items-center gap-1 rounded-lg border border-line bg-surface-2 p-1">
-          <button
-            v-for="tier in CONTEXT_TIERS"
-            :key="tier.value"
-            type="button"
-            class="rounded-md px-3 py-1 text-[12px] transition-colors"
-            :class="
-              contextLimits.tier === tier.value
-                ? 'bg-accent/10 font-medium text-accent'
-                : 'text-muted hover:text-text'
-            "
-            @click="applyContextTier(tier.value)"
-          >
-            {{ tier.label }}
-          </button>
-        </div>
+        <PresetSlider
+          aria-label="上下文窗口档位"
+          :steps="contextSteps"
+          :model-value="contextLimits.tier"
+          @update:model-value="onContextTier"
+        />
       </SettingRow>
 
-      <template v-if="advancedMode">
+      <template v-if="contextAdvanced">
         <SettingRow
           label="历史消息条数"
           description="每次请求带上最近多少条消息，更早的直接不给模型看"
@@ -1333,6 +1326,7 @@ onBeforeUnmount(() => {
 
       <p class="mt-2 text-[11px] text-muted">
         单轮输入上限约 {{ contextCeiling.toLocaleString() }} token（不含工具定义与固定提示词）
+        <span v-if="!contextAdvanced">；想逐项微调，打开右上角的高级模式。</span>
       </p>
       <p v-if="contextError" class="mt-1 text-[11px] text-danger">{{ contextError }}</p>
       <p v-else-if="contextSaving" class="mt-1 text-[11px] text-muted">保存中…</p>

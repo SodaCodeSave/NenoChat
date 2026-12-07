@@ -13,12 +13,15 @@ import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Field from '@/components/ui/form/Field.vue'
 import NumberInput from '@/components/ui/form/NumberInput.vue'
+import PresetSlider from '@/components/ui/form/PresetSlider.vue'
 import Select from '@/components/ui/form/Select.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
+import AdvancedModeToggle from '@/components/settings/AdvancedModeToggle.vue'
+import { PROACTIVE_CAP_STEPS } from '@/config/preset-steps'
 import { aiApi } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
 
@@ -76,6 +79,9 @@ const saving = ref(false)
 const saved = ref(false)
 const error = ref<string | null>(null)
 const confirmFollowAll = ref(false)
+
+/** 基础模式只给档位进度条；高级模式才露出逐项数值与「无上限」开关。纯展示开关，不落库 */
+const advancedMode = ref(false)
 
 const triggerOptions = [
   { value: 'idle', label: '空闲几小时后找', description: '你安静够久，角色先开口' },
@@ -176,6 +182,33 @@ function setQuotaUnlimited(key: QuotaKey, unlimited: boolean, fallback: number):
   void commit({ [key]: form[key] })
 }
 
+type CapKey =
+  | 'maxPerDay'
+  | 'minIdleHours'
+  | 'chanceCooldownMinutes'
+  | 'momentsPostsPerDay'
+  | 'momentsCommentsPerDay'
+  | 'momentsLikesPerDay'
+  | 'groupRepliesPerDay'
+  | 'groupAutonomyPerDay'
+  | 'groupRepliesPerMessage'
+  | 'groupReplyProbability'
+  | 'groupReplyCooldownMinutes'
+
+/** 进度条落库：-1 表示不限，null 表示交给模型判断，两者都原样存回去 */
+function applyCap(key: CapKey, value: string | number | null): void {
+  const next = typeof value === 'number' ? value : null
+  form[key] = next as never
+  void commit({ [key]: next } as Partial<Editable>)
+}
+
+/** 掷骰概率的档位按百分比给，内部存 0-1 */
+function applyChanceCap(value: string | number | null): void {
+  if (typeof value !== 'number') return
+  form.chanceProbability = value / 100
+  void commit({ chanceProbability: form.chanceProbability })
+}
+
 /** 一键把所有角色切回跟随全局，省得逐个进角色编辑器 */
 async function followAll(): Promise<void> {
   const targets = ai.userPersonas.filter((persona) => persona.proactiveMode !== 'global')
@@ -211,6 +244,7 @@ onBeforeUnmount(() => {
     icon="sparkles"
   >
     <template #actions>
+      <AdvancedModeToggle :model-value="advancedMode" @update:model-value="advancedMode = $event" />
       <span class="text-[11px] text-muted">
         <span v-if="saving">保存中…</span>
         <span v-else-if="saved" class="text-success">已保存</span>
@@ -251,7 +285,16 @@ onBeforeUnmount(() => {
       </Field>
 
       <Field label="每个角色每天最多几条">
-        <div class="flex items-center gap-2.5">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="条"
+          aria-label="每个角色每天最多几条"
+          :steps="PROACTIVE_CAP_STEPS.maxPerDay"
+          :model-value="form.maxPerDay"
+          @update:model-value="applyCap('maxPerDay', $event)"
+        />
+        <div v-else class="flex items-center gap-2.5">
           <NumberInput
             class="min-w-0 flex-1"
             :model-value="form.maxPerDay"
@@ -274,7 +317,17 @@ onBeforeUnmount(() => {
 
       <template v-if="(form.triggerMode ?? 'idle') === 'idle'">
         <Field label="空闲多久后找" hint="按小时计，0 表示只要闲下来就可能触发">
+          <PresetSlider
+            v-if="!advancedMode"
+            compact
+            unit="小时"
+            aria-label="空闲多久后找"
+            :steps="PROACTIVE_CAP_STEPS.minIdleHours"
+            :model-value="form.minIdleHours"
+            @update:model-value="applyCap('minIdleHours', $event)"
+          />
           <NumberInput
+            v-else
             :model-value="form.minIdleHours"
             :min="0"
             :max="720"
@@ -297,7 +350,17 @@ onBeforeUnmount(() => {
           />
         </Field>
         <Field label="每次触发概率" hint="每次掷骰命中后才会真正发消息">
+          <PresetSlider
+            v-if="!advancedMode"
+            compact
+            unit="%"
+            aria-label="每次触发概率"
+            :steps="PROACTIVE_CAP_STEPS.chanceProbability"
+            :model-value="Math.round((form.chanceProbability ?? 0.1) * 100)"
+            @update:model-value="applyChanceCap"
+          />
           <NumberInput
+            v-else
             :model-value="Math.round((form.chanceProbability ?? 0.1) * 100)"
             :min="0"
             :max="100"
@@ -306,7 +369,17 @@ onBeforeUnmount(() => {
           />
         </Field>
         <Field label="两条之间最少间隔">
+          <PresetSlider
+            v-if="!advancedMode"
+            compact
+            unit="分钟"
+            aria-label="两条主动消息之间最少间隔"
+            :steps="PROACTIVE_CAP_STEPS.chanceCooldownMinutes"
+            :model-value="form.chanceCooldownMinutes ?? PROACTIVE_DEFAULTS.chanceCooldownMinutes"
+            @update:model-value="applyCap('chanceCooldownMinutes', $event)"
+          />
           <NumberInput
+            v-else
             :model-value="form.chanceCooldownMinutes"
             :min="0"
             :max="1440"
@@ -353,10 +426,19 @@ onBeforeUnmount(() => {
 
     <div
       v-if="form.momentsEnabled"
-      class="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-3"
+      class="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2"
     >
       <Field label="每天发动态">
-        <div class="flex items-center gap-2.5">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="条"
+          aria-label="每天发动态上限"
+          :steps="PROACTIVE_CAP_STEPS.momentsPostsPerDay"
+          :model-value="form.momentsPostsPerDay"
+          @update:model-value="applyCap('momentsPostsPerDay', $event)"
+        />
+        <div v-else class="flex items-center gap-2.5">
           <NumberInput
             class="min-w-0 flex-1"
             :model-value="form.momentsPostsPerDay"
@@ -379,7 +461,16 @@ onBeforeUnmount(() => {
         </div>
       </Field>
       <Field label="每天评论">
-        <div class="flex items-center gap-2.5">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="条"
+          aria-label="每天评论上限"
+          :steps="PROACTIVE_CAP_STEPS.momentsCommentsPerDay"
+          :model-value="form.momentsCommentsPerDay"
+          @update:model-value="applyCap('momentsCommentsPerDay', $event)"
+        />
+        <div v-else class="flex items-center gap-2.5">
           <NumberInput
             class="min-w-0 flex-1"
             :model-value="form.momentsCommentsPerDay"
@@ -404,7 +495,16 @@ onBeforeUnmount(() => {
         </div>
       </Field>
       <Field label="每天点赞">
-        <div class="flex items-center gap-2.5">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="个"
+          aria-label="每天点赞上限"
+          :steps="PROACTIVE_CAP_STEPS.momentsLikesPerDay"
+          :model-value="form.momentsLikesPerDay"
+          @update:model-value="applyCap('momentsLikesPerDay', $event)"
+        />
+        <div v-else class="flex items-center gap-2.5">
           <NumberInput
             class="min-w-0 flex-1"
             :model-value="form.momentsLikesPerDay"
@@ -448,7 +548,16 @@ onBeforeUnmount(() => {
       class="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2"
     >
       <Field label="每群每天最多插话">
-        <div class="flex items-center gap-2.5">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="条"
+          aria-label="每群每天最多插话"
+          :steps="PROACTIVE_CAP_STEPS.groupRepliesPerDay"
+          :model-value="form.groupRepliesPerDay"
+          @update:model-value="applyCap('groupRepliesPerDay', $event)"
+        />
+        <div v-else class="flex items-center gap-2.5">
           <NumberInput
             class="min-w-0 flex-1"
             :model-value="form.groupRepliesPerDay"
@@ -471,7 +580,16 @@ onBeforeUnmount(() => {
         </div>
       </Field>
       <Field label="每群每天主动开口">
-        <div class="flex items-center gap-2.5">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="次"
+          aria-label="每群每天主动开口"
+          :steps="PROACTIVE_CAP_STEPS.groupAutonomyPerDay"
+          :model-value="form.groupAutonomyPerDay"
+          @update:model-value="applyCap('groupAutonomyPerDay', $event)"
+        />
+        <div v-else class="flex items-center gap-2.5">
           <NumberInput
             class="min-w-0 flex-1"
             :model-value="form.groupAutonomyPerDay"
@@ -496,7 +614,17 @@ onBeforeUnmount(() => {
         </div>
       </Field>
       <Field label="每条消息最多接话角色" hint="角色排队接话，后面的角色能看到前面角色说的话">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="个"
+          aria-label="每条消息最多接话角色"
+          :steps="PROACTIVE_CAP_STEPS.groupRepliesPerMessage"
+          :model-value="form.groupRepliesPerMessage"
+          @update:model-value="applyCap('groupRepliesPerMessage', $event)"
+        />
         <NumberInput
+          v-else
           :model-value="form.groupRepliesPerMessage"
           :min="1"
           :max="5"
@@ -505,8 +633,18 @@ onBeforeUnmount(() => {
           "
         />
       </Field>
-      <Field label="接话概率" hint="留空表示交给模型自己判断">
+      <Field label="接话概率" hint="「智能」表示交给模型自己判断">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="%"
+          aria-label="群接话概率"
+          :steps="PROACTIVE_CAP_STEPS.groupReplyProbability"
+          :model-value="form.groupReplyProbability ?? null"
+          @update:model-value="applyCap('groupReplyProbability', $event)"
+        />
         <NumberInput
+          v-else
           :model-value="form.groupReplyProbability"
           :min="0"
           :max="100"
@@ -516,8 +654,18 @@ onBeforeUnmount(() => {
           @update:model-value="setNullable('groupReplyProbability', $event, 100)"
         />
       </Field>
-      <Field label="两次接话最少间隔" hint="留空使用默认冷却">
+      <Field label="两次接话最少间隔" hint="「默认」使用 45 秒冷却">
+        <PresetSlider
+          v-if="!advancedMode"
+          compact
+          unit="分钟"
+          aria-label="两次群接话最少间隔"
+          :steps="PROACTIVE_CAP_STEPS.groupReplyCooldownMinutes"
+          :model-value="form.groupReplyCooldownMinutes ?? null"
+          @update:model-value="applyCap('groupReplyCooldownMinutes', $event)"
+        />
         <NumberInput
+          v-else
           :model-value="form.groupReplyCooldownMinutes"
           :min="0"
           :max="1440"
@@ -531,7 +679,8 @@ onBeforeUnmount(() => {
 
     <p class="mt-3 flex items-start gap-1.5 border-t border-line pt-3 text-[11px] leading-relaxed text-muted">
       <Icon name="sparkles" :size="12" class="mt-0.5 shrink-0 text-mention" />
-      这些是默认值，角色可以在自己的设置里覆盖。改成 0 就是不启用对应的动作，勾上「无上限」则不限每日次数。
+      这些是默认值，角色可以在自己的设置里覆盖。基础模式直接拖进度条选档；
+      想填精确数字、设成不限或关掉某个动作，打开右上角的高级模式。
     </p>
 
     <Button
