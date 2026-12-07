@@ -13,6 +13,19 @@ export const ProviderModelSchema = z.object({
   contextWindow: z.number().int().min(256).max(10_000_000).nullable().default(null),
 })
 
+/** 服务商下的一把 API Key：绑定模型与优先级；留空绑定表示兜底全部模型 */
+export const ProviderKeySchema = z.object({
+  /** 已有 Key 的 id；新 Key 不传 */
+  id: z.string().trim().max(64).optional(),
+  label: z.string().trim().max(32).optional(),
+  /** 留空表示不改动已有密钥；新 Key 必须给明文 */
+  apiKey: z.string().max(512).optional(),
+  /** 绑定的模型名；空数组就是兜底 */
+  models: z.array(z.string().trim().min(1).max(128)).max(200).optional(),
+  priority: z.number().int().min(0).max(99).optional(),
+  enabled: z.boolean().optional(),
+})
+
 export const ProviderSchema = z.object({
   name: z.string().trim().min(1).max(64),
   baseUrl: z.string().trim().min(8).max(512),
@@ -28,6 +41,8 @@ export const ProviderSchema = z.object({
   contextWindow: z.number().int().min(256).max(10_000_000).nullable().optional(),
   /** 供应商下的 AI 列表；不传表示不改动 */
   models: z.array(ProviderModelSchema).max(200).optional(),
+  /** 供应商下的 API Key 列表；不传表示不改动，传数组则整体替换 */
+  keys: z.array(ProviderKeySchema).max(20).optional(),
 })
 
 /** 服务商局部更新：字段全部可选 */
@@ -49,6 +64,8 @@ export const TestProviderSchema = z.object({
 export const ProviderStoredTestSchema = z.object({
   baseUrl: z.string().trim().min(8).max(512).optional(),
   model: z.string().trim().min(1).max(128).optional(),
+  /** 指定测哪一把 Key；不传按模型挑首选 */
+  keyId: z.string().trim().max(64).optional(),
 })
 
 export const PersonaSchema = z.object({

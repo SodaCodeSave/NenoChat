@@ -210,7 +210,7 @@ describe('全服共享 AI 模式', () => {
     expect(after.json.balance).toBeCloseTo(4.994, 6)
     // 余额接口同时返回可用模型与单价（含缓存价），供设置页展示
     expect(after.json.models).toEqual([
-      { model: 'shared-model', enabled: true, priceInput: 1.5, priceOutput: 3, priceCached: null },
+      { model: 'shared-model', enabled: true, priceInput: 1.5, priceOutput: 3, priceCached: null, contextWindow: null },
     ])
   })
 

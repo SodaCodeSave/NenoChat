@@ -15,7 +15,7 @@ import * as momentRepo from '../db/repo/moment-ai'
 import * as postsRepo from '../db/repo/posts'
 import { buildMemoryDigest } from './ai-shared'
 import { FailureThrottle } from '../util/failure-throttle'
-import { callUpstream, resolveServerApiKey, isModelEnabled, resolveScenarioModel } from './ai-service'
+import { callUpstream, withProviderKey, isModelEnabled, resolveScenarioModel } from './ai-service'
 import { createComment, createPost } from './post-service'
 import {
   formatLocalTime,
@@ -189,32 +189,34 @@ async function commentOnPost(
 
   try {
     const reply = (
-      await callUpstream({
-        baseUrl: momentCall.provider.base_url,
-        apiKey: resolveServerApiKey(momentCall.provider),
-        model: momentCall.model,
-        temperature: 0.95,
-        maxTokens: 120,
-        messages: buildMomentCommentPrompt({
-          persona: mapped,
-          postAuthor: target.author_name,
-          postContent: target.content,
-          imageCount: target.image_count,
-          minutesAgo: Math.max(0, Math.round((now - target.created_at) / 60_000)),
-          comments,
-          localTime: formatLocalTime(now, TZ_OFFSET_MIN),
-          tzOffsetMinutes: TZ_OFFSET_MIN,
-          contextLimits: settings.contextLimits,
+      await withProviderKey(db, momentCall.provider, momentCall.model, async (apiKey) =>
+        callUpstream({
+          baseUrl: momentCall.provider.base_url,
+          apiKey,
+          model: momentCall.model,
+          temperature: 0.95,
+          maxTokens: 120,
+          messages: buildMomentCommentPrompt({
+            persona: mapped,
+            postAuthor: target.author_name,
+            postContent: target.content,
+            imageCount: target.image_count,
+            minutesAgo: Math.max(0, Math.round((now - target.created_at) / 60_000)),
+            comments,
+            localTime: formatLocalTime(now, TZ_OFFSET_MIN),
+            tzOffsetMinutes: TZ_OFFSET_MIN,
+            contextLimits: settings.contextLimits,
+          }),
+          record: {
+            db,
+            ownerId: userId,
+            conversationId: null,
+            personaId: persona.id,
+            providerId: momentCall.provider.id,
+            kind: 'moment',
+          },
         }),
-        record: {
-          db,
-          ownerId: userId,
-          conversationId: null,
-          personaId: persona.id,
-          providerId: momentCall.provider.id,
-          kind: 'moment',
-        },
-      })
+      )
     )
       .content
       .trim()
@@ -278,29 +280,31 @@ async function publishMoment(
 
   try {
     const reply = (
-      await callUpstream({
-        baseUrl: momentCall.provider.base_url,
-        apiKey: resolveServerApiKey(momentCall.provider),
-        model: momentCall.model,
-        temperature: 1,
-        maxTokens: 200,
-        messages: buildMomentPostPrompt({
-          persona: mapped,
-          memoryDigest: await buildPersonaMemoryDigest(db, persona.id),
-          recentMoments,
-          localTime: formatLocalTime(now, TZ_OFFSET_MIN),
-          tzOffsetMinutes: TZ_OFFSET_MIN,
-          contextLimits: settings.contextLimits,
+      await withProviderKey(db, momentCall.provider, momentCall.model, async (apiKey) =>
+        callUpstream({
+          baseUrl: momentCall.provider.base_url,
+          apiKey,
+          model: momentCall.model,
+          temperature: 1,
+          maxTokens: 200,
+          messages: buildMomentPostPrompt({
+            persona: mapped,
+            memoryDigest: await buildPersonaMemoryDigest(db, persona.id),
+            recentMoments,
+            localTime: formatLocalTime(now, TZ_OFFSET_MIN),
+            tzOffsetMinutes: TZ_OFFSET_MIN,
+            contextLimits: settings.contextLimits,
+          }),
+          record: {
+            db,
+            ownerId: userId,
+            conversationId: null,
+            personaId: persona.id,
+            providerId: momentCall.provider.id,
+            kind: 'moment',
+          },
         }),
-        record: {
-          db,
-          ownerId: userId,
-          conversationId: null,
-          personaId: persona.id,
-          providerId: momentCall.provider.id,
-          kind: 'moment',
-        },
-      })
+      )
     )
       .content
       .trim()

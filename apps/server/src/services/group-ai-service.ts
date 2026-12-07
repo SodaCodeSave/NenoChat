@@ -32,7 +32,7 @@ import {
   callUpstream,
   appendStickerMessage,
   resolveEmbeddingTarget,
-  resolveServerApiKey,
+  withProviderKey,
   isModelEnabled,
 } from './ai-service'
 import * as memoryService from './memory-service'
@@ -619,23 +619,25 @@ async function runTurn(db: DB, input: GroupTurnInput): Promise<TurnOutcome> {
   let reply: string
   try {
     reply = (
-      await callUpstream({
-        baseUrl: provider.base_url,
-        apiKey: resolveServerApiKey(provider),
-        model,
-        temperature: input.member.persona.temperature ?? provider.temperature,
-        maxTokens: Math.min(provider.max_tokens, 300),
-        messages: prompt,
-        record: {
-          db,
-          ownerId: input.member.persona.owner_id,
-          conversationId: input.conversationId,
-          personaId: input.member.persona.id,
-          providerId: provider.id,
-          kind: input.kind === 'reply' ? 'group_reply' : 'group_autonomy',
-          refId: input.logId,
-        },
-      })
+      await withProviderKey(db, provider, model, (apiKey) =>
+        callUpstream({
+          baseUrl: provider.base_url,
+          apiKey,
+          model,
+          temperature: input.member.persona.temperature ?? provider.temperature,
+          maxTokens: Math.min(provider.max_tokens, 300),
+          messages: prompt,
+          record: {
+            db,
+            ownerId: input.member.persona.owner_id,
+            conversationId: input.conversationId,
+            personaId: input.member.persona.id,
+            providerId: provider.id,
+            kind: input.kind === 'reply' ? 'group_reply' : 'group_autonomy',
+            refId: input.logId,
+          },
+        }),
+      )
     )
       .content
       .trim()
@@ -707,23 +709,25 @@ async function consolidateGroupMemory(
         ? ((await aiRepo.findProvider(db, input.settings.memoryModelProviderId)) ?? provider)
         : provider
       const model = input.settings.memoryModel ?? persona.model_override ?? provider.model
-      const result = await callUpstream({
-        baseUrl: memProvider.base_url,
-        apiKey: resolveServerApiKey(memProvider),
-        model,
-        temperature: 0.2,
-        maxTokens: 1200,
-        messages,
-        record: {
-          db,
-          ownerId: persona.owner_id,
-          conversationId: input.conversationId,
-          personaId: persona.id,
-          providerId: memProvider.id,
-          kind: 'summary',
-          refId: input.conversationId,
-        },
-      })
+      const result = await withProviderKey(db, memProvider, model, (apiKey) =>
+        callUpstream({
+          baseUrl: memProvider.base_url,
+          apiKey,
+          model,
+          temperature: 0.2,
+          maxTokens: 1200,
+          messages,
+          record: {
+            db,
+            ownerId: persona.owner_id,
+            conversationId: input.conversationId,
+            personaId: persona.id,
+            providerId: memProvider.id,
+            kind: 'summary',
+            refId: input.conversationId,
+          },
+        }),
+      )
       return result.content
     },
   })

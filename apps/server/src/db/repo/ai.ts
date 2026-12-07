@@ -208,6 +208,134 @@ export async function saveProviderBalance(
   )
 }
 
+/* ----------------------------- 服务商 API Key ----------------------------- */
+
+export interface ProviderKeyRow {
+  id: string
+  provider_id: string
+  owner_id: string
+  label: string
+  api_key_enc: string
+  models_json: string | null
+  priority: number
+  enabled: number
+  last_used_at: number | null
+  created_at: number
+  updated_at: number
+  deleted_at: number | null
+}
+
+/** 绑定模型只存字符串数组，坏了就按空列表（兜底全部模型）处理 */
+export function parseKeyModels(raw: string | null): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string' && item.length > 0)
+  } catch {
+    return []
+  }
+}
+
+export async function listProviderKeys(db: Executor, providerId: string): Promise<ProviderKeyRow[]> {
+  return all<ProviderKeyRow>(
+    db,
+    'SELECT * FROM ai_provider_keys WHERE provider_id = ? AND deleted_at IS NULL ORDER BY priority, created_at',
+    [providerId],
+  )
+}
+
+export async function findProviderKey(db: Executor, id: string): Promise<ProviderKeyRow | undefined> {
+  return one<ProviderKeyRow>(db, 'SELECT * FROM ai_provider_keys WHERE id = ? AND deleted_at IS NULL', [id])
+}
+
+export interface CreateProviderKeyInput {
+  providerId: string
+  ownerId: string
+  label: string
+  apiKeyEnc: string
+  models: string[]
+  priority: number
+  enabled: boolean
+}
+
+export async function createProviderKey(
+  db: Executor,
+  input: CreateProviderKeyInput,
+): Promise<ProviderKeyRow> {
+  const ts = now()
+  const row = await one<ProviderKeyRow>(
+    db,
+    `INSERT INTO ai_provider_keys
+       (id, provider_id, owner_id, label, api_key_enc, models_json, priority, enabled, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     RETURNING *`,
+    [
+      ulid(),
+      input.providerId,
+      input.ownerId,
+      input.label,
+      input.apiKeyEnc,
+      input.models.length > 0 ? JSON.stringify(input.models) : null,
+      input.priority,
+      input.enabled ? 1 : 0,
+      ts,
+      ts,
+    ],
+  )
+  if (!row) throw new Error('创建 API Key 后回读失败')
+  return row
+}
+
+export interface UpdateProviderKeyInput {
+  label?: string
+  apiKeyEnc?: string | null
+  models?: string[]
+  priority?: number
+  enabled?: boolean
+}
+
+export async function updateProviderKey(
+  db: Executor,
+  id: string,
+  patch: UpdateProviderKeyInput,
+): Promise<void> {
+  const current = await findProviderKey(db, id)
+  if (!current) throw new Error('API Key 不存在')
+  await run(
+    db,
+    `UPDATE ai_provider_keys
+     SET label = ?, api_key_enc = ?, models_json = ?, priority = ?, enabled = ?, updated_at = ?
+     WHERE id = ?`,
+    [
+      patch.label ?? current.label,
+      patch.apiKeyEnc === undefined ? current.api_key_enc : patch.apiKeyEnc,
+      patch.models === undefined
+        ? current.models_json
+        : patch.models.length > 0
+          ? JSON.stringify(patch.models)
+          : null,
+      patch.priority ?? current.priority,
+      patch.enabled === undefined ? current.enabled : patch.enabled ? 1 : 0,
+      now(),
+      id,
+    ],
+  )
+}
+
+export async function softDeleteProviderKey(db: Executor, id: string): Promise<void> {
+  await run(db, 'UPDATE ai_provider_keys SET deleted_at = ?, updated_at = ? WHERE id = ?', [
+    now(),
+    now(),
+    id,
+  ])
+}
+
+/** 记一次成功使用，同优先级的 Key 靠它轮转 */
+export async function touchProviderKey(db: Executor, id: string): Promise<void> {
+  await run(db, 'UPDATE ai_provider_keys SET last_used_at = ? WHERE id = ?', [now(), id])
+}
+
 /* ----------------------------- 图片描述缓存 ----------------------------- */
 
 /** 同一张图（sha256 相同）只识图一次，命中直接返回缓存的描述 */

@@ -10,7 +10,7 @@ import * as aiRepo from '../db/repo/ai'
 import * as scheduleRepo from '../db/repo/schedule'
 import { err } from '../util/errors'
 import { FailureThrottle } from '../util/failure-throttle'
-import { callUpstream, resolveServerApiKey, isModelEnabled } from './ai-service'
+import { callUpstream, withProviderKey, isModelEnabled } from './ai-service'
 import {
   formatLocalTime,
   localDayKey,
@@ -95,25 +95,27 @@ export async function generateScheduleOnServer(
     throw err.validation(`模型 ${model} 已在 AI 设置里停用，请改用其它模型`)
   }
 
-  const result = await callUpstream({
-    baseUrl: provider.base_url,
-    apiKey: resolveServerApiKey(provider),
-    model,
-    temperature: persona.temperature ?? provider.temperature,
-    maxTokens: Math.min(provider.max_tokens, 800),
-    messages: buildSchedulePrompt({
-      persona: aiRepo.mapPersona(persona),
-      dayKey,
-      localTime: formatLocalTime(Date.now(), TZ_OFFSET_MIN),
+  const result = await withProviderKey(db, provider, model, (apiKey) =>
+    callUpstream({
+      baseUrl: provider.base_url,
+      apiKey,
+      model,
+      temperature: persona.temperature ?? provider.temperature,
+      maxTokens: Math.min(provider.max_tokens, 800),
+      messages: buildSchedulePrompt({
+        persona: aiRepo.mapPersona(persona),
+        dayKey,
+        localTime: formatLocalTime(Date.now(), TZ_OFFSET_MIN),
+      }),
+      record: {
+        db,
+        ownerId: persona.owner_id,
+        personaId: persona.id,
+        providerId: provider.id,
+        kind: 'schedule',
+      },
     }),
-    record: {
-      db,
-      ownerId: persona.owner_id,
-      personaId: persona.id,
-      providerId: provider.id,
-      kind: 'schedule',
-    },
-  })
+  )
 
   const items = parseScheduleItems(result.content)
   if (items.length === 0) throw err.upstreamAi('日程生成失败，请重试')

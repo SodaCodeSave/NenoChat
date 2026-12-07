@@ -113,9 +113,27 @@ describe('AiSettings', () => {
     expect(source.match(/class="min-w-0 max-w-\[340px\] flex-1"/g)).toHaveLength(5)
   })
 
-  it('存量本机密钥不迁移，界面提示重新填写', () => {
-    expect(source).toContain('旧版本的本机密钥不会自动迁移，点编辑重新填写')
-    expect(source).toContain('这个服务商还没有密钥（旧版本机密钥不会自动迁移），请重新填写')
+  it('服务商可以挂多把 Key，每把各自绑定模型', () => {
+    expect(source).toContain('interface ProviderKeyDraft')
+    expect(source).toContain('const keyDrafts = ref<ProviderKeyDraft[]>([])')
+    expect(source).toContain('function addProviderKey')
+    expect(source).toContain('function removeProviderKey')
+    // 保存时整体提交 Key 列表，留空密钥沿用旧密文
+    expect(source).toContain('keys,')
+    expect(source).toContain("...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {})")
+    // 绑定为空 = 兜底；改回兜底就是清空绑定
+    expect(source).toContain('function clearKeyModels')
+    expect(source).toContain('绑定：兜底全部模型')
+    // 用某把 Key 拉模型并绑定：已存 Key 走服务端，新 Key 走预览
+    expect(source).toContain('function fetchKeyModels')
+    expect(source).toContain('aiApi.syncKeyModels(providerId, draft.id)')
+    expect(source).toContain('aiApi.previewModels({ baseUrl: providerForm.value.baseUrl, apiKey: plain })')
+    // 列表行给个 Key 数量徽标
+    expect(source).toContain('Key {{ (provider.apiKeys ?? []).length }}')
+  })
+
+  it('服务商行仍提示密钥缺失', () => {
+    expect(source).toContain('没有可用的密钥：点编辑补一把 Key')
   })
 
   it('编辑态密钥留空时改用托管密钥测试连接', () => {

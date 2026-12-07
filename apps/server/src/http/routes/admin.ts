@@ -485,10 +485,25 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     return {
       models: await aiService.listProviderModels({
         baseUrl: row.base_url,
-        apiKey: row.api_key_enc ? aiService.resolveServerApiKey(row) : '',
+        apiKey: await aiService.resolveServerApiKey(db, row, row.model),
       }),
     }
   })
+
+  /** 用某一把 Key 拉模型列表，并把拉到的模型记成这把 Key 的绑定 */
+  app.post<{ Params: { id: string; keyId: string } }>(
+    '/admin/ai/providers/:id/keys/:keyId/models',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) },
+    async (request) => {
+      await requireAdmin(request)
+      return await aiService.syncProviderKeyModels(
+        db,
+        billing.SYSTEM_AI_OWNER_ID,
+        request.params.id,
+        request.params.keyId,
+      )
+    },
+  )
 
   app.post(
     '/admin/ai/providers/test',

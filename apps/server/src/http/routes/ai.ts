@@ -121,9 +121,19 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       if (!provider || provider.owner_id !== userId) throw err.notFound('服务商不存在')
       const models = await aiService.listProviderModels({
         baseUrl: provider.base_url,
-        apiKey: provider.api_key_enc ? aiService.resolveServerApiKey(provider) : '',
+        apiKey: await aiService.resolveServerApiKey(db, provider, provider.model),
       })
       return { models }
+    },
+  )
+
+  /** 用某一把 Key 拉模型列表，并把拉到的模型记成这把 Key 的绑定 */
+  app.post<{ Params: { id: string; keyId: string } }>(
+    '/ai/providers/:id/keys/:keyId/models',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      return await aiService.syncProviderKeyModels(db, userId, request.params.id, request.params.keyId)
     },
   )
 

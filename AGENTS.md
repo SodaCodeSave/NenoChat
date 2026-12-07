@@ -21,6 +21,15 @@
 - `INTEGER` 列在 PG 里是 32 位，毫秒时间戳必须用 `BIGINT`；pg 的 int8 已在 db/index.ts 统一解析回 number。
 - 迁移按文件名排序执行，`schema_migrations.version` 存的是完整文件名（去掉 `.sql`）：新增迁移必须取一个未被占用的四位编号，编号重复只会在启动时打告警，实际先后取决于文件名后缀，不能依赖。已发布过的迁移不要改名——改名等于换 version，会在老库上重跑一遍，SQL 必须写成幂等（`IF NOT EXISTS`）才能扛住。
 
+## AI 服务商多 Key
+- 密钥只存在 `ai_provider_keys` 表，`ai_providers.api_key_enc` 已由迁移 0051 置空，只作旧数据兜底读取。别再往服务商行上写密钥。
+- 每把 Key 有自己的 `models_json` 绑定列表与 `priority`：显式绑定该模型的 Key 排在兜底 Key（绑定为空）之前，组内按 `priority` 升序、`last_used_at` 升序（同优先级就是轮转）。
+- 选 Key 的唯一入口是 `resolveProviderApiKeys(db, provider, model)`；发起请求一律用 `withProviderKey(db, provider, model, run)`，它在 401/403/408/425/429 与 5xx 时自动换下一把。不要绕过去直接读密钥。
+- 流式调用换 Key 前必须确认还没吐过字（`runToolLoop` 里的 `emitted`），否则用户会看到两遍开头。
+- `models_json` 为空数组代表兜底全部模型；Ollama 这类无密钥端点会拿到一个空密钥候选，不要因为「没有 Key」阻断请求。
+- 按 Key 拉模型列表走 `POST /ai/providers/:id/keys/:keyId/models`（admin 同名接口在 `/admin` 下）：拉到什么就写进这把 Key 的绑定，拉不到保留原绑定。
+- 设置页与服务商保存用整体替换语义：`keys` 传数组即替换全部 Key，带 `id` 的更新、没有 `id` 的新建、不在数组里的软删；`apiKey` 留空表示沿用旧密文。
+
 ## 安卓工程
 - `apps/desktop/src-tauri/gen/android` 大部分由 Tauri 生成后忽略，只有五个文件手工维护并纳入版本管理：`app/build.gradle.kts`、`app/src/main/AndroidManifest.xml`、`app/src/main/java/com/nenochat/app/MainActivity.kt`、`app/src/main/java/com/nenochat/app/MobileNotifications.kt`、`app/src/main/java/com/nenochat/app/UpdateInstaller.kt`（后四个因位于被忽略的深层目录，用 `git add -f` 跟踪）。
 - 任何 `tauri android init` 都会重建整个工程并覆盖上面五个文件，执行后必须从 git 还原，否则会丢掉局域网权限声明、权限桥、边到边布局、通知渠道、后台保活服务与应用内更新能力。`release-build.yml` 里的还原清单要同步更新。

@@ -340,6 +340,22 @@ export interface AiProviderModel {
   contextWindow?: number | null
 }
 
+/** 服务商下的一把 API Key：可绑定若干模型，绑定为空表示兜底全部模型 */
+export interface AiProviderKey {
+  id: string
+  /** 便于区分的名字，如「主力」「备用」 */
+  label: string
+  /** 服务端只返回掩码，明文只留服务端 */
+  apiKeyMasked: string | null
+  /** 绑定的模型名；空数组表示任何没被显式绑定的模型都能用它 */
+  models: string[]
+  /** 数字越小越先用；同优先级按最久未使用轮转 */
+  priority: number
+  enabled: boolean
+  /** 最近一次成功使用的时间，同优先级轮转依据 */
+  lastUsedAt: number | null
+}
+
 export interface AiProvider {
   id: string
   ownerId: string
@@ -354,6 +370,8 @@ export interface AiProvider {
   contextWindow?: number | null
   /** 供应商下的 AI 列表：每个模型的开关与价格 */
   models?: AiProviderModel[]
+  /** 供应商下的 API Key 列表：每把 Key 各自绑定模型，调用时按模型自动挑选 */
+  apiKeys?: AiProviderKey[]
   temperature: number
   maxTokens: number
   isDefault: boolean

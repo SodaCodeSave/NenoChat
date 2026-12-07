@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { AiContextLimits, AiContextTier, AiGlobalSettings, AiProvider, AiProviderModel } from '@nenochat/shared'
+import type {
+  AiContextLimits,
+  AiContextTier,
+  AiGlobalSettings,
+  AiProvider,
+  AiProviderKey,
+  AiProviderModel,
+} from '@nenochat/shared'
 import {
   AI_CONTEXT_LIMITS,
   AI_CONTEXT_TIERS,
@@ -23,7 +30,7 @@ import Switch from '@/components/ui/form/Switch.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
-import { aiApi, type ProviderInput } from '@/api/ai'
+import { aiApi, type ProviderInput, type ProviderKeyInput } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
 import { useSettingsStatusStore } from '@/stores/settings-status'
 import { AI_PROVIDER_PRESETS, matchProviderIcon } from '@/config/ai-providers'
@@ -84,9 +91,104 @@ const providerForm = ref<ProviderInput>({
   name: '',
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o-mini',
-  apiKey: '',
   models: [],
 })
+
+/** 一把 Key 的编辑草稿：apiKey 留空表示沿用服务端已存密文 */
+interface ProviderKeyDraft {
+  id?: string
+  label: string
+  apiKey: string
+  models: string[]
+  priority: number
+  enabled: boolean
+  /** 已存密钥的掩码，用来提示「留空不改」 */
+  masked: string | null
+  fetching: boolean
+}
+
+/** 表单里的 Key 列表；保存时整体提交，顺序即展示顺序 */
+const keyDrafts = ref<ProviderKeyDraft[]>([])
+
+function keyDraftFromKey(key: AiProviderKey): ProviderKeyDraft {
+  return {
+    id: key.id,
+    label: key.label,
+    apiKey: '',
+    models: [...key.models],
+    priority: key.priority,
+    enabled: key.enabled,
+    masked: key.apiKeyMasked,
+    fetching: false,
+  }
+}
+
+function addProviderKey(): void {
+  keyDrafts.value.push({
+    label: `Key ${keyDrafts.value.length + 1}`,
+    apiKey: '',
+    models: [],
+    priority: 0,
+    enabled: true,
+    masked: null,
+    fetching: false,
+  })
+}
+
+function removeProviderKey(index: number): void {
+  keyDrafts.value.splice(index, 1)
+}
+
+/** 清掉绑定 = 改回兜底，任何没被显式绑定的模型都能用它 */
+function clearKeyModels(draft: ProviderKeyDraft): void {
+  draft.models = []
+}
+
+function removeKeyModel(draft: ProviderKeyDraft, model: string): void {
+  draft.models = draft.models.filter((item) => item !== model)
+}
+
+/**
+ * 用某一把 Key 拉模型列表并记成它的绑定：
+ * 已存的 Key 走服务端（密钥不出服务端），表单里新填的走预览接口。
+ */
+async function fetchKeyModels(draft: ProviderKeyDraft): Promise<void> {
+  if (draft.fetching) return
+  draft.fetching = true
+  error.value = null
+  notice.value = null
+  try {
+    const providerId = editingProvider.value?.id
+    if (draft.id && providerId) {
+      const result = await aiApi.syncKeyModels(providerId, draft.id)
+      draft.models = [...result.models]
+      draft.masked = result.provider.apiKeys?.find((key) => key.id === draft.id)?.apiKeyMasked ?? draft.masked
+      providers.value = providers.value.map((p) => (p.id === result.provider.id ? result.provider : p))
+      ai.providers = ai.providers.map((p) => (p.id === result.provider.id ? result.provider : p))
+      notice.value =
+        result.models.length > 0
+          ? `这把 Key 绑定了 ${result.models.length} 个模型`
+          : '这个端点没有返回模型列表，绑定保持不变'
+      return
+    }
+
+    const plain = draft.apiKey.trim()
+    if (!plain) {
+      error.value = '先填这把 Key 的密钥，再拉模型列表'
+      return
+    }
+    const result = await aiApi.previewModels({ baseUrl: providerForm.value.baseUrl, apiKey: plain })
+    draft.models = [...result.models]
+    notice.value =
+      result.models.length > 0
+        ? `这把 Key 绑定了 ${result.models.length} 个模型`
+        : '这个端点没有返回模型列表'
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '拉取模型列表失败'
+  } finally {
+    draft.fetching = false
+  }
+}
 
 /** 分段规则跟随全局设置；读不到时按默认值展示 */
 const SEGMENT_FALLBACK = { enabled: true, pattern: '[。！？!?\\n]' }
@@ -362,17 +464,18 @@ async function testConnection(): Promise<void> {
   error.value = null
   settingsStatus.begin()
   try {
-    // 编辑态且密钥留空时改用服务端托管的密钥测试，空 Bearer 打上游必然失败
+    // 优先用表单里刚填的明文测；没有就交给服务端托管密钥，空 Bearer 打上游必然失败
     const editingId = editingProviderId.value
+    const plainKey = keyDrafts.value.map((draft) => draft.apiKey.trim()).find((key) => key.length > 0)
     const result =
-      editingId && !providerForm.value.apiKey
+      editingId && !plainKey
         ? await aiApi.testProviderStored(editingId, {
             baseUrl: providerForm.value.baseUrl,
             model: providerForm.value.model,
           })
         : await aiApi.testProvider({
             baseUrl: providerForm.value.baseUrl,
-            apiKey: providerForm.value.apiKey ?? '',
+            apiKey: plainKey ?? '',
             model: providerForm.value.model,
           })
     notice.value = result.ok ? `连接成功：${result.sample.slice(0, 40)}` : '连接失败'
@@ -391,12 +494,26 @@ async function saveProvider(): Promise<void> {
   error.value = null
   notice.value = null
 
+  const keys = keyDrafts.value.map<ProviderKeyInput>((draft) => ({
+    ...(draft.id ? { id: draft.id } : {}),
+    label: draft.label.trim() || '默认密钥',
+    ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+    models: [...draft.models],
+    priority: draft.priority,
+    enabled: draft.enabled,
+  }))
+  const newKeyWithoutSecret = keys.some((key) => !key.id && !key.apiKey)
+  if (newKeyWithoutSecret) {
+    error.value = '新加的 Key 还没有填密钥'
+    return
+  }
+
   const payload: ProviderInput = {
     name: form.name.trim() || nameFromBaseUrl(form.baseUrl),
     baseUrl: form.baseUrl,
     model: form.model,
     models: form.models ?? [],
-    ...(form.apiKey ? { apiKey: form.apiKey } : {}),
+    keys,
   }
 
   savingProvider.value = true
@@ -525,9 +642,10 @@ function startEditProvider(provider: AiProvider): void {
     name: provider.name,
     baseUrl: provider.baseUrl,
     model: provider.model,
-    apiKey: '',
     models: (provider.models ?? []).map((m) => ({ ...m })),
   }
+  keyDrafts.value = (provider.apiKeys ?? []).map(keyDraftFromKey)
+  manualModelDraft.value = ''
 }
 
 function stopEditProvider(): void {
@@ -569,9 +687,9 @@ function resetProviderForm(): void {
     name: '',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
-    apiKey: '',
     models: [],
   }
+  keyDrafts.value = []
   manualModelDraft.value = ''
 }
 
@@ -604,8 +722,11 @@ async function quickImport(): Promise<void> {
       name: preset.name,
       baseUrl: preset.baseUrl,
       model: preset.model,
-      ...(apiKey ? { apiKey } : {}),
       models: [],
+      // 导入时填的这把 Key 先当兜底；之后可以在编辑里按模型拆开
+      ...(apiKey
+        ? { keys: [{ label: '默认密钥', apiKey, models: [], priority: 0, enabled: true }] }
+        : {}),
     })
     quickApiKey.value = ''
     stopEditProvider()
@@ -636,7 +757,7 @@ function openCustomForm(): void {
 /** 表单里 API Key 回车直达保存：预设已填好名称与端点时这就是最后一步 */
 function submitOnApiKeyEnter(): void {
   if (editingProviderId.value || savingProvider.value) return
-  if (!providerForm.value.apiKey) return
+  if (!keyDrafts.value.some((draft) => draft.apiKey.trim())) return
   void saveProvider()
 }
 
@@ -650,7 +771,6 @@ function applyPreset(presetId: string): void {
     baseUrl: preset.baseUrl,
     model: preset.model,
   }
-  if (preset.keyless) providerForm.value.apiKey = ''
 }
 
 function providerIcon(provider: AiProvider): string | null {
@@ -1011,28 +1131,107 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <Field
-          label="API Key"
-          for-id="provider-key"
-          :hint="
-            editingProvider && !editingProvider.apiKeyMasked && !providerForm.apiKey
-              ? '这个服务商还没有密钥（旧版本机密钥不会自动迁移），请重新填写'
-              : editingProvider
-                ? '留空表示不改动密钥；服务端密钥加密存储，不会回显'
-                : '服务端密钥加密存储，不会回显；填好后回车即可直接保存'
-          "
-        >
-          <TextInput
-            id="provider-key"
-            :model-value="providerForm.apiKey ?? ''"
-            type="password"
-            placeholder="sk-..."
-            autocomplete="off"
-            spellcheck="false"
-            @update:model-value="providerForm.apiKey = $event"
-            @keydown.enter.prevent="submitOnApiKeyEnter"
-          />
-        </Field>
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="text-[11.5px] font-medium text-muted">API Key</p>
+            <Button size="sm" variant="ghost" icon="plus" @click="addProviderKey">添加 Key</Button>
+          </div>
+          <p class="text-[11px] text-muted">
+            每把 Key 只服务它绑定的模型，绑定为空就是兜底；优先级数字小的先用，同优先级轮流用。服务端加密存储，不回显。
+          </p>
+
+          <div
+            v-if="keyDrafts.length === 0"
+            class="rounded-lg border border-dashed border-line px-2.5 py-2 text-[11px] text-muted"
+          >
+            还没有 Key。本地端点（如 Ollama）不用 Key，直接保存即可。
+          </div>
+
+          <div
+            v-for="(draft, index) in keyDrafts"
+            :key="draft.id ?? `new-${index}`"
+            class="space-y-2 rounded-lg border border-line bg-surface px-2.5 py-2"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <TextInput v-model="draft.label" class="w-40" placeholder="标签，如 主力" />
+              <NumberInput
+                class="w-20"
+                size="sm"
+                :min="0"
+                :max="99"
+                :model-value="draft.priority"
+                title="数字越小越先用；同优先级轮流"
+                @update:model-value="draft.priority = $event ?? 0"
+              />
+              <span class="text-[11px] text-muted">优先级</span>
+              <Switch
+                :model-value="draft.enabled"
+                :aria-label="`启用 ${draft.label} 这把 Key`"
+                @update:model-value="draft.enabled = $event"
+              />
+              <IconButton
+                icon="trash"
+                :size="14"
+                label="删除这把 Key"
+                @click="removeProviderKey(index)"
+              />
+            </div>
+
+            <TextInput
+              v-model="draft.apiKey"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              :placeholder="draft.masked ? `已保存 ${draft.masked}，留空不改` : 'sk-...'"
+              @keydown.enter.prevent="submitOnApiKeyEnter"
+            />
+
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] text-muted">
+                {{
+                  draft.models.length === 0
+                    ? '绑定：兜底全部模型'
+                    : `绑定：${draft.models.length} 个模型`
+                }}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                :loading="draft.fetching"
+                :disabled="draft.fetching"
+                @click="fetchKeyModels(draft)"
+              >
+                拉取模型并绑定
+              </Button>
+              <Button
+                v-if="draft.models.length > 0"
+                size="sm"
+                variant="ghost"
+                @click="clearKeyModels(draft)"
+              >
+                改回兜底
+              </Button>
+            </div>
+
+            <div v-if="draft.models.length > 0" class="flex flex-wrap gap-1">
+              <span
+                v-for="model in draft.models"
+                :key="model"
+                class="inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted"
+              >
+                {{ model }}
+                <button
+                  type="button"
+                  class="text-muted transition-colors hover:text-danger"
+                  :aria-label="`从绑定里移除 ${model}`"
+                  @click="removeKeyModel(draft, model)"
+                >
+                  ×
+                </button>
+              </span>
+            </div>
+          </div>
+        </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="名称" for-id="provider-name">
@@ -1204,7 +1403,7 @@ onBeforeUnmount(() => {
               <span
                 v-if="!provider.apiKeyMasked"
                 class="rounded bg-danger/10 px-1.5 text-[10px] font-normal text-danger"
-                title="旧版本的本机密钥不会自动迁移，点编辑重新填写；若刚保存过，可能是服务端加密密钥变动导致解密失败"
+                title="没有可用的密钥：点编辑补一把 Key；如果刚保存过，可能是服务端加密密钥变动导致解密失败"
               >
                 未配置密钥
               </span>
@@ -1220,6 +1419,13 @@ onBeforeUnmount(() => {
                 title="AI 列表里启用的模型数"
               >
                 AI {{ enabledCountOf(provider)!.enabled }}/{{ enabledCountOf(provider)!.total }}
+              </span>
+              <span
+                v-if="(provider.apiKeys ?? []).length > 0"
+                class="rounded bg-surface px-1.5 text-[10px] font-normal text-muted"
+                title="这个服务商配置的 API Key 数量；每把 Key 各自绑定模型"
+              >
+                Key {{ (provider.apiKeys ?? []).length }}
               </span>
             </p>
             <div class="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">

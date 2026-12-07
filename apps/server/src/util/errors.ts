@@ -43,6 +43,17 @@ export const err = {
   internal: (message = '服务器内部错误') => new AppError(ApiErrorCode.INTERNAL, message),
 }
 
+/** 上游返回了非 2xx：带上真实状态码，供密钥轮换等策略判断是否值得重试 */
+export class UpstreamStatusError extends AppError {
+  readonly upstreamStatus: number
+
+  constructor(status: number, message: string, details?: unknown) {
+    super(ApiErrorCode.UPSTREAM_AI_ERROR, message, details)
+    this.name = 'UpstreamStatusError'
+    this.upstreamStatus = status
+  }
+}
+
 /** 把任意异常规整为 { code, message, details } */
 export function normalizeError(e: unknown): { code: string; message: string; details?: unknown } {
   if (e instanceof AppError) {

@@ -10,7 +10,7 @@ import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
 import * as messagesRepo from '../db/repo/messages'
 import { err } from '../util/errors'
-import { callUpstream, isModelEnabled, resolveServerApiKey } from './ai-service'
+import { callUpstream, isModelEnabled, withProviderKey } from './ai-service'
 
 /** 第一次向模型要几条；去重后通常还能剩 3 条以上 */
 const ASK_COUNT = 3
@@ -99,29 +99,31 @@ export async function generateReplySuggestions(
   const turns = await loadTurns(db, input.conversationId)
 
   const request = async (count: number, exclude: string[]): Promise<string[]> => {
-    const result = await callUpstream({
-      baseUrl: provider.base_url,
-      apiKey: resolveServerApiKey(provider),
-      model,
-      // 候选要有多样性，温度比正常聊天更高
-      temperature: Math.min(1, (persona.temperature ?? provider.temperature ?? 0.8) + 0.15),
-      maxTokens: 400,
-      messages: buildReplySuggestionsPrompt({
-        personaName,
-        userName: owner?.display_name ?? undefined,
-        history: turns,
-        count,
-        exclude,
+    const result = await withProviderKey(db, provider, model, (apiKey) =>
+      callUpstream({
+        baseUrl: provider.base_url,
+        apiKey,
+        model,
+        // 候选要有多样性，温度比正常聊天更高
+        temperature: Math.min(1, (persona.temperature ?? provider.temperature ?? 0.8) + 0.15),
+        maxTokens: 400,
+        messages: buildReplySuggestionsPrompt({
+          personaName,
+          userName: owner?.display_name ?? undefined,
+          history: turns,
+          count,
+          exclude,
+        }),
+        record: {
+          db,
+          ownerId: persona.owner_id,
+          personaId: persona.id,
+          conversationId: input.conversationId,
+          providerId: provider.id,
+          kind: 'suggestion',
+        },
       }),
-      record: {
-        db,
-        ownerId: persona.owner_id,
-        personaId: persona.id,
-        conversationId: input.conversationId,
-        providerId: provider.id,
-        kind: 'suggestion',
-      },
-    })
+    )
     return parseReplySuggestions(result.content)
   }
 

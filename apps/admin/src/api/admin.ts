@@ -162,6 +162,17 @@ export interface AdminAiProviderModel {
   contextWindow?: number | null
 }
 
+/** 服务商下的一把 API Key：绑定模型 + 优先级 */
+export interface AdminAiProviderKey {
+  id: string
+  label: string
+  apiKeyMasked: string | null
+  models: string[]
+  priority: number
+  enabled: boolean
+  lastUsedAt: number | null
+}
+
 export interface AdminAiProvider {
   id: string
   name: string
@@ -171,6 +182,7 @@ export interface AdminAiProvider {
   visionModel?: string | null
   contextWindow?: number | null
   models?: AdminAiProviderModel[]
+  apiKeys?: AdminAiProviderKey[]
   temperature: number
   maxTokens: number
   isDefault: boolean
@@ -307,6 +319,12 @@ export const adminApi = {
       http.post<{ models: string[] }>('/admin/ai/providers/models', input),
     providerModels: (id: string) =>
       http.get<{ models: string[] }>(`/admin/ai/providers/${id}/models`),
+    /** 用某一把 Key 拉模型列表，并把这把 Key 的绑定更新成拉到的模型 */
+    syncKeyModels: (id: string, keyId: string) =>
+      http.post<{ models: string[]; provider: AdminAiProvider }>(
+        `/admin/ai/providers/${id}/keys/${keyId}/models`,
+        {},
+      ),
     testProvider: (input: { baseUrl: string; apiKey: string; model: string }) =>
       http.post<{ ok: boolean; sample: string }>('/admin/ai/providers/test', input),
     testProviderStored: (id: string, input: { baseUrl?: string; model?: string }) =>

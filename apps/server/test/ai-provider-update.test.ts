@@ -26,6 +26,14 @@ interface ProviderView {
   visionModel: string | null
   contextWindow: number | null
   models: Array<{ model: string; contextWindow?: number | null }>
+  apiKeys?: Array<{
+    id: string
+    label: string
+    apiKeyMasked: string | null
+    models: string[]
+    priority: number
+    enabled: boolean
+  }>
 }
 
 function device(id: string) {
@@ -165,6 +173,92 @@ describe('修改已有 AI 服务商', () => {
     expect(res.json.provider.models[0]?.contextWindow).toBe(128000)
     // 没传的模型补 null，客户端拿到的是确定值而不是 undefined
     expect(res.json.provider.models[1]?.contextWindow).toBeNull()
+  })
+
+  it('一个服务商可以挂多把 Key，各自绑定模型并整体替换', async () => {
+    const res = await api<{ provider: ProviderView }>('POST', '/ai/providers', {
+      token,
+      body: {
+        name: '多密钥服务商',
+        baseUrl: 'https://multi.example.com/v1',
+        model: 'gpt-4o-mini',
+        keys: [
+          {
+            label: '主力',
+            apiKey: 'sk-main-key',
+            models: ['gpt-4o-mini', 'gpt-4o'],
+            priority: 0,
+            enabled: true,
+          },
+          { label: '兜底', apiKey: 'sk-backup-key', models: [], priority: 5, enabled: true },
+        ],
+      },
+    })
+    expect(res.status).toBe(200)
+    const provider = res.json.provider
+    expect(provider.apiKeys).toHaveLength(2)
+    expect(provider.apiKeys?.[0]?.label).toBe('主力')
+    expect(provider.apiKeys?.[0]?.models).toEqual(['gpt-4o-mini', 'gpt-4o'])
+    expect(provider.apiKeys?.[1]?.models).toEqual([])
+    // 明文一律不回显，只给掩码
+    expect(JSON.stringify(res.json)).not.toContain('sk-main-key')
+    expect(provider.apiKeys?.[0]?.apiKeyMasked).toMatch(/^sk-m\*/)
+
+    const keptId = provider.apiKeys![1]!.id
+    const patched = await api<{ provider: ProviderView }>('PATCH', `/ai/providers/${provider.id}`, {
+      token,
+      // 只改标签、不带明文：密钥必须沿用
+      body: { keys: [{ id: keptId, label: '兜底改', models: ['gpt-4.1'], priority: 1 }] },
+    })
+    expect(patched.status).toBe(200)
+    expect(patched.json.provider.apiKeys).toHaveLength(1)
+    expect(patched.json.provider.apiKeys?.[0]?.label).toBe('兜底改')
+    expect(patched.json.provider.apiKeys?.[0]?.models).toEqual(['gpt-4.1'])
+    expect(patched.json.provider.apiKeys?.[0]?.apiKeyMasked).toMatch(/^sk-b\*/)
+  })
+
+  it('新 Key 没有明文会被拒绝', async () => {
+    const provider = await createProvider('缺密钥', '')
+    const res = await api('PATCH', `/ai/providers/${provider.id}`, {
+      token,
+      body: { keys: [{ label: '新加的', models: [] }] },
+    })
+    expect(res.status).toBe(400)
+    expect(res.json.error.code).toBe('VALIDATION')
+  })
+
+  it('同一模型多把 Key 时按优先级选，同级按最久未用轮转', async () => {
+    const { rankProviderKeys } = await import('../src/services/ai-service')
+    const row = (id: string, priority: number, models: string[], lastUsed: number | null) => ({
+      id,
+      provider_id: 'p',
+      owner_id: 'o',
+      label: id,
+      api_key_enc: 'enc',
+      models_json: models.length > 0 ? JSON.stringify(models) : null,
+      priority,
+      enabled: 1,
+      last_used_at: lastUsed,
+      created_at: 0,
+      updated_at: 0,
+      deleted_at: null,
+    })
+
+    const ranked = rankProviderKeys(
+      [row('fallback', 0, [], null), row('slow', 5, ['gpt-4o'], null), row('fast', 1, ['gpt-4o'], 300)],
+      'gpt-4o',
+    )
+    // 显式绑定永远排在兜底前面，绑定内部按优先级
+    expect(ranked.map((item) => item.id)).toEqual(['fast', 'slow', 'fallback'])
+
+    const rotated = rankProviderKeys(
+      [row('a', 0, ['gpt-4o'], 200), row('b', 0, ['gpt-4o'], 100)],
+      'gpt-4o',
+    )
+    expect(rotated.map((item) => item.id)).toEqual(['b', 'a'])
+
+    // 其它模型的绑定不参与，落到兜底
+    expect(rankProviderKeys([row('other', 0, ['gpt-4o-mini'], 1), row('wild', 9, [], 2)], 'claude').map((i) => i.id)).toEqual(['wild'])
   })
 
   it('不能修改其他用户的服务商', async () => {

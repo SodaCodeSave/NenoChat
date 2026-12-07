@@ -11,6 +11,8 @@ import { assertPublicUrl } from '../util/ssrf'
 export interface EmbeddingTarget {
   provider: ProviderRow
   model: string
+  /** 该向量模型绑定的 Key；解析目标时就选好，记住失败只是丢向量，不影响聊天 */
+  apiKey: string
 }
 
 /** 余弦相似度：维度不一致直接判 0，避免脏向量把排序带偏 */
@@ -28,10 +30,6 @@ export function cosine(a: number[] | null, b: number[] | null): number {
   }
   if (na === 0 || nb === 0) return 0
   return dot / (Math.sqrt(na) * Math.sqrt(nb))
-}
-
-function apiKeyOf(provider: ProviderRow): string {
-  return provider.api_key_enc ?? ''
 }
 
 /**
@@ -57,7 +55,7 @@ export async function embedTexts(
 
   for (let offset = 0; offset < texts.length; offset += 64) {
     const batch = texts.slice(offset, offset + 64)
-    const vectors = await requestBatch(url, apiKeyOf(target.provider), target.model, batch, timeoutMs)
+    const vectors = await requestBatch(url, target.apiKey, target.model, batch, timeoutMs)
     if (!vectors) continue
     vectors.forEach((vector, index) => {
       out[offset + index] = vector

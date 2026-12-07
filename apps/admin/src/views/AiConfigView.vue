@@ -145,22 +145,34 @@ const testing = ref(false)
 const modelsByProvider = ref<Record<string, string[]>>({})
 const loadingModels = ref<string | null>(null)
 
+/** 一把 Key 的编辑草稿：apiKey 留空表示沿用已存密文 */
+interface ApiKeyDraft {
+  id?: string
+  label: string
+  apiKey: string
+  models: string[]
+  priority: number
+  enabled: boolean
+  masked: string | null
+  fetching: boolean
+}
+
 interface ProviderFormState {
   name: string
   baseUrl: string
   model: string
-  apiKey: string
   visionModel: string
   models: AdminAiProviderModel[]
+  keys: ApiKeyDraft[]
 }
 
 const emptyForm = (): ProviderFormState => ({
   name: '',
   baseUrl: '',
   model: '',
-  apiKey: '',
   visionModel: '',
   models: [],
+  keys: [],
 })
 const providerForm = ref<ProviderFormState>(emptyForm())
 
@@ -196,9 +208,18 @@ function openEditForm(provider: AdminAiProvider): void {
     name: provider.name,
     baseUrl: provider.baseUrl,
     model: provider.model,
-    apiKey: '',
     visionModel: provider.visionModel ?? '',
     models: (provider.models ?? []).map((m) => ({ ...m, contextWindow: m.contextWindow ?? null })),
+    keys: (provider.apiKeys ?? []).map((key) => ({
+      id: key.id,
+      label: key.label,
+      apiKey: '',
+      models: [...key.models],
+      priority: key.priority,
+      enabled: key.enabled,
+      masked: key.apiKeyMasked,
+      fetching: false,
+    })),
   }
   showProviderForm.value = true
   void loadModels(provider.id)
@@ -210,6 +231,69 @@ function toggleProviderForm(): void {
     editingProviderId.value = null
   } else {
     openAddForm()
+  }
+}
+
+/* API Key 编辑 */
+
+function addProviderKey(): void {
+  providerForm.value.keys.push({
+    label: `Key ${providerForm.value.keys.length + 1}`,
+    apiKey: '',
+    models: [],
+    priority: 0,
+    enabled: true,
+    masked: null,
+    fetching: false,
+  })
+}
+
+function removeProviderKey(index: number): void {
+  providerForm.value.keys.splice(index, 1)
+}
+
+/** 绑定用逗号视图编辑：后台只需要能快速改，不做芯片交互 */
+function keyModelsText(draft: ApiKeyDraft): string {
+  return draft.models.join(', ')
+}
+
+function setKeyModelsText(draft: ApiKeyDraft, text: string): void {
+  draft.models = text
+    .split(/[,，\s]+/)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+}
+
+/** 用这把 Key 拉模型并记成绑定：已存的走服务端，新填的走预览接口 */
+async function fetchKeyModels(draft: ApiKeyDraft): Promise<void> {
+  if (draft.fetching) return
+  draft.fetching = true
+  errorMessage.value = ''
+  try {
+    if (draft.id && editingProviderId.value) {
+      const res = await adminApi.aiConfig.syncKeyModels(editingProviderId.value, draft.id)
+      draft.models = [...res.models]
+      draft.masked = res.provider.apiKeys?.find((key) => key.id === draft.id)?.apiKeyMasked ?? draft.masked
+      const index = providers.value.findIndex((p) => p.id === res.provider.id)
+      if (index >= 0) providers.value.splice(index, 1, res.provider)
+      notice.value = res.models.length > 0 ? `这把 Key 绑定了 ${res.models.length} 个模型` : '端点没有返回模型列表'
+      return
+    }
+    const plain = draft.apiKey.trim()
+    if (!plain) {
+      errorMessage.value = '先填这把 Key 的密钥，再拉模型列表'
+      return
+    }
+    const res = await adminApi.aiConfig.previewModels({
+      baseUrl: providerForm.value.baseUrl.trim(),
+      apiKey: plain,
+    })
+    draft.models = [...res.models]
+    notice.value = res.models.length > 0 ? `这把 Key 绑定了 ${res.models.length} 个模型` : '端点没有返回模型列表'
+  } catch (e) {
+    errorMessage.value = e instanceof Error ? e.message : '拉取模型列表失败'
+  } finally {
+    draft.fetching = false
   }
 }
 
@@ -244,7 +328,8 @@ async function importFormModels(): Promise<void> {
   loadingModels.value = editingProviderId.value ?? 'form'
   errorMessage.value = ''
   try {
-    const apiKey = providerForm.value.apiKey || undefined
+    // 用第一把已填密钥的 Key 拉全量列表；拉完再按 Key 各自绑定
+    const apiKey = providerForm.value.keys.find((key) => key.apiKey.trim())?.apiKey.trim()
     const res = await adminApi.aiConfig.previewModels({ baseUrl, apiKey })
     const existing = new Map(providerForm.value.models.map((m) => [m.model, m]))
     providerForm.value.models = res.models.map(
@@ -289,15 +374,27 @@ async function saveProvider(): Promise<void> {
   errorMessage.value = ''
   notice.value = ''
   try {
+    const keys = providerForm.value.keys.map((draft) => ({
+      ...(draft.id ? { id: draft.id } : {}),
+      label: draft.label.trim() || '默认密钥',
+      ...(draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+      models: [...draft.models],
+      priority: draft.priority,
+      enabled: draft.enabled,
+    }))
+    if (keys.some((key) => !key.id && !key.apiKey)) {
+      errorMessage.value = '新加的 Key 还没有填密钥'
+      savingProvider.value = false
+      return
+    }
     const body: Record<string, unknown> = {
       name: providerForm.value.name.trim(),
       baseUrl: providerForm.value.baseUrl.trim(),
       model: providerForm.value.model.trim(),
       visionModel: providerForm.value.visionModel.trim() || null,
       models: providerForm.value.models,
+      keys,
     }
-    // 编辑态密钥留空 = 不改动；空串 = 清空
-    body.apiKey = providerForm.value.apiKey.length > 0 ? providerForm.value.apiKey : editingProviderId.value ? '' : undefined
     const res =
       editingProviderId.value !== null
         ? await adminApi.aiConfig.updateProvider(editingProviderId.value, body)
@@ -323,15 +420,16 @@ async function testConnection(): Promise<void> {
   notice.value = ''
   try {
     const editingId = editingProviderId.value
+    const plainKey = providerForm.value.keys.find((key) => key.apiKey.trim())?.apiKey.trim()
     const result =
-      editingId && !providerForm.value.apiKey
+      editingId && !plainKey
         ? await adminApi.aiConfig.testProviderStored(editingId, {
             baseUrl: providerForm.value.baseUrl.trim() || undefined,
             model: providerForm.value.model.trim() || undefined,
           })
         : await adminApi.aiConfig.testProvider({
             baseUrl: providerForm.value.baseUrl.trim(),
-            apiKey: providerForm.value.apiKey,
+            apiKey: plainKey ?? '',
             model: providerForm.value.model.trim(),
           })
     notice.value = result.ok ? `连接成功：${result.sample.slice(0, 40)}` : '连接失败'
@@ -596,6 +694,12 @@ onMounted(load)
                 >
                   AI {{ enabledCountOf(p) }}/{{ p.models?.length }}
                 </span>
+                <span
+                  v-if="(p.apiKeys ?? []).length > 0"
+                  class="rounded-full bg-surface-3 px-1.5 py-0.5 text-[10.5px] text-muted"
+                >
+                  Key {{ (p.apiKeys ?? []).length }}
+                </span>
               </div>
               <div class="mt-0.5 truncate text-[11.5px] text-muted">
                 {{ p.model }} · {{ p.baseUrl }}
@@ -634,16 +738,63 @@ onMounted(load)
             <Field label="Base URL" class="md:col-span-2">
               <TextInput v-model="providerForm.baseUrl" placeholder="https://api.example.com/v1" />
             </Field>
-            <Field
-              label="API Key"
-              class="md:col-span-2"
-              :hint="editingProviderId ? '留空表示不改动密钥；输入空格后清空可删除密钥' : '服务端加密存储，不会回显'"
-            >
-              <TextInput v-model="providerForm.apiKey" type="password" placeholder="sk-..." />
-            </Field>
             <Field label="识图模型" hint="可选；配置后表情识别等功能可用">
               <ModelPicker v-model="providerForm.visionModel" :models="formSelectableModels" />
             </Field>
+          </div>
+
+          <div>
+            <div class="mb-2 flex items-center justify-between">
+              <div class="text-[12px] font-medium text-text-strong">
+                API Key（{{ providerForm.keys.length }}）
+                <span class="ml-1.5 font-normal text-muted">
+                  绑定模型决定这把 Key 服务哪些模型；绑定为空则兜底全部，优先级数字小的先用
+                </span>
+              </div>
+              <Button size="sm" variant="ghost" icon="plus" @click="addProviderKey">添加 Key</Button>
+            </div>
+            <div v-if="providerForm.keys.length === 0" class="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[11.5px] text-muted">
+              还没配置 Key。本地端点可以不配，直接保存
+            </div>
+            <div v-else class="space-y-2">
+              <div
+                v-for="(draft, index) in providerForm.keys"
+                :key="draft.id ?? `new-${index}`"
+                class="space-y-2 rounded-lg border border-line bg-surface px-2.5 py-2"
+              >
+                <div class="flex flex-wrap items-center gap-2">
+                  <TextInput v-model="draft.label" class="w-40" placeholder="标签，如 主力" />
+                  <NumberInput
+                    class="w-20"
+                    size="sm"
+                    :min="0"
+                    :max="99"
+                    :model-value="draft.priority"
+                    title="数字越小越先用；同优先级轮流"
+                    @update:model-value="draft.priority = $event ?? 0"
+                  />
+                  <span class="text-[11px] text-muted">优先级</span>
+                  <Switch :model-value="draft.enabled" @update:model-value="draft.enabled = $event" />
+                  <Button size="sm" variant="danger-ghost" @click="removeProviderKey(index)">移除</Button>
+                </div>
+                <TextInput
+                  v-model="draft.apiKey"
+                  type="password"
+                  :placeholder="draft.masked ? `已保存 ${draft.masked}，留空不改` : 'sk-...'"
+                />
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <TextInput
+                    class="min-w-[220px] flex-1"
+                    :model-value="keyModelsText(draft)"
+                    placeholder="绑定的模型，逗号分隔；留空 = 兜底全部"
+                    @update:model-value="setKeyModelsText(draft, $event)"
+                  />
+                  <Button size="sm" variant="ghost" :loading="draft.fetching" @click="fetchKeyModels(draft)">
+                    拉取模型并绑定
+                  </Button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div>

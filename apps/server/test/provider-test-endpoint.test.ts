@@ -194,7 +194,10 @@ describe('用托管密钥测试连接', () => {
 
     // 直接把密文改坏，模拟 SECRET_KEY 变动后的解密失败
     const { getDb, run } = await import('../src/db')
-    await run(getDb(), 'UPDATE ai_providers SET api_key_enc = ? WHERE id = ?', ['broken-cipher', id])
+    await run(getDb(), 'UPDATE ai_provider_keys SET api_key_enc = ? WHERE provider_id = ?', [
+      'broken-cipher',
+      id,
+    ])
 
     const list = await api<{ providers: Array<{ id: string; apiKeyMasked: string | null }> }>(
       'GET',

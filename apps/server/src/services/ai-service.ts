@@ -27,6 +27,7 @@ import {
   type AiGroupDecision,
   type AiPersona,
   type AiProvider,
+  type AiProviderKey,
   type AiProviderModel,
   type AiUsageEntry,
   type AiUsageKind,
@@ -80,7 +81,7 @@ import * as skillService from './skill-service'
 import * as usersRepo from '../db/repo/users'
 import { IMAGE_MIME } from './file-service'
 import { writeChange } from './change-log'
-import { AppError, err } from '../util/errors'
+import { AppError, UpstreamStatusError, err } from '../util/errors'
 import { decryptSecret, encryptSecret, maskSecret } from '../util/crypto'
 import { appendSystemMessage } from './message-service'
 import * as voiceService from './voice-service'
@@ -101,22 +102,49 @@ const TZ_OFFSET_MIN = serverTzOffsetMinutes()
 
 /* ------------------------------ 服务商 ------------------------------ */
 
-function toPublicProvider(row: aiRepo.ProviderRow): AiProvider {
-  let masked: string | null = null
-  if (row.api_key_enc) {
-    try {
-      masked = maskSecret(decryptSecret(row.api_key_enc))
-    } catch {
-      // 解密失败说明 SECRET_KEY 与加密时不一致，回显成"未配置"引导用户重填，而不是伪装成已配置
-      masked = null
-    }
+/** 明文只留服务端：解密失败按"未配置"回显，避免把坏密钥伪装成已配置 */
+function maskStoredSecret(enc: string | null): string | null {
+  if (!enc) return null
+  try {
+    return maskSecret(decryptSecret(enc))
+  } catch {
+    return null
   }
-  return aiRepo.mapProvider(row, masked)
+}
+
+function mapProviderKey(row: aiRepo.ProviderKeyRow): AiProviderKey {
+  return {
+    id: row.id,
+    label: row.label,
+    apiKeyMasked: maskStoredSecret(row.api_key_enc),
+    models: aiRepo.parseKeyModels(row.models_json),
+    priority: row.priority,
+    enabled: row.enabled === 1,
+    lastUsedAt: row.last_used_at,
+  }
+}
+
+/** 服务商视图：密钥只给掩码，Key 列表按优先级排好给客户端 */
+async function toPublicProvider(db: DB, row: aiRepo.ProviderRow): Promise<AiProvider> {
+  const keys = (await aiRepo.listProviderKeys(db, row.id)).map(mapProviderKey)
+  const provider = aiRepo.mapProvider(row, keys[0]?.apiKeyMasked ?? null)
+  // 旧版单密钥已由迁移搬进 Key 表，行上的 api_key_enc 只作兜底
+  const legacyMask = keys.length === 0 ? maskStoredSecret(row.api_key_enc) : null
+  return { ...provider, apiKeyMasked: provider.apiKeyMasked ?? legacyMask, apiKeys: keys }
 }
 
 export async function listProviders(db: DB, ownerId: string): Promise<AiProvider[]> {
   const rows = await aiRepo.listProviders(db, ownerId)
-  return rows.map(toPublicProvider)
+  return Promise.all(rows.map((row) => toPublicProvider(db, row)))
+}
+
+export interface ProviderKeyPayload {
+  id?: string
+  label?: string
+  apiKey?: string
+  models?: string[]
+  priority?: number
+  enabled?: boolean
 }
 
 export interface ProviderPayload {
@@ -130,6 +158,86 @@ export interface ProviderPayload {
   visionModel?: string | null
   contextWindow?: number | null
   models?: AiProviderModel[] | null
+  /** Key 列表整体替换；不传表示不动 */
+  keys?: ProviderKeyPayload[]
+}
+
+/**
+ * 整体替换服务商的 Key 列表：带 id 的更新、没 id 的新建、不在列表里的软删。
+ * 密钥留空表示沿用旧密文，避免「改标签顺手把密钥清掉」。
+ */
+async function replaceProviderKeys(
+  db: DB,
+  providerId: string,
+  ownerId: string,
+  keys: ProviderKeyPayload[],
+): Promise<void> {
+  const existing = await aiRepo.listProviderKeys(db, providerId)
+  const existingById = new Map(existing.map((key) => [key.id, key]))
+  const keep = new Set<string>()
+
+  for (const key of keys) {
+    const label = key.label?.trim() || '默认密钥'
+    const models = key.models ?? []
+    const priority = key.priority ?? 0
+    const enabled = key.enabled ?? true
+
+    if (key.id && existingById.has(key.id)) {
+      await aiRepo.updateProviderKey(db, key.id, {
+        label,
+        models,
+        priority,
+        enabled,
+        ...(key.apiKey ? { apiKeyEnc: encryptSecret(key.apiKey) } : {}),
+      })
+      keep.add(key.id)
+      continue
+    }
+
+    if (!key.apiKey) throw err.validation(`Key「${label}」缺少密钥明文，无法新建`)
+    const created = await aiRepo.createProviderKey(db, {
+      providerId,
+      ownerId,
+      label,
+      apiKeyEnc: encryptSecret(key.apiKey),
+      models,
+      priority,
+      enabled,
+    })
+    keep.add(created.id)
+  }
+
+  for (const row of existing) {
+    if (!keep.has(row.id)) await aiRepo.softDeleteProviderKey(db, row.id)
+  }
+}
+
+/** 旧版单密钥接口：作用于「默认密钥」那一把，空串表示清空全部 Key */
+async function applyLegacyApiKey(
+  db: DB,
+  providerId: string,
+  ownerId: string,
+  apiKey: string,
+): Promise<void> {
+  const existing = await aiRepo.listProviderKeys(db, providerId)
+  if (!apiKey) {
+    for (const row of existing) await aiRepo.softDeleteProviderKey(db, row.id)
+    return
+  }
+  const target = existing.find((row) => row.label === '默认密钥') ?? existing[0]
+  if (target) {
+    await aiRepo.updateProviderKey(db, target.id, { apiKeyEnc: encryptSecret(apiKey) })
+    return
+  }
+  await aiRepo.createProviderKey(db, {
+    providerId,
+    ownerId,
+    label: '默认密钥',
+    apiKeyEnc: encryptSecret(apiKey),
+    models: [],
+    priority: 0,
+    enabled: true,
+  })
 }
 
 /** 模型不在供应商 AI 列表里视为可用（兼容自由输入）；在列表里且停用则不可被任何 AI 功能选用 */
@@ -139,14 +247,12 @@ export function isModelEnabled(provider: aiRepo.ProviderRow, model: string): boo
 }
 
 export async function createProvider(db: DB, ownerId: string, input: ProviderPayload): Promise<AiProvider> {
-  const apiKeyEnc = input.apiKey ? encryptSecret(input.apiKey) : null
-
-  const row = await withTx(db, async (tx) =>
-    aiRepo.createProvider(tx, {
+  const row = await withTx(db, async (tx) => {
+    const created = await aiRepo.createProvider(tx, {
       ownerId,
       name: input.name,
       baseUrl: input.baseUrl,
-      apiKeyEnc,
+      apiKeyEnc: null,
       model: input.model,
       visionModel: input.visionModel,
       contextWindow: input.contextWindow,
@@ -154,24 +260,25 @@ export async function createProvider(db: DB, ownerId: string, input: ProviderPay
       temperature: input.temperature,
       maxTokens: input.maxTokens,
       isDefault: input.isDefault,
-    }),
-  )
-  return toPublicProvider(row)
+    })
+    if (input.keys && input.keys.length > 0) {
+      await replaceProviderKeys(tx, created.id, ownerId, input.keys)
+    } else if (input.apiKey) {
+      await replaceProviderKeys(tx, created.id, ownerId, [
+        { label: '默认密钥', apiKey: input.apiKey, models: [], priority: 0, enabled: true },
+      ])
+    }
+    return created
+  })
+  return toPublicProvider(db, row)
 }
 
 export async function updateProvider(db: DB, ownerId: string, id: string, input: Partial<ProviderPayload>): Promise<AiProvider> {
   const current = await aiRepo.findProvider(db, id)
   if (!current || current.owner_id !== ownerId) throw err.notFound('服务商不存在')
 
-  const apiKeyEnc =
-    input.apiKey === undefined
-      ? undefined
-      : input.apiKey
-        ? encryptSecret(input.apiKey)
-        : null
-
-  const row = await withTx(db, async (tx) =>
-    aiRepo.updateProvider(tx, id, {
+  const row = await withTx(db, async (tx) => {
+    const updated = await aiRepo.updateProvider(tx, id, {
       name: input.name,
       baseUrl: input.baseUrl,
       model: input.model,
@@ -181,10 +288,15 @@ export async function updateProvider(db: DB, ownerId: string, id: string, input:
       temperature: input.temperature,
       maxTokens: input.maxTokens,
       isDefault: input.isDefault,
-      apiKeyEnc,
-    }),
-  )
-  return toPublicProvider(row)
+    })
+    if (input.keys !== undefined) {
+      await replaceProviderKeys(tx, id, ownerId, input.keys)
+    } else if (input.apiKey !== undefined) {
+      await applyLegacyApiKey(tx, id, ownerId, input.apiKey)
+    }
+    return updated
+  })
+  return toPublicProvider(db, row)
 }
 
 export async function deleteProvider(db: DB, ownerId: string, id: string): Promise<void> {
@@ -193,10 +305,127 @@ export async function deleteProvider(db: DB, ownerId: string, id: string): Promi
   await aiRepo.softDeleteProvider(db, id)
 }
 
-/** 取服务端托管密钥的明文；没配密钥时返回空串，兼容不需要密钥的本地端点 */
-export function resolveServerApiKey(row: aiRepo.ProviderRow): string {
-  if (!row.api_key_enc) return ''
-  return decryptSecret(row.api_key_enc)
+export interface ApiKeyCandidate {
+  id: string | null
+  label: string
+  apiKey: string
+}
+
+/**
+ * 按模型挑 Key 的顺序：显式绑定该模型的排前面，兜底 Key 排后面；
+ * 同组内按优先级升序，同优先级用最久未用优先，天然摊开额度压力。
+ */
+export function rankProviderKeys(
+  keys: aiRepo.ProviderKeyRow[],
+  model: string | null,
+): aiRepo.ProviderKeyRow[] {
+  const bound: aiRepo.ProviderKeyRow[] = []
+  const fallback: aiRepo.ProviderKeyRow[] = []
+  for (const key of keys) {
+    if (key.enabled !== 1 || !key.api_key_enc) continue
+    const models = aiRepo.parseKeyModels(key.models_json)
+    if (models.length === 0) fallback.push(key)
+    else if (model && models.includes(model)) bound.push(key)
+  }
+  const order = (a: aiRepo.ProviderKeyRow, b: aiRepo.ProviderKeyRow): number =>
+    a.priority - b.priority || (a.last_used_at ?? 0) - (b.last_used_at ?? 0)
+  return [...bound.sort(order), ...fallback.sort(order)]
+}
+
+/** 解密该模型可用的 Key；解不开的跳过，一把坏 Key 不该拖住整个服务商 */
+export async function resolveProviderApiKeys(
+  db: DB,
+  provider: aiRepo.ProviderRow,
+  model: string | null,
+): Promise<ApiKeyCandidate[]> {
+  const rows = await aiRepo.listProviderKeys(db, provider.id)
+  const candidates: ApiKeyCandidate[] = []
+  for (const row of rankProviderKeys(rows, model)) {
+    try {
+      candidates.push({ id: row.id, label: row.label, apiKey: decryptSecret(row.api_key_enc) })
+    } catch {
+      /* 解密失败：跳过，下一把顶上 */
+    }
+  }
+  if (candidates.length === 0 && provider.api_key_enc) {
+    try {
+      candidates.push({ id: null, label: '旧版密钥', apiKey: decryptSecret(provider.api_key_enc) })
+    } catch {
+      /* 旧密钥也解不开就当没配 */
+    }
+  }
+  // 本地端点（Ollama 之类）本来就不需要密钥，给一个空密钥候选，别把请求挡在设置页
+  if (candidates.length === 0) candidates.push({ id: null, label: '无密钥端点', apiKey: '' })
+  return candidates
+}
+
+/** 取该模型首选 Key 的明文；没有可用 Key 时返回空串，兼容不需要密钥的本地端点 */
+export async function resolveServerApiKey(
+  db: DB,
+  provider: aiRepo.ProviderRow,
+  model?: string | null,
+): Promise<string> {
+  const [first] = await resolveProviderApiKeys(db, provider, model ?? provider.model)
+  return first?.apiKey ?? ''
+}
+
+/** 上游返回这些状态说明是这把 Key 的问题（失效/限流/额度），换下一把还有救 */
+const ROTATABLE_UPSTREAM_STATUS = new Set([401, 403, 408, 425, 429])
+
+/** 是否值得换 Key 重试：鉴权、限流、超时与上游 5xx 换一把试，参数错误换谁都白搭 */
+export function shouldRotateApiKey(e: unknown): boolean {
+  if (!(e instanceof UpstreamStatusError)) return false
+  return e.upstreamStatus >= 500 || ROTATABLE_UPSTREAM_STATUS.has(e.upstreamStatus)
+}
+
+/**
+ * 用指定 Key 拉模型列表，并把拉到的模型记成这把 Key 的绑定。
+ * 没拉到模型时保留原绑定，避免上游抖动把绑定清空。
+ */
+export async function syncProviderKeyModels(
+  db: DB,
+  ownerId: string,
+  providerId: string,
+  keyId: string,
+): Promise<{ models: string[]; provider: AiProvider }> {
+  const provider = await aiRepo.findProvider(db, providerId)
+  if (!provider || provider.owner_id !== ownerId) throw err.notFound('服务商不存在')
+  const keyRow = await aiRepo.findProviderKey(db, keyId)
+  if (!keyRow || keyRow.provider_id !== providerId) throw err.notFound('API Key 不存在')
+
+  const apiKey = decryptSecret(keyRow.api_key_enc)
+  const models = await listProviderModels({ baseUrl: provider.base_url, apiKey })
+  if (models.length > 0) await aiRepo.updateProviderKey(db, keyId, { models })
+  return { models, provider: await toPublicProvider(db, provider) }
+}
+
+/**
+ * 用该模型的首选 Key 执行一次调用，失败时按排序换下一把。
+ * 只有「换 Key 可能解决」的错误才重试，最后一把失败原样抛出。
+ */
+export async function withProviderKey<T>(
+  db: DB,
+  provider: aiRepo.ProviderRow,
+  model: string | null,
+  run: (apiKey: string) => Promise<T>,
+): Promise<T> {
+  const candidates = await resolveProviderApiKeys(db, provider, model)
+  if (candidates.length === 0) {
+    throw err.validation(`服务商「${provider.name}」没有可用的 API Key，请先在设置里配置`)
+  }
+
+  let lastError: unknown = null
+  for (const candidate of candidates) {
+    try {
+      const result = await run(candidate.apiKey)
+      if (candidate.id) void aiRepo.touchProviderKey(db, candidate.id).catch(() => undefined)
+      return result
+    } catch (e) {
+      lastError = e
+      if (!shouldRotateApiKey(e)) throw e
+    }
+  }
+  throw lastError
 }
 
 /* ------------------------------- 角色 ------------------------------- */
@@ -868,23 +1097,25 @@ export async function upgradePersonaPrompt(
     },
   })
 
-  const result = await callUpstream({
-    baseUrl: provider.base_url,
-    apiKey: resolveServerApiKey(provider),
-    model,
-    temperature: 0.2,
-    maxTokens: 2400,
-    messages,
-    record: {
-      db,
-      ownerId,
-      conversationId: null,
-      personaId: input.personaId ?? null,
-      providerId: provider.id,
-      kind: 'persona_upgrade',
-      refId: input.personaId ?? null,
-    },
-  })
+  const result = await withProviderKey(db, provider, model, (apiKey) =>
+    callUpstream({
+      baseUrl: provider.base_url,
+      apiKey,
+      model,
+      temperature: 0.2,
+      maxTokens: 2400,
+      messages,
+      record: {
+        db,
+        ownerId,
+        conversationId: null,
+        personaId: input.personaId ?? null,
+        providerId: provider.id,
+        kind: 'persona_upgrade',
+        refId: input.personaId ?? null,
+      },
+    }),
+  )
 
   const payload = parseUpgradePayload(result.content)
   const draft: PersonaUpgradeDraft = {
@@ -1323,7 +1554,10 @@ export async function resolveEmbeddingTarget(
     ? ((await aiRepo.findProvider(db, settings.embeddingModelProviderId)) ?? fallback)
     : fallback
   if (!provider) return null
-  return { provider, model: settings.embeddingModel }
+  // 向量模型也可能绑在别的 Key 上，这里就把 Key 定下来
+  const [firstKey] = await resolveProviderApiKeys(db, provider, settings.embeddingModel)
+  if (!firstKey) return null
+  return { provider, model: settings.embeddingModel, apiKey: firstKey.apiKey }
 }
 
 /**
@@ -1391,23 +1625,25 @@ async function compactMemoryAfterGeneration(
       currentRelationship: settings.relationshipEnabled ? (personaEntity.relationship ?? null) : undefined,
       chat: async (messages) =>
         (
-          await callUpstream({
-            baseUrl: memProvider.base_url,
-            apiKey: resolveServerApiKey(memProvider),
-            model,
-            temperature: 0.2,
-            maxTokens: 1200,
-            messages,
-            record: {
-              db,
-              ownerId: input.userId,
-              conversationId: input.conversationId,
-              personaId: input.persona.id,
-              providerId: memProvider.id,
-              kind: 'summary',
-              refId: input.conversationId,
-            },
-          })
+          await withProviderKey(db, memProvider, model, (apiKey) =>
+            callUpstream({
+              baseUrl: memProvider.base_url,
+              apiKey,
+              model,
+              temperature: 0.2,
+              maxTokens: 1200,
+              messages,
+              record: {
+                db,
+                ownerId: input.userId,
+                conversationId: input.conversationId,
+                personaId: input.persona.id,
+                providerId: memProvider.id,
+                kind: 'summary',
+                refId: input.conversationId,
+              },
+            }),
+          )
         ).content,
     })
 
@@ -1541,7 +1777,11 @@ async function runGenerationOnServer(
     )
     session = await aiRepo.findSession(db, input.conversationId)
   }
-  const apiKey = resolveServerApiKey(provider)
+  // 聊天按这次实际要用的模型选 Key；一把都没有就没必要继续往下走
+  const apiKeys = await resolveProviderApiKeys(db, provider, requestedModel)
+  if (apiKeys.length === 0) {
+    throw err.validation(`服务商「${provider.name}」没有可用的 API Key，请先在设置里配置`)
+  }
 
   // 先落用户消息，保证即使上游失败用户输入也不丢；
   // 回传工具结果时没有用户输入，跳过落库，模型仍能在本轮看到结果文本
@@ -1620,23 +1860,26 @@ async function runGenerationOnServer(
       })
     },
     summarize: async (prompt) => {
-      const result = await callUpstream({
-        baseUrl: provider.base_url,
-        apiKey,
-        model: summaryModel,
-        temperature: 0.3,
-        maxTokens: 900,
-        messages: [{ role: 'user', content: prompt }],
-        record: {
-          db,
-          ownerId: input.userId,
-          conversationId: input.conversationId,
-          personaId: persona.id,
-          providerId: provider.id,
-          kind: 'summary',
-          refId: input.conversationId,
-        },
-      })
+      // 压缩摘要是另一个模型，Key 也要按它自己绑定的来
+      const result = await withProviderKey(db, provider, summaryModel, (key) =>
+        callUpstream({
+          baseUrl: provider.base_url,
+          apiKey: key,
+          model: summaryModel,
+          temperature: 0.3,
+          maxTokens: 900,
+          messages: [{ role: 'user', content: prompt }],
+          record: {
+            db,
+            ownerId: input.userId,
+            conversationId: input.conversationId,
+            personaId: persona.id,
+            providerId: provider.id,
+            kind: 'summary',
+            refId: input.conversationId,
+          },
+        }),
+      )
       return { text: result.content, model: summaryModel }
     },
   })
@@ -1796,8 +2039,9 @@ async function runGenerationOnServer(
     let result: UpstreamResult
     try {
       result = await runToolLoop({
+        db,
+        apiKeys,
         baseUrl: provider.base_url,
-        apiKey,
         model,
         temperature: persona.temperature ?? provider.temperature,
         maxTokens: provider.max_tokens,
@@ -2009,8 +2253,9 @@ async function runGenerationOnServer(
 
   try {
     const { usage } = await runToolLoop({
+      db,
+      apiKeys,
       baseUrl: provider.base_url,
-      apiKey,
       model,
       temperature: persona.temperature ?? provider.temperature,
       maxTokens: provider.max_tokens,
@@ -2163,10 +2408,9 @@ const VISION_PROMPT =
   '不超过 120 字，这段描述会交给另一个无法看图的 AI 用于回复用户。' +
   '直接输出描述正文，不要任何开场白或解释。'
 
-/** 解析出的识图调用参数：服务商、密钥与模型名 */
+/** 解析出的识图调用参数：服务商与模型名，密钥在调用时按模型现选 */
 export interface VisionBundle {
   provider: aiRepo.ProviderRow
-  apiKey: string
   model: string
 }
 
@@ -2188,7 +2432,7 @@ export async function resolveVisionModel(
     }
   }
   if (!model) return null
-  return { provider: row, apiKey: resolveServerApiKey(row), model }
+  return { provider: row, model }
 }
 
 /**
@@ -2232,29 +2476,31 @@ async function describeAttachment(
   if (!dataUrl) return null
 
   const description = (
-    await callUpstream({
-      baseUrl: vision.provider.base_url,
-      apiKey: vision.apiKey,
-      model: vision.model,
-      temperature: 0.2,
-      maxTokens: 400,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: VISION_PROMPT },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
+    await withProviderKey(db, vision.provider, vision.model, (apiKey) =>
+      callUpstream({
+        baseUrl: vision.provider.base_url,
+        apiKey,
+        model: vision.model,
+        temperature: 0.2,
+        maxTokens: 400,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: VISION_PROMPT },
+              { type: 'image_url', image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+        record: {
+          db,
+          ownerId: vision.provider.owner_id,
+          providerId: vision.provider.id,
+          kind: 'vision',
+          refId: attachmentId,
         },
-      ],
-      record: {
-        db,
-        ownerId: vision.provider.owner_id,
-        providerId: vision.provider.id,
-        kind: 'vision',
-        refId: attachmentId,
-      },
-    })
+      }),
+    )
   )
     .content.trim()
     .slice(0, 1000)
@@ -2405,7 +2651,7 @@ export async function analyzeStickerOnServer(db: DB, userId: string, stickerId: 
     ? aiRepo.SYSTEM_AI_OWNER_ID
     : userId
   const provider = (await aiRepo.listProviders(db, visionScanOwner)).find(
-    (row) => row.vision_model && row.api_key_enc,
+    (row) => row.vision_model,
   )
   if (!provider) {
     throw err.validation('没有可用的识图模型：请给服务商配置识图模型')
@@ -2415,29 +2661,31 @@ export async function analyzeStickerOnServer(db: DB, userId: string, stickerId: 
   if (!dataUrl) throw err.validation('表情文件读取失败')
 
   const raw = (
-    await callUpstream({
-      baseUrl: provider.base_url,
-      apiKey: resolveServerApiKey(provider),
-      model: provider.vision_model!,
-      temperature: 0.2,
-      maxTokens: 120,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: STICKER_TAG_PROMPT },
-            { type: 'image_url', image_url: { url: dataUrl } },
-          ],
+    await withProviderKey(db, provider, provider.vision_model, (apiKey) =>
+      callUpstream({
+        baseUrl: provider.base_url,
+        apiKey,
+        model: provider.vision_model!,
+        temperature: 0.2,
+        maxTokens: 120,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: STICKER_TAG_PROMPT },
+              { type: 'image_url', image_url: { url: dataUrl } },
+            ],
+          },
+        ],
+        record: {
+          db,
+          ownerId: userId,
+          providerId: provider.id,
+          kind: 'vision',
+          refId: stickerId,
         },
-      ],
-      record: {
-        db,
-        ownerId: userId,
-        providerId: provider.id,
-        kind: 'vision',
-        refId: stickerId,
-      },
-    })
+      }),
+    )
   )
     .content
     .trim()
@@ -2612,7 +2860,7 @@ export async function callUpstream(input: {
 
     if (!response.ok) {
       const text = await response.text()
-      throw err.upstreamAi(`上游返回 ${response.status}`, text.slice(0, 300))
+      throw new UpstreamStatusError(response.status, `上游返回 ${response.status}`, text.slice(0, 300))
     }
 
     const payload = (await response.json()) as {
@@ -2728,7 +2976,7 @@ export async function callUpstreamStream(input: {
 
     if (!response.ok) {
       const text = await response.text()
-      throw err.upstreamAi(`上游返回 ${response.status}`, text.slice(0, 300))
+      throw new UpstreamStatusError(response.status, `上游返回 ${response.status}`, text.slice(0, 300))
     }
 
     // 上游不支持流式（忽略 stream 参数直接回 JSON）时退回一次性读取
@@ -2837,8 +3085,10 @@ export async function callUpstreamStream(input: {
 const MAX_TOOL_ROUNDS = 8
 
 export interface ToolLoopInput {
+  db: DB
+  /** 按优先级排好的候选 Key；首把失败自动换下一把 */
+  apiKeys: ApiKeyCandidate[]
   baseUrl: string
-  apiKey: string
   model: string
   temperature: number
   maxTokens: number
@@ -2861,10 +3111,18 @@ export interface ToolLoopInput {
  */
 export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult> {
   const tools = input.tools && input.tools.length > 0 ? input.tools : undefined
-  const callOnce = (messages: ChatMessage[], withTools: boolean): Promise<UpstreamResult> => {
+
+  const callOnce = async (messages: ChatMessage[], withTools: boolean): Promise<UpstreamResult> => {
+    // 本次尝试内是否已经吐出过内容：吐过就不能换 Key 重来，否则用户会看到两遍开头
+    let emitted = false
+    const onDelta = input.onDelta
+      ? (delta: string): void => {
+          emitted = true
+          input.onDelta?.(delta)
+        }
+      : undefined
     const common = {
       baseUrl: input.baseUrl,
-      apiKey: input.apiKey,
       model: input.model,
       temperature: input.temperature,
       maxTokens: input.maxTokens,
@@ -2872,7 +3130,21 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
       ...(withTools && tools ? { tools } : {}),
       record: input.record,
     }
-    return input.onDelta ? callUpstreamStream({ ...common, onDelta: input.onDelta }) : callUpstream(common)
+    let lastError: unknown = null
+    for (const candidate of input.apiKeys) {
+      try {
+        const result =
+          onDelta !== undefined
+            ? await callUpstreamStream({ ...common, apiKey: candidate.apiKey, onDelta })
+            : await callUpstream({ ...common, apiKey: candidate.apiKey })
+        if (candidate.id) void aiRepo.touchProviderKey(input.db, candidate.id).catch(() => undefined)
+        return result
+      } catch (e) {
+        lastError = e
+        if (emitted || !shouldRotateApiKey(e)) throw e
+      }
+    }
+    throw lastError
   }
 
   if (!tools) return await callOnce(input.messages, true)
@@ -2948,7 +3220,7 @@ export async function listProviderModels(input: {
 
     if (!response.ok) {
       const text = await response.text()
-      throw err.upstreamAi(`上游返回 ${response.status}`, text.slice(0, 200))
+      throw new UpstreamStatusError(response.status, `上游返回 ${response.status}`, text.slice(0, 200))
     }
 
     const payload = (await response.json()) as {
@@ -2998,7 +3270,7 @@ export async function testProvider(input: {
 
     if (!response.ok) {
       const text = await response.text()
-      throw err.upstreamAi(`上游返回 ${response.status}`, text.slice(0, 200))
+      throw new UpstreamStatusError(response.status, `上游返回 ${response.status}`, text.slice(0, 200))
     }
 
     const payload = (await response.json()) as {
@@ -3013,28 +3285,46 @@ export async function testProvider(input: {
   }
 }
 
-/** 用服务端托管的密钥测试已保存的服务商；表单里没填密钥时也能验证真实配置 */
+/**
+ * 用服务端托管的密钥测试已保存的服务商。
+ * 指定 keyId 就测那一把（表单里逐条测试用），否则按模型挑首选 Key。
+ */
 export async function testStoredProvider(
   db: DB,
   ownerId: string,
   id: string,
-  override?: { baseUrl?: string; model?: string },
+  override?: { baseUrl?: string; model?: string; keyId?: string },
 ): Promise<{ ok: boolean; sample: string }> {
   const row = await aiRepo.findProvider(db, id)
   if (!row || row.owner_id !== ownerId) throw err.notFound('服务商不存在')
 
-  let apiKey: string
-  try {
-    apiKey = resolveServerApiKey(row)
-  } catch {
-    throw err.validation('托管密钥解密失败（服务端加密密钥可能变动过），请重新保存该密钥')
+  const model = override?.model?.trim() || row.model
+  let apiKey = ''
+  if (override?.keyId) {
+    const keyRow = await aiRepo.findProviderKey(db, override.keyId)
+    if (!keyRow || keyRow.provider_id !== row.id) throw err.notFound('API Key 不存在')
+    try {
+      apiKey = decryptSecret(keyRow.api_key_enc)
+    } catch {
+      throw err.validation('托管密钥解密失败（服务端加密密钥可能变动过），请重新保存该密钥')
+    }
+  } else {
+    const [first] = await resolveProviderApiKeys(db, row, model)
+    apiKey = first?.apiKey ?? ''
   }
-  if (!apiKey) throw err.validation('该服务商没有配置 API Key，请先在表单里填写并保存')
+  if (!apiKey) {
+    // 有 Key 但一把都解不开：多半是 SECRET_KEY 变过，让用户重填而不是以为没配
+    const keys = await aiRepo.listProviderKeys(db, row.id)
+    if (keys.length > 0) {
+      throw err.validation('托管密钥解密失败（服务端加密密钥可能变动过），请重新保存该密钥')
+    }
+    throw err.validation('这个模型没有可用的 API Key，请先在表单里填写并保存')
+  }
 
   return testProvider({
     baseUrl: override?.baseUrl?.trim() || row.base_url,
     apiKey,
-    model: override?.model?.trim() || row.model,
+    model,
   })
 }
 
@@ -3206,15 +3496,16 @@ export async function refreshProviderBalance(
   const row = await aiRepo.findProvider(db, providerId)
   if (!row || row.owner_id !== ownerId) throw err.notFound('服务商不存在')
 
-  const apiKey = resolveServerApiKey(row)
-  if (!apiKey) throw err.validation('该服务商没有配置 API Key')
+  // 余额是账号维度的，用主模型的首选 Key 查即可
+  const [primaryKey] = await resolveProviderApiKeys(db, row, row.model)
+  if (!primaryKey) throw err.validation('该服务商没有配置 API Key')
 
-  const hit = await fetchProviderBalance({ baseUrl: row.base_url, apiKey })
+  const hit = await fetchProviderBalance({ baseUrl: row.base_url, apiKey: primaryKey.apiKey })
   await aiRepo.saveProviderBalance(db, providerId, hit)
 
   const updated = await aiRepo.findProvider(db, providerId)
   if (!updated) throw err.notFound('服务商不存在')
-  return toPublicProvider(updated)
+  return toPublicProvider(db, updated)
 }
 
 /* ------------------------------- 调试模式 ------------------------------- */

@@ -27,6 +27,17 @@ export interface MemoryPanelResponse {
   vectorEnabled: boolean
 }
 
+/** 一把 API Key 的编辑草稿：apiKey 留空表示沿用服务端已存密文 */
+export interface ProviderKeyInput {
+  id?: string
+  label?: string
+  apiKey?: string
+  /** 绑定的模型；空数组表示兜底全部模型 */
+  models?: string[]
+  priority?: number
+  enabled?: boolean
+}
+
 export interface ProviderInput {
   name: string
   baseUrl: string
@@ -39,8 +50,10 @@ export interface ProviderInput {
   visionModel?: string | null
   /** 模型上下文窗口（token 数），调试模式算水位用 */
   contextWindow?: number | null
-  /** 供应商下的 AI 列表：每个模型的开关与预留价格 */
+  /** 供应商下的 AI 列表：每个模型的开关、价格与上下文窗口 */
   models?: AiProviderModel[] | null
+  /** 供应商下的 API Key 列表；传数组即整体替换 */
+  keys?: ProviderKeyInput[] | null
 }
 
 export interface PersonaInput {
@@ -140,6 +153,12 @@ export const aiApi = {
   /** 探测服务商余额 */
   providerBalance: (id: string) =>
     http.post<{ provider: AiProvider }>(p(`/ai/providers/${id}/balance`), {}),
+  /** 用某一把 Key 拉模型列表，并把这把 Key 的绑定更新成拉到的模型 */
+  syncKeyModels: (id: string, keyId: string) =>
+    http.post<{ models: string[]; provider: AiProvider }>(
+      p(`/ai/providers/${id}/keys/${keyId}/models`),
+      {},
+    ),
 
   /** 服务器统一供 AI 的个人视图：余额、可用模型与单价、充值链接、设置页推广横幅（enabled=false 时后两项无意义） */
   balance: () =>
