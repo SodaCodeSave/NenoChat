@@ -244,11 +244,11 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] text-text hover:bg-surface-2 active:bg-surface-3"
-        title="把 AI 角色加入通讯录"
-        @click="showPersonaPicker = !showPersonaPicker"
+        title="创建 AI 角色"
+        @click="router.push('/persona/new')"
       >
         <Icon name="plus" :size="13" />
-        AI 角色
+        创建 AI 角色
       </button>
     </header>
 
@@ -441,7 +441,16 @@ onBeforeUnmount(() => {
 
         <!-- 好友：真人与 AI 同一个列表 -->
         <section v-if="!keyword" class="mt-5">
-          <p class="mb-1 text-[11px] font-medium tracking-wide text-muted">联系人</p>
+          <div class="mb-1 flex items-center justify-between">
+            <p class="text-[11px] font-medium tracking-wide text-muted">联系人</p>
+            <button
+              type="button"
+              class="text-[11px] text-muted hover:text-accent"
+              @click="showPersonaPicker = !showPersonaPicker"
+            >
+              添加已有 AI 角色
+            </button>
+          </div>
 
           <div
             v-for="contact in friends"
@@ -509,7 +518,7 @@ onBeforeUnmount(() => {
             <Icon name="users" :size="26" class="mx-auto mb-2 text-muted opacity-50" />
             <p class="text-[13px] text-text">还没有联系人</p>
             <p class="mt-1 text-[11.5px] text-muted">
-              搜索用户名加好友，或在「设置 → AI 与模型」里创建角色
+              搜索用户名加好友，或点右上角创建 AI 角色
             </p>
           </div>
         </section>

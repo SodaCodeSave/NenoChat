@@ -7,7 +7,6 @@ import Badge from '@/components/ui/Badge.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import ConversationItem from './ConversationItem.vue'
-import NewChatDialog from './NewChatDialog.vue'
 import { useConversationsStore } from '@/stores/conversations'
 import { useMessagesStore } from '@/stores/messages'
 import { useUiStore } from '@/stores/ui'
@@ -28,7 +27,6 @@ function unreadOf(items: Array<{ unreadCount?: number | null }>): number {
 const props = defineProps<{ mobile?: boolean }>()
 
 const keyword = ref('')
-const dialogOpen = ref(false)
 const menu = ref<{ id: string; x: number; y: number } | null>(null)
 const pendingDelete = ref<ConversationSummary | null>(null)
 const deleting = ref(false)
@@ -105,9 +103,8 @@ async function confirmDeleteDirect(): Promise<void> {
   }
 }
 
-function handleCreated(id: string): void {
-  dialogOpen.value = false
-  open(id)
+function createPersona(): void {
+  void router.push('/persona/new')
 }
 
 /** 点到菜单外或页面滚动时收起右键 / 长按菜单 */
@@ -147,7 +144,7 @@ onBeforeUnmount(() => {
         <h1 class="text-[21px] font-semibold text-text-strong">消息</h1>
         <div class="flex items-center gap-1">
           <IconButton icon="search" label="全局搜索" :size="19" @click="ui.commandOpen = true" />
-          <IconButton icon="plus" label="发起新会话" :size="20" @click="dialogOpen = true" />
+          <IconButton icon="plus" label="创建 AI 角色" :size="20" @click="createPersona" />
         </div>
       </div>
       <div class="relative">
@@ -177,7 +174,7 @@ onBeforeUnmount(() => {
         />
       </div>
       <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
-      <IconButton icon="plus" label="发起新会话" :size="18" @click="dialogOpen = true" />
+      <IconButton icon="plus" label="创建 AI 角色" :size="18" @click="createPersona" />
     </header>
 
     <div
@@ -272,7 +269,7 @@ onBeforeUnmount(() => {
         class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[12.5px] text-muted"
       >
         <Icon name="message" :size="28" class="opacity-40" />
-        <p>{{ keyword ? '没有匹配的会话' : '还没有会话，点右上角 + 开始吧' }}</p>
+        <p>{{ keyword ? '没有匹配的会话' : '还没有会话，创建 AI 角色开始聊天吧' }}</p>
       </div>
     </div>
 
@@ -366,7 +363,5 @@ onBeforeUnmount(() => {
       :loading="deleting"
       @confirm="confirmDeleteDirect"
     />
-
-    <NewChatDialog v-if="dialogOpen" @close="dialogOpen = false" @created="handleCreated" />
   </aside>
 </template>

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import NewChatDialog from '@/components/layout/NewChatDialog.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useContactsStore } from '@/stores/contacts'
 import { useConversationsStore } from '@/stores/conversations'
 import { useServersStore } from '@/stores/servers'
 import { useSyncStore } from '@/stores/sync'
@@ -12,9 +13,11 @@ const router = useRouter()
 const auth = useAuthStore()
 const servers = useServersStore()
 const conversations = useConversationsStore()
+const contacts = useContactsStore()
 const sync = useSyncStore()
 
 const dialogOpen = ref(false)
+const noContacts = computed(() => !contacts.loading && contacts.friends.length === 0)
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -86,6 +89,27 @@ function open(id: string): void {
             <Icon name="users" :size="16" class="text-accent" />
             <span class="text-[13px] font-medium text-text-strong">通讯录</span>
             <span class="text-[11.5px] text-muted">搜索并添加好友</span>
+          </button>
+        </div>
+
+        <div
+          v-if="noContacts"
+          class="mt-6 rounded-xl border border-dashed border-line bg-surface p-5 text-left"
+        >
+          <div class="flex items-center gap-2">
+            <Icon name="sparkles" :size="18" class="text-accent" />
+            <p class="text-[13.5px] font-medium text-text-strong">还没有联系人</p>
+          </div>
+          <p class="mt-1.5 text-[11.5px] text-muted">
+            创建 AI 角色，立刻开始一段对话
+          </p>
+          <button
+            type="button"
+            class="mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90"
+            @click="router.push('/persona/new')"
+          >
+            <Icon name="plus" :size="13" />
+            创建 AI 角色
           </button>
         </div>
 
