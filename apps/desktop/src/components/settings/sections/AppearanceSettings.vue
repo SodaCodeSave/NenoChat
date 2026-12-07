@@ -5,6 +5,7 @@ import SettingsBlock from '@/components/ui/form/SettingsBlock.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Segmented from '@/components/ui/form/Segmented.vue'
+import SettingOptionPreview from '@/components/ui/form/SettingOptionPreview.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import {
@@ -130,7 +131,11 @@ async function removeBackground(): Promise<void> {
           full
           aria-label="外观模式"
           @update:model-value="ui.setTheme($event as ThemeMode)"
-        />
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="theme" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
 
       <SettingRow
@@ -138,36 +143,38 @@ async function removeBackground(): Promise<void> {
         description="按钮、链接与选中态会使用这个颜色；设置聊天背景并开启「主题色随背景」后，会改用从背景提取的颜色"
         stacked
       >
-        <div class="flex flex-wrap items-center gap-2.5">
+        <div class="grid grid-cols-4 gap-2 sm:grid-cols-7">
           <button
             v-for="accent in accents"
             :key="accent.key"
             type="button"
-            class="group relative grid h-8 w-8 place-items-center rounded-full outline-none transition-transform focus-visible:ring-2 focus-visible:ring-accent/25"
-            :class="ui.accent === accent.key ? 'scale-110' : 'hover:scale-105'"
+            class="relative flex flex-col items-center gap-1 rounded-lg border p-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/25"
+            :class="ui.accent === accent.key ? 'border-accent bg-accent-soft/40' : 'border-line hover:bg-surface-3'"
             :title="accent.label"
             :aria-label="accent.label"
             :aria-pressed="ui.accent === accent.key"
             @click="ui.setAccent(accent.key)"
           >
-            <span
-              class="h-full w-full rounded-full border-2 transition-colors"
-              :class="ui.accent === accent.key ? 'border-text-strong' : 'border-transparent'"
-              :style="{ background: accent.color }"
+            <SettingOptionPreview
+              kind="accent"
+              :value="accent.key"
+              :color="accent.key === 'mono' ? 'var(--text-strong)' : accent.color"
             />
             <span
-              v-if="ui.accent === accent.key"
-              class="absolute inset-0 grid place-items-center"
-              :class="accent.key === 'mono' ? 'text-accent-text' : 'text-white'"
+              class="w-full truncate text-center text-[10.5px]"
+              :class="ui.accent === accent.key ? 'font-medium text-accent' : 'text-muted'"
             >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              {{ accent.label }}
+            </span>
+            <span
+              v-if="ui.accent === accent.key"
+              class="absolute right-0.5 top-0.5 grid h-3 w-3 place-items-center rounded-full bg-accent text-accent-text"
+            >
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 12.5 9 17.5 20 6.5" />
               </svg>
             </span>
           </button>
-          <span class="ml-1 text-[11.5px] text-muted">
-            {{ accents.find((item) => item.key === ui.accent)?.label ?? '自定义' }}
-          </span>
         </div>
       </SettingRow>
     </SettingsCard>
@@ -194,7 +201,11 @@ async function removeBackground(): Promise<void> {
           ]"
           aria-label="界面字体"
           @update:model-value="ui.setFontPreset($event as FontPreset)"
-        />
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="font" :value="String(option.value)" />
+          </template>
+        </Segmented>
         <div v-if="ui.fontPreset === 'custom'" class="mt-2">
           <TextInput
             size="sm"
@@ -215,6 +226,7 @@ async function removeBackground(): Promise<void> {
       icon="panelRight"
     >
       <SettingRow label="显示菜单文字" description="关闭后只保留图标，桌面侧栏同时收窄">
+        <SettingOptionPreview kind="navLabels" :value="ui.showNavLabels" />
         <Switch
           :model-value="ui.showNavLabels"
           aria-label="显示菜单文字"
@@ -232,7 +244,11 @@ async function removeBackground(): Promise<void> {
           ]"
           aria-label="头像位置"
           @update:model-value="ui.setAvatarPosition($event as AvatarPosition)"
-        />
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="avatarPosition" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
     </SettingsCard>
 
@@ -298,7 +314,11 @@ async function removeBackground(): Promise<void> {
           ]"
           aria-label="消息样式"
           @update:model-value="ui.setMessageStyle($event as MessageStyle)"
-        />
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="messageStyle" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
 
       <SettingRow
@@ -315,7 +335,11 @@ async function removeBackground(): Promise<void> {
           ]"
           aria-label="输入样式"
           @update:model-value="ui.setInputStyle($event as InputStyle)"
-        />
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="inputStyle" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
 
       <SettingRow label="链接展示" description="聊天里的网页与 B 站视频链接的显示方式" stacked>
@@ -328,7 +352,11 @@ async function removeBackground(): Promise<void> {
           ]"
           aria-label="链接展示"
           @update:model-value="ui.setLinkDisplay($event as LinkDisplay)"
-        />
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="linkDisplay" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
 
       <SettingRow label="连接器提示" description="AI 回复里显示“已联网搜索”“已阅读网页”等资料来源小字">

@@ -20,3 +20,33 @@ describe('AppearanceSettings 聊天背景', () => {
     expect(source).toContain('ui.setChatBackground(null, null)')
   })
 })
+
+describe('AppearanceSettings 样式预览', () => {
+  it('六组分段控件都带缩略图', () => {
+    for (const kind of [
+      'theme',
+      'font',
+      'avatarPosition',
+      'messageStyle',
+      'inputStyle',
+      'linkDisplay',
+    ]) {
+      expect(source, kind).toContain(`kind="${kind}"`)
+    }
+  })
+
+  it('主题色与菜单文字开关也带缩略图', () => {
+    expect(source).toContain('kind="accent"')
+    expect(source).toContain('kind="navLabels"')
+    expect(source).toContain(':value="ui.showNavLabels"')
+  })
+
+  it('反色预设的预览取当前文字色', () => {
+    expect(source).toContain("accent.key === 'mono' ? 'var(--text-strong)' : accent.color")
+  })
+
+  it('每个缩略图按当前选项值渲染', () => {
+    expect(source).toContain(':value="String(option.value)"')
+    expect(source).toContain(':value="accent.key"')
+  })
+})

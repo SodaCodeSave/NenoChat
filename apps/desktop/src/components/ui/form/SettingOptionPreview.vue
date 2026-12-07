@@ -1,0 +1,207 @@
+<script setup lang="ts">
+export type SettingPreviewKind =
+  | 'theme'
+  | 'accent'
+  | 'font'
+  | 'navLabels'
+  | 'avatarPosition'
+  | 'messageStyle'
+  | 'inputStyle'
+  | 'linkDisplay'
+
+withDefaults(
+  defineProps<{
+    kind: SettingPreviewKind
+    value: string | boolean
+    /** 主题色预设的色值，缺省时跟随当前主题色 */
+    color?: string
+  }>(),
+  { color: '' },
+)
+
+const fonts: Record<string, string> = {
+  sans: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+  serif: "Georgia, 'Songti SC', 'SimSun', serif",
+  kai: "'KaiTi', '楷体', serif",
+  custom: 'var(--font-user, system-ui)',
+}
+</script>
+
+<template>
+  <svg viewBox="0 0 48 30" class="h-[30px] w-[48px] shrink-0" aria-hidden="true" focusable="false">
+    <template v-if="kind === 'theme'">
+      <rect
+        x="0.5"
+        y="0.5"
+        width="47"
+        height="29"
+        :fill="value === 'dark' ? '#151515' : '#fcfcfb'"
+        :stroke="value === 'dark' ? '#3a3a36' : '#d9d5cd'"
+      />
+      <rect x="0" y="0" :width="value === 'system' ? 24 : 48" height="6" :fill="value === 'dark' ? '#0b0b0a' : '#efedea'" />
+      <rect
+        v-if="value === 'system'"
+        x="24"
+        y="0"
+        width="24"
+        height="6"
+        fill="#0b0b0a"
+      />
+      <rect
+        x="4"
+        y="10"
+        width="17"
+        height="3"
+        rx="1.5"
+        :fill="value === 'dark' ? '#3a3a36' : '#ddd9d1'"
+      />
+      <rect
+        x="4"
+        y="17"
+        width="12"
+        height="3"
+        rx="1.5"
+        :fill="value === 'dark' ? '#3a3a36' : '#ddd9d1'"
+      />
+      <rect x="27" y="10" width="17" height="3" rx="1.5" :fill="value === 'dark' ? '#5865f2' : '#2f6bff'" />
+      <rect
+        v-if="value === 'system'"
+        x="24"
+        y="0"
+        width="0.6"
+        height="30"
+        fill="#8c8a83"
+      />
+    </template>
+
+    <template v-else-if="kind === 'accent'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <rect x="0" y="0" width="48" height="6" fill="var(--rail)" />
+      <rect x="4" y="10" width="13" height="3" rx="1.5" fill="var(--selected)" />
+      <rect x="4" y="17" width="10" height="3" rx="1.5" fill="var(--selected)" />
+      <rect x="28" y="10" width="16" height="10" rx="3" :fill="color || 'var(--accent)'" />
+      <rect x="31" y="14" width="10" height="2" rx="1" fill="var(--surface)" opacity="0.9" />
+    </template>
+
+    <template v-else-if="kind === 'font'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <text
+        x="24"
+        y="20"
+        text-anchor="middle"
+        font-size="17"
+        fill="var(--text-strong)"
+        :style="{ fontFamily: fonts[String(value)] ?? fonts.sans }"
+      >
+        Aa
+      </text>
+      <rect x="7" y="24" width="34" height="1.5" rx="0.75" fill="var(--selected)" />
+    </template>
+
+    <template v-else-if="kind === 'navLabels'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <rect x="0" y="0" :width="value ? 15 : 9" height="30" fill="var(--rail)" />
+      <template v-if="value">
+        <rect x="3" y="5" width="3" height="3" rx="1" fill="var(--accent)" />
+        <rect x="8" y="5.5" width="5" height="2" rx="1" fill="var(--muted)" />
+        <rect x="3" y="13" width="3" height="3" rx="1" fill="var(--muted)" />
+        <rect x="8" y="13.5" width="5" height="2" rx="1" fill="var(--muted)" />
+        <rect x="3" y="21" width="3" height="3" rx="1" fill="var(--muted)" />
+        <rect x="8" y="21.5" width="5" height="2" rx="1" fill="var(--muted)" />
+      </template>
+      <template v-else>
+        <rect x="3" y="5" width="3" height="3" rx="1" fill="var(--accent)" />
+        <rect x="3" y="13" width="3" height="3" rx="1" fill="var(--muted)" />
+        <rect x="3" y="21" width="3" height="3" rx="1" fill="var(--muted)" />
+      </template>
+      <rect x="19" y="5" width="24" height="2.5" rx="1.25" fill="var(--selected)" />
+      <rect x="19" y="12" width="18" height="2.5" rx="1.25" fill="var(--selected)" />
+      <rect x="19" y="19" width="21" height="2.5" rx="1.25" fill="var(--selected)" />
+    </template>
+
+    <template v-else-if="kind === 'avatarPosition'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <rect x="0" y="0" width="15" height="30" fill="var(--rail)" />
+      <circle :cx="7.5" :cy="value === 'top' ? 7 : 23" r="3.5" fill="var(--accent)" />
+      <template v-if="value === 'top'">
+        <rect x="3" y="14" width="9" height="2" rx="1" fill="var(--muted)" />
+        <rect x="3" y="19" width="9" height="2" rx="1" fill="var(--muted)" />
+      </template>
+      <template v-else>
+        <rect x="3" y="5" width="9" height="2" rx="1" fill="var(--muted)" />
+        <rect x="3" y="10" width="9" height="2" rx="1" fill="var(--muted)" />
+        <rect x="3" y="15" width="9" height="2" rx="1" fill="var(--muted)" />
+      </template>
+      <rect x="19" y="7" width="24" height="2.5" rx="1.25" fill="var(--selected)" />
+      <rect x="19" y="14" width="17" height="2.5" rx="1.25" fill="var(--selected)" />
+      <rect x="19" y="21" width="21" height="2.5" rx="1.25" fill="var(--selected)" />
+    </template>
+
+    <template v-else-if="kind === 'messageStyle'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <template v-if="value === 'qq'">
+        <rect x="4" y="5" width="22" height="7" rx="3" fill="var(--selected)" />
+        <rect x="7" y="8" width="14" height="1.5" rx="0.75" fill="var(--muted)" />
+        <rect x="22" y="17" width="22" height="7" rx="3" fill="var(--accent)" />
+        <rect x="25" y="20" width="14" height="1.5" rx="0.75" fill="var(--surface)" opacity="0.9" />
+      </template>
+      <template v-else-if="value === 'simple'">
+        <circle cx="5" cy="8" r="2" fill="var(--muted)" />
+        <rect x="10" y="7" width="20" height="2" rx="1" fill="var(--selected)" />
+        <rect x="18" y="15" width="20" height="2" rx="1" fill="var(--accent)" />
+        <circle cx="43" cy="22" r="2" fill="var(--accent)" />
+        <rect x="17" y="21" width="22" height="2" rx="1" fill="var(--selected)" opacity="0.5" />
+      </template>
+      <template v-else>
+        <circle cx="5" cy="8" r="2" fill="var(--muted)" />
+        <rect x="10" y="7" width="17" height="2" rx="1" fill="var(--selected)" />
+        <rect x="10" y="12" width="11" height="2" rx="1" fill="var(--selected)" opacity="0.6" />
+        <circle cx="43" cy="21" r="2" fill="var(--accent)" />
+        <rect x="21" y="20" width="18" height="2" rx="1" fill="var(--accent)" opacity="0.8" />
+      </template>
+    </template>
+
+    <template v-else-if="kind === 'inputStyle'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <rect
+        x="3"
+        y="8"
+        width="42"
+        height="14"
+        :rx="value === 'capsule' ? 7 : 3"
+        fill="var(--surface-2)"
+        stroke="var(--line)"
+      />
+      <rect x="9" y="14" width="12" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
+      <template v-if="value === 'capsule'">
+        <rect x="26" y="13" width="6" height="4" rx="1" fill="var(--muted)" />
+        <rect x="29" y="14" width="0.8" height="2" fill="var(--surface)" />
+        <rect x="27.6" y="13.2" width="2.8" height="0.8" fill="var(--surface)" />
+      </template>
+      <template v-else>
+        <circle cx="10" cy="15" r="3.5" fill="none" stroke="var(--muted)" />
+        <rect x="8.6" y="14.6" width="2.8" height="0.8" fill="var(--muted)" />
+        <rect x="9.6" y="13.6" width="0.8" height="2.8" fill="var(--muted)" />
+      </template>
+      <circle cx="39" cy="15" r="4" fill="var(--accent)" />
+      <path d="M37 15h4M39 13v4" stroke="var(--surface)" stroke-width="0.8" stroke-linecap="round" />
+    </template>
+
+    <template v-else-if="kind === 'linkDisplay'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
+      <template v-if="value === 'card'">
+        <rect x="4" y="5" width="40" height="20" rx="3" fill="var(--surface-2)" stroke="var(--line)" />
+        <rect x="7" y="8" width="14" height="14" rx="2" fill="var(--accent-soft)" />
+        <circle cx="14" cy="15" r="3" fill="var(--accent)" opacity="0.5" />
+        <rect x="24" y="9" width="16" height="2.5" rx="1.25" fill="var(--text-strong)" opacity="0.75" />
+        <rect x="24" y="14" width="13" height="2" rx="1" fill="var(--muted)" />
+        <rect x="24" y="19" width="9" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
+      </template>
+      <template v-else>
+        <rect x="4" y="12" width="7" height="7" rx="2" fill="var(--accent)" />
+        <rect x="14" y="14" width="25" height="2.5" rx="1.25" fill="var(--text-strong)" opacity="0.75" />
+        <rect x="14" y="19" width="15" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
+      </template>
+    </template>
+  </svg>
+</template>
