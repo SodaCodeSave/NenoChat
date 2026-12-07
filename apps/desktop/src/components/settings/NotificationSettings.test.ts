@@ -13,11 +13,18 @@ describe('NotificationSettings', () => {
     expect(source).not.toContain('rounded-xl border border-line bg-surface')
   })
 
-  it('反馈提示用共享 Alert，不再手写彩色文案', () => {
-    expect(source).toContain("import Alert from '@/components/ui/form/Alert.vue'")
-    expect(source).toContain('<Alert v-if="error" tone="danger">')
-    expect(source).toContain('<Alert v-else-if="savedHint" tone="success">已保存</Alert>')
-    expect(source).not.toContain('text-danger')
+  it('静默成功：不再在页面顶部弹「已保存」，成功交给页脚状态条', () => {
+    expect(source).not.toContain('savedHint')
+    expect(source).not.toContain('tone="success"')
+    expect(source).toContain('settingsStatus.succeed()')
+  })
+
+  it('失败就地标红：错误落在触发的那个 SettingRow 上并可重试', () => {
+    expect(source).toContain('const failedPatch = ref<Partial<NotificationSettings> | null>(null)')
+    expect(source).toContain("function fieldError(key: keyof NotificationSettings): string {")
+    expect(source).toContain(':error="fieldError(')
+    expect(source).toContain(':retry="retryPatch"')
+    expect(source).toContain('settingsStatus.fail(message, retryPatch)')
   })
 
   it('四张卡片：系统通知、提醒方式、默认提醒级别、免打扰', () => {
@@ -44,7 +51,7 @@ describe('NotificationSettings', () => {
     expect(source).toContain('form.value = { ...form.value, ...partial }')
     expect(source).toContain('await auth.updateNotificationSettings(partial)')
     expect(source).toContain('form.value = previous')
-    expect(source).toContain("error.value = e instanceof Error ? e.message : '保存失败'")
+    expect(source).toContain("e instanceof Error ? e.message : '保存失败'")
   })
 
   it('保留授权、测试通知与免打扰时段输入', () => {
@@ -60,7 +67,6 @@ describe('NotificationSettings', () => {
 
   it('提示语定时器随组件卸载清理', () => {
     expect(source).toContain('onBeforeUnmount(() => {')
-    expect(source).toContain('window.clearTimeout(savedTimer)')
     expect(source).toContain('window.clearTimeout(testTimer)')
   })
 })

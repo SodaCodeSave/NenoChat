@@ -5,6 +5,7 @@ import { AI_CONTEXT_LIMITS, DEFAULT_AI_CONTEXT_LIMITS, deriveContextBudget } fro
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
+import SettingsBlock from '@/components/ui/form/SettingsBlock.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Field from '@/components/ui/form/Field.vue'
@@ -17,6 +18,7 @@ import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import { aiApi, type ProviderInput } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
+import { useSettingsStatusStore } from '@/stores/settings-status'
 import { AI_PROVIDER_PRESETS, matchProviderIcon } from '@/config/ai-providers'
 import type { ProviderAdData } from '@/config/provider-ad'
 import { isTauri } from '@/platform/device'
@@ -24,6 +26,7 @@ import ProviderAdBanner from '@/components/settings/ProviderAdBanner.vue'
 import ModelPicker from '@/components/settings/ModelPicker.vue'
 
 const ai = useAiStore()
+const settingsStatus = useSettingsStatusStore()
 
 const providers = ref<AiProvider[]>([])
 /** 服务器统一供 AI 的个人视图；enabled=false 时自定义供应商照常可用 */
@@ -318,6 +321,7 @@ async function testConnection(): Promise<void> {
   testing.value = true
   notice.value = null
   error.value = null
+  settingsStatus.begin()
   try {
     // 编辑态且密钥留空时改用服务端托管的密钥测试，空 Bearer 打上游必然失败
     const editingId = editingProviderId.value
@@ -333,8 +337,10 @@ async function testConnection(): Promise<void> {
             model: providerForm.value.model,
           })
     notice.value = result.ok ? `连接成功：${result.sample.slice(0, 40)}` : '连接失败'
+    settingsStatus.succeed()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '连接失败'
+    settingsStatus.fail(error.value ?? '连接失败')
   } finally {
     testing.value = false
   }
@@ -356,6 +362,7 @@ async function saveProvider(): Promise<void> {
   }
 
   savingProvider.value = true
+  settingsStatus.begin()
   try {
     let providerId: string
     if (editingId) {
@@ -372,8 +379,11 @@ async function saveProvider(): Promise<void> {
     await load()
     void probeMissingBalances()
     await fetchModelsFor(providerId)
+    settingsStatus.succeed()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存服务商失败'
+    const message = e instanceof Error ? e.message : '保存服务商失败'
+    error.value = message
+    settingsStatus.fail(message, () => void saveProvider())
   } finally {
     savingProvider.value = false
   }
@@ -694,6 +704,7 @@ onBeforeUnmount(() => {
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
+    <SettingsBlock title="模型接入" />
     <SettingsCard
       id="providers"
       title="AI 服务商"
@@ -1064,6 +1075,7 @@ onBeforeUnmount(() => {
       </template>
     </SettingsCard>
 
+    <SettingsBlock title="模型选择" />
     <SettingsCard
       id="defaultModels"
       title="默认模型"
@@ -1322,6 +1334,7 @@ onBeforeUnmount(() => {
       <p v-else-if="contextSaved" class="mt-1 text-[11px] text-success">已保存</p>
     </SettingsCard>
 
+    <SettingsBlock title="回复行为" />
     <SettingsCard id="reply" title="回复与调试" description="即时生效，无需保存" icon="message">
       <SettingRow
         label="AI 回复流式输出"

@@ -5,6 +5,7 @@ import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/icons'
 import TextInput from '@/components/ui/form/TextInput.vue'
+import SettingsSaveBar from '@/components/ui/form/SettingsSaveBar.vue'
 import AccountSettings from '@/components/settings/sections/AccountSettings.vue'
 import AppearanceSettings from '@/components/settings/sections/AppearanceSettings.vue'
 import ServerSettings from '@/components/settings/sections/ServerSettings.vue'
@@ -22,6 +23,7 @@ import { CLIENT_VERSION } from '@/version'
 import { useAuthStore } from '@/stores/auth'
 import { useServersStore } from '@/stores/servers'
 import { useUiStore } from '@/stores/ui'
+import { useSettingsStatusStore } from '@/stores/settings-status'
 import { smoothScrollBehavior } from '@/composables/motion'
 
 type SectionKey =
@@ -58,11 +60,12 @@ const router = useRouter()
 const auth = useAuthStore()
 const servers = useServersStore()
 const ui = useUiStore()
+const settingsStatus = useSettingsStatusStore()
 
 const allSections: SettingsSection[] = [
   {
     key: 'account',
-    label: '账号与通用',
+    label: '账号',
     icon: 'user',
     description: '管理个人资料、账号信息与登录状态',
     anchors: [
@@ -117,6 +120,7 @@ const allSections: SettingsSection[] = [
     anchors: [
       { id: 'providers', label: '服务商', keywords: '模型 api key 端点 余额 识图 上下文窗口' },
       { id: 'defaultModels', label: '默认模型', keywords: '默认 主模型 识图 记忆 动态 高级 基础' },
+      { id: 'context', label: '上下文与输入', keywords: '上下文 窗口 预算 历史 省钱 提速' },
       { id: 'reply', label: '回复与调试', keywords: '流式 分段 调试 token' },
     ],
   },
@@ -195,9 +199,9 @@ const allSections: SettingsSection[] = [
 ]
 
 const groups: { label: string; keys: SectionKey[] }[] = [
-  { label: '通用', keys: ['account', 'appearance', 'notification', 'server'] },
+  { label: '账号', keys: ['account', 'appearance', 'notification'] },
   { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'connectors', 'mcpSkill', 'stickers'] },
-  { label: '系统', keys: ['mobile', 'storage', 'about'] },
+  { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
 
 const sectionComponents = {
@@ -295,6 +299,8 @@ watch(
   (value) => {
     if (typeof value === 'string' && sectionMap.value.has(value as SectionKey)) {
       activeSection.value = value as SectionKey
+      // 换分区时清掉上一页遗留的失败/已保存状态，避免误导
+      settingsStatus.reset()
     }
   },
   { immediate: true },
@@ -592,25 +598,29 @@ function submitSearch(): void {
     </header>
 
     <div class="flex min-h-0 min-w-0 flex-1">
-      <div ref="scrollEl" class="scroll-area min-w-0 flex-1">
-        <div
-          class="mx-auto w-full max-w-[880px] px-4 pb-10 md:px-8"
-          :class="ui.isMobile ? 'pt-3' : 'pt-6'"
-        >
-          <div v-if="!ui.isMobile" class="mb-4">
-            <h2 class="text-[19px] font-semibold tracking-tight text-text-strong">
-              {{ currentMeta.label }}
-            </h2>
-          </div>
+      <div class="relative flex min-h-0 min-w-0 flex-1">
+        <div ref="scrollEl" class="scroll-area min-w-0 flex-1">
+          <div
+            class="mx-auto w-full max-w-[880px] px-4 pb-14 md:px-8"
+            :class="ui.isMobile ? 'pt-3' : 'pt-6'"
+          >
+            <div v-if="!ui.isMobile" class="mb-4">
+              <h2 class="text-[19px] font-semibold tracking-tight text-text-strong">
+                {{ currentMeta.label }}
+              </h2>
+            </div>
 
-          <component :is="currentComponent" :key="activeSection" />
+            <component :is="currentComponent" :key="activeSection" />
+          </div>
         </div>
+
+        <SettingsSaveBar />
       </div>
 
       <!-- 桌面宽屏：本页目录 -->
       <aside
         v-if="!ui.isMobile && anchors.length > 2"
-        class="hidden w-[176px] shrink-0 py-6 pr-5 xl:block"
+        class="hidden w-[168px] shrink-0 py-6 pr-5 lg:block"
       >
         <div class="sticky top-0">
           <p class="mb-2 px-2 text-[10.5px] font-medium uppercase tracking-wide text-muted">

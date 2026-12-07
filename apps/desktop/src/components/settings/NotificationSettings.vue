@@ -1,22 +1,24 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { NotificationLevel, NotificationSettings } from '@nenochat/shared'
-import Alert from '@/components/ui/form/Alert.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Segmented from '@/components/ui/form/Segmented.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useSettingsStatusStore } from '@/stores/settings-status'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { hasNativeNotificationBridge, openNotificationSettings } from '@/platform/system-notification'
 
 const auth = useAuthStore()
 const notifications = useSystemNotificationsStore()
+const settingsStatus = useSettingsStatusStore()
 
 const form = ref<NotificationSettings | null>(null)
-const error = ref<string | null>(null)
-const savedHint = ref(false)
+/** 失败的那次改动：行内标红并提供重试，成功后清空 */
+const failedPatch = ref<Partial<NotificationSettings> | null>(null)
+const failedMessage = ref('')
 const testHint = ref('')
 
 /** 手机端才有后台保活这一层；桌面客户端进程本来就常驻 */
@@ -71,29 +73,34 @@ onMounted(async () => {
   await notifications.refreshKeepAlive()
 })
 
-let savedTimer = 0
 let testTimer = 0
 
-function flashSaved(): void {
-  savedHint.value = true
-  window.clearTimeout(savedTimer)
-  savedTimer = window.setTimeout(() => {
-    savedHint.value = false
-  }, 2000)
+/** 某个字段是否落在失败的那次改动里 */
+function fieldError(key: keyof NotificationSettings): string {
+  return failedPatch.value && key in failedPatch.value ? failedMessage.value : ''
+}
+
+function retryPatch(): void {
+  const partial = failedPatch.value
+  if (partial) void patch(partial)
 }
 
 async function patch(partial: Partial<NotificationSettings>): Promise<void> {
   if (!form.value) return
   const previous = { ...form.value }
   form.value = { ...form.value, ...partial }
-  error.value = null
+  failedPatch.value = null
+  settingsStatus.begin()
   try {
     const next = await auth.updateNotificationSettings(partial)
     form.value = { ...next }
-    flashSaved()
+    settingsStatus.succeed()
   } catch (e) {
     form.value = previous
-    error.value = e instanceof Error ? e.message : '保存失败'
+    const message = e instanceof Error ? e.message : '保存失败'
+    failedPatch.value = partial
+    failedMessage.value = message
+    settingsStatus.fail(message, retryPatch)
   }
 }
 
@@ -134,18 +141,13 @@ function setLevel(key: 'dmLevel' | 'groupLevel', value: NotificationLevel): void
   void patch({ [key]: value } as Partial<NotificationSettings>)
 }
 
-// 提示语定时器随组件清掉，避免切走设置页后还回来改状态
 onBeforeUnmount(() => {
-  window.clearTimeout(savedTimer)
   window.clearTimeout(testTimer)
 })
 </script>
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
-    <Alert v-else-if="savedHint" tone="success">已保存</Alert>
-
     <template v-if="form">
       <!-- 系统权限 -->
       <SettingsCard id="system" title="系统通知" :description="permissionLabel" icon="bell">
@@ -202,6 +204,8 @@ onBeforeUnmount(() => {
           label="新消息通知"
           description="私聊、群聊、@ 提及与 AI 消息到达时提醒"
           for-id="notify-desktop"
+          :error="fieldError('desktopEnabled')"
+          :retry="retryPatch"
         >
           <Switch
             id="notify-desktop"
@@ -211,7 +215,13 @@ onBeforeUnmount(() => {
           />
         </SettingRow>
 
-        <SettingRow label="提示音" description="浏览器降级提示时播放短提示音" for-id="notify-sound">
+        <SettingRow
+          label="提示音"
+          description="浏览器降级提示时播放短提示音"
+          for-id="notify-sound"
+          :error="fieldError('soundEnabled')"
+          :retry="retryPatch"
+        >
           <Switch
             id="notify-sound"
             :model-value="form.soundEnabled"
@@ -224,6 +234,8 @@ onBeforeUnmount(() => {
           label="显示内容预览"
           description="关闭后通知只显示「你收到一条新消息」"
           for-id="notify-preview"
+          :error="fieldError('showPreview')"
+          :retry="retryPatch"
         >
           <Switch
             id="notify-preview"
@@ -236,7 +248,12 @@ onBeforeUnmount(() => {
 
       <!-- 默认级别 -->
       <SettingsCard id="levels" title="默认提醒级别" description="单个会话可以在会话设置里单独覆盖" icon="at">
-        <SettingRow label="私聊与 AI" stacked>
+        <SettingRow
+          label="私聊与 AI"
+          stacked
+          :error="fieldError('dmLevel')"
+          :retry="retryPatch"
+        >
           <Segmented
             :model-value="form.dmLevel"
             full
@@ -246,7 +263,12 @@ onBeforeUnmount(() => {
           />
         </SettingRow>
 
-        <SettingRow label="群聊" stacked>
+        <SettingRow
+          label="群聊"
+          stacked
+          :error="fieldError('groupLevel')"
+          :retry="retryPatch"
+        >
           <Segmented
             :model-value="form.groupLevel"
             full
@@ -263,6 +285,8 @@ onBeforeUnmount(() => {
           label="免打扰时段"
           description="时段内不弹系统通知，消息仍会在主页正常显示"
           for-id="notify-dnd"
+          :error="fieldError('dndEnabled')"
+          :retry="retryPatch"
         >
           <Switch
             id="notify-dnd"
@@ -272,21 +296,32 @@ onBeforeUnmount(() => {
           />
         </SettingRow>
 
-        <div v-if="form.dndEnabled" class="flex items-center gap-2 pb-3.5">
-          <input
-            type="time"
-            :value="form.dndStart"
-            class="field-shell h-9 flex-1 rounded-lg px-2.5 text-[13px] outline-none"
-            @change="patch({ dndStart: ($event.target as HTMLInputElement).value })"
-          />
-          <span class="text-[12px] text-muted">至</span>
-          <input
-            type="time"
-            :value="form.dndEnd"
-            class="field-shell h-9 flex-1 rounded-lg px-2.5 text-[13px] outline-none"
-            @change="patch({ dndEnd: ($event.target as HTMLInputElement).value })"
-          />
-        </div>
+        <template v-if="form.dndEnabled">
+          <div class="flex items-center gap-2 pb-2">
+            <input
+              type="time"
+              :value="form.dndStart"
+              class="field-shell h-9 flex-1 rounded-lg px-2.5 text-[13px] outline-none"
+              @change="patch({ dndStart: ($event.target as HTMLInputElement).value })"
+            />
+            <span class="text-[12px] text-muted">至</span>
+            <input
+              type="time"
+              :value="form.dndEnd"
+              class="field-shell h-9 flex-1 rounded-lg px-2.5 text-[13px] outline-none"
+              @change="patch({ dndEnd: ($event.target as HTMLInputElement).value })"
+            />
+          </div>
+          <p
+            v-if="fieldError('dndStart') || fieldError('dndEnd')"
+            class="pb-2 text-[11.5px] text-danger"
+          >
+            {{ fieldError('dndStart') || fieldError('dndEnd') }}
+            <button type="button" class="font-medium underline underline-offset-2" @click="retryPatch">
+              重试
+            </button>
+          </p>
+        </template>
 
         <p class="pb-3.5 text-[11px] text-muted">时区：{{ form.timezone }}</p>
       </SettingsCard>

@@ -8,7 +8,7 @@ describe('手机端设置：分类列表 + 独立设置页', () => {
     expect(source).toContain('v-if="ui.isMobile && !mobileDetail"')
   })
 
-  it('列表按「通用 / 智能 / 系统」分组，每项带图标、标题与说明', () => {
+  it('列表按「账号 / 智能 / 系统与服务」分组，每项带图标、标题与说明', () => {
     expect(source).toContain('v-for="group in visibleGroups"')
     expect(source).toContain('v-for="key in group.keys"')
     expect(source).toContain('{{ metaOf(key).label }}')
@@ -45,5 +45,36 @@ describe('手机端设置：分类列表 + 独立设置页', () => {
   it('二级页保留底栏，MainLayout 不排除设置路由', () => {
     expect(layoutSource).toContain("route.name !== 'conversation-settings'")
     expect(layoutSource).not.toContain("route.name !== 'settings'")
+  })
+})
+
+describe('设置页分组与统一保存反馈', () => {
+  it('三组按账号 / 智能 / 系统与服务划分，服务端与手机接入归到系统组', () => {
+    expect(source).toContain(
+      "{ label: '账号', keys: ['account', 'appearance', 'notification'] }",
+    )
+    expect(source).toContain(
+      "{ label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] }",
+    )
+    expect(source).not.toContain("label: '账号与通用'")
+  })
+
+  it('AI 分区的上下文卡片也给出锚点，否则页内目录点不到', () => {
+    expect(source).toContain("{ id: 'context', label: '上下文与输入'")
+  })
+
+  it('挂载统一保存状态条，换分区时清掉上一页遗留状态', () => {
+    expect(source).toContain("import SettingsSaveBar from '@/components/ui/form/SettingsSaveBar.vue'")
+    expect(source).toContain('<SettingsSaveBar />')
+    expect(source).toContain('settingsStatus.reset()')
+  })
+
+  it('页内目录在 1024px 起就显示，不再只给宽屏', () => {
+    expect(source).toContain('lg:block')
+    expect(source).not.toContain('xl:block')
+  })
+
+  it('内容区给状态条留出底部余量，最后一行不会被浮层压住', () => {
+    expect(source).toContain('max-w-[880px] px-4 pb-14 md:px-8')
   })
 })

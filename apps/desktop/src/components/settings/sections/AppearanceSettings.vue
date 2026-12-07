@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ThemeMode } from '@nenochat/shared'
+import SettingsBlock from '@/components/ui/form/SettingsBlock.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Segmented from '@/components/ui/form/Segmented.vue'
@@ -18,8 +19,10 @@ import { uploadFile } from '@/api/files'
 import { settingsApi } from '@/api/endpoints'
 import { resolveFileUrl } from '@/api/http'
 import { extractDominantColor } from '@/platform/bg-accent'
+import { useSettingsStatusStore } from '@/stores/settings-status'
 
 const ui = useUiStore()
+const settingsStatus = useSettingsStatusStore()
 
 const accents = [
   { key: 'blue', label: '经典蓝', color: '#2f6bff' },
@@ -72,6 +75,7 @@ async function onChange(event: Event): Promise<void> {
   error.value = null
   uploading.value = true
   progress.value = 0
+  settingsStatus.begin()
   // 单独跟踪对象 URL：成功路径上预览已切回服务端地址，finally 里也要能 revoke
   const localObjectUrl = URL.createObjectURL(file)
   localPreview.value = localObjectUrl
@@ -87,8 +91,11 @@ async function onChange(event: Event): Promise<void> {
     const accent = await extractDominantColor(file)
     const { settings } = await settingsApi.update({ chatBgUrl: attachment.url, chatBgAccent: accent })
     ui.setChatBackground(settings.chatBgUrl, settings.chatBgAccent)
+    settingsStatus.succeed()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '上传失败'
+    const message = e instanceof Error ? e.message : '上传失败'
+    error.value = message
+    settingsStatus.fail(message)
   } finally {
     URL.revokeObjectURL(localObjectUrl)
     localPreview.value = null
@@ -99,17 +106,22 @@ async function onChange(event: Event): Promise<void> {
 async function removeBackground(): Promise<void> {
   if (uploading.value) return
   error.value = null
+  settingsStatus.begin()
   try {
     await settingsApi.update({ chatBgUrl: null, chatBgAccent: null })
     ui.setChatBackground(null, null)
+    settingsStatus.succeed()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '移除失败'
+    const message = e instanceof Error ? e.message : '移除失败'
+    error.value = message
+    settingsStatus.fail(message)
   }
 }
 </script>
 
 <template>
   <div class="space-y-3">
+    <SettingsBlock title="外观" />
     <SettingsCard id="theme" title="主题" description="切换后立即生效，无需保存" icon="sun">
       <SettingRow label="外观模式" description="跟随系统时，随操作系统的深浅色自动切换" stacked>
         <Segmented
@@ -224,6 +236,7 @@ async function removeBackground(): Promise<void> {
       </SettingRow>
     </SettingsCard>
 
+    <SettingsBlock title="聊天界面" />
     <SettingsCard id="background" title="聊天背景" description="背景只在聊天消息区显示，仅自己可见" icon="image">
       <SettingRow label="背景图片" description="支持 PNG / JPEG / WEBP / GIF，最大 10MB" stacked>
         <div class="flex items-center gap-3">
