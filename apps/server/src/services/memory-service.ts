@@ -2,6 +2,7 @@ import {
   MEMORY_COMPACT,
   MEMORY_KIND_LABELS,
   MEMORY_RETRIEVAL,
+  MEMORY_SUMMARY,
   MemoryKind,
   MemoryScope,
   buildMemoryConsolidationPrompt,
@@ -41,6 +42,25 @@ export function scopesFor(ownerId: string, personaId: string | null, conversatio
 }
 
 /* ------------------------------- 打分 ------------------------------- */
+
+/**
+ * 把一句话切成检索词：中文取二元组，拉丁取单词。
+ * 中文没有空格，整句匹配不上任何东西；二元组能把「团子最近掉毛吗」拆到「团子」「掉毛」。
+ */
+export function queryTerms(query: string, limit = 12): string[] {
+  const text = query.trim().toLowerCase()
+  if (!text) return []
+  const terms: string[] = []
+  const push = (term: string): void => {
+    if (term.length >= 2 && !terms.includes(term)) terms.push(term)
+  }
+  // 拉丁词信息量高，排在前面，数量上限时才不会被中文二元组挤掉
+  for (const word of text.match(/[a-z0-9]{2,}/g) ?? []) push(word)
+  const han = text.replace(/[^\u4e00-\u9fa5]/g, '')
+  if (han.length >= 2 && han.length <= 4) push(han)
+  else for (let i = 0; i < han.length - 1; i++) push(han.slice(i, i + 2))
+  return terms.slice(0, limit)
+}
 
 /**
  * 相关性：有同模型向量就用余弦，否则用字符二元组重合度。
@@ -167,16 +187,22 @@ export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<
   const coreRows = await memoryRepo.listCore(db, input.ownerId, scopes, coreLimit)
   const coreIds = new Set(coreRows.map((row) => row.id))
 
-  const queryVector = await embedQuery(input.embedding, input.query)
-  const scored: ScoredRow[] = []
-  const ts = now()
-  for (const row of await memoryRepo.listByKeyword(
+  const recalled = await memoryRepo.listByKeywords(
     db,
     input.ownerId,
     scopes,
-    input.query,
+    queryTerms(input.query),
     MEMORY_RETRIEVAL.candidates,
-  )) {
+  )
+
+  // 召回本来就没几条时，向量只能微调排序，不值一次 embedding 请求的钱和延迟
+  const queryVector =
+    recalled.length >= MEMORY_RETRIEVAL.vectorMinCandidates
+      ? await embedQuery(input.embedding, input.query)
+      : null
+  const scored: ScoredRow[] = []
+  const ts = now()
+  for (const row of recalled) {
     // 已在常驻块里的不再参与排序，避免同一句话注入两遍
     if (coreIds.has(row.id)) continue
     const stored = memoryRepo.parseEmbedding(row.embedding)
@@ -316,7 +342,23 @@ export async function consolidateMemory(db: DB, input: ConsolidateInput): Promis
 
   const scopes = scopesFor(input.ownerId, input.personaId, input.conversationId)
   const profileRow = await memoryRepo.activeProfile(db, input.conversationId)
-  const existing = await memoryRepo.listTopByWeight(db, input.ownerId, scopes, 30)
+  // 已有记忆只挑和这段对话相关的：塞 30 条无关条目既费 token，
+  // 又让模型容易把不相干的事 update 到别人头上。再补几条高权重条目，保证核心记忆的 id 在场。
+  const limit = MEMORY_COMPACT.existingForConsolidation
+  const related = await memoryRepo.listByKeywords(
+    db,
+    input.ownerId,
+    scopes,
+    queryTerms(input.transcript.slice(0, 2_000)),
+    limit,
+  )
+  const existing =
+    related.length >= limit
+      ? related
+      : uniqueById([...related, ...(await memoryRepo.listTopByWeight(db, input.ownerId, scopes, limit))]).slice(
+          0,
+          limit,
+        )
 
   const prompt = buildMemoryConsolidationPrompt({
     previousProfile: profileRow?.summary ?? null,
@@ -348,7 +390,7 @@ export async function consolidateMemory(db: DB, input: ConsolidateInput): Promis
         conversationId: input.conversationId,
         fromSeq: input.fromSeq,
         toSeq: input.toSeq,
-        summary: payload.summary.trim().slice(0, 1200),
+        summary: payload.summary.trim().slice(0, MEMORY_SUMMARY.summaryMaxChars),
         tokenEstimate: estimateTokens(payload.summary.trim()),
         kind: 'rolling',
       })
@@ -360,7 +402,7 @@ export async function consolidateMemory(db: DB, input: ConsolidateInput): Promis
         conversationId: input.conversationId,
         fromSeq: input.fromSeq,
         toSeq: input.toSeq,
-        summary: payload.profile.trim().slice(0, 800),
+        summary: payload.profile.trim().slice(0, MEMORY_SUMMARY.profileMaxChars),
         tokenEstimate: estimateTokens(payload.profile.trim()),
         kind: 'profile',
       })
@@ -429,6 +471,43 @@ function scopeIdOf(scope: string, input: ConsolidateInput): string {
   if (scope === MemoryScope.Global) return input.ownerId
   if (scope === MemoryScope.Conversation) return input.conversationId
   return input.personaId
+}
+
+/** 按 id 去重并保留先出现的：相关召回优先于重量级补位 */
+function uniqueById(rows: MemoryItemRow[]): MemoryItemRow[] {
+  const seen = new Set<string>()
+  const out: MemoryItemRow[] = []
+  for (const row of rows) {
+    if (seen.has(row.id)) continue
+    seen.add(row.id)
+    out.push(row)
+  }
+  return out
+}
+
+/**
+ * 整理批次按字符预算裁剪：从最早一条往后取，装满就停，剩下的留到下一批。
+ * 必须从旧到新，因为整理游标是按顺序前进的——从尾部截会把中间那段永久跳过。
+ * 预算再紧也至少保留一批条数，否则触发阈值永远够不到。
+ */
+export function trimTranscript<T extends { content: string }>(rows: T[]): T[] {
+  if (rows.length === 0) return rows
+  const per = MEMORY_COMPACT.transcriptCharsPerMessage
+  const total = MEMORY_COMPACT.transcriptChars
+  let keep = 0
+  let used = 0
+  for (const row of rows) {
+    used += Math.min(row.content.length, per)
+    if (used > total) break
+    keep += 1
+  }
+  const floor = Math.min(rows.length, MEMORY_COMPACT.messagesSinceCompact)
+  return rows.slice(0, Math.max(keep, floor))
+}
+
+/** 整理时一条消息渲染成一行：单条超长先截断，粘贴的日志不该占掉整段原文 */
+export function transcriptLine(speaker: string, content: string): string {
+  return `${speaker}：${content.slice(0, MEMORY_COMPACT.transcriptCharsPerMessage)}`
 }
 
 /** 模型偶尔裹代码块或带解释，尽量把第一段 JSON 抠出来 */
@@ -550,9 +629,10 @@ export async function consolidateGroupIfDue(db: DB, input: GroupConsolidationInp
   )
   if (rows.length < (input.minMessages ?? MEMORY_COMPACT.messagesSinceCompact)) return false
 
-  const transcript = rows
-    .map((row) => `${input.userNameOf(row.sender_id)}：${row.content.slice(0, 500)}`)
-    .join('\n')
+  // 字符预算按批次裁：超出的留到下一轮，游标只推进到实际整理过的那条
+  const batch = trimTranscript(rows)
+  const transcript = batch.map((row) => transcriptLine(input.userNameOf(row.sender_id), row.content)).join('\n')
+  const lastSeq = batch[batch.length - 1]!.seq
 
   await consolidateMemory(db, {
     ownerId: input.ownerId,
@@ -560,12 +640,12 @@ export async function consolidateGroupIfDue(db: DB, input: GroupConsolidationInp
     personaName: input.personaName,
     conversationId: input.conversationId,
     transcript,
-    fromSeq: rows[0]!.seq,
-    toSeq: rows[rows.length - 1]!.seq,
+    fromSeq: batch[0]!.seq,
+    toSeq: lastSeq,
     embedding: input.embedding,
     writeSummary: false,
     chat: input.chat,
   })
-  await setCursor(db, 'conversation', input.conversationId, rows[rows.length - 1]!.seq)
+  await setCursor(db, 'conversation', input.conversationId, lastSeq)
   return true
 }

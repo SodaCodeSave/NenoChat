@@ -901,7 +901,7 @@ export function buildMemoryConsolidationPrompt(input: {
       role: 'system',
       content: [
         '你负责整理聊天记忆。输出严格 JSON，不要任何多余文字。',
-        '格式：{"summary":"不超过 300 字的中文摘要",' +
+        '格式：{"summary":"不超过 120 字的中文摘要",' +
           '"profile":"可选，不超过 150 字的长期画像",' +
           '"items":[{"op":"add|update|drop","id":"update 和 drop 必填","scope":"global|persona|conversation","kind":"profile|preference|event|plan|relation|world","content":"一句话事实","importance":0.0-1.0}]' +
           (withRelationship ? ',"relationship":{"stage":"stranger|acquaintance|friend|close_friend|partner","description":"不超过 150 字"}' : '') +

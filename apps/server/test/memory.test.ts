@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { MEMORY_COMPACT } from '@nenochat/shared'
 import {
   compareRanked,
   parsePayload,
+  queryTerms,
   scoreMemory,
   scopesFor,
   textRelevance,
+  transcriptLine,
+  trimTranscript,
 } from '../src/services/memory-service'
 
 describe('记忆相关性', () => {
@@ -86,5 +90,58 @@ describe('整合结果解析', () => {
 
   it('完全不是 JSON 时给空对象而不是抛错', () => {
     expect(parsePayload('我拒绝输出')).toEqual({})
+  })
+})
+
+describe('检索词切分', () => {
+  it('中文长句拆成二元组，能被记忆里的短词命中', () => {
+    const terms = queryTerms('这周三还去打球吗')
+    expect(terms).toContain('打球')
+    expect(terms).toContain('周三')
+  })
+
+  it('短中文词整体保留，不拆成单字', () => {
+    expect(queryTerms('咖啡')).toEqual(['咖啡'])
+  })
+
+  it('拉丁单词排在前面，不会被中文二元组挤掉', () => {
+    expect(queryTerms('最近在学 Rust 和 TypeScript')[0]).toBe('rust')
+  })
+
+  it('空查询切不出检索词', () => {
+    expect(queryTerms('   ')).toEqual([])
+  })
+
+  it('检索词数量有上限', () => {
+    expect(queryTerms('这是一段很长很长很长很长的话', 4)).toHaveLength(4)
+  })
+})
+
+describe('整理批次的字符预算', () => {
+  const line = (i: number, size: number) => ({ seq: i, content: `${i}号`.padEnd(size, '字') })
+
+  it('整批超预算时只取最早的几条，剩下的留到下一批', () => {
+    const rows = Array.from({ length: 60 }, (_, i) => line(i, 400))
+    const kept = trimTranscript(rows)
+    expect(kept.length).toBeLessThan(60)
+    expect(kept[0]!.seq).toBe(0)
+    // 从旧到新裁，游标才能顺着往前推；从尾部裁会把中间那段永久跳过
+    expect(kept[kept.length - 1]!.seq).toBe(kept.length - 1)
+  })
+
+  it('默认批次在预算内，不裁', () => {
+    const rows = Array.from({ length: MEMORY_COMPACT.messagesSinceCompact }, (_, i) => line(i, 100))
+    expect(trimTranscript(rows)).toHaveLength(rows.length)
+  })
+
+  it('预算再紧也至少留一整批，否则触发阈值永远够不到', () => {
+    const rows = Array.from({ length: 40 }, (_, i) => line(i, 5000))
+    expect(trimTranscript(rows).length).toBeGreaterThanOrEqual(MEMORY_COMPACT.messagesSinceCompact)
+  })
+
+  it('单条消息渲染时截断，粘贴的长文不会占满整段原文', () => {
+    const text = transcriptLine('阿岚', '啊'.repeat(2000))
+    expect(text.length).toBeLessThanOrEqual(MEMORY_COMPACT.transcriptCharsPerMessage + 3)
+    expect(text.startsWith('阿岚：')).toBe(true)
   })
 })

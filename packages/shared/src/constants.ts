@@ -169,6 +169,12 @@ export const MEMORY_COMPACT = {
   staleDays: 7,
   minNewMessages: 7,
   batchMessages: 60,
+  /** 整理时单条消息进提示词的最大字符数：粘贴的长文截断，别让一条消息占掉整段原文 */
+  transcriptCharsPerMessage: 400,
+  /** 整理时整段对话进提示词的最大字符数 */
+  transcriptChars: 12_000,
+  /** 整理时附带的已有记忆条数上限：只给相关的，让模型能判重就够了 */
+  existingForConsolidation: 10,
 } as const
 
 /** 记忆检索打分参数：相关度 / 时间衰减 / 重要度三路加权 */
@@ -188,12 +194,18 @@ export const MEMORY_RETRIEVAL = {
   recencyHalfLifeDays: 21,
   /** 压缩后每次最多写入的新记忆条数 */
   maxWritePerBatch: 12,
+  /** 关键词候选少于此数时不调 embedding：候选本来就少，向量只影响排序，不值一次请求 */
+  vectorMinCandidates: 6,
 } as const
 
 /** 分层摘要：rolling 保留最近几条提供细节，profile 只留一条提供长期画像 */
 export const MEMORY_SUMMARY = {
   /** 同时生效的近期摘要条数 */
   rollingKeep: 2,
+  /** 单条滚动摘要的最大字符数，与提示词里的字数要求对齐，避免存下来发不出去 */
+  summaryMaxChars: 120,
+  /** 长期画像的最大字符数 */
+  profileMaxChars: 150,
 } as const
 
 /**

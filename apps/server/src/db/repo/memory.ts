@@ -154,26 +154,30 @@ export async function listCore(
   )
 }
 
-/** 关键词候选：走 pg_trgm GIN 索引，不扫全表 */
-export async function listByKeyword(
+/**
+ * 关键词候选：一次给一组检索词，任意一个命中就算候选，走 pg_trgm GIN 索引。
+ * 检索词由调用方切好（中文二元组 / 拉丁单词），这样自然语言的问句也能召回；
+ * 拿整句去 ILIKE 只能命中一字不差的复述，等于没有召回。
+ */
+export async function listByKeywords(
   db: Executor,
   ownerId: string,
   scopes: MemoryScopeRef[],
-  keyword: string,
+  terms: string[],
   limit: number,
 ): Promise<MemoryItemRow[]> {
-  const trimmed = keyword.trim()
-  if (trimmed.length < 2) return []
+  const cleaned = terms.map((term) => term.trim()).filter((term) => term.length >= 2)
+  if (cleaned.length === 0) return []
   const params: unknown[] = [ownerId]
   const clause = scopeClause(scopes, params)
-  const like = `%${trimmed.replace(/[%_\\]/g, '')}%`
-  params.push(like, trimmed, trimmed, limit)
+  const likes = cleaned.map((term) => `%${term.replace(/[%_\\]/g, '')}%`)
+  params.push(likes, cleaned, limit)
   return all<MemoryItemRow>(
     db,
     `SELECT * FROM ai_memory_items
      WHERE owner_id = ? AND status = 'active' AND valid_to IS NULL AND ${clause}
-       AND (content ILIKE ? OR similarity(content, ?) > 0.08)
-     ORDER BY similarity(content, ?) DESC
+       AND content ILIKE ANY(?::text[])
+     ORDER BY (SELECT MAX(similarity(content, k)) FROM unnest(?::text[]) AS k) DESC
      LIMIT ?`,
     params,
   )

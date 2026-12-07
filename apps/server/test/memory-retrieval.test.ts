@@ -5,8 +5,8 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closeDb, initDb, run, type DB } from '../src/db'
 import * as memoryRepo from '../src/db/repo/memory'
-import { loadMemory } from '../src/services/memory-service'
-import { MEMORY_RETRIEVAL } from '@nenochat/shared'
+import { consolidateMemory, loadMemory } from '../src/services/memory-service'
+import { MEMORY_COMPACT, MEMORY_RETRIEVAL, type ChatMessage } from '@nenochat/shared'
 
 /**
  * 记忆检索的两块切分：
@@ -99,7 +99,7 @@ describe('记忆上下文的两块切分', () => {
       ownerId,
       personaId: 'p2',
       conversationId: 'c2',
-      query: '羽毛球',
+      query: '这周三还去打球吗',
     })
 
     const coreIds = new Set(memory.core.map((item) => item.id))
@@ -156,5 +156,72 @@ describe('记忆上下文的两块切分', () => {
 
     expect(memory.core.map((item) => item.content)).toEqual(['用户是后端工程师', '用户喜欢手冲咖啡'])
     expect(memory.relevant).toHaveLength(0)
+  })
+})
+
+describe('记忆整理的输入量', () => {
+  it('自然语言问句也能召回记忆，不必一字不差', async () => {
+    const ownerId = 'owner-natural-recall'
+    await seed(ownerId, 'p4', 'c5')
+
+    // 整句里没有「羽毛球」这个词，只有「打球」：二元组召回才可能命中
+    const memory = await loadMemory(db, {
+      ownerId,
+      personaId: 'p4',
+      conversationId: 'c5',
+      query: '这周三还去打球吗',
+    })
+
+    const all = [...memory.core, ...memory.relevant]
+    expect(all.some((item) => item.content.includes('羽毛球'))).toBe(true)
+  })
+
+  it('只把相关的少量已有记忆交给模型整理', async () => {
+    const ownerId = 'owner-consolidate'
+    await createUser(ownerId)
+    for (let i = 0; i < 30; i++) {
+      await memoryRepo.insertItem(db, {
+        ownerId,
+        scope: 'persona',
+        scopeId: 'p9',
+        personaId: 'p9',
+        kind: 'event',
+        content: `第 ${i} 条无关记录：关于第 ${i} 件琐事`,
+        importance: 0.5,
+        confidence: 0.7,
+      })
+    }
+    await memoryRepo.insertItem(db, {
+      ownerId,
+      scope: 'persona',
+      scopeId: 'p9',
+      personaId: 'p9',
+      kind: 'event',
+      content: '用户每周三晚上去打羽毛球',
+      importance: 0.3,
+      confidence: 0.7,
+    })
+
+    let captured: ChatMessage[] = []
+    await consolidateMemory(db, {
+      ownerId,
+      personaId: 'p9',
+      personaName: '小禾',
+      conversationId: 'c9',
+      transcript: '阿岚：这周三还去打球吗\n小禾：去啊，老地方',
+      fromSeq: 1,
+      toSeq: 2,
+      writeSummary: false,
+      chat: async (messages) => {
+        captured = messages
+        return '{"items":[]}'
+      },
+    })
+
+    const userLine = captured.find((message) => message.role === 'user')!.content as string
+    // 每行形如「id｜类型｜内容」，表头那行不算
+    const existingLines = userLine.split('\n').filter((line) => /^[0-9A-Z]{26}｜/.test(line))
+    expect(existingLines.length).toBeLessThanOrEqual(MEMORY_COMPACT.existingForConsolidation)
+    expect(userLine).toContain('羽毛球')
   })
 })

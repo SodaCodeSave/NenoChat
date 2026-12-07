@@ -1357,6 +1357,10 @@ async function compactMemoryAfterGeneration(
     )
     if (pendingRows.length < MEMORY_COMPACT.messagesSinceCompact) return
 
+    // 单条超长与整批超量都在这里裁掉：粘贴的日志不该把整理请求撑到几万 token
+    const batch = memoryService.trimTranscript(pendingRows)
+    const lastMessage = batch[batch.length - 1]!
+
     const personaEntity = aiRepo.mapPersona(input.persona)
     const settings = await aiRepo.readGlobalSettings(db, input.userId)
     // 设置了记忆模型就优先用它；否则沿用角色的模型链
@@ -1369,15 +1373,16 @@ async function compactMemoryAfterGeneration(
     const model = scenario?.model ?? input.persona.model_override ?? input.provider.model
     const memProvider = scenario?.provider ?? input.provider
     const embedding = await resolveEmbeddingTarget(db, input.userId, memProvider)
-    const lastMessage = pendingRows[pendingRows.length - 1]!
 
     const result = await memoryService.consolidateMemory(db, {
       ownerId: input.userId,
       personaId: input.persona.id,
       personaName: personaEntity.name,
       conversationId: input.conversationId,
-      transcript: pendingRows
-        .map((row) => `${row.sender_type === 'ai' ? personaEntity.name : input.userName}：${row.content}`)
+      transcript: batch
+        .map((row) =>
+          memoryService.transcriptLine(row.sender_type === 'ai' ? personaEntity.name : input.userName, row.content),
+        )
         .join('\n'),
       fromSeq: lastCompacted,
       toSeq: lastMessage.seq,
