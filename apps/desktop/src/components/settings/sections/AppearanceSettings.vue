@@ -375,6 +375,14 @@ async function removeBackground(): Promise<void> {
         />
       </SettingRow>
 
+      <SettingRow label="AI 消息 Markdown" description="将 AI 回复中的标题、列表、代码块等按 Markdown 排版；关闭后按纯文本显示">
+        <Switch
+          :model-value="ui.aiMarkdown"
+          aria-label="AI 消息 Markdown"
+          @update:model-value="ui.setAiMarkdown"
+        />
+      </SettingRow>
+
       <SettingRow label="发送方式" description="选择按下哪个快捷键时发送消息" stacked>
         <Segmented
           :model-value="ui.sendKey"

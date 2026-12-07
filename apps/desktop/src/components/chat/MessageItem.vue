@@ -4,6 +4,7 @@ import {
   type ConnectorActionMeta,
   type Message,
   type MomentCard,
+  SenderType,
   extractUrls,
   parseMomentShare,
 } from '@nenochat/shared'
@@ -20,6 +21,7 @@ import { resolveAttachmentUrl } from '@/platform/file-cache'
 import { formatMessageTime } from '@/composables/conversation'
 import { useLongPress } from '@/composables/use-long-press'
 import { useVoicePlayer } from '@/composables/use-voice-player'
+import { renderMarkdown } from '@/composables/markdown'
 import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
@@ -145,6 +147,16 @@ const segments = computed(() => {
   if (lastIndex < text.length) parts.push({ text: text.slice(lastIndex), kind: 'text' })
   return parts
 })
+
+/** 仅 AI 文本消息参与 Markdown 渲染，用户消息保持原样 */
+const useMarkdown = computed(
+  () => ui.aiMarkdown && props.message.senderType === SenderType.Ai && props.message.type === 'text',
+)
+
+/** 流式期间也实时渲染当前累积文本，让 Markdown 结构边出边成型 */
+const renderedMarkdown = computed(() =>
+  useMarkdown.value ? renderMarkdown(props.message.content) : '',
+)
 
 const isImage = computed(() => props.message.type === 'image')
 const isSticker = computed(() => props.message.type === 'sticker')
@@ -522,7 +534,20 @@ const liveConnectorLabel = computed(() => {
                 {{ liveConnectorLabel }}
               </div>
 
+              <!-- AI 消息且 Markdown 开启：正文按净化后的 HTML 渲染，流式期间实时成型 -->
+              <template v-if="useMarkdown">
+                <div
+                  class="ai-md text-[13.5px]"
+                  :class="[
+                    ownSide ? 'text-accent-text' : 'text-text',
+                    thinking ? (ownSide ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
+                  ]"
+                  v-html="renderedMarkdown"
+                />
+                <span v-if="streaming" class="typing-caret ml-0.5" />
+              </template>
               <p
+                v-else
                 class="text-pretty text-[13.5px] leading-[1.6] whitespace-pre-wrap break-words"
                 :class="[
                   ownSide ? 'text-accent-text' : 'text-text',

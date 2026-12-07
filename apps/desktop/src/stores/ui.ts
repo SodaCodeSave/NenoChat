@@ -18,6 +18,7 @@ const FONT_PRESET_KEY = 'nenochat.fontPreset'
 const FONT_CUSTOM_KEY = 'nenochat.fontCustom'
 const CONNECTOR_HINTS_KEY = 'nenochat.showConnectorHints'
 const AI_BADGE_KEY = 'nenochat.showAiBadge'
+const AI_MARKDOWN_KEY = 'nenochat.aiMarkdown'
 const CHAT_BG_URL_KEY = 'nenochat.chatBgUrl'
 const CHAT_BG_ACCENT_KEY = 'nenochat.chatBgAccent'
 const ACCENT_FOLLOW_BG_KEY = 'nenochat.accentFollowBg'
@@ -136,6 +137,8 @@ export const useUiStore = defineStore('ui', () => {
   const showConnectorHints = ref(localStorage.getItem(CONNECTOR_HINTS_KEY) !== 'false')
   /** 是否显示 AI 角标（会话列表、聊天标题、朋友圈、成员列表等处的 AI 标），纯本地偏好 */
   const showAiBadge = ref(localStorage.getItem(AI_BADGE_KEY) !== 'false')
+  /** AI 消息正文是否按 Markdown 渲染，纯本地偏好，默认开启 */
+  const aiMarkdown = ref(localStorage.getItem(AI_MARKDOWN_KEY) !== 'false')
   /** 侧边栏头像位置，纯本地偏好 */
   const avatarPosition = ref<AvatarPosition>(readAvatarPosition(localStorage.getItem(AVATAR_POSITION_KEY)))
 
@@ -276,6 +279,11 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(AI_BADGE_KEY, String(next))
   }
 
+  function setAiMarkdown(next: boolean): void {
+    aiMarkdown.value = next
+    localStorage.setItem(AI_MARKDOWN_KEY, String(next))
+  }
+
   function setAvatarPosition(next: AvatarPosition): void {
     avatarPosition.value = next
     localStorage.setItem(AVATAR_POSITION_KEY, next)
@@ -348,6 +356,7 @@ export const useUiStore = defineStore('ui', () => {
     showNavLabels,
     showConnectorHints,
     showAiBadge,
+    aiMarkdown,
     avatarPosition,
     chatBgUrl,
     chatBgAccent,
@@ -378,6 +387,7 @@ export const useUiStore = defineStore('ui', () => {
     setShowNavLabels,
     setShowConnectorHints,
     setShowAiBadge,
+    setAiMarkdown,
     setAvatarPosition,
     setChatBackground,
     setAccentFollowBg,
