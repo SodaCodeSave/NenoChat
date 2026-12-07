@@ -24,6 +24,29 @@ describe('角色列表只做入口，不再内联表单', () => {
   })
 })
 
+describe('角色列表窄屏布局', () => {
+  it('名字独占一行，tag 排在下一行，不被 shrink-0 的标签挤没', () => {
+    const rowStart = source.indexOf('v-for="persona in personas"')
+    const rowEnd = source.indexOf('</button>', rowStart)
+    const row = source.slice(rowStart, rowEnd)
+
+    const name = row.indexOf('{{ persona.name }}')
+    const firstTag = row.indexOf('v-if="persona.relationship"')
+    const summary = row.indexOf('persona.interests.length > 0')
+
+    expect(name).toBeGreaterThan(-1)
+    expect(firstTag).toBeGreaterThan(name)
+    expect(summary).toBeGreaterThan(firstTag)
+
+    const nameLine = row.slice(0, firstTag)
+    expect(nameLine).toContain('truncate')
+    expect(nameLine).not.toContain('shrink-0')
+
+    expect(row).toContain('flex flex-wrap items-center gap-1 text-[11px] text-muted')
+    expect(row).toContain('min-w-0 flex-1 truncate')
+  })
+})
+
 describe('AI 会话设置跳转到角色设置页', () => {
   it('会话设置页不再内联角色编辑器', () => {
     expect(conversationSettings).not.toContain('PersonaEditor')

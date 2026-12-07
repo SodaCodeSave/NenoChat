@@ -179,10 +179,10 @@ onMounted(() => {
           >
             <Avatar :name="persona.name" :src="persona.avatarUrl" :seed="persona.id" :size="34" />
             <span class="min-w-0 flex-1">
-              <span
-                class="flex items-center gap-1.5 truncate text-[12.5px] font-medium text-text-strong"
-              >
-                <span class="truncate">{{ persona.name }}</span>
+              <span class="block truncate text-[12.5px] font-medium text-text-strong">
+                {{ persona.name }}
+              </span>
+              <span class="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">
                 <span
                   v-if="persona.relationship"
                   class="shrink-0 rounded bg-mention/10 px-1 text-[10px] font-normal text-mention"
@@ -201,13 +201,13 @@ onMounted(() => {
                 >
                   跟随全局
                 </span>
-              </span>
-              <span class="mt-0.5 block truncate text-[11px] text-muted">
-                {{
-                  persona.interests.length > 0
-                    ? persona.interests.join(' · ')
-                    : persona.description || persona.systemPrompt.slice(0, 40)
-                }}
+                <span class="min-w-0 flex-1 truncate">
+                  {{
+                    persona.interests.length > 0
+                      ? persona.interests.join(' · ')
+                      : persona.description || persona.systemPrompt.slice(0, 40)
+                  }}
+                </span>
               </span>
             </span>
           </button>
