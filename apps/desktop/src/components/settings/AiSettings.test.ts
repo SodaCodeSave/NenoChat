@@ -65,6 +65,14 @@ describe('AiSettings', () => {
     expect(source).not.toContain('saveVisionModel')
   })
 
+  it('默认模型槽位一行两个框：提供商在左、模型在右', () => {
+    // Select 根节点自带 w-full，直接传 w-44 会被覆盖成整行宽，必须套定宽容器
+    expect(source.match(/<div class="w-44 shrink-0">/g)).toHaveLength(5)
+    expect(source).not.toContain('flex w-full flex-wrap items-center gap-1.5')
+    // 模型选择器限宽，避免拉成半屏宽的下拉
+    expect(source.match(/class="min-w-0 max-w-\[340px\] flex-1"/g)).toHaveLength(5)
+  })
+
   it('存量本机密钥不迁移，界面提示重新填写', () => {
     expect(source).toContain('旧版本的本机密钥不会自动迁移，点编辑重新填写')
     expect(source).toContain('这个服务商还没有密钥（旧版本机密钥不会自动迁移），请重新填写')
