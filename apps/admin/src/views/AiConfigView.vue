@@ -151,7 +151,6 @@ interface ProviderFormState {
   model: string
   apiKey: string
   visionModel: string
-  contextWindow: number | null
   models: AdminAiProviderModel[]
 }
 
@@ -161,7 +160,6 @@ const emptyForm = (): ProviderFormState => ({
   model: '',
   apiKey: '',
   visionModel: '',
-  contextWindow: null,
   models: [],
 })
 const providerForm = ref<ProviderFormState>(emptyForm())
@@ -200,8 +198,7 @@ function openEditForm(provider: AdminAiProvider): void {
     model: provider.model,
     apiKey: '',
     visionModel: provider.visionModel ?? '',
-    contextWindow: provider.contextWindow ?? null,
-    models: (provider.models ?? []).map((m) => ({ ...m })),
+    models: (provider.models ?? []).map((m) => ({ ...m, contextWindow: m.contextWindow ?? null })),
   }
   showProviderForm.value = true
   void loadModels(provider.id)
@@ -225,7 +222,14 @@ function addManualModel(): void {
     manualModelName.value = ''
     return
   }
-  providerForm.value.models.push({ model: name, enabled: true, priceInput: null, priceOutput: null, priceCached: null })
+  providerForm.value.models.push({
+    model: name,
+    enabled: true,
+    priceInput: null,
+    priceOutput: null,
+    priceCached: null,
+    contextWindow: null,
+  })
   manualModelName.value = ''
 }
 
@@ -245,7 +249,14 @@ async function importFormModels(): Promise<void> {
     const existing = new Map(providerForm.value.models.map((m) => [m.model, m]))
     providerForm.value.models = res.models.map(
       (model) =>
-        existing.get(model) ?? { model, enabled: true, priceInput: null, priceOutput: null, priceCached: null },
+        existing.get(model) ?? {
+          model,
+          enabled: true,
+          priceInput: null,
+          priceOutput: null,
+          priceCached: null,
+          contextWindow: null,
+        },
     )
   } catch (e) {
     errorMessage.value = e instanceof Error ? e.message : '拉取模型列表失败'
@@ -283,7 +294,6 @@ async function saveProvider(): Promise<void> {
       baseUrl: providerForm.value.baseUrl.trim(),
       model: providerForm.value.model.trim(),
       visionModel: providerForm.value.visionModel.trim() || null,
-      contextWindow: providerForm.value.contextWindow,
       models: providerForm.value.models,
     }
     // 编辑态密钥留空 = 不改动；空串 = 清空
@@ -634,16 +644,13 @@ onMounted(load)
             <Field label="识图模型" hint="可选；配置后表情识别等功能可用">
               <ModelPicker v-model="providerForm.visionModel" :models="formSelectableModels" />
             </Field>
-            <Field label="上下文窗口" hint="可选；用于记忆压缩估算">
-              <NumberInput v-model="providerForm.contextWindow" :min="256" :step="1000" allow-empty suffix="token" />
-            </Field>
           </div>
 
           <div>
             <div class="mb-2 flex items-center justify-between">
               <div class="text-[12px] font-medium text-text-strong">
                 AI 列表（{{ providerForm.models.length }}）
-                <span class="ml-1.5 font-normal text-muted">每模型的开关与计费单价（元/百万 token）</span>
+                <span class="ml-1.5 font-normal text-muted">每模型的上下文窗口、开关与计费单价（元/百万 token）</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <Button size="sm" variant="ghost" :loading="loadingModels === (editingProviderId ?? 'form')" @click="importFormModels">
@@ -661,6 +668,16 @@ onMounted(load)
                 class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5"
               >
                 <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-text">{{ m.model }}</span>
+                <NumberInput
+                  v-model="m.contextWindow"
+                  :min="256"
+                  :step="1000"
+                  allow-empty
+                  size="sm"
+                  class="w-28"
+                  placeholder="窗口 128k"
+                  title="这个模型的上下文窗口（token 数），调试模式的上下文水位按它计算"
+                />
                 <NumberInput v-model="m.priceInput" :min="0" :step="0.1" :integer="false" allow-empty size="sm" class="w-28" placeholder="输入价" />
                 <NumberInput v-model="m.priceCached" :min="0" :step="0.1" :integer="false" allow-empty size="sm" class="w-28" placeholder="缓存价" />
                 <NumberInput v-model="m.priceOutput" :min="0" :step="0.1" :integer="false" allow-empty size="sm" class="w-28" placeholder="输出价" />

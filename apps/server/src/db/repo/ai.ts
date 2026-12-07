@@ -67,8 +67,8 @@ export function parseProviderModels(raw: string | null): AiProviderModel[] {
           typeof (item as AiProviderModel).model === 'string' &&
           (item as AiProviderModel).model.length > 0,
       )
-      // 旧数据没有 priceCached 字段，规范成 null，避免透传 undefined
-      .map((item) => ({ ...item, priceCached: item.priceCached ?? null }))
+      // 旧数据没有 priceCached / contextWindow 字段，规范成 null，避免透传 undefined
+      .map((item) => ({ ...item, priceCached: item.priceCached ?? null, contextWindow: item.contextWindow ?? null }))
   } catch {
     return []
   }

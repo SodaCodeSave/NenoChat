@@ -3228,17 +3228,27 @@ async function assertConversationMember(db: DB, userId: string, conversationId: 
   }
 }
 
-/** 上下文窗口取最近一次调用用的服务商配置；没配置就当 null */
+/**
+ * 上下文窗口按模型取：优先最近一次调用那个模型的配置，
+ * 没有则退回服务商级旧配置；都没有就当 null。
+ */
 async function resolveContextWindow(
   db: DB,
   conversationId: string,
   lastProviderId: string | null,
+  lastModel: string | null,
 ): Promise<number | null> {
   const session = await aiRepo.findSession(db, conversationId)
   const providerId = lastProviderId ?? session?.provider_id ?? null
   if (!providerId) return null
   const provider = await aiRepo.findProvider(db, providerId)
-  return provider?.context_window ?? null
+  if (!provider) return null
+  const model = lastModel ?? provider.model
+  if (model) {
+    const entry = aiRepo.parseProviderModels(provider.models_json).find((m) => m.model === model)
+    if (entry?.contextWindow) return entry.contextWindow
+  }
+  return provider.context_window ?? null
 }
 
 /** 会话维度的调试汇总：用量聚合 + 上下文水位 + 压缩进度 */
@@ -3246,15 +3256,20 @@ export async function debugSummary(db: DB, userId: string, conversationId: strin
   await assertConversationMember(db, userId, conversationId)
 
   // 聚合里带上最近的模型与窗口来源
-  const lastUsage = await one<{ provider_id: string | null }>(
+  const lastUsage = await one<{ provider_id: string | null; model: string | null }>(
     db,
-    'SELECT provider_id FROM ai_usage_log WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1',
+    'SELECT provider_id, model FROM ai_usage_log WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1',
     [conversationId],
   )
 
   const session = await aiRepo.findSession(db, conversationId)
   return debugRepo.debugSummary(db, conversationId, {
-    contextWindow: await resolveContextWindow(db, conversationId, lastUsage?.provider_id ?? null),
+    contextWindow: await resolveContextWindow(
+      db,
+      conversationId,
+      lastUsage?.provider_id ?? null,
+      lastUsage?.model ?? null,
+    ),
     lastCompactedSeq: session?.last_compacted_seq ?? null,
     tokenEstimate: session?.token_estimate ?? null,
   })

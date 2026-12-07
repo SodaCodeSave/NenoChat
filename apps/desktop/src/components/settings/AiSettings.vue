@@ -54,8 +54,20 @@ const showProviderForm = ref(false)
 const editingProviderId = ref<string | null>(null)
 const savingProvider = ref(false)
 const testing = ref(false)
-const refreshingBalance = ref<Record<string, boolean>>({})
+/** 每行一个刷新按钮，余额与模型列表一起刷，锁定键就是服务商 id */
+const refreshingProviders = ref<Record<string, boolean>>({})
 const fetchingModels = ref(false)
+
+/** 快速导入：选中预设、粘上密钥就能直接落库，不必再走一遍完整表单 */
+const quickPresetId = ref<string>(AI_PROVIDER_PRESETS[0]?.id ?? '')
+const quickApiKey = ref('')
+const quickImporting = ref(false)
+const quickPreset = computed(
+  () => AI_PROVIDER_PRESETS.find((p) => p.id === quickPresetId.value) ?? null,
+)
+const canQuickImport = computed(
+  () => Boolean(quickPreset.value && (quickPreset.value.keyless || quickApiKey.value.trim())),
+)
 
 /** 当前正在编辑的服务商；为空表示表单处于添加模式 */
 const editingProvider = computed(
@@ -73,7 +85,6 @@ const providerForm = ref<ProviderInput>({
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o-mini',
   apiKey: '',
-  contextWindow: null,
   models: [],
 })
 
@@ -381,10 +392,9 @@ async function saveProvider(): Promise<void> {
   notice.value = null
 
   const payload: ProviderInput = {
-    name: form.name,
+    name: form.name.trim() || nameFromBaseUrl(form.baseUrl),
     baseUrl: form.baseUrl,
     model: form.model,
-    contextWindow: form.contextWindow && form.contextWindow >= 256 ? form.contextWindow : null,
     models: form.models ?? [],
     ...(form.apiKey ? { apiKey: form.apiKey } : {}),
   }
@@ -444,7 +454,7 @@ function addFormModel(model: string): void {
   if ((providerForm.value.models ?? []).some((m) => m.model === name)) return
   providerForm.value.models = [
     ...(providerForm.value.models ?? []),
-    { model: name, enabled: true, priceInput: null, priceOutput: null, priceCached: null },
+    { model: name, enabled: true, priceInput: null, priceOutput: null, priceCached: null, contextWindow: null },
   ]
 }
 
@@ -460,7 +470,15 @@ function importFormModels(): void {
   if (fetched.length === 0) return
   const existing = new Map((providerForm.value.models ?? []).map((m) => [m.model, m]))
   providerForm.value.models = fetched.map(
-    (model) => existing.get(model) ?? { model, enabled: true, priceInput: null, priceOutput: null, priceCached: null },
+    (model) =>
+      existing.get(model) ?? {
+        model,
+        enabled: true,
+        priceInput: null,
+        priceOutput: null,
+        priceCached: null,
+        contextWindow: null,
+      },
   )
 }
 
@@ -475,16 +493,23 @@ function enabledCountOf(provider: AiProvider): { enabled: number; total: number 
   return { enabled: list.filter((m) => m.enabled).length, total: list.length }
 }
 
-/** 保存服务商后自动拉取模型列表；失败只提示，不影响保存结果 */
-async function fetchModelsFor(providerId: string): Promise<void> {
+/**
+ * 拉取某服务商的模型列表并写进缓存。
+ * quiet 时不改 notice，返回模型数量供调用方自己组织提示。
+ */
+async function fetchModelsFor(providerId: string, quiet = false): Promise<number | null> {
   fetchingModels.value = true
   try {
     const models = await ai.loadModels(providerId)
-    notice.value = models.length > 0
-      ? `已获取 ${models.length} 个模型`
-      : '已保存，但这个端点没有返回模型列表，可手动输入模型名'
+    if (!quiet) {
+      notice.value = models.length > 0
+        ? `已获取 ${models.length} 个模型`
+        : '已保存，但这个端点没有返回模型列表，可手动输入模型名'
+    }
+    return models.length
   } catch {
-    notice.value = '已保存，但模型列表获取失败，可手动输入模型名'
+    if (!quiet) notice.value = '已保存，但模型列表获取失败，可手动输入模型名'
+    return null
   } finally {
     fetchingModels.value = false
   }
@@ -501,7 +526,6 @@ function startEditProvider(provider: AiProvider): void {
     baseUrl: provider.baseUrl,
     model: provider.model,
     apiKey: '',
-    contextWindow: provider.contextWindow ?? null,
     models: (provider.models ?? []).map((m) => ({ ...m })),
   }
 }
@@ -546,10 +570,74 @@ function resetProviderForm(): void {
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     apiKey: '',
-    contextWindow: null,
     models: [],
   }
   manualModelDraft.value = ''
+}
+
+/** 名称没填时用端点主机名兜底，回车直接导入就不会因为必填项卡住 */
+function nameFromBaseUrl(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host
+  } catch {
+    return '自定义服务商'
+  }
+}
+
+/** 快速导入：按预设建服务商，随后自动取模型列表与余额 */
+async function quickImport(): Promise<void> {
+  const preset = quickPreset.value
+  if (!preset || quickImporting.value) return
+  const apiKey = quickApiKey.value.trim()
+  if (!preset.keyless && !apiKey) {
+    error.value = '先填入 API Key'
+    notice.value = null
+    return
+  }
+
+  quickImporting.value = true
+  error.value = null
+  notice.value = null
+  settingsStatus.begin()
+  try {
+    const result = await aiApi.createProvider({
+      name: preset.name,
+      baseUrl: preset.baseUrl,
+      model: preset.model,
+      ...(apiKey ? { apiKey } : {}),
+      models: [],
+    })
+    quickApiKey.value = ''
+    stopEditProvider()
+    showProviderForm.value = false
+    await load()
+    const count = await fetchModelsFor(result.provider.id, true)
+    notice.value =
+      count && count > 0
+        ? `已导入 ${preset.name}，获取到 ${count} 个模型`
+        : `已导入 ${preset.name}，但这个端点没有返回模型列表`
+    void refreshBalance(result.provider, true)
+    settingsStatus.succeed()
+  } catch (e) {
+    const message = e instanceof Error ? e.message : '导入服务商失败'
+    error.value = message
+    settingsStatus.fail(message, () => void quickImport())
+  } finally {
+    quickImporting.value = false
+  }
+}
+
+/** 打开完整表单，用于私有端点或需要精细配置价格的场景 */
+function openCustomForm(): void {
+  stopEditProvider()
+  showProviderForm.value = true
+}
+
+/** 表单里 API Key 回车直达保存：预设已填好名称与端点时这就是最后一步 */
+function submitOnApiKeyEnter(): void {
+  if (editingProviderId.value || savingProvider.value) return
+  if (!providerForm.value.apiKey) return
+  void saveProvider()
 }
 
 /** 把预设的端点与推荐模型填进表单，名字留空时也一并带上 */
@@ -578,10 +666,21 @@ function balanceText(provider: AiProvider): string | null {
   return `${symbol}${provider.balance}`
 }
 
-/** 服务端代查余额并缓存；本机密钥要先从钥匙串取出明文随请求带上 */
+/** 服务商的上下文窗口：优先用主模型自己配的，旧配置落在服务商级作兜底 */
+function contextWindowOf(provider: AiProvider): number | null {
+  const entry = (provider.models ?? []).find((m) => m.model === provider.model)
+  return entry?.contextWindow ?? provider.contextWindow ?? null
+}
+
+/** 窗口按千位缩写，128000 读起来比 128k 笨重 */
+function formatWindow(value: number): string {
+  return value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
+}
+
+/** 单个服务商的服务端余额查询；进入设置时静默补查也走它 */
 async function refreshBalance(provider: AiProvider, quiet = false): Promise<void> {
-  if (refreshingBalance.value[provider.id]) return
-  refreshingBalance.value[provider.id] = true
+  if (refreshingProviders.value[provider.id]) return
+  refreshingProviders.value = { ...refreshingProviders.value, [provider.id]: true }
   try {
     const result = await aiApi.providerBalance(provider.id)
     const updated = result.provider
@@ -593,8 +692,48 @@ async function refreshBalance(provider: AiProvider, quiet = false): Promise<void
   } catch (e) {
     if (!quiet) error.value = e instanceof Error ? e.message : '余额查询失败'
   } finally {
-    delete refreshingBalance.value[provider.id]
+    const next = { ...refreshingProviders.value }
+    delete next[provider.id]
+    refreshingProviders.value = next
   }
+}
+
+/**
+ * 一个按钮同时刷新模型列表与余额：两者都是外部查询，分两个按钮只是多一次点击。
+ * 单边失败不拦另一边，两边都失败才算整体失败。
+ */
+async function refreshProvider(provider: AiProvider): Promise<void> {
+  if (refreshingProviders.value[provider.id]) return
+  refreshingProviders.value = { ...refreshingProviders.value, [provider.id]: true }
+  const [models, balance] = await Promise.allSettled([
+    ai.loadModels(provider.id),
+    aiApi.providerBalance(provider.id),
+  ])
+  const next = { ...refreshingProviders.value }
+  delete next[provider.id]
+  refreshingProviders.value = next
+
+  if (balance.status === 'fulfilled') {
+    const updated = balance.value.provider
+    providers.value = providers.value.map((p) => (p.id === updated.id ? updated : p))
+    ai.providers = ai.providers.map((p) => (p.id === updated.id ? updated : p))
+  }
+
+  if (balance.status === 'rejected' && models.status === 'rejected') {
+    error.value = balance.reason instanceof Error ? balance.reason.message : '刷新失败'
+    return
+  }
+
+  const parts: string[] = []
+  if (models.status === 'fulfilled') parts.push(`模型 ${models.value.length} 个`)
+  if (balance.status === 'fulfilled' && balance.value.provider.balance) {
+    parts.push(`余额 ${balanceText(balance.value.provider)}`)
+  }
+  if (parts.length === 0) {
+    error.value = '模型列表刷新失败，也没探到可用的余额接口'
+    return
+  }
+  notice.value = parts.join(' · ')
 }
 
 /** 还没查过余额的服务商在进入设置时静默补查一轮 */
@@ -617,23 +756,6 @@ async function removeProvider(): Promise<void> {
   } finally {
     removingProvider.value = false
     pendingRemoveProvider.value = null
-  }
-}
-
-/** 上下文窗口即时保存：留空表示未配置，水位条就不显示 */
-async function saveContextWindow(provider: AiProvider, value: number | null): Promise<void> {
-  const contextWindow = value && value >= 256 ? value : null
-  if ((provider.contextWindow ?? null) === contextWindow) return
-  try {
-    const result = await aiApi.updateProvider(provider.id, { contextWindow })
-    const updated = result.provider
-    providers.value = providers.value.map((p) => (p.id === updated.id ? updated : p))
-    ai.providers = ai.providers.map((p) => (p.id === updated.id ? updated : p))
-    notice.value = contextWindow
-      ? `上下文窗口已设为 ${contextWindow}`
-      : '已清除上下文窗口配置'
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存上下文窗口失败'
   }
 }
 
@@ -729,13 +851,13 @@ onBeforeUnmount(() => {
     >
       <template #actions>
         <Button
-          v-if="!serverAi?.enabled"
+          v-if="!serverAi?.enabled && showProviderForm"
           size="sm"
-          :variant="showProviderForm ? 'secondary' : 'secondary'"
-          :icon="showProviderForm ? 'close' : 'plus'"
+          variant="secondary"
+          icon="close"
           @click="toggleProviderForm"
         >
-          {{ showProviderForm ? '收起' : '添加服务商' }}
+          收起
         </Button>
       </template>
 
@@ -786,6 +908,69 @@ onBeforeUnmount(() => {
         <Alert tone="info">当前由服务器统一提供 AI 服务，自定义服务商已停用。</Alert>
       </div>
       <template v-else>
+      <!-- 快速导入：选预设 + 填密钥一步落库，模型列表与余额随后自动补齐 -->
+      <div v-if="!showProviderForm" class="mb-3 space-y-2.5 rounded-lg border border-line bg-surface p-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <p class="text-[12px] font-medium text-text-strong">快速导入</p>
+          <button
+            type="button"
+            class="text-[11.5px] text-muted transition-colors hover:text-accent"
+            @click="openCustomForm"
+          >
+            自定义端点与价格
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="preset in AI_PROVIDER_PRESETS"
+            :key="preset.id"
+            type="button"
+            class="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] transition-colors"
+            :class="
+              quickPresetId === preset.id
+                ? 'border-accent bg-accent/10 text-accent'
+                : 'border-line bg-surface-2 text-muted hover:border-accent/50 hover:text-text'
+            "
+            @click="quickPresetId = preset.id"
+          >
+            <SvgIcon :source="preset.icon" :label="preset.label" class="h-4 w-4" />
+            <SvgIcon
+              v-if="preset.textIcon"
+              :source="preset.textIcon"
+              :label="preset.label"
+              auto-width
+              class="h-3.5 max-w-[64px]"
+            />
+            <span v-else>{{ preset.label }}</span>
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <TextInput
+            v-model="quickApiKey"
+            class="min-w-0 flex-1"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="
+              quickPreset?.keyless
+                ? `${quickPreset.label} 是本地端点，无需密钥，直接导入`
+                : '粘贴 API Key，回车直接导入'
+            "
+            @keydown.enter.prevent="quickImport"
+          />
+          <Button
+            size="sm"
+            variant="primary"
+            icon="plus"
+            :loading="quickImporting"
+            :disabled="!canQuickImport"
+            @click="quickImport"
+          >
+            导入
+          </Button>
+        </div>
+      </div>
+
       <div v-if="showProviderForm" class="mb-3 space-y-3 rounded-lg border border-line bg-surface-2 p-3">
         <p v-if="editingProvider" class="text-[12px] text-muted">
           正在编辑 <span class="font-medium text-text-strong">{{ editingProvider.name }}</span>
@@ -826,6 +1011,29 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <Field
+          label="API Key"
+          for-id="provider-key"
+          :hint="
+            editingProvider && !editingProvider.apiKeyMasked && !providerForm.apiKey
+              ? '这个服务商还没有密钥（旧版本机密钥不会自动迁移），请重新填写'
+              : editingProvider
+                ? '留空表示不改动密钥；服务端密钥加密存储，不会回显'
+                : '服务端密钥加密存储，不会回显；填好后回车即可直接保存'
+          "
+        >
+          <TextInput
+            id="provider-key"
+            :model-value="providerForm.apiKey ?? ''"
+            type="password"
+            placeholder="sk-..."
+            autocomplete="off"
+            spellcheck="false"
+            @update:model-value="providerForm.apiKey = $event"
+            @keydown.enter.prevent="submitOnApiKeyEnter"
+          />
+        </Field>
+
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="名称" for-id="provider-name">
             <TextInput id="provider-name" v-model="providerForm.name" placeholder="如 中转站" />
@@ -849,43 +1057,6 @@ onBeforeUnmount(() => {
           />
         </Field>
 
-        <Field
-          label="API Key"
-          for-id="provider-key"
-          :hint="
-            editingProvider && !editingProvider.apiKeyMasked && !providerForm.apiKey
-              ? '这个服务商还没有密钥（旧版本机密钥不会自动迁移），请重新填写'
-              : '留空表示不改动密钥；服务端密钥加密存储，不会回显'
-          "
-        >
-          <TextInput
-            id="provider-key"
-            :model-value="providerForm.apiKey ?? ''"
-            type="password"
-            placeholder="sk-..."
-            autocomplete="off"
-            spellcheck="false"
-            @update:model-value="providerForm.apiKey = $event"
-          />
-        </Field>
-
-        <Field
-          label="上下文窗口"
-          for-id="provider-context"
-          optional
-          hint="调试模式的上下文水位按它计算"
-        >
-          <NumberInput
-            id="provider-context"
-            v-model="providerForm.contextWindow"
-            :min="256"
-            :step="1000"
-            allow-empty
-            placeholder="如 128000"
-            suffix="token"
-          />
-        </Field>
-
         <div>
           <div class="mb-1.5 flex items-center justify-between">
             <p class="text-[11.5px] font-medium text-muted">AI 列表</p>
@@ -899,68 +1070,83 @@ onBeforeUnmount(() => {
             </Button>
           </div>
           <p class="mb-2 text-[11px] text-muted">
-            关闭的 AI 不可被角色或会话选用；价格（元 / 百万 token）用于共享模式计费，缓存价未配置时缓存部分按输入价计。
+            关闭的 AI 不可被角色或会话选用；上下文窗口与价格（元 / 百万 token）都按模型配置，缓存价未配置时缓存部分按输入价计。
           </p>
           <div v-if="(providerForm.models ?? []).length > 0" class="space-y-1.5">
             <div
               v-for="(entry, index) in providerForm.models"
               :key="entry.model"
-              class="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-2.5 py-1.5"
+              class="space-y-1.5 rounded-lg border border-line bg-surface px-2.5 py-2"
             >
-              <span
-                class="min-w-[120px] flex-1 truncate text-[12px]"
-                :class="entry.enabled ? 'text-text' : 'text-muted line-through'"
-                :title="entry.model"
-              >
-                {{ entry.model }}
-              </span>
-              <NumberInput
-                class="w-28"
-                size="sm"
-                :integer="false"
-                :min="0"
-                :step="0.1"
-                allow-empty
-                :model-value="entry.priceInput"
-                placeholder="输入价"
-                title="输入价格（元 / 百万 token），用于共享模式计费"
-                @update:model-value="entry.priceInput = $event"
-              />
-              <NumberInput
-                class="w-28"
-                size="sm"
-                :integer="false"
-                :min="0"
-                :step="0.1"
-                allow-empty
-                :model-value="entry.priceCached"
-                placeholder="缓存价"
-                title="缓存命中价格（元 / 百万 token），未配置时缓存部分按输入价计"
-                @update:model-value="entry.priceCached = $event"
-              />
-              <NumberInput
-                class="w-28"
-                size="sm"
-                :integer="false"
-                :min="0"
-                :step="0.1"
-                allow-empty
-                :model-value="entry.priceOutput"
-                placeholder="输出价"
-                title="输出价格（元 / 百万 token），用于共享模式计费"
-                @update:model-value="entry.priceOutput = $event"
-              />
-              <Switch
-                :model-value="entry.enabled"
-                :aria-label="`启用 ${entry.model}`"
-                @update:model-value="entry.enabled = $event"
-              />
-              <IconButton
-                icon="trash"
-                :size="14"
-                label="从 AI 列表移除"
-                @click="removeFormModel(index)"
-              />
+              <div class="flex items-center gap-2">
+                <span
+                  class="min-w-0 flex-1 truncate text-[12px]"
+                  :class="entry.enabled ? 'text-text' : 'text-muted line-through'"
+                  :title="entry.model"
+                >
+                  {{ entry.model }}
+                </span>
+                <Switch
+                  :model-value="entry.enabled"
+                  :aria-label="`启用 ${entry.model}`"
+                  @update:model-value="entry.enabled = $event"
+                />
+                <IconButton
+                  icon="trash"
+                  :size="14"
+                  label="从 AI 列表移除"
+                  @click="removeFormModel(index)"
+                />
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <NumberInput
+                  class="w-28"
+                  size="sm"
+                  :min="256"
+                  :step="1000"
+                  allow-empty
+                  :model-value="entry.contextWindow ?? null"
+                  placeholder="窗口 128k"
+                  title="这个模型的上下文窗口（token 数），调试模式的上下文水位按它计算"
+                  @update:model-value="entry.contextWindow = $event"
+                />
+                <NumberInput
+                  class="w-28"
+                  size="sm"
+                  :integer="false"
+                  :min="0"
+                  :step="0.1"
+                  allow-empty
+                  :model-value="entry.priceInput"
+                  placeholder="输入价"
+                  title="输入价格（元 / 百万 token），用于共享模式计费"
+                  @update:model-value="entry.priceInput = $event"
+                />
+                <NumberInput
+                  class="w-28"
+                  size="sm"
+                  :integer="false"
+                  :min="0"
+                  :step="0.1"
+                  allow-empty
+                  :model-value="entry.priceCached"
+                  placeholder="缓存价"
+                  title="缓存命中价格（元 / 百万 token），未配置时缓存部分按输入价计"
+                  @update:model-value="entry.priceCached = $event"
+                />
+                <NumberInput
+                  class="w-28"
+                  size="sm"
+                  :integer="false"
+                  :min="0"
+                  :step="0.1"
+                  allow-empty
+                  :model-value="entry.priceOutput"
+                  placeholder="输出价"
+                  title="输出价格（元 / 百万 token），用于共享模式计费"
+                  @update:model-value="entry.priceOutput = $event"
+                />
+              </div>
             </div>
           </div>
           <p v-else class="mb-2 rounded-lg border border-dashed border-line px-2.5 py-2 text-[11px] text-muted">
@@ -1036,28 +1222,17 @@ onBeforeUnmount(() => {
                 AI {{ enabledCountOf(provider)!.enabled }}/{{ enabledCountOf(provider)!.total }}
               </span>
             </p>
-            <p class="flex items-center gap-1 truncate text-[11px] text-muted">
-              {{ provider.model }} · {{ provider.baseUrl }}
-              <IconButton
-                icon="refresh"
-                :size="12"
-                label="刷新模型列表"
-                @click="() => void fetchModelsFor(provider.id)"
-              />
-            </p>
+            <div class="flex min-w-0 items-center gap-1.5 text-[11px] text-muted">
+              <span class="truncate">{{ provider.model }} · {{ provider.baseUrl }}</span>
+              <span
+                v-if="contextWindowOf(provider)"
+                class="shrink-0 rounded bg-surface px-1.5 text-[10px]"
+                title="主模型的上下文窗口；在编辑里的 AI 列表按模型配置"
+              >
+                窗口 {{ formatWindow(contextWindowOf(provider)!) }}
+              </span>
+            </div>
           </div>
-
-          <NumberInput
-            class="w-28"
-            size="sm"
-            :model-value="provider.contextWindow ?? null"
-            :min="256"
-            :step="1000"
-            allow-empty
-            placeholder="窗口 128k"
-            title="模型上下文窗口（token 数），调试模式的上下文水位按它计算"
-            @update:model-value="saveContextWindow(provider, $event)"
-          />
 
           <Button
             variant="ghost"
@@ -1071,11 +1246,11 @@ onBeforeUnmount(() => {
             variant="ghost"
             size="sm"
             icon="refresh"
-            :loading="Boolean(refreshingBalance[provider.id])"
-            :disabled="Boolean(refreshingBalance[provider.id])"
-            :title="provider.balanceCheckedAt ? '刷新余额' : '查询余额'"
-            aria-label="刷新余额"
-            @click="refreshBalance(provider)"
+            :loading="Boolean(refreshingProviders[provider.id])"
+            :disabled="Boolean(refreshingProviders[provider.id])"
+            title="刷新模型列表与余额"
+            aria-label="刷新模型列表与余额"
+            @click="refreshProvider(provider)"
           />
           <Button
             variant="ghost"

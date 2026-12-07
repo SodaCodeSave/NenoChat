@@ -25,6 +25,7 @@ interface ProviderView {
   apiKeyMasked: string | null
   visionModel: string | null
   contextWindow: number | null
+  models: Array<{ model: string; contextWindow?: number | null }>
 }
 
 function device(id: string) {
@@ -147,6 +148,23 @@ describe('修改已有 AI 服务商', () => {
     expect(res.json.provider.baseUrl).toBe('https://new.example.com/v1')
     expect(res.json.provider.model).toBe('gpt-4.1-mini')
     expect(res.json.provider.contextWindow).toBe(128000)
+  })
+
+  it('上下文窗口按模型保存，缺省值归一成 null', async () => {
+    const provider = await createProvider('按模型配窗口', '')
+    const res = await api<{ provider: ProviderView }>('PATCH', `/ai/providers/${provider.id}`, {
+      token,
+      body: {
+        models: [
+          { model: 'gpt-4.1-mini', enabled: true, contextWindow: 128000 },
+          { model: 'gpt-4.1', enabled: true },
+        ],
+      },
+    })
+    expect(res.status).toBe(200)
+    expect(res.json.provider.models[0]?.contextWindow).toBe(128000)
+    // 没传的模型补 null，客户端拿到的是确定值而不是 undefined
+    expect(res.json.provider.models[1]?.contextWindow).toBeNull()
   })
 
   it('不能修改其他用户的服务商', async () => {

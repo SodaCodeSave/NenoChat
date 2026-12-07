@@ -336,6 +336,8 @@ export interface AiProviderModel {
   priceOutput: number | null
   /** 缓存命中价格（元 / 百万 token）；null 表示缓存部分按输入价计 */
   priceCached: number | null
+  /** 该模型的上下文窗口（token 数），调试模式算水位用；null 表示未配置 */
+  contextWindow?: number | null
 }
 
 export interface AiProvider {
@@ -348,7 +350,7 @@ export interface AiProvider {
   model: string
   /** 识图模型名：把聊天图片转成文字描述，让不支持多模态的主模型也能看懂图片 */
   visionModel?: string | null
-  /** 模型上下文窗口大小（token 数），调试模式用它算上下文水位；空表示未配置 */
+  /** 旧版按服务商配置的上下文窗口；新配置按模型放在 models[].contextWindow，这里只作兜底 */
   contextWindow?: number | null
   /** 供应商下的 AI 列表：每个模型的开关与价格 */
   models?: AiProviderModel[]

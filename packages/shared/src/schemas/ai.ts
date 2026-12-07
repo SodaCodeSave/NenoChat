@@ -9,6 +9,8 @@ export const ProviderModelSchema = z.object({
   priceInput: z.number().min(0).max(100000).nullable().default(null),
   priceOutput: z.number().min(0).max(100000).nullable().default(null),
   priceCached: z.number().min(0).max(100000).nullable().default(null),
+  /** 模型上下文窗口（token 数）；null 表示未配置 */
+  contextWindow: z.number().int().min(256).max(10_000_000).nullable().default(null),
 })
 
 export const ProviderSchema = z.object({
@@ -22,7 +24,7 @@ export const ProviderSchema = z.object({
   isDefault: z.boolean().optional(),
   /** 识图模型：留空表示未配置，发图时直接把图传给主模型 */
   visionModel: z.string().trim().max(128).nullable().optional(),
-  /** 模型上下文窗口（token 数），调试模式算水位用 */
+  /** 旧版按服务商配置的上下文窗口；新配置按模型放在 models[].contextWindow，这里只作兜底 */
   contextWindow: z.number().int().min(256).max(10_000_000).nullable().optional(),
   /** 供应商下的 AI 列表；不传表示不改动 */
   models: z.array(ProviderModelSchema).max(200).optional(),

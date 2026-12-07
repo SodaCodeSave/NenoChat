@@ -158,6 +158,8 @@ export interface AdminAiProviderModel {
   priceInput: number | null
   priceOutput: number | null
   priceCached: number | null
+  /** 该模型的上下文窗口（token 数）；null 表示未配置 */
+  contextWindow?: number | null
 }
 
 export interface AdminAiProvider {

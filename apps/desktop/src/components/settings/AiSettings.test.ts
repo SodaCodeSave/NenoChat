@@ -143,4 +143,49 @@ describe('AiSettings', () => {
     expect(source).toContain('function enabledCountOf')
     expect(source).toContain('AI {{ enabledCountOf(provider)!.enabled }}/{{ enabledCountOf(provider)!.total }}')
   })
+
+  it('上下文窗口归属具体模型，不在服务商层面配置', () => {
+    // 模型行里才有窗口输入，绑定到 AI 列表条目的 contextWindow
+    expect(source).toContain('entry.contextWindow = $event')
+    expect(source).toContain(':model-value="entry.contextWindow ?? null"')
+    // 手动添加与导入列表都要把窗口字段补齐成 null
+    expect(source.match(/contextWindow: null/g)?.length).toBeGreaterThanOrEqual(2)
+    // 服务商级表单与列表行都不再出现窗口输入
+    expect(source).not.toContain('provider-context')
+    expect(source).not.toContain('saveContextWindow')
+    expect(source).not.toContain('form.contextWindow')
+    // 列表行只读展示主模型窗口，入口仍在编辑里
+    expect(source).toContain('function contextWindowOf')
+    expect(source).toContain('窗口 {{ formatWindow(contextWindowOf(provider)!) }}')
+  })
+
+  it('快速导入：选预设填密钥回车即完成，无需走完整表单', () => {
+    expect(source).toContain('const quickPresetId = ref<string>')
+    expect(source).toContain('const quickApiKey = ref')
+    expect(source).toContain('const canQuickImport = computed(')
+    expect(source).toContain('async function quickImport')
+    // 目标是「填完 Key 就落库」，所以两个入口都直接触发导入
+    expect(source).toContain('@keydown.enter.prevent="quickImport"')
+    expect(source).toContain('@click="quickImport"')
+    // 导入后自动取模型列表与余额
+    expect(source).toContain('await fetchModelsFor(result.provider.id, true)')
+    expect(source).toContain('已导入 ${preset.name}，获取到 ${count} 个模型')
+    // 名称留空用端点主机名兜底，必填项不挡路
+    expect(source).toContain('function nameFromBaseUrl')
+    expect(source).toContain('form.name.trim() || nameFromBaseUrl(form.baseUrl)')
+    // 完整表单仍然保留，供自定义端点与精细配置使用
+    expect(source).toContain('function openCustomForm')
+    expect(source).toContain('@click="openCustomForm"')
+  })
+
+  it('刷新合并为一个动作，余额与模型列表一起刷', () => {
+    expect(source).toContain('const refreshingProviders = ref')
+    expect(source).toContain('async function refreshProvider')
+    expect(source).toContain('ai.loadModels(provider.id)')
+    // 两个独立按钮已合并，旧的无障碍标签不再出现
+    expect(source).not.toContain('aria-label="刷新余额"')
+    expect(source).not.toContain('label="刷新模型列表"')
+    expect(source).toContain('aria-label="刷新模型列表与余额"')
+    expect(source).toContain('@click="refreshProvider(provider)"')
+  })
 })
