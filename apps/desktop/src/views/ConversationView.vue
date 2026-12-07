@@ -56,8 +56,12 @@ const isAi = computed(() => conversation.value?.type === 'ai')
 const agentGuide = computed(
   () => agent.isAgentConversation(conversationId.value) && !agent.configured,
 )
-const composerDisabled = computed(() => agentGuide.value && !agent.inputEnabled)
+const composerDisabled = computed(
+  () => (agentGuide.value && !agent.inputEnabled) || !auth.isAuthenticated,
+)
 const composerPlaceholder = computed(() => {
+  // 离线态只读：输入框保留占位文案说明原因，别让人写完才被拦
+  if (auth.isOffline) return '离线中，只能查看历史消息'
   if (agentGuide.value) return agent.placeholder
   if (isAi.value) return ui.isMobile ? '和 AI 说点什么' : '和 AI 说点什么，长回复会自动分条'
   return '输入消息'
@@ -254,8 +258,9 @@ const typingNames = computed(() => {
 
 async function ensureConversation(): Promise<void> {
   if (!conversation.value) {
-    await conversations.refresh()
-    if (!conversations.byId.get(conversationId.value)) {
+    // 离线时列表只来自本地镜像，拉不到新版也不能把人踢回首页
+    await conversations.refresh().catch(() => undefined)
+    if (!conversations.byId.get(conversationId.value) && !auth.isOffline) {
       await router.replace('/')
     }
   }
@@ -268,10 +273,11 @@ async function loadConversation(): Promise<void> {
   conversations.setActive(id)
   await ensureConversation()
 
+  // 成员与消息都先读本地镜像，远端失败不阻断打开会话
   if (isGroup.value) {
-    await members.load(id, true)
+    await members.load(id, true).catch(() => undefined)
   } else if (conversation.value?.type === 'direct') {
-    await members.load(id)
+    await members.load(id).catch(() => undefined)
   }
 
   if (isAi.value) {
@@ -284,7 +290,7 @@ async function loadConversation(): Promise<void> {
   }
 
   // 一个会话一条消息流：已预载时直接用内存数据，新消息由 WS 同步
-  await messages.loadInitial(id)
+  await messages.loadInitial(id).catch(() => undefined)
 
   // 从搜索结果跳进来：目标消息不在最近一页时，把它所在的上下文补进来
   const focusId = highlightId.value

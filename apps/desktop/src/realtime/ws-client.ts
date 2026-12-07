@@ -9,6 +9,9 @@ import {
 
 export type ConnStatus = 'idle' | 'connecting' | 'catching-up' | 'live' | 'offline'
 
+/** 凭证被拒后的恢复结论：ok 已换到新 token；retry 网络故障；auth 凭证确实失效 */
+export type WsAuthOutcome = 'ok' | 'retry' | 'auth'
+
 export interface WsOptions {
   url: string
   deviceId: string
@@ -17,6 +20,11 @@ export interface WsOptions {
   /** 每次（重）连都重新取游标，保证断线期间的消息能补齐 */
   getCursor: () => Promise<number>
   onStatus: (status: ConnStatus) => void
+  /**
+   * 凭证被服务端拒绝（4401 / auth.err）或拿不到 token 时调用。
+   * 实现方负责刷新或静默重登；返回 retry 表示只是网络不通，按退避重连即可。
+   */
+  onUnauthorized: () => Promise<WsAuthOutcome>
   onFatal: (reason: string) => void
 }
 
@@ -45,6 +53,10 @@ class WsClient {
   private manualClose = false
   private requestSeq = 0
   private status: ConnStatus = 'idle'
+  /** 恢复流程进行中：同一时刻只允许一轮刷新-重连，避免事件风暴把连接冲爆 */
+  private recovering = false
+  /** 连续恢复次数：一轮恢复后仍被拒说明凭证确实不可用，交回上层处理 */
+  private recoveries = 0
 
   configure(options: WsOptions): void {
     this.options = options
@@ -97,7 +109,8 @@ class WsClient {
 
     const token = await this.options.getToken()
     if (!token) {
-      this.options.onFatal('缺少登录凭证')
+      // 拿不到 token 不等于凭证失效：断网时刷新同样会失败，这里交给恢复流程判断
+      await this.recoverAuth()
       return
     }
     const cursor = await this.options.getCursor()
@@ -106,7 +119,9 @@ class WsClient {
     this.socket = socket
 
     socket.onopen = () => {
+      if (this.socket !== socket) return
       this.attempt = 0
+      this.recoveries = 0
       socket.send(
         JSON.stringify({
           t: 'req',
@@ -118,6 +133,7 @@ class WsClient {
     }
 
     socket.onmessage = (raw) => {
+      if (this.socket !== socket) return
       let frame: WsFrame
       try {
         frame = JSON.parse(String(raw.data)) as WsFrame
@@ -138,7 +154,7 @@ class WsClient {
       if (frame.t === 'evt') {
         if (frame.e === 'auth.ok') this.setStatus('catching-up')
         if (frame.e === 'auth.err') {
-          this.options?.onFatal(frame.d as unknown as string)
+          void this.recoverAuth()
           return
         }
         // 追平批次里 hasMore=false 表示已落地到实时态
@@ -158,6 +174,8 @@ class WsClient {
     }
 
     socket.onclose = (event) => {
+      // 旧连接迟到的关闭事件：新连接已经接手，不能让它把状态改回离线
+      if (this.socket !== socket) return
       this.cleanup()
       this.rejectAllPending(new Error('连接已断开'))
 
@@ -166,7 +184,8 @@ class WsClient {
         return
       }
       if (event.code === 4401) {
-        this.options?.onFatal('登录状态已失效')
+        // 服务端拒绝凭证（多半是 access token 到期）：先换 token 再重连
+        void this.recoverAuth()
         return
       }
       this.setStatus('offline')
@@ -174,6 +193,63 @@ class WsClient {
     }
 
     this.startHeartbeat()
+  }
+
+  /** 丢弃当前连接且不触发手动关闭语义，供恢复流程立刻重建连接 */
+  private dropSocket(): void {
+    this.stopHeartbeat()
+    const socket = this.socket
+    this.socket = null
+    if (!socket) return
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onclose = null
+    socket.onerror = null
+    try {
+      socket.close()
+    } catch {
+      /* 已经断开 */
+    }
+  }
+
+  /**
+   * 凭证问题的唯一出口：
+   * 换到新 token 立刻重连；只是网络不通就继续退避；确认失效才交给上层回登录页。
+   */
+  private async recoverAuth(): Promise<void> {
+    if (this.recovering) return
+    this.recovering = true
+    this.dropSocket()
+
+    let verdict: WsAuthOutcome = 'auth'
+    try {
+      verdict = (await this.options?.onUnauthorized()) ?? 'auth'
+    } catch {
+      // 恢复本身出错按网络问题处理，别把人踢去重新登录
+      verdict = 'retry'
+    } finally {
+      this.recovering = false
+    }
+
+    if (verdict === 'ok') {
+      this.recoveries += 1
+      // 连续两轮换完 token 还是被拒，说明问题不在 token 上，别无限空转
+      if (this.recoveries > 2) {
+        this.options?.onFatal('登录状态已失效')
+        return
+      }
+      this.attempt = 0
+      await this.connect()
+      return
+    }
+
+    if (verdict === 'auth') {
+      this.options?.onFatal('登录状态已失效')
+      return
+    }
+
+    this.setStatus('offline')
+    this.scheduleReconnect()
   }
 
   private startHeartbeat(): void {
@@ -274,6 +350,7 @@ class WsClient {
 
   close(): void {
     this.manualClose = true
+    this.recoveries = 0
     this.clearReconnect()
     this.rejectAllPending(new Error('主动断开'))
     if (this.socket) {

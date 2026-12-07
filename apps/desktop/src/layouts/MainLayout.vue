@@ -7,6 +7,7 @@ import { setAppBadge } from '@/platform/badge'
 import NavRail from '@/components/layout/NavRail.vue'
 import ConversationList from '@/components/layout/ConversationList.vue'
 import MobileTabBar from '@/components/layout/MobileTabBar.vue'
+import OfflineBanner from '@/components/layout/OfflineBanner.vue'
 import SearchDialog from '@/components/layout/SearchDialog.vue'
 import TitleBar from '@/components/layout/TitleBar.vue'
 
@@ -58,22 +59,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <div class="flex h-full w-full flex-col overflow-hidden bg-surface text-text">
     <TitleBar v-if="!ui.isMobile" :with-rail="true" />
 
-    <div class="flex min-h-0 flex-1 overflow-hidden">
-      <NavRail v-if="!ui.isMobile" />
+    <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <OfflineBanner />
 
-      <ConversationList v-if="showList" :mobile="ui.isMobile" />
+      <div class="flex min-h-0 flex-1 overflow-hidden">
+        <NavRail v-if="!ui.isMobile" />
 
-      <main
-        v-if="showMain"
-        class="relative flex min-w-0 flex-1 flex-col overflow-hidden"
-        :class="tabVisible ? 'pb-[calc(var(--mobile-tab-h)+var(--safe-bottom))]' : ''"
-      >
-        <slot />
-      </main>
+        <ConversationList v-if="showList" :mobile="ui.isMobile" />
 
-      <MobileTabBar v-if="tabVisible" />
+        <main
+          v-if="showMain"
+          class="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+          :class="tabVisible ? 'pb-[calc(var(--mobile-tab-h)+var(--safe-bottom))]' : ''"
+        >
+          <slot />
+        </main>
 
-      <SearchDialog />
+        <MobileTabBar v-if="tabVisible" />
+
+        <SearchDialog />
+      </div>
     </div>
   </div>
 </template>

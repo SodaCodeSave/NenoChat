@@ -339,10 +339,13 @@ export const useSyncStore = defineStore('sync', () => {
     wsClient.configure({
       url: servers.current.wsUrl,
       deviceId: auth.devicePayload().id,
-      getToken: async () => auth.accessToken,
+      // 握手前先确认 token 没过期，退到后台超过 15 分钟再回来也能直接连上
+      getToken: async () => auth.ensureAccessToken(),
       // 游标必须每次重连实时取：handleBatch 会持续推进它，
       // 若固定在启动时的值，长会话每次断线重连都会重放全部增量
       getCursor: async () => cursor.value,
+      // 4401 先走刷新/静默重登，只有凭证真的失效才会走到 onFatal
+      onUnauthorized: () => auth.recoverSession(),
       onStatus: (next) => {
         const wasLive = isLive.value
         status.value = next
@@ -354,7 +357,7 @@ export const useSyncStore = defineStore('sync', () => {
       onFatal: (reason) => {
         lastError.value = reason
         status.value = 'offline'
-        void auth.clearSession()
+        void auth.expireSession(reason)
       },
     })
 
@@ -365,10 +368,10 @@ export const useSyncStore = defineStore('sync', () => {
    * 回到前台时补连。
    * 手机退到后台后系统会掐断 socket，退避定时器也可能被冻结，
    * 单等它自己重连可能拖到几十秒，这里直接把退避清零。
+   * 状态可能还停在 live（关闭事件被系统吞掉），所以以实际连接为准判断。
    */
   function resume(): void {
-    if (!registered) return
-    if (status.value === 'live' || status.value === 'connecting' || status.value === 'catching-up') return
+    if (!registered || wsClient.isOnline()) return
     void connect().catch((e) => {
       console.warn('[sync] 回到前台后重连失败', e)
     })

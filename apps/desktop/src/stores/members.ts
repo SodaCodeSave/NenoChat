@@ -73,7 +73,15 @@ export const useMembersStore = defineStore('members', () => {
         }
       }
 
-      const detail = await conversationApi.detail(conversationId)
+      let detail: Awaited<ReturnType<typeof conversationApi.detail>> | null = null
+      try {
+        detail = await conversationApi.detail(conversationId)
+      } catch (e) {
+        // 离线时成员列表退回本地镜像，取不到就保持现状，不要把错误抛给打开会话的流程
+        if (!byConversation.value[conversationId]) throw e
+      }
+      if (!detail) return
+
       const withUsers: MemberWithUser[] = detail.members.map((m) => ({
         ...m,
         user: m.user ?? null,

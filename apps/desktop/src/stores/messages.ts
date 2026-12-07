@@ -124,17 +124,26 @@ export const useMessagesStore = defineStore('messages', () => {
         }
       }
 
-      const remote = await messageApi.page(conversationId, { limit: 50 })
-      patchBucket(conversationId, (bucket) => ({
-        ...bucket,
-        messages: merge(bucket.messages, remote.messages),
-        hasMoreOlder: remote.hasMore,
-        loaded: true,
-      }))
+      try {
+        const remote = await messageApi.page(conversationId, { limit: 50 })
+        patchBucket(conversationId, (bucket) => ({
+          ...bucket,
+          messages: merge(bucket.messages, remote.messages),
+          hasMoreOlder: remote.hasMore,
+          loaded: true,
+        }))
 
-      if (hasLocalDb() && serverId.value) {
-        // 一页 50 条合并成 3 条语句写入，不再逐条 2-3 次 IPC
-        await upsertMessagesBatched(serverId.value, remote.messages)
+        if (hasLocalDb() && serverId.value) {
+          // 一页 50 条合并成 3 条语句写入，不再逐条 2-3 次 IPC
+          await upsertMessagesBatched(serverId.value, remote.messages)
+        }
+      } catch (e) {
+        // 离线时远端拉不到不算失败：本地镜像已经渲染，标记已加载避免重复请求
+        if (hasLocalDb() && serverId.value) {
+          patchBucket(conversationId, (bucket) => ({ ...bucket, loaded: true }))
+        } else {
+          throw e
+        }
       }
     } finally {
       patchBucket(conversationId, (bucket) => ({ ...bucket, loading: false }))
@@ -170,6 +179,8 @@ export const useMessagesStore = defineStore('messages', () => {
       if (hasLocalDb() && serverId.value) {
         await upsertMessagesBatched(serverId.value, remote.messages)
       }
+    } catch {
+      // 离线时拉不到更早的历史：保持当前窗口，别把错误抛给滚动加载
     } finally {
       patchBucket(conversationId, (bucket) => ({ ...bucket, loading: false }))
     }

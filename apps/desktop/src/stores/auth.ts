@@ -1,19 +1,27 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { NotificationSettings, User, UserSettings } from '@nenochat/shared'
+import {
+  ACCESS_TOKEN_TTL_MS,
+  type NotificationSettings,
+  type User,
+  type UserSettings,
+} from '@nenochat/shared'
 import { authApi, notificationSettingsApi, pairingApi } from '@/api/endpoints'
 import { ApiError, configureHttp, setAccessToken } from '@/api/http'
 import { deleteSecret, getSecret, setSecret } from '@/platform/secure-store'
 import { deviceId, deviceName, platformName } from '@/platform/device'
+import { hasLocalDb } from '@/platform/db'
 import { localServerInfo } from '@/platform/local-server'
 import { ensureLocalNetworkAccess } from '@/platform/local-network'
 import { CLIENT_VERSION } from '@/version'
 import { useServersStore } from './servers'
 import { useUiStore } from './ui'
 
-export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'anonymous'
+export type AuthStatus = 'idle' | 'restoring' | 'authenticated' | 'offline' | 'anonymous'
 /** 自动登录恢复失败的原因：auth 表示凭证失效需重登，其余可重试 */
 export type RestoreFailure = 'network' | 'server' | 'auth' | null
+/** 凭证恢复结果：ok 已换到新 token；retry 网络故障等下次重试；auth 凭证确实失效 */
+export type SessionRecovery = 'ok' | 'retry' | 'auth'
 
 export interface LastUser {
   id: string
@@ -67,6 +75,22 @@ function saveLastUser(serverId: string, user: User): void {
   }
 }
 
+/** 离线态用的用户：只用缓存的展示字段补齐出完整的 User 结构 */
+function readCachedUser(serverId: string | null): User | null {
+  const last = readLastUser(serverId)
+  if (!last) return null
+  return {
+    id: last.id,
+    username: last.username,
+    displayName: last.displayName,
+    avatarUrl: last.avatarUrl,
+    status: 'active',
+    isAdmin: false,
+    createdAt: 0,
+    updatedAt: 0,
+  }
+}
+
 /** 只有 401 说明凭证真的失效；网络错误和 5xx 都要保留凭证等待下次重试 */
 function classifyFailure(e: unknown): Exclude<RestoreFailure, null> {
   if (e instanceof ApiError) return e.status === 401 ? 'auth' : 'server'
@@ -84,6 +108,8 @@ export const useAuthStore = defineStore('auth', () => {
   const settings = ref<UserSettings | null>(null)
   const notificationSettings = ref<NotificationSettings | null>(null)
   const accessToken = ref<string | null>(null)
+  /** access token 的本地到期时间戳，供握手前判断是否需要先刷新 */
+  const accessExpiresAt = ref(0)
   const error = ref<string | null>(null)
   /** 自动登录恢复失败时的提示，供登录页展示与重试 */
   const restoreError = ref<string | null>(null)
@@ -95,6 +121,8 @@ export const useAuthStore = defineStore('auth', () => {
   let lastFailure: RestoreFailure = null
 
   const isAuthenticated = computed(() => status.value === 'authenticated' && user.value !== null)
+  /** 离线态：凭证没能恢复但本地镜像可用，允许只读浏览，后台继续自动重试 */
+  const isOffline = computed(() => status.value === 'offline' && user.value !== null)
   const currentServerId = computed(() => useServersStore().currentId)
 
   const devicePayload = () => ({
@@ -120,11 +148,13 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function applySession(payload: {
     user: User
-    tokens: { accessToken: string; refreshToken: string }
+    tokens: { accessToken: string; refreshToken: string; expiresIn?: number }
   }, credentials?: SavedCredentials): Promise<void> {
     const serverId = currentServerId.value
     user.value = payload.user
     accessToken.value = payload.tokens.accessToken
+    accessExpiresAt.value =
+      Date.now() + (payload.tokens.expiresIn ?? ACCESS_TOKEN_TTL_MS / 1000) * 1000
     refreshToken = payload.tokens.refreshToken
     setAccessToken(payload.tokens.accessToken)
     status.value = 'authenticated'
@@ -300,6 +330,69 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   /**
+   * 建立 WS 连接前取一个可用的 access token。
+   * token 快到期就先刷新，避免拿过期凭证握手被服务端以 4401 拒绝。
+   */
+  async function ensureAccessToken(): Promise<string | null> {
+    const token = accessToken.value
+    // 留 60 秒余量，长连接握手期间的抖动也不会撞上到期时刻
+    if (token && accessExpiresAt.value - 60_000 > Date.now()) return token
+    if (!token && !refreshToken && !hasStoredCredential.value) return null
+    if (await refreshSession()) return accessToken.value
+    return null
+  }
+
+  /**
+   * 凭证被拒时的统一恢复入口：先刷新，refresh token 真失效再用保存的密码静默重登。
+   * 网络/服务端故障返回 retry —— 这种情况不清会话，由上层按退避继续重连。
+   */
+  async function recoverSession(): Promise<SessionRecovery> {
+    if (await refreshSession()) return 'ok'
+    if (lastFailure !== 'auth') return 'retry'
+    if (await reloginWithStoredPassword()) return 'ok'
+    return 'auth'
+  }
+
+  /**
+   * 进入离线态：只读本地镜像，输入与网络动作交给上层禁用。
+   * 没有本地库或没有缓存用户时无法降级，返回 false 由调用方回登录页。
+   */
+  function enterOffline(failure: RestoreFailure = 'network'): boolean {
+    const serverId = currentServerId.value
+    const cached = readCachedUser(serverId)
+    if (!serverId || !hasLocalDb() || !cached) return false
+
+    user.value = cached
+    accessToken.value = null
+    accessExpiresAt.value = 0
+    setAccessToken(null)
+    status.value = 'offline'
+    lastFailure = failure
+    restoreFailure.value = failure
+    restoreError.value =
+      failure === 'network' ? '无法连接服务器，正在自动重试' : '服务器暂时不可用，正在自动重试'
+    return true
+  }
+
+  /** 服务端确认凭证失效：清会话并把原因留给登录页展示 */
+  async function expireSession(message = '登录状态已失效，请重新登录'): Promise<void> {
+    await clearSession()
+    lastFailure = 'auth'
+    restoreFailure.value = 'auth'
+    restoreError.value = message
+  }
+
+  /** 用户主动从离线态去登录页：保留钥匙串凭证，重登成功后仍可继续自动登录 */
+  function leaveOffline(): void {
+    user.value = null
+    accessToken.value = null
+    accessExpiresAt.value = 0
+    setAccessToken(null)
+    status.value = 'anonymous'
+    lastFailure = null
+  }
+
+  /**
    * 一体化版启动：优先复用钥匙串里的 refresh token，
    * 内置服务端重建过数据库或令牌失效时，退回本机握手令牌重新换会话。
    */
@@ -413,6 +506,8 @@ export const useAuthStore = defineStore('auth', () => {
 
     // token 缺失或失效：用保存的密码兜底静默重登
     if (await reloginWithStoredPassword()) return true
+    // 网络/服务端故障不等于凭证失效：本地有镜像就先进离线态，后台继续重试
+    if (lastFailure !== 'auth' && enterOffline(lastFailure ?? 'network')) return true
     status.value = 'anonymous'
     return false
   }
@@ -421,6 +516,7 @@ export const useAuthStore = defineStore('auth', () => {
     const serverId = currentServerId.value
     user.value = null
     accessToken.value = null
+    accessExpiresAt.value = 0
     refreshToken = ''
     settings.value = null
     notificationSettings.value = null
@@ -458,6 +554,7 @@ export const useAuthStore = defineStore('auth', () => {
     restoreFailure,
     hasStoredCredential,
     isAuthenticated,
+    isOffline,
     bindServer,
     login,
     loginLocal,
@@ -467,6 +564,11 @@ export const useAuthStore = defineStore('auth', () => {
     loadProfile,
     updateNotificationSettings,
     refreshSession,
+    ensureAccessToken,
+    recoverSession,
+    enterOffline,
+    expireSession,
+    leaveOffline,
     bootstrap,
     clearSession,
     logout,

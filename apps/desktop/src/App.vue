@@ -46,6 +46,11 @@ async function start(): Promise<void> {
   const ok = await bootstrap()
   ready.value = true
   if (ok) {
+    // 离线态只读本地镜像：联网增强全部跳过，等恢复登录后由 recovery 补上
+    if (auth.isOffline) {
+      if (route.meta.layout === 'bare') await router.replace('/')
+      return
+    }
     // 助手由服务器统一控制；能力未知时照常尝试，服务端会兜底拒绝
     await servers.refreshInfo()
     if (servers.serverInfo?.features.agent !== false) {

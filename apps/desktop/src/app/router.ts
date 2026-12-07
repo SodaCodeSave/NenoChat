@@ -77,6 +77,7 @@ const publicRoutes = new Set(['login', 'setup'])
 /**
  * 登录守卫：已登录不再停留在登录页，未登录也不允许直接进主界面。
  * 启动恢复期间放行，由 App.vue 在 bootstrap 结束后决定首屏。
+ * 离线态（凭证没恢复但本地镜像可用）允许进主界面只读浏览。
  */
 router.beforeEach((to) => {
   const auth = useAuthStore()
@@ -87,7 +88,7 @@ router.beforeEach((to) => {
 
   if (auth.status === 'idle' || auth.status === 'restoring') return true
 
-  if (auth.isAuthenticated) return isPublic ? { name: 'home' } : true
+  if (auth.isAuthenticated || auth.isOffline) return isPublic ? { name: 'home' } : true
   if (isPublic) return true
 
   // 未登录统一进服务器页，左侧选服务器、右侧登录
