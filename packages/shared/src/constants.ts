@@ -41,8 +41,10 @@ export const SEARCH_DEFAULT_LIMIT = 20
 export const PASSWORD_MIN_LENGTH = 8
 export const USERNAME_PATTERN = /^[a-zA-Z0-9_]{3,24}$/
 
-/** 上下文档位：省流量 / 均衡 / 完整 */
-export type AiContextTier = 'lean' | 'balanced' | 'full'
+/** 上下文档位，按从省到费的顺序排列，滑杆与校验都按这个顺序走 */
+export const AI_CONTEXT_TIERS = ['lean', 'balanced', 'full', 'large', 'max'] as const
+
+export type AiContextTier = (typeof AI_CONTEXT_TIERS)[number]
 
 /**
  * 用户可调的上下文限制。档位给一套默认值，四个预算数值可以在高级模式里单独改；
@@ -62,7 +64,7 @@ export interface AiContextLimits {
   connectorTokens: number
 }
 
-/** 三档预设。均衡档是默认值，完整档对齐改造前的行为 */
+/** 五档预设。均衡档是默认值，完整档对齐改造前的行为，长文与超长留给长对话与长文档 */
 export const AI_CONTEXT_LIMITS: Record<AiContextTier, AiContextLimits> = {
   lean: {
     tier: 'lean',
@@ -88,6 +90,31 @@ export const AI_CONTEXT_LIMITS: Record<AiContextTier, AiContextLimits> = {
     memoryTokens: 520,
     connectorTokens: 1600,
   },
+  large: {
+    tier: 'large',
+    historyMessages: 80,
+    historyTokens: 4200,
+    personaTokens: 3000,
+    memoryTokens: 700,
+    connectorTokens: 2000,
+  },
+  max: {
+    tier: 'max',
+    historyMessages: 120,
+    historyTokens: 6000,
+    personaTokens: 4000,
+    memoryTokens: 900,
+    connectorTokens: 3000,
+  },
+}
+
+/** 档位中文名：设置页与助手确认卡片共用同一套叫法 */
+export const AI_CONTEXT_TIER_LABELS: Record<AiContextTier, string> = {
+  lean: '经济',
+  balanced: '均衡',
+  full: '完整',
+  large: '长文',
+  max: '超长',
 }
 
 export const DEFAULT_AI_CONTEXT_LIMITS: AiContextLimits = AI_CONTEXT_LIMITS.balanced

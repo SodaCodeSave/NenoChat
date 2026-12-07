@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AI_CONTEXT_TIERS } from '../constants'
 import { MemoryFactSubject, MemoryKind, MemoryScope, ReplyStyle } from '../enums'
 
 /** 供应商下的单个 AI：模型名 + 开关 + 计费价格（元 / 百万 token） */
@@ -160,7 +161,7 @@ export const AiScheduleQuerySchema = z.object({
 
 /** 上下文窗口设置：档位 + 四个预算数值，数值可以在高级模式里单独覆盖 */
 export const AiContextLimitsSchema = z.object({
-  tier: z.enum(['lean', 'balanced', 'full']),
+  tier: z.enum(AI_CONTEXT_TIERS),
   historyMessages: z.number().int().min(2).max(200),
   historyTokens: z.number().int().min(200).max(64000),
   personaTokens: z.number().int().min(200).max(64000),

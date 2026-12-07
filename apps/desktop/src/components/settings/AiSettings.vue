@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AiContextLimits, AiContextTier, AiGlobalSettings, AiProvider, AiProviderModel } from '@nenochat/shared'
-import { AI_CONTEXT_LIMITS, DEFAULT_AI_CONTEXT_LIMITS, deriveContextBudget } from '@nenochat/shared'
+import {
+  AI_CONTEXT_LIMITS,
+  AI_CONTEXT_TIERS,
+  AI_CONTEXT_TIER_LABELS,
+  DEFAULT_AI_CONTEXT_LIMITS,
+  deriveContextBudget,
+} from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
@@ -106,11 +112,6 @@ let galgameTimer: ReturnType<typeof setTimeout> | null = null
 /* ------------------------------ 上下文与输入 ------------------------------ */
 
 /** 上下文窗口设置：档位 + 四个预算数值，改完即时保存（防抖） */
-const CONTEXT_TIER_LABELS: Record<AiContextTier, string> = {
-  lean: '省流量',
-  balanced: '均衡',
-  full: '完整',
-}
 const contextLimits = ref<AiContextLimits>({ ...DEFAULT_AI_CONTEXT_LIMITS })
 const contextSaving = ref(false)
 const contextSaved = ref(false)
@@ -135,13 +136,17 @@ function budgetCeiling(limits: AiContextLimits): number {
 
 const contextCeiling = computed(() => budgetCeiling(contextLimits.value))
 
-/** 三档各自的总量写进进度条说明里，让用户在拖动前就知道贵多少 */
+/** 各档的总量写进进度条说明里，让用户在拖动前就知道贵多少 */
 const contextSteps = computed(() =>
-  (Object.keys(AI_CONTEXT_LIMITS) as AiContextTier[]).map((tier) => ({
-    value: tier,
-    label: CONTEXT_TIER_LABELS[tier],
-    caption: `每轮约 ${Math.round(budgetCeiling(AI_CONTEXT_LIMITS[tier]) / 100) * 100} token`,
-  })),
+  AI_CONTEXT_TIERS.map((tier) => {
+    // 取到百位就够了，精确到个位反而让说明读起来像噪声
+    const total = Math.round(budgetCeiling(AI_CONTEXT_LIMITS[tier]) / 100) * 100
+    return {
+      value: tier,
+      label: AI_CONTEXT_TIER_LABELS[tier],
+      caption: `每轮约 ${total.toLocaleString()} token`,
+    }
+  }),
 )
 
 async function saveContextLimits(): Promise<void> {
@@ -1235,9 +1240,10 @@ onBeforeUnmount(() => {
       </template>
 
       <SettingRow
+        v-if="!contextAdvanced"
         stacked
         label="窗口档位"
-        description="省流量适合日常闲聊；均衡是默认；完整对齐旧版本，输入最贵。切档会覆盖下面手改过的数值。"
+        description="经济最省，适合日常闲聊；均衡是默认；完整对齐旧版本；长文与超长留给长对话和长文档。切档会覆盖手改过的数值。"
       >
         <PresetSlider
           aria-label="上下文窗口档位"

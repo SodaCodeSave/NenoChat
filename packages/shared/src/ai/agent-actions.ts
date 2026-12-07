@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { AI_CONTEXT_TIERS } from '../constants'
 
 /**
  * Neno 助手的客户端指令协议。
@@ -56,7 +57,7 @@ const SetDefaultModelSchema = z.object({
 
 const SetContextTierSchema = z.object({
   type: z.literal('set_context_tier'),
-  tier: z.enum(['lean', 'balanced', 'full']),
+  tier: z.enum(AI_CONTEXT_TIERS),
 })
 
 const ReadSettingsSchema = z.object({

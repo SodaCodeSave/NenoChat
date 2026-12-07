@@ -65,12 +65,29 @@ describe('AiSettings', () => {
     expect(source).toContain("import PresetSlider from '@/components/ui/form/PresetSlider.vue'")
     expect(source).toContain('const contextSteps = computed(')
     // 档位按钮已被进度条取代
-    expect(source).not.toContain('CONTEXT_TIERS')
+    expect(source).not.toContain('const CONTEXT_TIERS')
     expect(source).toContain('<PresetSlider')
     expect(source).toContain('@update:model-value="onContextTier"')
     // 说明里带上每档的实际总量，拖动前就知道贵多少
     expect(source).toContain('function budgetCeiling')
-    expect(source).toContain('每轮约 ${Math.round(budgetCeiling(AI_CONTEXT_LIMITS[tier]) / 100) * 100} token')
+    expect(source).toContain('caption: `每轮约 ${total.toLocaleString()} token`')
+  })
+
+  it('档位一共五档，最低档叫经济', () => {
+    expect(source).toContain('AI_CONTEXT_TIERS,')
+    expect(source).toContain('AI_CONTEXT_TIER_LABELS,')
+    expect(source).toContain('AI_CONTEXT_TIERS.map((tier) => {')
+    // 档位名统一由 shared 提供，设置页与助手确认卡片不会各叫一套
+    expect(source).toContain('label: AI_CONTEXT_TIER_LABELS[tier],')
+    expect(source).not.toContain('省流量')
+  })
+
+  it('开了高级就藏起进度条，免得两套控件同时改同一个值', () => {
+    expect(source).toContain('v-if="!contextAdvanced"')
+    const rowAt = source.indexOf('label="窗口档位"')
+    const advancedAt = source.indexOf('<template v-if="contextAdvanced">')
+    expect(rowAt).toBeGreaterThan(0)
+    expect(advancedAt).toBeGreaterThan(rowAt)
   })
 
   it('默认模型槽位是服务商加模型的组合，清空任一即取消', () => {

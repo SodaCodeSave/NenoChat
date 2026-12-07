@@ -1,5 +1,6 @@
 import type {
   AiContextLimits,
+  AiContextTier,
   AiGlobalSettings,
   AiPersona,
   AiProvider,
@@ -15,6 +16,7 @@ import type {
 } from '@nenochat/shared'
 import {
   AI_CONTEXT_LIMITS,
+  AI_CONTEXT_TIERS,
   DEFAULT_AI_CONTEXT_LIMITS,
   GROUP_AI_DEFAULTS,
   MOMENT_AI_DEFAULTS,
@@ -814,7 +816,10 @@ function parseContextLimits(raw: string | null | undefined): AiContextLimits {
       ? Math.min(max, Math.max(min, Math.round(value)))
       : base
   return {
-    tier: source.tier === 'lean' || source.tier === 'full' ? source.tier : 'balanced',
+    // 档位只认枚举里的值，库里的脏数据一律回落到均衡档
+    tier: AI_CONTEXT_TIERS.includes(source.tier as AiContextTier)
+      ? (source.tier as AiContextTier)
+      : 'balanced',
     historyMessages: pick(source.historyMessages, fallback.historyMessages, 2, 200),
     historyTokens: pick(source.historyTokens, fallback.historyTokens, 200, 64000),
     personaTokens: pick(source.personaTokens, fallback.personaTokens, 200, 64000),
