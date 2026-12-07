@@ -112,8 +112,12 @@ export interface ContextBudget {
   schedule: number
   /** 长期画像：每若干个压缩批次重写一次，跨会话都注入 */
   profile: number
-  /** 打分检索后的相关记忆 */
+  /**
+   * 常驻记忆 + 相关记忆的**合计**上限，两块共享这一份额度：
+   * 常驻块先按权重占用，剩下的才留给按话题召回的相关块。
+   */
   memories: number
+  /** 近期摘要：只放历史窗口之外的那部分内容 */
   summary: number
   recent: number
   /** 连接器检索到的外部资料（搜索结果 / B 站视频内容） */
@@ -138,9 +142,10 @@ export function deriveContextBudget(limits?: Partial<AiContextLimits> | null): C
     example: Math.round(persona * 0.25),
     postHistory: Math.round(persona * 0.18),
     schedule: 420,
-    profile: Math.round(memory * 0.7),
-    memories: memory,
-    summary: memory,
+    // 记忆按总量切分：画像 25% / 摘要 20% / 常驻+相关 55%，三份加起来正好是用户设的总量
+    profile: Math.round(memory * 0.25),
+    memories: Math.round(memory * 0.55),
+    summary: Math.round(memory * 0.2),
     recent: Math.max(200, Math.round(merged.historyTokens)),
     connector,
     connectorFetch: Math.round(connector * 0.75),
@@ -172,8 +177,8 @@ export const MEMORY_RETRIEVAL = {
   inlineAllBelow: 24,
   /** 参与打分的候选上限 */
   candidates: 120,
-  /** 最终注入条数上限 */
-  maxItems: 14,
+  /** 最终注入条数上限：常驻 + 相关合计 */
+  maxItems: 8,
   /** 单条记忆渲染上限（字符），避免一条长记忆吃掉整个预算 */
   maxCharsPerItem: 160,
   weightRelevance: 0.55,

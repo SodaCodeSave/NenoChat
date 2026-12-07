@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AI_CONTEXT_LIMITS, AI_SKIP_TOKEN } from '../constants'
+import { AI_CONTEXT_LIMITS, AI_SKIP_TOKEN, deriveContextBudget } from '../constants'
 import type { AiMemoryItem, AiMemorySummary, AiPersona, AiSchedule, Message } from '../entities'
 import { ReplyStyle } from '../enums'
 import {
@@ -16,6 +16,7 @@ import {
   resolvePersonaPrompt,
 } from './prompt'
 import type { StickerOption } from './sticker-markers'
+import { estimateTokens } from './tokens'
 
 function persona(patch: Partial<AiPersona> = {}): AiPersona {
   const now = 1_700_000_000_000
@@ -275,15 +276,16 @@ describe('buildChatMessages', () => {
       schedule,
       scheduleNowMinutes: 600,
       recent: [
-        { ...baseMessage, id: 'm1', content: '今天好累', createdAt: 1_700_000_000_000 },
+        { ...baseMessage, id: 'm1', seq: 21, content: '今天好累', createdAt: 1_700_000_000_000 },
         {
           ...baseMessage,
           id: 'm2',
+          seq: 22,
           senderType: 'ai',
           content: '怎么了，还好吗',
           createdAt: 1_700_000_000_100,
         },
-        { ...baseMessage, id: 'm3', content: '想听歌', createdAt: 1_700_000_000_200 },
+        { ...baseMessage, id: 'm3', seq: 23, content: '想听歌', createdAt: 1_700_000_000_200 },
       ],
       userInput: '想听歌',
       userName: '阿岚',
@@ -1357,5 +1359,116 @@ describe('主动消息与动态广场共用同一段人设前缀', () => {
     // 关系块在共享前缀之后，不影响这段命中
     expect(prefix).not.toContain('认识一年')
     expect(proactiveSystem).toContain('认识一年')
+  })
+})
+
+describe('记忆预算', () => {
+  function memoryItem(id: string, content: string): AiMemoryItem {
+    return {
+      id,
+      ownerId: 'u1',
+      scope: 'persona',
+      scopeId: 'p1',
+      personaId: 'p1',
+      kind: 'preference',
+      content,
+      importance: 0.6,
+      confidence: 0.7,
+      validFrom: 0,
+      validTo: null,
+      lastUsedAt: null,
+      useCount: 0,
+      status: 'active',
+      sourceMessageId: null,
+      createdAt: 0,
+      updatedAt: 0,
+    }
+  }
+
+  function summary(fromSeq: number, toSeq: number, text: string): AiMemorySummary {
+    return {
+      id: `s-${fromSeq}`,
+      conversationId: 'c1',
+      fromSeq,
+      toSeq,
+      summary: text,
+      tokenEstimate: 0,
+      kind: 'rolling',
+      createdAt: 0,
+    }
+  }
+
+  /** 记忆块的 token 合计：四块加起来的量不能超过用户设置的那个数 */
+  function memoryTokens(messages: ReturnType<typeof buildChatMessages>): number {
+    const heads = ['【长期记忆】', '【之前聊过的】', '关于对方你记得的事：', '和此刻话题有关的记忆']
+    return messages
+      .filter((m) => typeof m.content === 'string' && heads.some((head) => (m.content as string).startsWith(head)))
+      .reduce((sum, m) => sum + estimateTokens(m.content as string), 0)
+  }
+
+  const longText = '这是一条比较长的记忆内容，用来把预算撑满，'.repeat(6)
+  const facts = Array.from({ length: 8 }, (_, i) => memoryItem(`f${i}`, `${longText}第 ${i} 条`))
+
+  it('画像 + 摘要 + 常驻 + 相关 合计不超过设置的总量', () => {
+    const limits = { memoryTokens: 420 }
+    const messages = buildChatMessages({
+      persona: persona(),
+      memory: {
+        profile: longText,
+        summaries: [summary(1, 10, longText)],
+        core: facts.slice(0, 4),
+        relevant: facts.slice(4),
+      },
+      recent: [{ ...baseMessage, id: 'm1', seq: 11, content: '在吗', createdAt: 1_700_000_000_000 }],
+      userInput: '在吗',
+      userName: '阿岚',
+      now: 1_700_000_000_000,
+      contextLimits: limits,
+    })
+
+    expect(memoryTokens(messages)).toBeLessThanOrEqual(420)
+  })
+
+  it('相关块只能用常驻块剩下的额度', () => {
+    const budget = deriveContextBudget({ memoryTokens: 420 })
+    expect(budget.profile + budget.summary + budget.memories).toBeLessThanOrEqual(420)
+    expect(budget.memories).toBeLessThan(420)
+  })
+
+  it('摘要整段落在历史窗口里时不再注入', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      memory: {
+        profile: null,
+        // 摘要覆盖 31..40，历史窗口也从 31 开始：同一段话没必要发两遍
+        summaries: [summary(31, 40, '之前聊过换工作的事。')],
+        core: [],
+        relevant: [],
+      },
+      recent: [{ ...baseMessage, id: 'm1', seq: 31, content: '所以我想换个方向', createdAt: 1_700_000_000_000 }],
+      userInput: '所以我想换个方向',
+      userName: '阿岚',
+      now: 1_700_000_000_000,
+    })
+
+    expect(messages.some((m) => typeof m.content === 'string' && m.content.startsWith('【之前聊过的】'))).toBe(false)
+  })
+
+  it('摘要起点早于历史窗口时照常注入', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      memory: {
+        profile: null,
+        summaries: [summary(1, 20, '之前聊过换工作的事。')],
+        core: [],
+        relevant: [],
+      },
+      recent: [{ ...baseMessage, id: 'm1', seq: 31, content: '所以我想换个方向', createdAt: 1_700_000_000_000 }],
+      userInput: '所以我想换个方向',
+      userName: '阿岚',
+      now: 1_700_000_000_000,
+    })
+
+    expect(messages.some((m) => typeof m.content === 'string' && m.content.startsWith('【之前聊过的】'))).toBe(true)
   })
 })

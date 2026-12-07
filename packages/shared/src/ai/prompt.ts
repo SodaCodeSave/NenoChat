@@ -609,25 +609,10 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     parts.push({ label: '示例对话', source: 'exampleMessages', tokens: estimateTokens(exampleMessage) })
   }
 
-  if (input.memory) {
-    const profileBlock = renderProfileBlock(input.memory.profile, budget.profile)
-    if (profileBlock) messages.push({ role: 'system', content: profileBlock })
-
-    const summaryBlock = renderSummaryBlock(input.memory.summaries, budget.summary)
-    if (summaryBlock) messages.push({ role: 'system', content: summaryBlock })
-
-    const coreBlock = renderMemoryBlock('关于对方你记得的事：', input.memory.core, budget.memories)
-    if (coreBlock) messages.push({ role: 'system', content: coreBlock })
-  }
-
-  const stickerBlock = renderStickerBlock(input.stickers ?? [])
-  if (stickerBlock) {
-    messages.push({ role: 'system', content: stickerBlock })
-  }
-
   // 历史先按条数砍一刀（用户设的窗口是硬上限），再从最新往回按 token 预算填。
   // 淘汰点向上取整到 AI_HISTORY_EVICT_ALIGN 的倍数：两次淘汰之间历史头部
   // 字节保持稳定，上游前缀缓存才不会每轮都从头失效；代价是多丢几条最旧消息。
+  // 这段计算要排在记忆之前：摘要是否还值得注入，取决于历史窗口从哪条开始。
   const historyLimit = Math.max(
     2,
     Math.round(input.contextLimits?.historyMessages ?? DEFAULT_AI_CONTEXT_LIMITS.historyMessages),
@@ -684,6 +669,35 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   }
   recentLines.length = 0
   recentLines.push(...deduped)
+
+  /** 常驻块已经占掉多少额度，剩下的留给相关块；两块共享同一份记忆预算 */
+  let coreMemoryTokens = 0
+
+  if (input.memory) {
+    const profileBlock = renderProfileBlock(input.memory.profile, budget.profile)
+    if (profileBlock) messages.push({ role: 'system', content: profileBlock })
+
+    // 摘要覆盖的那段对话可能还整段躺在历史里：发两遍既花 token，
+    // 也让模型把同一件事当成两件事。起点已经落在历史窗口内的摘要直接跳过。
+    const historyFloor = recentLines[0]?.seq
+    const summaries =
+      typeof historyFloor === 'number'
+        ? input.memory.summaries.filter((item) => item.fromSeq < historyFloor)
+        : input.memory.summaries
+    const summaryBlock = renderSummaryBlock(summaries, budget.summary)
+    if (summaryBlock) messages.push({ role: 'system', content: summaryBlock })
+
+    const coreBlock = renderMemoryBlock('关于对方你记得的事：', input.memory.core, budget.memories)
+    if (coreBlock) {
+      messages.push({ role: 'system', content: coreBlock })
+      coreMemoryTokens = estimateTokens(coreBlock)
+    }
+  }
+
+  const stickerBlock = renderStickerBlock(input.stickers ?? [])
+  if (stickerBlock) {
+    messages.push({ role: 'system', content: stickerBlock })
+  }
 
   for (const message of recentLines) {
     const role: ChatMessage['role'] = message.senderType === 'ai' ? 'assistant' : 'user'
@@ -753,11 +767,12 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
   // 按话题检索出的记忆跟着本轮输入走：内容每轮都可能不同，放进稳定前缀会毁掉缓存，
   // 因此和连接器资料同属易变区，位置在本次输入之后。
+  // 额度与常驻块共享：常驻块先占了，剩下的才给这里，两块加起来不超过记忆总预算。
   if (input.memory?.relevant.length) {
     const relevantBlock = renderMemoryBlock(
       '和此刻话题有关的记忆（自然带入，不要罗列）：',
       input.memory.relevant,
-      budget.memories,
+      Math.max(0, budget.memories - coreMemoryTokens),
     )
     if (relevantBlock) messages.push({ role: 'system', content: relevantBlock })
   }

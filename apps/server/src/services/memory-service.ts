@@ -154,7 +154,7 @@ export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<
   const total = await memoryRepo.countActive(db, input.ownerId, scopes)
   if (total === 0) return { profile, summaries, core: [], relevant: [] }
 
-  const coreLimit = input.coreLimit ?? 6
+  const coreLimit = input.coreLimit ?? 4
   const relevantLimit = input.relevantLimit ?? Math.max(0, MEMORY_RETRIEVAL.maxItems - coreLimit)
 
   if (total <= MEMORY_RETRIEVAL.inlineAllBelow) {
