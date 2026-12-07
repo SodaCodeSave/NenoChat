@@ -140,51 +140,45 @@ const fonts: Record<string, string> = {
     <template v-else-if="kind === 'messageStyle'">
       <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
       <template v-if="value === 'qq'">
-        <rect x="4" y="5" width="22" height="7" rx="3" fill="var(--selected)" />
+        <rect x="4" y="5" width="22" height="7" rx="3" fill="var(--surface-2)" />
         <rect x="7" y="8" width="14" height="1.5" rx="0.75" fill="var(--muted)" />
         <rect x="22" y="17" width="22" height="7" rx="3" fill="var(--accent)" />
         <rect x="25" y="20" width="14" height="1.5" rx="0.75" fill="var(--surface)" opacity="0.9" />
       </template>
       <template v-else-if="value === 'simple'">
-        <circle cx="5" cy="8" r="2" fill="var(--muted)" />
-        <rect x="10" y="7" width="20" height="2" rx="1" fill="var(--selected)" />
-        <rect x="18" y="15" width="20" height="2" rx="1" fill="var(--accent)" />
-        <circle cx="43" cy="22" r="2" fill="var(--accent)" />
-        <rect x="17" y="21" width="22" height="2" rx="1" fill="var(--selected)" opacity="0.5" />
+        <rect x="4" y="6" width="17" height="2" rx="1" fill="var(--selected)" />
+        <rect x="4" y="11" width="11" height="2" rx="1" fill="var(--selected)" opacity="0.6" />
+        <rect x="25" y="17" width="19" height="7" rx="3" fill="var(--accent)" />
+        <rect x="28" y="20" width="13" height="1.5" rx="0.75" fill="var(--surface)" opacity="0.9" />
       </template>
       <template v-else>
-        <circle cx="5" cy="8" r="2" fill="var(--muted)" />
-        <rect x="10" y="7" width="17" height="2" rx="1" fill="var(--selected)" />
-        <rect x="10" y="12" width="11" height="2" rx="1" fill="var(--selected)" opacity="0.6" />
-        <circle cx="43" cy="21" r="2" fill="var(--accent)" />
-        <rect x="21" y="20" width="18" height="2" rx="1" fill="var(--accent)" opacity="0.8" />
+        <circle cx="5" cy="7" r="2.5" fill="var(--muted)" />
+        <rect x="10" y="5.5" width="11" height="2.5" rx="1.25" fill="var(--text-strong)" opacity="0.75" />
+        <rect x="23" y="6" width="6" height="1.5" rx="0.75" fill="var(--muted)" />
+        <rect x="10" y="11" width="20" height="2" rx="1" fill="var(--selected)" />
+        <rect x="10" y="16" width="14" height="2" rx="1" fill="var(--selected)" opacity="0.6" />
+        <circle cx="43" cy="24" r="2.5" fill="var(--accent)" />
+        <rect x="24" y="23" width="16" height="2" rx="1" fill="var(--accent)" opacity="0.8" />
       </template>
     </template>
 
     <template v-else-if="kind === 'inputStyle'">
       <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--line)" />
-      <rect
-        x="3"
-        y="8"
-        width="42"
-        height="14"
-        :rx="value === 'capsule' ? 7 : 3"
-        fill="var(--surface-2)"
-        stroke="var(--line)"
-      />
-      <rect x="9" y="14" width="12" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
       <template v-if="value === 'capsule'">
-        <rect x="26" y="13" width="6" height="4" rx="1" fill="var(--muted)" />
-        <rect x="29" y="14" width="0.8" height="2" fill="var(--surface)" />
-        <rect x="27.6" y="13.2" width="2.8" height="0.8" fill="var(--surface)" />
+        <rect x="3" y="9" width="42" height="12" rx="6" fill="var(--surface-2)" stroke="var(--line)" />
+        <circle cx="9" cy="15" r="3" fill="var(--surface-3)" />
+        <path d="M7.5 15h3M9 13.5v3" stroke="var(--muted)" stroke-width="0.8" stroke-linecap="round" />
+        <rect x="15" y="14" width="12" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
+        <circle cx="39" cy="15" r="3.5" fill="var(--accent)" />
       </template>
       <template v-else>
-        <circle cx="10" cy="15" r="3.5" fill="none" stroke="var(--muted)" />
-        <rect x="8.6" y="14.6" width="2.8" height="0.8" fill="var(--muted)" />
-        <rect x="9.6" y="13.6" width="0.8" height="2.8" fill="var(--muted)" />
+        <rect x="3" y="2" width="42" height="17" rx="3" fill="var(--surface-2)" stroke="var(--line)" />
+        <rect x="7" y="7" width="15" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
+        <circle cx="7" cy="24" r="2" fill="var(--muted)" />
+        <circle cx="13" cy="24" r="2" fill="var(--muted)" />
+        <circle cx="19" cy="24" r="2" fill="var(--muted)" />
+        <rect x="35" y="22.5" width="9" height="3" rx="1.5" fill="var(--accent)" opacity="0.7" />
       </template>
-      <circle cx="39" cy="15" r="4" fill="var(--accent)" />
-      <path d="M37 15h4M39 13v4" stroke="var(--surface)" stroke-width="0.8" stroke-linecap="round" />
     </template>
 
     <template v-else-if="kind === 'linkDisplay'">
@@ -198,9 +192,9 @@ const fonts: Record<string, string> = {
         <rect x="24" y="19" width="9" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
       </template>
       <template v-else>
-        <rect x="4" y="12" width="7" height="7" rx="2" fill="var(--accent)" />
-        <rect x="14" y="14" width="25" height="2.5" rx="1.25" fill="var(--text-strong)" opacity="0.75" />
-        <rect x="14" y="19" width="15" height="2" rx="1" fill="var(--muted)" opacity="0.6" />
+        <rect x="4" y="12" width="7" height="7" rx="1.5" fill="var(--accent)" />
+        <circle cx="7.5" cy="15.5" r="2" fill="var(--surface)" opacity="0.9" />
+        <rect x="14" y="14" width="28" height="3" rx="1.5" fill="var(--accent)" opacity="0.75" />
       </template>
     </template>
   </svg>
