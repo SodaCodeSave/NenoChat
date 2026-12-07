@@ -139,8 +139,9 @@ interface ScoredRow {
 
 /**
  * 组装一次对话的记忆上下文。
- * 候选少时全量注入并全部归入常驻块（字节稳定，前缀缓存友好）；
- * 候选多时才做向量 + 关键词召回，避免每轮都白烧一次 embedding 调用。
+ * 常驻块按权重取、与本轮输入无关，字节跨轮稳定，可被上游前缀缓存复用；
+ * 相关块按本轮输入召回，只放常驻块之外的高分条目，注入在易变区。
+ * 候选少时全量注入，省掉一次 embedding 调用。
  */
 export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<MemoryContext> {
   const scopes = scopesFor(input.ownerId, input.personaId, input.conversationId)
@@ -161,10 +162,14 @@ export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<
     return { profile, summaries, core: rows.map(memoryRepo.mapItem), relevant: [] }
   }
 
-  const candidates = new Map<string, MemoryItemRow>()
-  for (const row of await memoryRepo.listTopByWeight(db, input.ownerId, scopes, coreLimit)) {
-    candidates.set(row.id, row)
-  }
+  // 常驻块只按权重取，与本轮话题无关：它排在历史之前，成员或顺序一抖，
+  // 后面整段历史的前缀缓存就一起作废，代价比「可能漏掉一条相关记忆」大得多。
+  const coreRows = await memoryRepo.listCore(db, input.ownerId, scopes, coreLimit)
+  const coreIds = new Set(coreRows.map((row) => row.id))
+
+  const queryVector = await embedQuery(input.embedding, input.query)
+  const scored: ScoredRow[] = []
+  const ts = now()
   for (const row of await memoryRepo.listByKeyword(
     db,
     input.ownerId,
@@ -172,13 +177,8 @@ export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<
     input.query,
     MEMORY_RETRIEVAL.candidates,
   )) {
-    candidates.set(row.id, row)
-  }
-
-  const queryVector = await embedQuery(input.embedding, input.query)
-  const scored: ScoredRow[] = []
-  const ts = now()
-  for (const row of candidates.values()) {
+    // 已在常驻块里的不再参与排序，避免同一句话注入两遍
+    if (coreIds.has(row.id)) continue
     const stored = memoryRepo.parseEmbedding(row.embedding)
     const useVector =
       queryVector &&
@@ -199,10 +199,7 @@ export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<
   }
   scored.sort(compareRanked)
 
-  const coreRows = scored.slice(0, coreLimit)
-  const relevantRows = scored
-    .filter((entry) => !coreRows.includes(entry))
-    .slice(0, relevantLimit)
+  const relevantRows = scored.slice(0, relevantLimit)
 
   // 命中过的记忆记一次使用：越常被想起的越容易被再次想起
   const touched = relevantRows.map((entry) => entry.row.id)
@@ -213,7 +210,7 @@ export async function loadMemory(db: Executor, input: LoadMemoryInput): Promise<
   return {
     profile,
     summaries,
-    core: coreRows.map((entry) => memoryRepo.mapItem(entry.row)),
+    core: coreRows.map((row) => memoryRepo.mapItem(row)),
     relevant: relevantRows.map((entry) => memoryRepo.mapItem(entry.row)),
   }
 }

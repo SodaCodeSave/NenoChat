@@ -130,6 +130,30 @@ export async function listTopByWeight(
   )
 }
 
+/**
+ * 常驻记忆：只按权重与创建时间取，不带任何本轮输入信息。
+ * 创建时间做次序键是为了让新增条目排到末尾，已有条目的相对顺序不被打乱，
+ * 这样跨轮渲染出来的字节保持一致，上游前缀缓存才能命中。
+ */
+export async function listCore(
+  db: Executor,
+  ownerId: string,
+  scopes: MemoryScopeRef[],
+  limit: number,
+): Promise<MemoryItemRow[]> {
+  const params: unknown[] = [ownerId]
+  const clause = scopeClause(scopes, params)
+  params.push(limit)
+  return all<MemoryItemRow>(
+    db,
+    `SELECT * FROM ai_memory_items
+     WHERE owner_id = ? AND status = 'active' AND valid_to IS NULL AND ${clause}
+     ORDER BY (importance * 2 + confidence) DESC, created_at ASC
+     LIMIT ?`,
+    params,
+  )
+}
+
 /** 关键词候选：走 pg_trgm GIN 索引，不扫全表 */
 export async function listByKeyword(
   db: Executor,
