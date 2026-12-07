@@ -1242,6 +1242,7 @@ onBeforeUnmount(() => {
               id="provider-model"
               v-model="providerForm.model"
               :models="formSelectableModels()"
+              :provider="providerForm"
               placeholder="选择或输入模型名"
             />
           </Field>
@@ -1501,6 +1502,7 @@ onBeforeUnmount(() => {
             class="min-w-0 max-w-[340px] flex-1"
             :model-value="modelSlots.default.model"
             :models="selectableModels(providerById(modelSlots.default.providerId))"
+            :provider="providerById(modelSlots.default.providerId)"
             placeholder="选择或输入模型名"
             @update:model-value="onSlotModel('default', $event)"
           />
@@ -1525,6 +1527,7 @@ onBeforeUnmount(() => {
             class="min-w-0 max-w-[340px] flex-1"
             :model-value="modelSlots.vision.model"
             :models="selectableModels(providerById(modelSlots.vision.providerId))"
+            :provider="providerById(modelSlots.vision.providerId)"
             placeholder="选择或输入识图模型名"
             @update:model-value="onSlotModel('vision', $event)"
           />
@@ -1550,6 +1553,7 @@ onBeforeUnmount(() => {
               class="min-w-0 max-w-[340px] flex-1"
               :model-value="modelSlots.memory.model"
               :models="selectableModels(providerById(modelSlots.memory.providerId))"
+              :provider="providerById(modelSlots.memory.providerId)"
               placeholder="选择或输入模型名"
               @update:model-value="onSlotModel('memory', $event)"
             />
@@ -1574,6 +1578,7 @@ onBeforeUnmount(() => {
               class="min-w-0 max-w-[340px] flex-1"
               :model-value="modelSlots.embedding.model"
               :models="selectableModels(providerById(modelSlots.embedding.providerId))"
+              :provider="providerById(modelSlots.embedding.providerId)"
               placeholder="例如 text-embedding-3-small"
               @update:model-value="onSlotModel('embedding', $event)"
             />
@@ -1598,6 +1603,7 @@ onBeforeUnmount(() => {
               class="min-w-0 max-w-[340px] flex-1"
               :model-value="modelSlots.moments.model"
               :models="selectableModels(providerById(modelSlots.moments.providerId))"
+              :provider="providerById(modelSlots.moments.providerId)"
               placeholder="选择或输入模型名"
               @update:model-value="onSlotModel('moments', $event)"
             />

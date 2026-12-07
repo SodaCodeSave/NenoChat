@@ -49,15 +49,19 @@ onMounted(() => {
   void stickers.load().catch(() => undefined)
 })
 
+/** 当前角色所选的服务商：没指定时取第一个 */
+const providerForModelPicker = computed(() => {
+  const id = form.value.providerId ?? props.providers[0]?.id
+  return props.providers.find((p) => p.id === id) ?? null
+})
+
 /** 当前角色所选服务商的可选模型：配置了 AI 列表时只显示启用的；默认服务商取第一个 */
 const modelsForSelectedProvider = computed(() => {
-  const id = form.value.providerId ?? props.providers[0]?.id
-  if (!id) return []
-  const provider = props.providers.find((p) => p.id === id)
+  const provider = providerForModelPicker.value
   if (!provider) return []
   const list = provider.models ?? []
   if (list.length > 0) return list.filter((m) => m.enabled).map((m) => m.model)
-  return ai.modelsByProvider[id] ?? []
+  return ai.modelsByProvider[provider.id] ?? []
 })
 
 const MAX_INTERESTS = 20
@@ -1035,6 +1039,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
           id="persona-model"
           :model-value="form.modelOverride ?? ''"
           :models="modelsForSelectedProvider"
+          :provider="providerForModelPicker"
           placeholder="选择或输入模型名"
           @update:model-value="form.modelOverride = $event || null"
         />

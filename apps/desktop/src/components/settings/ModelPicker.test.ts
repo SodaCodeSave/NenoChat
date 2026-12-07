@@ -13,4 +13,15 @@ describe('ModelPicker', () => {
     expect(source).toContain("v-if=\"!customMode\"")
     expect(source).toContain('icon="customMode ? \'chevronDown\' : \'edit\'"')
   })
+
+  it('模型项展示服务商图标与名称，选择框内也带图标', () => {
+    expect(source).toContain("import { matchProviderIcon } from '@/config/ai-providers'")
+    expect(source).toContain('provider?: ModelProvider | null')
+    expect(source).toContain(
+      'props.provider ? matchProviderIcon(props.provider.name, props.provider.baseUrl) : undefined',
+    )
+    expect(source).toContain('icon: providerIcon.value')
+    expect(source).toContain('description: props.provider?.name || undefined')
+    expect(source).toContain(':trigger-icon="providerIcon"')
+  })
 })
