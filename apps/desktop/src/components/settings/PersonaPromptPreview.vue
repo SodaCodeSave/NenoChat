@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { ChatMode } from '@nenochat/shared'
 import Dialog from '@/components/ui/form/Dialog.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -16,6 +17,13 @@ const open = defineModel<boolean>('open', { default: false })
 const loading = ref(false)
 const error = ref<string | null>(null)
 const preview = ref<PromptPreview | null>(null)
+/** 按哪种模式预览：同一个人设在两种模式下的上下文差别很大，值得对照看 */
+const chatMode = ref<ChatMode>(ChatMode.Daily)
+
+const MODE_OPTIONS: Array<{ value: ChatMode; label: string }> = [
+  { value: ChatMode.Daily, label: '日常对话' },
+  { value: ChatMode.Roleplay, label: '场景扮演' },
+]
 
 const ROLE_LABELS: Record<string, string> = {
   system: 'system',
@@ -51,6 +59,7 @@ async function load(): Promise<void> {
     preview.value = await aiApi.previewPrompt({
       personaId: props.personaId ?? undefined,
       persona: draft,
+      chatMode: chatMode.value,
     })
   } catch (e) {
     error.value = e instanceof Error ? e.message : '预览失败'
@@ -64,11 +73,33 @@ async function load(): Promise<void> {
 watch(open, (value) => {
   if (value) void load()
 })
+
+// 切模式立即重取，两种模式的差异点（规则、记忆、日程）一眼能对上
+watch(chatMode, () => {
+  if (open.value) void load()
+})
 </script>
 
 <template>
   <Dialog v-model:open="open" title="提示词预览" width="lg" description="这就是本次请求最终发给模型的上下文">
     <div class="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+      <div class="flex gap-1">
+        <button
+          v-for="option in MODE_OPTIONS"
+          :key="option.value"
+          type="button"
+          class="rounded-full px-2.5 py-1 text-[11.5px] transition-colors"
+          :class="
+            chatMode === option.value
+              ? 'bg-accent-soft font-medium text-accent'
+              : 'bg-surface-2 text-muted'
+          "
+          @click="chatMode = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+
       <Alert v-if="error" tone="danger">{{ error }}</Alert>
 
       <div v-if="loading" class="py-8 text-center text-[12px] text-muted">正在组装上下文…</div>

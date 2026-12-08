@@ -879,7 +879,14 @@ a {
   font-weight: 600;
   color: var(--text-strong);
 }
-.ai-md em { font-style: italic; }
+/*
+ * 斜体降一档颜色：场景扮演的动作描写与对白混排在一段里，
+ * 靠明度差分让对白成为视觉焦点，不额外加边框或底色。
+ */
+.ai-md em {
+  font-style: italic;
+  color: var(--muted);
+}
 .ai-md a {
   color: var(--accent);
   text-decoration: underline;

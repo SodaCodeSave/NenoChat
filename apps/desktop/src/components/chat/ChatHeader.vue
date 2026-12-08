@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ChatMode } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import type { ConversationSummary } from '@/api/endpoints'
@@ -14,6 +15,8 @@ const props = defineProps<{
   showMembers?: boolean
   /** 右侧日程面板是否展开 */
   scheduleActive?: boolean
+  /** AI 会话当前的对话模式：日常闲聊 / 场景扮演 */
+  chatMode?: ChatMode
   backable?: boolean
 }>()
 
@@ -21,6 +24,7 @@ const emit = defineEmits<{
   (e: 'toggle-members'): void
   (e: 'open-memory'): void
   (e: 'toggle-schedule'): void
+  (e: 'toggle-mode'): void
   (e: 'open-settings'): void
   (e: 'back'): void
 }>()
@@ -28,6 +32,7 @@ const emit = defineEmits<{
 const ui = useUiStore()
 const isGroup = computed(() => props.conversation.type === 'group')
 const isAi = computed(() => props.conversation.type === 'ai')
+const isRoleplay = computed(() => isAi.value && props.chatMode === ChatMode.Roleplay)
 
 const titleOf = useConversationTitle()
 const title = computed(() => titleOf(props.conversation))
@@ -40,8 +45,6 @@ const subtitle = computed(() => {
   if (isGroup.value) {
     return `${props.memberCount ?? 0} 位成员`
   }
-  // AI 会话名下一律留空：这行原本写着「AI 角色 · 会主动找你」之类的说明
-  if (isAi.value) return ''
   return '私聊'
 })
 </script>
@@ -76,7 +79,18 @@ const subtitle = computed(() => {
           AI
         </span>
       </div>
-      <p v-if="subtitle" class="truncate text-[11.5px] text-muted">{{ subtitle }}</p>
+      <button
+        v-if="isAi"
+        type="button"
+        class="-mx-1 flex items-center gap-1 rounded px-1 py-0.5 text-[11.5px] transition-colors hover:bg-surface-2"
+        :class="isRoleplay ? 'text-accent' : 'text-muted'"
+        :aria-label="isRoleplay ? '当前为场景扮演，切换到日常对话' : '当前为日常对话，切换到场景扮演'"
+        @click="emit('toggle-mode')"
+      >
+        <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
+        {{ isRoleplay ? '场景扮演' : '日常对话' }}
+      </button>
+      <p v-else-if="subtitle" class="truncate text-[11.5px] text-muted">{{ subtitle }}</p>
     </div>
 
     <div class="flex items-center gap-0.5">

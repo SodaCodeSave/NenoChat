@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   providers: vi.fn(),
   personas: vi.fn(),
   settings: vi.fn(),
+  sessions: vi.fn(),
   providerModels: vi.fn(),
 }))
 
@@ -64,6 +65,7 @@ beforeEach(() => {
   api.providers.mockReset().mockResolvedValue({ providers: [] })
   api.personas.mockReset().mockResolvedValue({ personas: [] })
   api.settings.mockReset().mockResolvedValue({ settings: { proactiveEnabled: false } })
+  api.sessions.mockReset().mockResolvedValue({ sessions: [] })
   api.providerModels.mockReset().mockResolvedValue({ models: [] })
   dao.listPersonas.mockReset().mockResolvedValue([])
   dao.upsertPersona.mockReset().mockResolvedValue(undefined)

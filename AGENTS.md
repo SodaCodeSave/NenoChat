@@ -12,6 +12,14 @@
 - 向量是可选加分项：没配 `embeddingModel` 时整条链路退回关键词 + 权重，不要引入 pgvector（embedded-postgres 装不上）。向量存 JSONB/TEXT，进程内算余弦，只有 `embedding_model` 与当前模型一致才参与比较。
 - 群聊记忆靠 `ai_memory_cursors` 记整理进度（群聊没有 `ai_sessions`），只沉淀条目、不产出会话摘要。
 
+## 对话模式（日常 / 场景扮演）
+- 模式的唯一真相是 `ai_sessions.chat_mode`；`ai_personas.default_chat_mode` 只在新会话创建时复制一次，改角色不会回头改已有会话。
+- 两套平台规则**互斥**：`PLATFORM_RULES`（禁止动作描写）与 `PLATFORM_RULES_ROLEPLAY`（要求星号动作）。`composeChatPrompt` 按 `chatMode` 二选一，绝不叠加，否则模型会在「像真人聊天」和「演一段戏」之间摇摆。
+- roleplay 下整块跳过记忆、关系与日程，`【此刻】` 换成不带时间戳的一行。现实时间一旦进剧情，模型就会拿它去推「今天是周几」。
+- roleplay 会话不沉淀记忆（`compactMemoryAfterGeneration` 把水位直接推到最新，不产出摘要），也不发主动消息（`proactive-service` 在占配额之前就跳过）。
+- 分段器跳过落在 `*动作*` 内部的切点（`splitter.ts` 的 `splitsAction`），流式下未闭合的星号同样保护；否则斜体标记会被切成两半，渲染成半截星号。
+- 模式只能按会话切换，**群聊不支持**：多角色剧情编排会把 `group-ai-rules.ts` 整个推翻重写。
+
 ## 服务端数据库（PostgreSQL）
 - 服务端主库是 PostgreSQL（pg 驱动 + Pool），连接串走 `DATABASE_URL`；repo/service 层全部异步，事务用 `withTx(db, async (tx) => ...)`，**闭包内查询必须传 tx**，传外层 Pool 会脱离事务导致并发数据错乱。
 - SQL 保持 `?` 占位符写法，由 db/index.ts 的 all/one/run helper 自动转 `$n`；不要手写 `$1`。

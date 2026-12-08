@@ -121,6 +121,7 @@ function emptyForm(): PersonaInput {
     greeting: null,
     stickerPackIds: null,
     relationship: null,
+    defaultChatMode: 'daily',
     proactiveMode: 'global',
     proactive: { ...EMPTY_PROACTIVE },
   }
@@ -159,6 +160,7 @@ function fromPersona(persona: AiPersona | null | undefined): PersonaInput {
     relationship: persona.relationship
       ? { stage: persona.relationship.stage, description: persona.relationship.description }
       : null,
+    defaultChatMode: persona.defaultChatMode ?? 'daily',
     proactiveMode: persona.proactiveMode ?? 'global',
     proactive: {
       enabled: persona.proactive.enabled,
@@ -1030,6 +1032,16 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
             @update:model-value="
               (value) => (form.replyStyle = value as 'chatty' | 'concise' | 'narrative')
             "
+          />
+        </Field>
+        <Field label="新会话默认模式" hint="只决定新建会话时的初始模式，已有会话各自独立">
+          <Select
+            :model-value="form.defaultChatMode ?? 'daily'"
+            :options="[
+              { value: 'daily', label: '日常对话' },
+              { value: 'roleplay', label: '场景扮演' },
+            ]"
+            @update:model-value="(value) => (form.defaultChatMode = value as 'daily' | 'roleplay')"
           />
         </Field>
       </div>

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AiPersona, Conversation, Member, NotificationLevel, PublicUser } from '@nenochat/shared'
-import { RELATIONSHIP_STAGE_LABELS } from '@nenochat/shared'
+import { ChatMode, RELATIONSHIP_STAGE_LABELS } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
 import AvatarUploader from '@/components/settings/AvatarUploader.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -101,6 +101,19 @@ function openPersonaSettings(): void {
     params: { personaId: target.id },
     query: { from: `/settings/conversation/${conversationId.value}` },
   })
+}
+
+/** 对话模式：只影响这一个会话，角色那边的默认值不动 */
+const isRoleplayMode = computed(() => ai.chatModeOf(conversationId.value) === ChatMode.Roleplay)
+
+async function toggleChatMode(): Promise<void> {
+  const next = isRoleplayMode.value ? ChatMode.Daily : ChatMode.Roleplay
+  try {
+    await ai.setChatMode(conversationId.value, next)
+    notice.value = next === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话'
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '切换失败'
+  }
 }
 
 const personaByUserId = computed(() => {
@@ -370,6 +383,24 @@ function backToChat(): void {
             </section>
             <section v-else class="rounded-xl border border-dashed border-line p-6 text-center">
               <p class="text-[13px] text-text">这个会话还没有绑定 AI 角色</p>
+            </section>
+
+            <section v-if="persona" class="rounded-xl bg-surface-2 p-4">
+              <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                  <p class="text-[13px] font-medium text-text-strong">对话模式</p>
+                  <p class="mt-1 text-[11.5px] leading-relaxed text-muted">
+                    {{
+                      isRoleplayMode
+                        ? '按情景与角色演下去，允许动作描写；不注入现实记忆与日程，也不会主动发消息。'
+                        : '像和人聊天一样说话，角色的记忆、关系与日程都会参与上下文。'
+                    }}
+                  </p>
+                </div>
+                <Button size="sm" @click="toggleChatMode">
+                  {{ isRoleplayMode ? '切回日常' : '进入扮演' }}
+                </Button>
+              </div>
             </section>
           </template>
 

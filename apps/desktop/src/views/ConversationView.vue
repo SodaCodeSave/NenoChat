@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { AttachmentRef, Message, Sticker } from '@nenochat/shared'
+import { ChatMode, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
 import MessageList from '@/components/chat/MessageList.vue'
@@ -51,6 +51,20 @@ const conversationId = computed(() => String(route.params.conversationId ?? ''))
 const conversation = computed(() => conversations.byId.get(conversationId.value) ?? null)
 const isGroup = computed(() => conversation.value?.type === 'group')
 const isAi = computed(() => conversation.value?.type === 'ai')
+
+/** AI 会话当前的对话模式：头部那行状态文字兼切换入口 */
+const chatMode = computed(() => ai.chatModeOf(conversationId.value))
+
+async function toggleChatMode(): Promise<void> {
+  if (!isAi.value) return
+  const next = chatMode.value === ChatMode.Roleplay ? ChatMode.Daily : ChatMode.Roleplay
+  try {
+    await ai.setChatMode(conversationId.value, next)
+    showToast(next === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话')
+  } catch (e) {
+    showToast(e instanceof Error ? e.message : '切换失败')
+  }
+}
 
 /** 助手会话还没配好模型时，输入框退化成配置表单，不再当聊天用 */
 const agentGuide = computed(
@@ -597,10 +611,12 @@ onBeforeUnmount(() => {
           :member-count="members.of(conversationId).length"
           :show-members="isAi ? memoryPanelActive : membersPanelActive"
           :schedule-active="schedulePanelActive"
+          :chat-mode="chatMode"
           :backable="ui.isMobile"
           @toggle-members="toggleMembers"
           @open-memory="toggleMemory"
           @toggle-schedule="toggleSchedule"
+          @toggle-mode="toggleChatMode"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
         />

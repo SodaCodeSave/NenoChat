@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
+  ChatMode,
   dayKeyOf,
   estimateTokens,
   SEGMENT_REPLY_DEFAULTS,
@@ -74,6 +75,8 @@ export const useAiStore = defineStore('ai', () => {
   const suggestions = ref<Record<string, string[]>>({})
   /** 候选生成中：界面显示占位胶囊 */
   const suggestionLoading = ref<Record<string, boolean>>({})
+  /** 各 AI 会话的对话模式；服务端是唯一真相，这里只做界面镜像 */
+  const sessionModes = ref<Record<string, ChatMode>>({})
   const lastError = ref<string | null>(null)
   /** 各服务商的模型列表缓存；刷新后由设置页重新拉取 */
   const modelsByProvider = ref<Record<string, string[]>>({})
@@ -209,6 +212,27 @@ export const useAiStore = defineStore('ai', () => {
     return globalSettings.value?.galgameEnabled ?? false
   }
 
+  /** 某个会话当前的模式；还没拉到时按日常处理，与老会话行为一致 */
+  function chatModeOf(conversationId: string): ChatMode {
+    return sessionModes.value[conversationId] ?? ChatMode.Daily
+  }
+
+  /**
+   * 切换会话模式：先本地生效再请求，失败回滚。
+   * 模式决定下一轮怎么拼提示词，界面上先说切好了、服务端却失败，是最坏的情况。
+   */
+  async function setChatMode(conversationId: string, mode: ChatMode): Promise<void> {
+    const previous = chatModeOf(conversationId)
+    if (previous === mode) return
+    sessionModes.value = { ...sessionModes.value, [conversationId]: mode }
+    try {
+      await aiApi.setChatMode(conversationId, mode)
+    } catch (error) {
+      sessionModes.value = { ...sessionModes.value, [conversationId]: previous }
+      throw error instanceof Error ? error : new Error('切换对话模式失败')
+    }
+  }
+
   /**
    * 全局自动互动设置；读取失败时保持 null，界面按默认值渲染。
    * guard 用来丢弃切服之后才回来的旧响应，避免旧服务器的开关盖住新服务器。
@@ -272,6 +296,7 @@ export const useAiStore = defineStore('ai', () => {
     suggestions.value = {}
     suggestionLoading.value = {}
     suggestionSeq.clear()
+    sessionModes.value = {}
   }
 
   /** 切换服务器 / 退出登录时清空内存态，交由下一次 load 重新按当前服务器拉取 */
@@ -311,14 +336,19 @@ export const useAiStore = defineStore('ai', () => {
       }
 
       try {
-        const [providerResult, personaResult] = await Promise.all([
+        const [providerResult, personaResult, sessionResult] = await Promise.all([
           aiApi.providers(),
           aiApi.personas(),
+          // 老服务端没有这个接口：拿不到就全按日常处理，不能因此整页失败
+          aiApi.sessions().catch(() => ({ sessions: [] as Array<{ conversationId: string; chatMode: ChatMode }> })),
           loadSettings(stale),
         ])
         if (stale()) return
         providers.value = providerResult.providers
         personas.value = personaResult.personas
+        sessionModes.value = Object.fromEntries(
+          sessionResult.sessions.map((item) => [item.conversationId, item.chatMode]),
+        )
         loaded.value = true
         loadedServerId.value = serverId
 
@@ -710,6 +740,9 @@ export const useAiStore = defineStore('ai', () => {
     generateSuggestions,
     clearSuggestions,
     galgameEnabled,
+    sessionModes,
+    chatModeOf,
+    setChatMode,
     schedules,
     cachedSchedule,
     ensureSchedule,

@@ -12,6 +12,7 @@ import {
   type AiUsageEntry,
   type AiUsageStats,
   type AiUsageWindow,
+  type ChatMode,
   type Conversation,
   type PersonaRelationship,
 } from '@nenochat/shared'
@@ -94,6 +95,8 @@ export interface PersonaInput {
   stickerPackIds?: string[] | null
   /** 与用户的关系；null = 清掉 */
   relationship?: PersonaRelationship | null
+  /** 新会话的默认对话模式；只影响之后新建的会话 */
+  defaultChatMode?: ChatMode
   proactiveMode?: 'global' | 'custom'
   proactive?: {
     enabled: boolean
@@ -183,8 +186,11 @@ export const aiApi = {
   deletePersona: (id: string) => http.delete<{ ok: boolean }>(p(`/ai/personas/${id}`)),
 
   /** 预览最终上下文；persona 传编辑器里的草稿，未保存也能看 */
-  previewPrompt: (body: { personaId?: string; persona?: Partial<PersonaInput> }) =>
-    http.post<PromptPreview>(p('/ai/prompt/preview'), body),
+  previewPrompt: (body: {
+    personaId?: string
+    persona?: Partial<PersonaInput>
+    chatMode?: ChatMode
+  }) => http.post<PromptPreview>(p('/ai/prompt/preview'), body),
 
   /** 用 AI 把旧版角色内容拆成结构化字段；只回填表单，不落库 */
   upgradePrompt: (body: { personaId?: string; persona?: Partial<PersonaInput> }) =>
@@ -218,6 +224,16 @@ export const aiApi = {
 
   openConversation: (body: { personaId: string; providerId?: string; title?: string }) =>
     http.post<{ conversation: Conversation }>(p('/ai/conversations'), body),
+
+  /** 批量读各 AI 会话的对话模式：启动时一次拿全，切换后本地更新 */
+  sessions: () =>
+    http.get<{ sessions: Array<{ conversationId: string; chatMode: ChatMode }> }>(p('/ai/sessions')),
+  /** 切换某个会话的对话模式；只影响这一个会话 */
+  setChatMode: (conversationId: string, chatMode: ChatMode) =>
+    http.patch<{ conversationId: string; chatMode: ChatMode }>(
+      p(`/ai/conversations/${conversationId}/mode`),
+      { chatMode },
+    ),
 
   memory: (conversationId: string) =>
     http.get<MemoryPanelResponse>(p(`/ai/conversations/${conversationId}/memory`)),
