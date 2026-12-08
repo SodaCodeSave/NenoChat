@@ -161,7 +161,7 @@ async function removeBackground(): Promise<void> {
               :color="accent.key === 'mono' ? 'var(--text-strong)' : accent.color"
             />
             <span
-              class="w-full truncate text-center text-[10.5px]"
+              class="w-full truncate text-center text-[11px]"
               :class="ui.accent === accent.key ? 'font-medium text-accent' : 'text-muted'"
             >
               {{ accent.label }}
@@ -285,7 +285,7 @@ async function removeBackground(): Promise<void> {
                 移除
               </button>
             </div>
-            <p v-if="error" class="text-[11.5px] text-danger">{{ error }}</p>
+            <p v-if="error" class="text-[12px] text-danger">{{ error }}</p>
           </div>
         </div>
       </SettingRow>

@@ -236,7 +236,7 @@ function onSelect(value: unknown): void {
             <ComboboxItem
               :value="NONE_VALUE"
               :text-value="noneLabel"
-              class="relative flex cursor-default select-none items-center rounded-lg py-1.5 pl-2.5 pr-8 text-[12.5px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[state=checked]:font-medium data-[state=checked]:text-accent"
+              class="relative flex cursor-default select-none items-center rounded-lg py-1.5 pl-2.5 pr-8 text-[13px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[state=checked]:font-medium data-[state=checked]:text-accent"
             >
               {{ noneLabel }}
               <ComboboxItemIndicator class="absolute right-2 text-accent">
@@ -258,7 +258,7 @@ function onSelect(value: unknown): void {
               :key="option.value"
               :value="option.value"
               :text-value="option.model"
-              class="relative flex cursor-default select-none items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-8 text-[12.5px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[state=checked]:font-medium data-[state=checked]:text-accent"
+              class="relative flex cursor-default select-none items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-8 text-[13px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[state=checked]:font-medium data-[state=checked]:text-accent"
             >
               <span class="grid h-4 w-4 shrink-0 place-items-center">
                 <SvgIcon v-if="option.icon" :source="option.icon" class="h-full w-full" />

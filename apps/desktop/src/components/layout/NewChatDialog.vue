@@ -199,7 +199,7 @@ async function submit(): Promise<void> {
         </div>
 
         <div v-if="mode === 'ai'" class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
-          <p v-if="ai.userPersonas.length === 0" class="py-6 text-center text-[12.5px] text-muted">
+          <p v-if="ai.userPersonas.length === 0" class="py-6 text-center text-[13px] text-muted">
             还没有角色，先到「设置 → AI 与模型」创建一个
           </p>
           <button
@@ -224,7 +224,7 @@ async function submit(): Promise<void> {
             </div>
             <Icon name="chevronRight" :size="14" class="text-muted" />
           </button>
-          <p v-if="error" class="text-[12.5px] text-danger">{{ error }}</p>
+          <p v-if="error" class="text-[13px] text-danger">{{ error }}</p>
         </div>
 
         <div v-else class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
@@ -285,10 +285,10 @@ async function submit(): Promise<void> {
               />
             </button>
 
-            <p v-if="keyword && results.length === 0" class="py-6 text-center text-[12.5px] text-muted">
+            <p v-if="keyword && results.length === 0" class="py-6 text-center text-[13px] text-muted">
               没有找到用户
             </p>
-            <p v-if="!keyword" class="py-6 text-center text-[12.5px] text-muted">
+            <p v-if="!keyword" class="py-6 text-center text-[13px] text-muted">
               {{ mode === 'group' ? '搜索好友，或从下面挑一个 AI 角色' : '输入用户名搜索，例如 alice' }}
             </p>
 
@@ -321,7 +321,7 @@ async function submit(): Promise<void> {
             </div>
           </div>
 
-          <p v-if="error" class="text-[12.5px] text-danger">{{ error }}</p>
+          <p v-if="error" class="text-[13px] text-danger">{{ error }}</p>
         </div>
 
         <footer

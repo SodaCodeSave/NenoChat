@@ -120,23 +120,23 @@ onBeforeUnmount(() => {
         </Field>
       </div>
 
-      <p v-if="error" class="mt-3 text-[11.5px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-3 text-[12px] text-danger">{{ error }}</p>
 
       <div class="mt-4 flex items-center gap-2.5">
         <Button variant="primary" :loading="saving" :disabled="!dirty" @click="saveProfile">
           {{ saving ? '保存中…' : '保存资料' }}
         </Button>
-        <span v-if="saved && !dirty" class="text-[11.5px] text-success">已保存</span>
-        <span v-else-if="dirty" class="text-[11.5px] text-muted">有未保存的修改</span>
+        <span v-if="saved && !dirty" class="text-[12px] text-success">已保存</span>
+        <span v-else-if="dirty" class="text-[12px] text-muted">有未保存的修改</span>
       </div>
     </SettingsCard>
 
     <SettingsCard id="account-info" title="账号信息" icon="at">
       <SettingRow label="用户名" description="登录用账号，暂不支持修改">
-        <span class="text-[12.5px] text-text">@{{ auth.user?.username ?? '-' }}</span>
+        <span class="text-[13px] text-text">@{{ auth.user?.username ?? '-' }}</span>
       </SettingRow>
       <SettingRow label="用户 ID" description="问题排查时提供给管理员">
-        <span class="max-w-[220px] truncate font-mono text-[11.5px] text-muted">
+        <span class="max-w-[220px] truncate font-mono text-[12px] text-muted">
           {{ auth.user?.id ?? '-' }}
         </span>
       </SettingRow>

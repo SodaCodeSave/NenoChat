@@ -964,7 +964,7 @@ onBeforeUnmount(() => {
       <div v-if="serverAi?.enabled" class="space-y-4">
         <div class="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-3.5">
           <div class="min-w-0">
-            <div class="text-[11.5px] text-muted">余额</div>
+            <div class="text-[12px] text-muted">余额</div>
             <div class="text-[28px] font-semibold leading-tight tabular-nums text-text-strong">
               ¥ {{ (serverAi.balance ?? 0).toFixed(2) }}
             </div>
@@ -995,7 +995,7 @@ onBeforeUnmount(() => {
               <span class="shrink-0 text-muted tabular-nums">缓存 {{ fmtPrice(m.priceCached) }}</span>
               <span class="shrink-0 text-muted tabular-nums">输出 {{ fmtPrice(m.priceOutput) }}</span>
             </div>
-            <div v-if="serverAi.models.length === 0" class="px-3 py-3 text-center text-[11.5px] text-muted">
+            <div v-if="serverAi.models.length === 0" class="px-3 py-3 text-center text-[12px] text-muted">
               暂无可用的模型，请联系管理员
             </div>
           </div>
@@ -1010,7 +1010,7 @@ onBeforeUnmount(() => {
           <p class="text-[12px] font-medium text-text-strong">快速导入</p>
           <button
             type="button"
-            class="text-[11.5px] text-muted transition-colors hover:text-accent"
+            class="text-[12px] text-muted transition-colors hover:text-accent"
             @click="openCustomForm"
           >
             自定义端点与价格
@@ -1072,7 +1072,7 @@ onBeforeUnmount(() => {
           正在编辑 <span class="font-medium text-text-strong">{{ editingProvider.name }}</span>
         </p>
         <div>
-          <p class="mb-1.5 text-[11.5px] font-medium text-muted">快速预设</p>
+          <p class="mb-1.5 text-[12px] font-medium text-muted">快速预设</p>
           <div class="flex flex-wrap gap-1.5">
             <button
               v-for="preset in AI_PROVIDER_PRESETS"
@@ -1109,7 +1109,7 @@ onBeforeUnmount(() => {
 
         <div class="space-y-2">
           <div class="flex items-center justify-between">
-            <p class="text-[11.5px] font-medium text-muted">API Key</p>
+            <p class="text-[12px] font-medium text-muted">API Key</p>
             <Button size="sm" variant="ghost" icon="plus" @click="addProviderKey">添加 Key</Button>
           </div>
           <p class="text-[11px] text-muted">
@@ -1235,7 +1235,7 @@ onBeforeUnmount(() => {
 
         <div>
           <div class="mb-1.5 flex items-center justify-between">
-            <p class="text-[11.5px] font-medium text-muted">AI 列表</p>
+            <p class="text-[12px] font-medium text-muted">AI 列表</p>
             <Button
               size="sm"
               variant="ghost"
@@ -1375,7 +1375,7 @@ onBeforeUnmount(() => {
           </span>
 
           <div class="min-w-[150px] flex-1">
-            <p class="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-text-strong">
+            <p class="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-text-strong">
               {{ provider.name }}
               <span
                 v-if="!provider.apiKeyMasked"

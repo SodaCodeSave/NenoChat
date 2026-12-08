@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
             class="h-11 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-muted"
           />
           <span v-if="loading" class="text-[11px] text-muted">搜索中…</span>
-          <kbd class="hidden rounded border border-line px-1.5 py-0.5 text-[10.5px] text-muted md:inline-block">Esc</kbd>
+          <kbd class="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-muted md:inline-block">Esc</kbd>
           <button
             type="button"
             class="rounded-lg p-2 text-muted active:bg-surface-2 md:hidden"
@@ -220,10 +220,10 @@ onBeforeUnmount(() => {
 
           <div v-else-if="keyword.trim().length === 0" class="px-4 py-8 text-center">
             <Icon name="search" :size="24" class="mx-auto mb-2 text-muted opacity-40" />
-            <p class="text-[12.5px] text-muted">输入关键词开始搜索，↑↓ 选择，Enter 打开</p>
+            <p class="text-[13px] text-muted">输入关键词开始搜索，↑↓ 选择，Enter 打开</p>
           </div>
 
-          <p v-else-if="!loading && result && !hasResult" class="px-4 py-8 text-center text-[12.5px] text-muted">
+          <p v-else-if="!loading && result && !hasResult" class="px-4 py-8 text-center text-[13px] text-muted">
             没有找到「{{ keyword }}」相关的内容
           </p>
 
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="min-w-0 flex-1">
                   <span class="flex items-center gap-1.5">
-                    <span class="truncate text-[12.5px] font-medium text-text-strong">
+                    <span class="truncate text-[13px] font-medium text-text-strong">
                       {{ hit.conversationName || '会话' }}
                     </span>
                     <span class="truncate text-[11px] text-muted">{{ hit.senderName || '未知' }}</span>
@@ -279,7 +279,7 @@ onBeforeUnmount(() => {
               >
                 <Avatar :name="user.displayName" :src="user.avatarUrl" :seed="user.id" :size="28" />
                 <span class="min-w-0 flex-1">
-                  <span class="block truncate text-[12.5px] font-medium text-text-strong">
+                  <span class="block truncate text-[13px] font-medium text-text-strong">
                     {{ user.displayName }}
                   </span>
                   <span class="block truncate text-[11px] text-muted">@{{ user.username }}</span>
@@ -318,7 +318,7 @@ onBeforeUnmount(() => {
                   :seed="conversation.id"
                   :size="28"
                 />
-                <span class="min-w-0 flex-1 truncate text-[12.5px] text-text-strong">
+                <span class="min-w-0 flex-1 truncate text-[13px] text-text-strong">
                   {{ titleOf(conversation) }}
                 </span>
                 <span class="text-[11px] text-muted">

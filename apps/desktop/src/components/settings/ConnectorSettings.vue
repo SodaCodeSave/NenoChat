@@ -691,7 +691,7 @@ onMounted(() => {
           />
         </div>
 
-        <div v-if="activeFeature" class="mb-2.5 flex items-center gap-2 text-[11.5px]">
+        <div v-if="activeFeature" class="mb-2.5 flex items-center gap-2 text-[12px]">
           <span class="rounded-full border border-accent bg-accent px-2 py-0.5 text-accent-text">
             {{ activeFeature }}
           </span>
@@ -702,7 +702,7 @@ onMounted(() => {
 
         <p
           v-if="filteredPresets.length === 0"
-          class="py-4 text-center text-[12.5px] text-muted"
+          class="py-4 text-center text-[13px] text-muted"
         >
           没有找到匹配的连接器
         </p>
@@ -734,7 +734,7 @@ onMounted(() => {
                     {{ statusLabel(connectorOf(preset.type)) }}
                   </span>
                 </p>
-                <p class="mt-1 text-[11.5px] leading-relaxed text-muted">{{ preset.description }}</p>
+                <p class="mt-1 text-[12px] leading-relaxed text-muted">{{ preset.description }}</p>
               </div>
               <Switch
                 v-if="connectorOf(preset.type)"
@@ -751,7 +751,7 @@ onMounted(() => {
                 v-for="feature in preset.features"
                 :key="feature"
                 type="button"
-                class="rounded-full border px-1.5 py-0.5 text-[10.5px] leading-4 transition-colors"
+                class="rounded-full border px-1.5 py-0.5 text-[11px] leading-4 transition-colors"
                 :class="
                   activeFeature === feature
                     ? 'border-accent bg-accent text-accent-text'
@@ -765,7 +765,7 @@ onMounted(() => {
               <span
                 v-for="tag in preset.tags"
                 :key="tag"
-                class="rounded bg-surface-3 px-1.5 py-0.5 text-[10.5px] leading-4 text-muted"
+                class="rounded bg-surface-3 px-1.5 py-0.5 text-[11px] leading-4 text-muted"
               >
                 {{ tag }}
               </span>
@@ -773,14 +773,14 @@ onMounted(() => {
 
             <p
               v-if="preset.kind === 'external' && pluginOf(preset.type)?.status !== 'ready'"
-              class="mt-1.5 truncate text-[10.5px] text-danger"
+              class="mt-1.5 truncate text-[11px] text-danger"
               :title="pluginOf(preset.type)?.statusMessage ?? ''"
             >
               {{ pluginOf(preset.type)?.statusMessage || '插件未就绪' }}
             </p>
             <p
               v-if="connectorOf(preset.type)"
-              class="mt-1.5 truncate text-[10.5px]"
+              class="mt-1.5 truncate text-[11px]"
               :class="connectorOf(preset.type)!.lastTestOk === false ? 'text-danger' : 'text-muted'"
               :title="lastTestText(connectorOf(preset.type)!)"
             >
@@ -828,7 +828,7 @@ onMounted(() => {
       <div class="mt-3 rounded-lg border border-dashed border-line bg-surface-2 p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <p class="text-[12.5px] font-medium text-text-strong">外部连接器</p>
+            <p class="text-[13px] font-medium text-text-strong">外部连接器</p>
             <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
               导入插件包（含 connector.json 与入口模块）。插件在服务端沙箱子进程里运行，不能读写服务器文件。
             </p>
@@ -861,7 +861,7 @@ onMounted(() => {
         class="mt-3 space-y-3 rounded-lg border border-line bg-surface-2 p-3"
       >
         <div class="flex items-center justify-between gap-2">
-          <p class="text-[12.5px] font-medium text-text-strong">
+          <p class="text-[13px] font-medium text-text-strong">
             {{ editingConnector ? `编辑 ${activePreset.label}` : `配置 ${activePreset.label}` }}
           </p>
           <Button size="sm" variant="ghost" icon="close" @click="closeForm">收起</Button>
@@ -1021,7 +1021,7 @@ onMounted(() => {
                 :options="ASR_LANGUAGES"
               />
             </Field>
-            <p class="text-[11.5px] leading-relaxed text-muted">
+            <p class="text-[12px] leading-relaxed text-muted">
               {{
                 form.asrEnabled
                   ? '开启后输入框会出现麦克风：点一下开始说话，再点结束，识别结果直接写进输入框。'
@@ -1044,7 +1044,7 @@ onMounted(() => {
               spellcheck="false"
             />
           </Field>
-          <p class="text-[11.5px] leading-relaxed text-muted">
+          <p class="text-[12px] leading-relaxed text-muted">
             保存后到下方「订阅源」里添加具体地址。抓到的内容不会出现在聊天里，只会作为 AI
             主动开口时的话题素材，由它用自己的话讲出来。
           </p>
@@ -1053,7 +1053,7 @@ onMounted(() => {
           <Alert v-if="activePlugin.status !== 'ready'" tone="danger">
             {{ activePlugin.statusMessage || '插件当前不可用' }}
           </Alert>
-          <p class="text-[11.5px] leading-relaxed text-muted">
+          <p class="text-[12px] leading-relaxed text-muted">
             由外部插件「{{ activePlugin.name }}」v{{ activePlugin.version }} 提供。
             工具：{{ activePlugin.tools.length > 0 ? activePlugin.tools.map((tool) => tool.name).join('、') : '无' }}；
             网络权限：{{ activePlugin.permissions.network.length > 0 ? activePlugin.permissions.network.join('、') : '不访问外网' }}
@@ -1165,7 +1165,7 @@ onMounted(() => {
       >
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <p class="text-[12.5px] font-medium text-text-strong">
+            <p class="text-[13px] font-medium text-text-strong">
               订阅源 <span class="text-muted">· {{ rssFeeds.length }} 个</span>
             </p>
             <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
@@ -1175,7 +1175,7 @@ onMounted(() => {
           <Button size="sm" variant="secondary" icon="plus" @click="openFeedForm()">添加</Button>
         </div>
 
-        <p v-if="rssFeeds.length === 0" class="py-1.5 text-[11.5px] text-muted">
+        <p v-if="rssFeeds.length === 0" class="py-1.5 text-[12px] text-muted">
           还没有订阅源。加一个之后，角色主动找你时就有话可聊了。
         </p>
 
@@ -1186,7 +1186,7 @@ onMounted(() => {
         >
           <div class="flex items-start gap-2">
             <div class="min-w-0 flex-1">
-              <p class="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-text-strong">
+              <p class="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-text-strong">
                 <span class="truncate">{{ feed.name }}</span>
                 <span class="rounded bg-surface-3 px-1.5 text-[10px] font-normal text-muted">
                   {{ personaNameOf(feed) }}
@@ -1200,7 +1200,7 @@ onMounted(() => {
               </p>
               <p class="mt-1 truncate text-[11px] text-muted" :title="feed.url">{{ feed.url }}</p>
               <p
-                class="mt-0.5 truncate text-[10.5px]"
+                class="mt-0.5 truncate text-[11px]"
                 :class="feed.lastPollOk === false ? 'text-danger' : 'text-muted'"
                 :title="feedPollText(feed)"
               >
@@ -1232,7 +1232,7 @@ onMounted(() => {
         </div>
 
         <div v-if="feedFormOpen" class="space-y-3 rounded-lg border border-line bg-surface p-3">
-          <p class="text-[12.5px] font-medium text-text-strong">
+          <p class="text-[13px] font-medium text-text-strong">
             {{ feedEditingId ? '编辑订阅源' : '添加订阅源' }}
           </p>
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

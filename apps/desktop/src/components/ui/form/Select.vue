@@ -79,7 +79,7 @@ const model = defineModel<string | number | null>({ default: null })
             :key="String(option.value)"
             :value="option.value"
             :disabled="option.disabled"
-            class="relative flex cursor-default select-none items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-8 text-[12.5px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[state=checked]:font-medium data-[state=checked]:text-accent"
+            class="relative flex cursor-default select-none items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-8 text-[13px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[state=checked]:font-medium data-[state=checked]:text-accent"
           >
             <span
               v-if="option.icon !== undefined"

@@ -186,7 +186,7 @@ onBeforeUnmount(() => {
       />
 
       <div class="min-w-0 flex-1">
-        <p class="flex items-center gap-1.5 truncate text-[14.5px] font-semibold text-text-strong">
+        <p class="flex items-center gap-1.5 truncate text-[15px] font-semibold text-text-strong">
           {{ headersTitle }}
           <span
             v-if="dirty"
@@ -225,7 +225,7 @@ onBeforeUnmount(() => {
         v-for="section in PERSONA_SECTION_LIST"
         :key="section.id"
         type="button"
-        class="shrink-0 rounded-full px-2.5 py-1 text-[11.5px] transition-colors"
+        class="shrink-0 rounded-full px-2.5 py-1 text-[12px] transition-colors"
         :class="
           activeSection === section.id
             ? 'bg-accent-soft font-medium text-accent'
@@ -240,14 +240,14 @@ onBeforeUnmount(() => {
     <div class="flex min-h-0 flex-1">
       <aside v-if="!ui.isMobile" class="hidden w-[188px] shrink-0 px-3 pb-4 pt-2 lg:block">
         <div class="sticky top-0">
-          <p class="mb-1.5 px-2 text-[10.5px] font-medium uppercase tracking-wide text-muted">
+          <p class="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-wide text-muted">
             角色设定
           </p>
           <button
             v-for="section in PERSONA_SECTION_LIST"
             :key="section.id"
             type="button"
-            class="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition-colors"
+            class="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors"
             :class="
               activeSection === section.id
                 ? 'bg-surface-2 font-medium text-text-strong'
@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
             <span class="min-w-0 flex-1 truncate">{{ section.label }}</span>
           </button>
 
-          <p class="mt-3 px-2 text-[10.5px] leading-relaxed text-muted">
+          <p class="mt-3 px-2 text-[11px] leading-relaxed text-muted">
             改完点右上角保存，或按 Ctrl + S
           </p>
         </div>

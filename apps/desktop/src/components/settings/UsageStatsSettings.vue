@@ -147,11 +147,11 @@ function refresh(): void {
       <div v-if="loading && !current" class="py-6 text-center text-[12px] text-muted">统计中…</div>
       <template v-else-if="current">
         <div class="rounded-lg bg-surface-2 px-3.5 py-3">
-          <p class="text-[11.5px] text-muted">Token 总消耗（输入 + 输出）</p>
+          <p class="text-[12px] text-muted">Token 总消耗（输入 + 输出）</p>
           <p class="mt-0.5 text-[24px] font-semibold leading-tight tracking-tight text-text-strong tabular-nums">
             {{ formatTokens(current.totals.promptTokens + current.totals.completionTokens) }}
           </p>
-          <p class="mt-1 text-[11.5px] text-muted tabular-nums">
+          <p class="mt-1 text-[12px] text-muted tabular-nums">
             输入 {{ formatTokens(current.totals.promptTokens) }} · 输出
             {{ formatTokens(current.totals.completionTokens) }} · 缓存命中
             {{

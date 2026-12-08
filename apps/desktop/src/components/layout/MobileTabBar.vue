@@ -60,7 +60,7 @@ function go(tab: { key: string; to: string }): void {
           <Badge :count="conversations.totalUnread" />
         </span>
       </span>
-      <span v-if="ui.showNavLabels" class="text-[10.5px] leading-none">{{ tab.label }}</span>
+      <span v-if="ui.showNavLabels" class="text-[11px] leading-none">{{ tab.label }}</span>
     </button>
   </nav>
 </template>

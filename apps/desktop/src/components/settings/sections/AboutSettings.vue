@@ -156,7 +156,7 @@ onMounted(() => {
         <span v-else class="font-mono text-[12px] text-text">{{ servers.serverInfo?.version ?? '-' }}</span>
       </SettingRow>
       <SettingRow label="协议前缀">
-        <span class="max-w-[240px] truncate font-mono text-[11.5px] text-muted">
+        <span class="max-w-[240px] truncate font-mono text-[12px] text-muted">
           {{ normalizeServerUrl(servers.current?.baseUrl ?? 'http://localhost').baseUrl }}
         </span>
       </SettingRow>
@@ -194,12 +194,12 @@ onMounted(() => {
         </span>
       </SettingRow>
       <SettingRow v-if="diagnostics" label="设备型号">
-        <span class="max-w-[240px] truncate font-mono text-[11.5px] text-muted">
+        <span class="max-w-[240px] truncate font-mono text-[12px] text-muted">
           {{ diagnostics.model }}
         </span>
       </SettingRow>
       <SettingRow label="WebView">
-        <span class="max-w-[240px] truncate font-mono text-[11.5px] text-muted">
+        <span class="max-w-[240px] truncate font-mono text-[12px] text-muted">
           {{ webviewLabel }}
         </span>
       </SettingRow>

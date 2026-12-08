@@ -88,7 +88,7 @@ watch(chatMode, () => {
           v-for="option in MODE_OPTIONS"
           :key="option.value"
           type="button"
-          class="rounded-full px-2.5 py-1 text-[11.5px] transition-colors"
+          class="rounded-full px-2.5 py-1 text-[12px] transition-colors"
           :class="
             chatMode === option.value
               ? 'bg-accent-soft font-medium text-accent'
@@ -105,7 +105,7 @@ watch(chatMode, () => {
       <div v-if="loading" class="py-8 text-center text-[12px] text-muted">正在组装上下文…</div>
 
       <template v-else-if="preview">
-        <p class="rounded-lg bg-surface-2 px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
+        <p class="rounded-lg bg-surface-2 px-2.5 py-2 text-[12px] leading-relaxed text-muted">
           {{ modeNote }}
         </p>
 
@@ -113,7 +113,7 @@ watch(chatMode, () => {
           <span
             v-for="part in preview.parts"
             :key="part.source"
-            class="rounded-md bg-accent/10 px-1.5 py-0.5 text-[10.5px] text-accent"
+            class="rounded-md bg-accent/10 px-1.5 py-0.5 text-[11px] text-accent"
           >
             {{ part.label }} · {{ part.tokens }} tok
           </span>
@@ -123,15 +123,15 @@ watch(chatMode, () => {
           <div v-for="(message, index) in preview.messages" :key="index" class="rounded-lg border border-line">
             <div class="flex items-center gap-1.5 border-b border-line bg-surface-2/60 px-2 py-1">
               <Icon :name="message.role === 'user' ? 'user' : 'sparkles'" :size="11" class="text-muted" />
-              <span class="text-[10.5px] font-medium uppercase tracking-wide text-muted">
+              <span class="text-[11px] font-medium uppercase tracking-wide text-muted">
                 {{ ROLE_LABELS[message.role] ?? message.role }}
               </span>
             </div>
-            <pre class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 text-[11.5px] leading-relaxed text-text">{{ message.content }}</pre>
+            <pre class="max-h-64 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 text-[12px] leading-relaxed text-text">{{ message.content }}</pre>
           </div>
         </div>
 
-        <p class="pt-1 text-[10.5px] leading-relaxed text-muted/80">
+        <p class="pt-1 text-[11px] leading-relaxed text-muted/80">
           预览只含固定前缀与一条示例输入，不含真实历史、记忆与连接器资料。
         </p>
       </template>

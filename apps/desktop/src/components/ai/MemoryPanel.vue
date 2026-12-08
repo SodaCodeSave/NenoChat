@@ -92,7 +92,7 @@ onMounted(() => {
       :class="props.mobile ? 'pt-[calc(0.75rem+var(--safe-top))]' : ''"
     >
       <Icon name="memory" :size="15" class="text-mention" />
-      <h2 class="text-[12.5px] font-medium text-text">AI 记忆</h2>
+      <h2 class="text-[13px] font-medium text-text">AI 记忆</h2>
       <span class="ml-auto" />
       <IconButton icon="refresh" label="刷新" :size="14" @click="load" />
       <IconButton icon="close" label="关闭" :size="14" @click="emit('close')" />
@@ -134,7 +134,7 @@ onMounted(() => {
           >
             <div class="flex items-start gap-1">
               <div class="min-w-0 flex-1">
-                <p class="text-[10.5px] text-muted">
+                <p class="text-[11px] text-muted">
                   {{ kindLabel(item) }}
                   <span v-if="item.importance >= 0.95" class="ml-1 text-mention">已置顶</span>
                 </p>

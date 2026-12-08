@@ -6,7 +6,7 @@ import { iconFilledPaths } from '@/components/ui/icons'
 
 describe('手机端底栏与侧边栏同款行为', () => {
   it('菜单文字复用侧边栏的「显示菜单文字」开关，关掉后不再渲染', () => {
-    expect(tabBar).toContain('v-if="ui.showNavLabels" class="text-[10.5px] leading-none"')
+    expect(tabBar).toContain('v-if="ui.showNavLabels" class="text-[11px] leading-none"')
     // 开关来自同一个 ui store 字段，不再单独存一份偏好
     expect(uiStore).toContain("const NAV_LABELS_KEY = 'nenochat.showNavLabels'")
   })

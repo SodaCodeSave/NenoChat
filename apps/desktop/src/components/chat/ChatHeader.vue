@@ -82,7 +82,7 @@ const subtitle = computed(() => {
       <button
         v-if="isAi"
         type="button"
-        class="-mx-1 flex items-center gap-1 rounded px-1 py-0.5 text-[11.5px] transition-colors hover:bg-surface-2"
+        class="-mx-1 flex items-center gap-1 rounded px-1 py-0.5 text-[12px] transition-colors hover:bg-surface-2"
         :class="isRoleplay ? 'text-accent' : 'text-muted'"
         :aria-label="isRoleplay ? '当前为场景扮演，切换到日常对话' : '当前为日常对话，切换到场景扮演'"
         @click="emit('toggle-mode')"
@@ -90,7 +90,7 @@ const subtitle = computed(() => {
         <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
         {{ isRoleplay ? '场景扮演' : '日常对话' }}
       </button>
-      <p v-else-if="subtitle" class="truncate text-[11.5px] text-muted">{{ subtitle }}</p>
+      <p v-else-if="subtitle" class="truncate text-[12px] text-muted">{{ subtitle }}</p>
     </div>
 
     <div class="flex items-center gap-0.5">

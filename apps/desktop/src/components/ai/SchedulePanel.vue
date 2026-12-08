@@ -185,8 +185,8 @@ onBeforeUnmount(() => window.clearInterval(timer))
     >
       <Icon name="calendar" :size="15" class="text-accent" />
       <div class="min-w-0 flex-1">
-        <h2 class="text-[12.5px] font-medium text-text">今日日程</h2>
-        <p class="text-[10.5px] text-muted">
+        <h2 class="text-[13px] font-medium text-text">今日日程</h2>
+        <p class="text-[11px] text-muted">
           {{ dayKey }}
           <span v-if="sourceLabel"> · {{ sourceLabel }}</span>
         </p>
@@ -254,7 +254,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
         <div class="mt-2 flex items-center gap-1.5">
           <button
             type="button"
-            class="flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11.5px] text-muted hover:text-text"
+            class="flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[12px] text-muted hover:text-text"
             @click="addRow"
           >
             <Icon name="plus" :size="12" />
@@ -263,7 +263,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
           <span class="flex-1" />
           <button
             type="button"
-            class="rounded-lg border border-line px-2.5 py-1 text-[11.5px] text-muted hover:text-text"
+            class="rounded-lg border border-line px-2.5 py-1 text-[12px] text-muted hover:text-text"
             :disabled="saving"
             @click="cancelEdit"
           >
@@ -271,7 +271,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
           </button>
           <button
             type="button"
-            class="rounded-lg bg-accent px-2.5 py-1 text-[11.5px] font-medium text-accent-text disabled:opacity-60"
+            class="rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text disabled:opacity-60"
             :disabled="saving"
             @click="saveEdit"
           >
@@ -281,7 +281,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
       </template>
 
       <template v-else>
-        <p v-if="debugMode" class="mb-2 rounded-md bg-mention-soft px-2 py-1 text-[10.5px] text-mention">
+        <p v-if="debugMode" class="mb-2 rounded-md bg-mention-soft px-2 py-1 text-[11px] text-mention">
           调试模式：显示全天日程
         </p>
 
@@ -311,7 +311,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
           </p>
         </div>
 
-        <p v-if="visibleItems.length > 0 && !debugMode" class="mt-2 text-[10.5px] text-muted">
+        <p v-if="visibleItems.length > 0 && !debugMode" class="mt-2 text-[11px] text-muted">
           只显示已经发生的安排。
         </p>
       </template>

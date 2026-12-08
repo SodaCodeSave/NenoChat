@@ -108,8 +108,8 @@ async function onChange(event: Event): Promise<void> {
       >
         {{ label }}
       </button>
-      <p v-if="error" class="mt-1 text-[11.5px] text-danger">{{ error }}</p>
-      <p v-else-if="hint" class="mt-1 text-[11.5px] text-muted">{{ hint }}</p>
+      <p v-if="error" class="mt-1 text-[12px] text-danger">{{ error }}</p>
+      <p v-else-if="hint" class="mt-1 text-[12px] text-muted">{{ hint }}</p>
     </div>
 
     <input ref="input" type="file" accept="image/*" class="hidden" @change="onChange" />

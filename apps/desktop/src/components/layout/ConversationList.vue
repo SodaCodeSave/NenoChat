@@ -266,7 +266,7 @@ onBeforeUnmount(() => {
 
       <div
         v-if="filtered.length === 0"
-        class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[12.5px] text-muted"
+        class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[13px] text-muted"
       >
         <Icon name="message" :size="28" class="opacity-40" />
         <p>{{ keyword ? '没有匹配的会话' : '还没有会话，创建 AI 角色开始聊天吧' }}</p>

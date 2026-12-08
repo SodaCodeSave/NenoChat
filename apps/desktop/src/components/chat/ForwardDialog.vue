@@ -97,7 +97,7 @@ async function submit(): Promise<void> {
     </div>
 
     <div class="max-h-[300px] space-y-0.5 overflow-y-auto">
-      <p v-if="candidates.length === 0" class="py-6 text-center text-[12.5px] text-muted">
+      <p v-if="candidates.length === 0" class="py-6 text-center text-[13px] text-muted">
         没有匹配的会话
       </p>
       <button
@@ -132,14 +132,14 @@ async function submit(): Promise<void> {
     <template #footer>
       <button
         type="button"
-        class="rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text"
+        class="rounded-lg border border-line px-3 py-1.5 text-[13px] text-muted hover:text-text"
         @click="open = false"
       >
         取消
       </button>
       <button
         type="button"
-        class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
+        class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
         :disabled="selected.size === 0 || submitting"
         @click="submit"
       >

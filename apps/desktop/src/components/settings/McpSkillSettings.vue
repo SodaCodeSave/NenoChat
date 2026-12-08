@@ -342,9 +342,9 @@ onMounted(() => {
                     {{ server.enabled ? '已启用' : '已停用' }}
                   </span>
                 </p>
-                <p class="mt-1 truncate text-[11.5px] text-muted" :title="server.url">{{ server.url }}</p>
+                <p class="mt-1 truncate text-[12px] text-muted" :title="server.url">{{ server.url }}</p>
                 <p
-                  class="mt-1.5 truncate text-[10.5px]"
+                  class="mt-1.5 truncate text-[11px]"
                   :class="server.lastTestOk === false ? 'text-danger' : 'text-muted'"
                   :title="lastTestText(server)"
                 >
@@ -388,7 +388,7 @@ onMounted(() => {
           class="mt-3 space-y-3 rounded-lg border border-line bg-surface-2 p-3"
         >
           <div class="flex items-center justify-between gap-2">
-            <p class="text-[12.5px] font-medium text-text-strong">
+            <p class="text-[13px] font-medium text-text-strong">
               {{ mcpEditing() ? '编辑 MCP 服务器' : '接入 MCP 服务器' }}
             </p>
             <Button size="sm" variant="ghost" icon="close" @click="closeMcpForm">收起</Button>
@@ -480,7 +480,7 @@ onMounted(() => {
                     {{ skill.enabled ? '已启用' : '已停用' }}
                   </span>
                 </p>
-                <p v-if="skill.description" class="mt-1 text-[11.5px] leading-relaxed text-muted">
+                <p v-if="skill.description" class="mt-1 text-[12px] leading-relaxed text-muted">
                   {{ skill.description }}
                 </p>
               </div>
@@ -512,7 +512,7 @@ onMounted(() => {
           class="mt-3 space-y-3 rounded-lg border border-line bg-surface-2 p-3"
         >
           <div class="flex items-center justify-between gap-2">
-            <p class="text-[12.5px] font-medium text-text-strong">
+            <p class="text-[13px] font-medium text-text-strong">
               {{ skillEditing() ? '编辑技能' : '新建技能' }}
             </p>
             <Button size="sm" variant="ghost" icon="close" @click="closeSkillForm">收起</Button>

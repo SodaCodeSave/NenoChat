@@ -179,7 +179,7 @@ onMounted(() => {
           >
             <Avatar :name="persona.name" :src="persona.avatarUrl" :seed="persona.id" :size="34" />
             <span class="min-w-0 flex-1">
-              <span class="block truncate text-[12.5px] font-medium text-text-strong">
+              <span class="block truncate text-[13px] font-medium text-text-strong">
                 {{ persona.name }}
               </span>
               <span class="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-muted">

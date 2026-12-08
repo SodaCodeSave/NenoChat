@@ -102,7 +102,7 @@ describe('MomentsView 空间帖子样式', () => {
       'rounded-xl border border-line bg-surface-2 px-3 text-[13.5px] outline-none focus:border-accent',
     )
     const publishButton =
-      'rounded-lg bg-accent px-3 py-1 text-[12.5px] font-medium text-accent-text disabled:opacity-50'
+      'rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50'
     expect(source).toContain(publishButton)
     expect(composerSource).toContain(publishButton)
   })

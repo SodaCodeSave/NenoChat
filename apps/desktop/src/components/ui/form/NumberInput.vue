@@ -102,7 +102,7 @@ const inputClass = computed(() => [
       @keydown.up.prevent="stepBy(step)"
       @keydown.down.prevent="stepBy(-step)"
     />
-    <span v-if="suffix" class="shrink-0 pr-1 text-[11.5px] text-muted">{{ suffix }}</span>
+    <span v-if="suffix" class="shrink-0 pr-1 text-[12px] text-muted">{{ suffix }}</span>
     <div class="flex shrink-0 items-center gap-0.5 pr-1">
       <button
         type="button"

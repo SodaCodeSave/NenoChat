@@ -25,7 +25,7 @@ withDefaults(
       <slot name="action" />
     </div>
     <slot />
-    <p v-if="error" class="mt-1.5 text-[11.5px] leading-relaxed text-danger">{{ error }}</p>
-    <p v-else-if="hint" class="mt-1.5 text-[11.5px] leading-relaxed text-muted">{{ hint }}</p>
+    <p v-if="error" class="mt-1.5 text-[12px] leading-relaxed text-danger">{{ error }}</p>
+    <p v-else-if="hint" class="mt-1.5 text-[12px] leading-relaxed text-muted">{{ hint }}</p>
   </div>
 </template>

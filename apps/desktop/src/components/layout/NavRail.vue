@@ -298,16 +298,16 @@ onBeforeUnmount(() => {
         <!-- 快捷入口：头像搬到底部后，搜索与设置从这里进 -->
         <button
           type="button"
-          class="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          class="mt-2 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-text transition-colors hover:bg-surface-2"
           @click="openSearch"
         >
           <Icon name="search" :size="14" class="text-muted" />
           搜索
-          <span class="ml-auto text-[10.5px] text-muted">Ctrl+K</span>
+          <span class="ml-auto text-[11px] text-muted">Ctrl+K</span>
         </button>
         <button
           type="button"
-          class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] text-text transition-colors hover:bg-surface-2"
           @click="openSettings"
         >
           <Icon name="settings" :size="14" class="text-muted" />

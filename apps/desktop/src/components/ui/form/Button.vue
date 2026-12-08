@@ -38,7 +38,7 @@ const variants: Record<NonNullable<typeof props.variant>, string> = {
 
 const classes = computed(() => [
   'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg font-medium outline-none transition-[color,background-color,border-color,box-shadow,filter] focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50',
-  props.size === 'sm' ? 'h-8 px-2.5 text-[12.5px]' : 'h-9 px-3.5 text-[13px]',
+  props.size === 'sm' ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3.5 text-[13px]',
   variants[props.variant],
   props.block ? 'w-full' : '',
 ])

@@ -138,7 +138,7 @@ async function publish(): Promise<void> {
       <span class="text-[11px] text-muted">{{ pendingImages.length }}/9</span>
       <button
         type="button"
-        class="ml-auto rounded-lg bg-accent px-3 py-1 text-[12.5px] font-medium text-accent-text disabled:opacity-50"
+        class="ml-auto rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50"
         :disabled="!canPublish"
         @click="publish"
       >
@@ -146,7 +146,7 @@ async function publish(): Promise<void> {
       </button>
     </div>
 
-    <p v-if="uploadError" class="mt-1 pl-[50px] text-[11.5px] text-danger">{{ uploadError }}</p>
-    <p v-if="moments.error" class="mt-1 pl-[50px] text-[11.5px] text-danger">{{ moments.error }}</p>
+    <p v-if="uploadError" class="mt-1 pl-[50px] text-[12px] text-danger">{{ uploadError }}</p>
+    <p v-if="moments.error" class="mt-1 pl-[50px] text-[12px] text-danger">{{ moments.error }}</p>
   </section>
 </template>

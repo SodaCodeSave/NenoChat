@@ -130,7 +130,7 @@ onBeforeUnmount(() => {
         />
       </SettingRow>
 
-      <p v-if="error" class="mt-2 text-[11.5px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-2 text-[12px] text-danger">{{ error }}</p>
 
       <div v-if="enabled && qrSvg" class="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
         <!-- 二维码必须保持深码浅底，深色主题下也只是外面套一层白卡 -->
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <p v-else-if="enabled && !error" class="mt-3 text-[11.5px] text-muted">正在生成二维码…</p>
+      <p v-else-if="enabled && !error" class="mt-3 text-[12px] text-muted">正在生成二维码…</p>
     </SettingsCard>
   </div>
 </template>

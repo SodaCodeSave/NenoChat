@@ -62,12 +62,12 @@ const canEdit = computed(
 const itemClass = computed(() =>
   ui.isMobile
     ? 'flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2'
-    : 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] text-text hover:bg-surface-2',
+    : 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-text hover:bg-surface-2',
 )
 const dangerClass = computed(() =>
   ui.isMobile
     ? 'flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-danger active:bg-danger/10'
-    : 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12.5px] text-danger hover:bg-danger/10',
+    : 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-danger hover:bg-danger/10',
 )
 
 async function copyText(): Promise<void> {

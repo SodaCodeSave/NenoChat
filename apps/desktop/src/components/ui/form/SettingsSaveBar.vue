@@ -17,7 +17,7 @@ const status = useSettingsStatusStore()
       class="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-4"
     >
       <div
-        class="pointer-events-auto flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-[11.5px] shadow-[var(--field-shadow)]"
+        class="pointer-events-auto flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-[12px] shadow-[var(--field-shadow)]"
         :class="status.failure ? 'bg-[var(--field-bg)] text-danger' : 'bg-[var(--field-bg)] text-muted'"
         role="status"
         aria-live="polite"

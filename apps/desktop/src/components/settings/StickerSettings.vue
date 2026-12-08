@@ -188,7 +188,7 @@ onMounted(() => {
   <div class="space-y-3">
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
 
-    <p class="text-[11.5px] leading-relaxed text-muted">
+    <p class="text-[12px] leading-relaxed text-muted">
       上传的图片会存到服务器，所有设备共用同一套表情；聊天输入框的表情面板里可以直接发送。
       开启「允许 AI 使用」后，AI 聊天时会按情绪自己挑表情发，也可以导入 AstrBot 格式的表情包压缩包。
     </p>
@@ -229,7 +229,7 @@ onMounted(() => {
         />
       </template>
 
-      <p v-if="importResult || backfillResult" class="mb-2 text-[11.5px] text-muted">
+      <p v-if="importResult || backfillResult" class="mb-2 text-[12px] text-muted">
         {{ importResult ?? backfillResult }}
       </p>
 
@@ -239,7 +239,7 @@ onMounted(() => {
           v-for="entry in stickers.packs"
           :key="entry.pack.id"
           type="button"
-          class="rounded-lg px-2.5 py-1 text-[12.5px] transition-colors"
+          class="rounded-lg px-2.5 py-1 text-[13px] transition-colors"
           :class="
             activePack?.pack.id === entry.pack.id
               ? 'bg-accent text-accent-text'
@@ -248,7 +248,7 @@ onMounted(() => {
           @click="activePackId = entry.pack.id"
         >
           {{ entry.pack.name }}
-          <span class="ml-1 text-[10.5px] opacity-70">{{ entry.stickers.length }}</span>
+          <span class="ml-1 text-[11px] opacity-70">{{ entry.stickers.length }}</span>
         </button>
 
         <div class="ml-auto flex items-center gap-1">
@@ -305,7 +305,7 @@ onMounted(() => {
 
             <label
               v-if="activePack.pack.kind === 'image'"
-              class="ml-1 flex cursor-pointer items-center gap-1.5 text-[11.5px] text-muted"
+              class="ml-1 flex cursor-pointer items-center gap-1.5 text-[12px] text-muted"
               title="开启后 AI 聊天时可以自己挑这个包里的表情发送"
             >
               <Switch
@@ -341,7 +341,7 @@ onMounted(() => {
 
         <div v-if="activePack.stickers.length === 0" class="py-8 text-center">
           <Icon name="smile" :size="24" class="mx-auto mb-2 text-muted opacity-50" />
-          <p class="text-[12.5px] text-muted">还没有表情，点「添加表情」上传图片</p>
+          <p class="text-[13px] text-muted">还没有表情，点「添加表情」上传图片</p>
         </div>
 
         <div v-else class="grid grid-cols-5 gap-2 sm:grid-cols-6">
@@ -360,7 +360,7 @@ onMounted(() => {
             />
             <span
               v-if="sticker.keywords.length > 0"
-              class="absolute bottom-0.5 left-0.5 right-0.5 truncate rounded bg-[#0b0b0a]/50 px-0.5 text-center text-[9px] text-white"
+              class="absolute bottom-0.5 left-0.5 right-0.5 truncate rounded bg-[#0b0b0a]/50 px-0.5 text-center text-[10px] text-white"
             >
               {{ sticker.keywords.slice(0, 3).join('、') }}
             </span>
@@ -377,7 +377,7 @@ onMounted(() => {
         </div>
       </div>
 
-      <p v-else class="mt-3 text-[12.5px] text-muted">正在读取表情包…</p>
+      <p v-else class="mt-3 text-[13px] text-muted">正在读取表情包…</p>
     </SettingsCard>
 
     <ConfirmDialog

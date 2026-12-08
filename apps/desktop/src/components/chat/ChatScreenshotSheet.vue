@@ -294,7 +294,7 @@ async function save(): Promise<void> {
     <template #footer>
       <button
         type="button"
-        class="rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-muted hover:text-text"
+        class="rounded-lg border border-line px-3 py-1.5 text-[13px] text-muted hover:text-text"
         @click="close"
       >
         关闭
@@ -302,7 +302,7 @@ async function save(): Promise<void> {
       <button
         v-if="phase === 'error'"
         type="button"
-        class="rounded-lg border border-line px-3 py-1.5 text-[12.5px] text-text hover:bg-surface-2"
+        class="rounded-lg border border-line px-3 py-1.5 text-[13px] text-text hover:bg-surface-2"
         @click="generate"
       >
         重试
@@ -310,7 +310,7 @@ async function save(): Promise<void> {
       <button
         v-if="phase === 'ready'"
         type="button"
-        class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
+        class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
         :disabled="saving"
         @click="save"
       >

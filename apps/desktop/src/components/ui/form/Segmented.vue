@@ -48,8 +48,8 @@ const model = defineModel<string | number>({ default: '' })
         $slots.preview
           ? 'h-auto min-h-[60px] flex-col gap-1 px-0.5 py-1.5 text-[11px]'
           : size === 'sm'
-            ? 'h-6 flex-row gap-1.5 px-2 text-[11.5px]'
-            : 'h-7 flex-row gap-1.5 px-2.5 text-[12.5px]',
+            ? 'h-6 flex-row gap-1.5 px-2 text-[12px]'
+            : 'h-7 flex-row gap-1.5 px-2.5 text-[13px]',
       ]"
     >
       <slot name="preview" :option="option" />

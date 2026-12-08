@@ -389,7 +389,7 @@ function submitSearch(): void {
             <span class="block truncate text-[15px] font-semibold text-text-strong">
               {{ auth.user?.displayName ?? '未登录' }}
             </span>
-            <span class="block truncate text-[11.5px] text-muted">@{{ auth.user?.username ?? '-' }}</span>
+            <span class="block truncate text-[12px] text-muted">@{{ auth.user?.username ?? '-' }}</span>
           </span>
           <Icon name="chevronRight" :size="16" class="shrink-0 text-muted" />
         </button>
@@ -421,7 +421,7 @@ function submitSearch(): void {
           <p class="px-1 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">搜索结果</p>
           <p
             v-if="mobileHits.length === 0"
-            class="rounded-xl bg-surface-2 px-3.5 py-4 text-[12.5px] text-muted"
+            class="rounded-xl bg-surface-2 px-3.5 py-4 text-[13px] text-muted"
           >
             没有找到匹配的设置项
           </p>
@@ -438,7 +438,7 @@ function submitSearch(): void {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="block truncate text-[14px] text-text-strong">{{ hit.label }}</span>
-                <span class="block truncate text-[11.5px] text-muted">{{ hit.description }}</span>
+                <span class="block truncate text-[12px] text-muted">{{ hit.description }}</span>
               </span>
               <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
             </button>
@@ -463,7 +463,7 @@ function submitSearch(): void {
                 </span>
                 <span class="min-w-0 flex-1">
                   <span class="block truncate text-[14px] text-text-strong">{{ metaOf(key).label }}</span>
-                  <span class="block truncate text-[11.5px] text-muted">{{ metaOf(key).description }}</span>
+                  <span class="block truncate text-[12px] text-muted">{{ metaOf(key).description }}</span>
                 </span>
                 <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
               </button>
@@ -471,7 +471,7 @@ function submitSearch(): void {
           </div>
         </template>
 
-        <p class="pt-4 text-center text-[10.5px] text-muted">
+        <p class="pt-4 text-center text-[11px] text-muted">
           NenoChat {{ CLIENT_VERSION }} · 设置即时保存
         </p>
       </div>
@@ -525,7 +525,7 @@ function submitSearch(): void {
 
       <nav class="scroll-area min-h-0 flex-1 px-2 pb-3">
         <template v-if="hasQuery">
-          <p class="px-2 pb-1 pt-2 text-[10.5px] font-medium uppercase tracking-wide text-muted">
+          <p class="px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted">
             搜索结果
           </p>
           <p v-if="searchResults.length === 0" class="px-2 py-4 text-[12px] text-muted">
@@ -539,16 +539,16 @@ function submitSearch(): void {
             @click="goToSection(result.section.key, result.anchor?.id ?? '')"
           >
             <Icon :name="result.section.icon" :size="14" class="shrink-0 text-muted" />
-            <span class="min-w-0 flex-1 truncate text-[12.5px] text-text">
+            <span class="min-w-0 flex-1 truncate text-[13px] text-text">
               {{ result.anchor?.label ?? result.section.label }}
             </span>
-            <span class="shrink-0 text-[10.5px] text-muted">{{ result.section.label }}</span>
+            <span class="shrink-0 text-[11px] text-muted">{{ result.section.label }}</span>
           </button>
         </template>
 
         <template v-else>
           <div v-for="group in visibleGroups" :key="group.label" class="mb-3 last:mb-0">
-            <p class="px-2 pb-1 pt-2 text-[10.5px] font-medium uppercase tracking-wide text-muted">
+            <p class="px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted">
               {{ group.label }}
             </p>
             <button
@@ -574,7 +574,7 @@ function submitSearch(): void {
         </template>
       </nav>
 
-      <p class="border-t border-line px-4 py-2.5 text-[10.5px] text-muted">
+      <p class="border-t border-line px-4 py-2.5 text-[11px] text-muted">
         NenoChat {{ CLIENT_VERSION }} · 设置即时保存
       </p>
     </aside>
@@ -623,7 +623,7 @@ function submitSearch(): void {
         class="hidden w-[168px] shrink-0 py-6 pr-5 lg:block"
       >
         <div class="sticky top-0">
-          <p class="mb-2 px-2 text-[10.5px] font-medium uppercase tracking-wide text-muted">
+          <p class="mb-2 px-2 text-[11px] font-medium uppercase tracking-wide text-muted">
             本页目录
           </p>
           <button

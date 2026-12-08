@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
           <div
             v-for="index in 5"
             :key="index"
-            class="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2"
+            class="flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
           >
             <Skeleton circle width="38px" height="38px" />
             <div class="min-w-0 flex-1 space-y-1.5">
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <section v-if="showPersonaPicker" class="mt-3 rounded-xl border border-line bg-surface-2 p-3">
+        <section v-if="showPersonaPicker" class="mt-3 rounded-xl bg-surface-2 p-3">
           <div class="mb-2 flex items-center justify-between">
             <p class="text-[11px] font-medium tracking-wide text-muted">我的 AI 角色</p>
             <button type="button" class="text-muted hover:text-text" @click="showPersonaPicker = false">
@@ -371,7 +371,7 @@ onBeforeUnmount(() => {
           <div
             v-for="user in results"
             :key="user.id"
-            class="mb-1 flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2"
+            class="mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
           >
             <Avatar :name="user.displayName" :src="user.avatarUrl" :seed="user.id" :size="36" />
             <div class="min-w-0 flex-1">
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
           <div
             v-for="contact in contacts.outgoing"
             :key="contact.contactUserId"
-            class="mb-1 flex items-center gap-3 rounded-xl border border-dashed border-line px-3 py-2"
+            class="mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
           >
             <Avatar
               :name="contact.user?.displayName ?? contact.contactUserId"
@@ -455,7 +455,7 @@ onBeforeUnmount(() => {
           <div
             v-for="contact in friends"
             :key="contact.contactUserId"
-            class="group mb-1 flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2 transition-colors hover:border-accent/40"
+            class="group mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2 transition-colors hover:bg-surface-3"
           >
             <Avatar
               :name="contacts.displayName(contact)"
@@ -484,7 +484,7 @@ onBeforeUnmount(() => {
                 @keydown.enter.prevent="commitRename(contact)"
                 @keydown.esc.prevent="editingId = null"
               />
-              <p v-else-if="subtitleOf(contact)" class="truncate text-[11.5px] text-muted">
+              <p v-else-if="subtitleOf(contact)" class="truncate text-[12px] text-muted">
                 {{ subtitleOf(contact) }}
               </p>
             </button>
@@ -513,11 +513,11 @@ onBeforeUnmount(() => {
 
           <div
             v-if="friends.length === 0"
-            class="mt-4 rounded-xl border border-dashed border-line p-6 text-center"
+            class="mt-4 rounded-xl bg-surface-2 p-6 text-center"
           >
             <Icon name="users" :size="26" class="mx-auto mb-2 text-muted opacity-50" />
             <p class="text-[13px] text-text">还没有联系人</p>
-            <p class="mt-1 text-[11.5px] text-muted">
+            <p class="mt-1 text-[12px] text-muted">
               搜索用户名加好友，或点右上角创建 AI 角色
             </p>
           </div>

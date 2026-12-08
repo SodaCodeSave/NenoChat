@@ -87,7 +87,7 @@ async function run(index: number, action: NenoAction): Promise<void> {
       </div>
       <p
         v-if="results[row.index]?.ok && ['read_settings'].includes(row.action.type)"
-        class="mt-1 whitespace-pre-line text-[11.5px] leading-relaxed text-text"
+        class="mt-1 whitespace-pre-line text-[12px] leading-relaxed text-text"
       >
         {{ results[row.index]!.message }}
       </p>

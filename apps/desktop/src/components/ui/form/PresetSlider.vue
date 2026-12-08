@@ -86,13 +86,13 @@ function onSlide(next: number[] | number | undefined): void {
     :class="[compact ? 'px-2.5 pb-2 pt-2' : 'px-3.5 pb-3 pt-2.5', disabled ? 'opacity-50' : '']"
   >
     <div class="text-center">
-      <p class="font-medium text-accent" :class="compact ? 'text-[12.5px]' : 'text-[15px]'">
+      <p class="font-medium text-accent" :class="compact ? 'text-[13px]' : 'text-[15px]'">
         {{ title }}
       </p>
       <p
         v-if="caption"
         class="truncate text-muted"
-        :class="compact ? 'mt-0.5 text-[10.5px]' : 'mt-0.5 text-[11.5px]'"
+        :class="compact ? 'mt-0.5 text-[11px]' : 'mt-0.5 text-[12px]'"
       >
         {{ caption }}
       </p>

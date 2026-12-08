@@ -688,7 +688,7 @@ onBeforeUnmount(() => {
               <p class="text-[14px] font-medium text-accent">
                 {{ isAi ? '松开发送图片' : '松开发送文件' }}
               </p>
-              <p class="text-[11.5px] text-muted">
+              <p class="text-[12px] text-muted">
                 {{ isAi ? 'AI 会话暂只支持图片' : '支持图片与文件，一次最多 9 个' }}
               </p>
             </div>

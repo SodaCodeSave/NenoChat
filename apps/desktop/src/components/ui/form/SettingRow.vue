@@ -35,16 +35,16 @@ withDefaults(
     <div :class="stacked ? 'mb-2' : 'min-w-0 flex-1'">
       <label
         :for="forId"
-        class="block text-[12.5px] font-medium"
+        class="block text-[13px] font-medium"
         :class="danger ? 'text-danger' : 'text-text-strong'"
       >
         {{ label }}
       </label>
-      <p v-if="description" class="mt-0.5 text-[11.5px] leading-relaxed text-muted">
+      <p v-if="description" class="mt-0.5 text-[12px] leading-relaxed text-muted">
         {{ description }}
       </p>
       <slot name="hint" />
-      <p v-if="error" class="mt-1 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-danger">
+      <p v-if="error" class="mt-1 flex items-start gap-1.5 text-[12px] leading-relaxed text-danger">
         <Icon name="close" :size="11" class="mt-[3px] shrink-0" />
         <span class="min-w-0 flex-1">{{ error }}</span>
         <button

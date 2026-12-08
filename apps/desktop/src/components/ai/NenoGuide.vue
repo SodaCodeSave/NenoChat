@@ -48,7 +48,7 @@ const summary = computed(() => {
           @click="agent.pickPreset(preset.id)"
         >
           <SvgIcon :source="preset.icon" :label="preset.name" class="h-4 w-4" />
-          <span class="min-w-0 truncate text-[12.5px] text-text">{{ preset.label }}</span>
+          <span class="min-w-0 truncate text-[13px] text-text">{{ preset.label }}</span>
         </button>
         <button
           type="button"
@@ -56,7 +56,7 @@ const summary = computed(() => {
           @click="agent.startCustom()"
         >
           <Icon name="plus" :size="15" class="text-muted" />
-          <span class="text-[12.5px] text-text">自定义</span>
+          <span class="text-[13px] text-text">自定义</span>
         </button>
       </div>
 
@@ -66,24 +66,24 @@ const summary = computed(() => {
           v-model="agent.custom.name"
           type="text"
           placeholder="名称，可留空"
-          class="h-9 w-full rounded-lg bg-surface px-2.5 text-[12.5px] outline-none placeholder:text-muted"
+          class="h-9 w-full rounded-lg bg-surface px-2.5 text-[13px] outline-none placeholder:text-muted"
         />
         <input
           v-model="agent.custom.baseUrl"
           type="text"
           placeholder="Base URL，例如 https://api.openai.com/v1"
-          class="h-9 w-full rounded-lg bg-surface px-2.5 text-[12.5px] outline-none placeholder:text-muted"
+          class="h-9 w-full rounded-lg bg-surface px-2.5 text-[13px] outline-none placeholder:text-muted"
         />
         <input
           v-model="agent.custom.model"
           type="text"
           placeholder="模型名，例如 gpt-4o-mini"
-          class="h-9 w-full rounded-lg bg-surface px-2.5 text-[12.5px] outline-none placeholder:text-muted"
+          class="h-9 w-full rounded-lg bg-surface px-2.5 text-[13px] outline-none placeholder:text-muted"
           @keydown.enter="agent.confirmCustom()"
         />
         <button
           type="button"
-          class="h-9 w-full rounded-lg bg-accent text-[12.5px] font-medium text-accent-text disabled:opacity-50"
+          class="h-9 w-full rounded-lg bg-accent text-[13px] font-medium text-accent-text disabled:opacity-50"
           :disabled="!agent.target"
           @click="agent.confirmCustom()"
         >
@@ -115,7 +115,7 @@ const summary = computed(() => {
         </button>
       </div>
 
-      <p v-if="agent.error" class="mt-2 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[11.5px] text-danger">
+      <p v-if="agent.error" class="mt-2 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
         {{ agent.error }}
       </p>
 

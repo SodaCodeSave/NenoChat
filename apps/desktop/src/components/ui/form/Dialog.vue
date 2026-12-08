@@ -53,7 +53,7 @@ function guardDismiss(event: Event): void {
       >
         <div class="mb-3 flex items-start gap-3">
           <div class="min-w-0 flex-1">
-            <DialogTitle class="text-[14.5px] font-semibold text-text-strong">
+            <DialogTitle class="text-[15px] font-semibold text-text-strong">
               {{ title }}
             </DialogTitle>
             <DialogDescription v-if="description" class="mt-1 text-[12px] leading-relaxed text-muted">

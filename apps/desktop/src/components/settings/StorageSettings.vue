@@ -250,11 +250,11 @@ onMounted(refresh)
       </template>
 
       <div class="rounded-lg bg-surface-2 px-3.5 py-3">
-        <p class="text-[11.5px] text-muted">本机占用</p>
+        <p class="text-[12px] text-muted">本机占用</p>
         <p class="mt-0.5 text-[24px] font-semibold leading-tight tracking-tight text-text-strong">
           {{ loading ? '统计中…' : formatBytes(report?.totalBytes ?? 0) }}
         </p>
-        <p class="mt-1 text-[11.5px] text-muted">
+        <p class="mt-1 text-[12px] text-muted">
           本地镜像 {{ formatBytes(report?.mirrorBytes ?? 0) }}（全部服务器） · 附件缓存
           {{ formatBytes(report?.cacheBytes ?? 0) }}
         </p>
@@ -310,7 +310,7 @@ onMounted(refresh)
       </div>
 
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-        <p class="text-[11.5px] text-muted">已缓存 {{ cacheFileCount }} 个文件</p>
+        <p class="text-[12px] text-muted">已缓存 {{ cacheFileCount }} 个文件</p>
         <Button size="sm" :loading="busy === 'cache'" :disabled="busy !== ''" @click="clearCache">
           {{ busy === 'cache' ? '清理中…' : '清理附件缓存' }}
         </Button>
@@ -382,7 +382,7 @@ onMounted(refresh)
 
       <div
         v-if="pendingImport"
-        class="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[11.5px] leading-relaxed"
+        class="mt-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12px] leading-relaxed"
       >
         <p class="truncate text-[12px] font-medium text-text-strong">{{ pendingImport.fileName }}</p>
         <p class="mt-0.5 text-muted">
@@ -405,7 +405,7 @@ onMounted(refresh)
         @update:open="(value) => !value && (pendingImport = null)"
         @confirm="confirmImport"
       >
-        <div v-if="pendingImport" class="rounded-lg bg-surface-2 px-3 py-2 text-[11.5px] text-muted">
+        <div v-if="pendingImport" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-muted">
           将恢复 {{ pendingImport.summary.totalRows }} 条记录，来自
           {{ pendingImport.backup.server.name }}
         </div>

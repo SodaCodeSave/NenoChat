@@ -117,14 +117,14 @@ async function removeServer(): Promise<void> {
             <Icon name="server" :size="14" />
           </span>
           <div class="min-w-0 flex-1">
-            <p class="truncate text-[12.5px] font-medium text-text-strong">
+            <p class="truncate text-[13px] font-medium text-text-strong">
               {{ server.name }}
             </p>
             <p class="truncate text-[11px] text-muted">{{ server.baseUrl }}</p>
           </div>
           <span
             v-if="server.id === servers.currentId"
-            class="shrink-0 rounded-full bg-accent/12 px-2 py-0.5 text-[10.5px] font-medium text-accent"
+            class="shrink-0 rounded-full bg-accent/12 px-2 py-0.5 text-[11px] font-medium text-accent"
           >
             当前
           </span>
@@ -148,7 +148,7 @@ async function removeServer(): Promise<void> {
       </div>
 
       <div v-if="servers.serverInfo" class="mt-3 rounded-lg bg-surface-2 px-3 py-2">
-        <p class="text-[11.5px] text-muted">
+        <p class="text-[12px] text-muted">
           {{ servers.serverInfo.name }} · 服务端版本 {{ servers.serverInfo.version }} · 注册
           {{ servers.serverInfo.registration.open ? '开放' : '关闭' }}
         </p>
@@ -179,16 +179,16 @@ async function removeServer(): Promise<void> {
           添加并连接
         </Button>
       </form>
-      <p v-if="error" class="mt-2 text-[11.5px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-2 text-[12px] text-danger">{{ error }}</p>
       <button
         v-if="permissionBlocked"
         type="button"
-        class="mt-1.5 text-[11.5px] text-accent underline underline-offset-2"
+        class="mt-1.5 text-[12px] text-accent underline underline-offset-2"
         @click="openLocalNetworkSettings"
       >
         去系统设置允许「附近的设备」
       </button>
-      <p v-else-if="!error" class="mt-2 text-[11.5px] text-muted">
+      <p v-else-if="!error" class="mt-2 text-[12px] text-muted">
         添加后会切换到这台服务器并需要重新登录。
       </p>
     </SettingsCard>

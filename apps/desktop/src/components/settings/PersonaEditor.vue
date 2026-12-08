@@ -749,7 +749,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
           <span
             v-for="item in interests"
             :key="item"
-            class="flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[11.5px] text-accent"
+            class="flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[12px] text-accent"
           >
             {{ item }}
             <button type="button" class="text-accent/70 hover:text-accent" @click="removeInterest(item)">
@@ -1061,7 +1061,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         </p>
 
         <template v-else>
-          <p v-if="selectablePacks.length === 0" class="text-[11.5px] text-muted">
+          <p v-if="selectablePacks.length === 0" class="text-[12px] text-muted">
             还没有图片表情包，先到 设置 → 表情包 里建一个。
           </p>
           <div v-else class="grid grid-cols-1 gap-0.5 rounded-lg bg-surface-2 p-1 sm:grid-cols-2">
@@ -1109,7 +1109,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         </div>
 
         <template v-if="followsGlobal">
-          <p class="text-[11.5px] leading-relaxed text-muted">{{ globalSummary }}</p>
+          <p class="text-[12px] leading-relaxed text-muted">{{ globalSummary }}</p>
           <p class="text-[11px] leading-relaxed text-muted">
             想改这些就切到「单独设置」，或者在设置里调整全局默认值。
           </p>

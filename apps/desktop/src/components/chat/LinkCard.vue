@@ -70,7 +70,7 @@ onMounted(() => {
   >
     <div class="flex gap-2.5 p-2.5">
       <div class="min-w-0 flex-1">
-        <p class="flex items-center gap-1 text-[10.5px] text-muted">
+        <p class="flex items-center gap-1 text-[11px] text-muted">
           <Icon name="globe" :size="11" class="shrink-0" />
           <span class="truncate">{{ preview.siteName ?? '网页' }}</span>
           <span
@@ -80,7 +80,7 @@ onMounted(() => {
             视频
           </span>
         </p>
-        <p class="mt-0.5 line-clamp-2 text-[12.5px] font-medium leading-snug text-text-strong">
+        <p class="mt-0.5 line-clamp-2 text-[13px] font-medium leading-snug text-text-strong">
           {{ preview.title ?? preview.url }}
         </p>
         <p
@@ -89,7 +89,7 @@ onMounted(() => {
         >
           {{ preview.description }}
         </p>
-        <p v-if="preview.author" class="mt-1 truncate text-[10.5px] text-muted">
+        <p v-if="preview.author" class="mt-1 truncate text-[11px] text-muted">
           UP 主：{{ preview.author }}
         </p>
       </div>
@@ -133,7 +133,7 @@ onMounted(() => {
       :aria-hidden="!expanded"
     >
       <div class="overflow-hidden">
-        <div class="mt-1 rounded-lg bg-surface px-2.5 py-2 text-[11.5px] leading-relaxed text-text">
+        <div class="mt-1 rounded-lg bg-surface px-2.5 py-2 text-[12px] leading-relaxed text-text">
           <p v-if="summaryLoading" class="text-muted">读取中…</p>
           <p v-else-if="summaryError" class="text-danger">{{ summaryError }}</p>
           <p v-else-if="summary" class="whitespace-pre-wrap">{{ summary }}</p>

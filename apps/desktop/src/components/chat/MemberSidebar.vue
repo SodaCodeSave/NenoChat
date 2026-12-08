@@ -30,7 +30,7 @@ const members = useMembersStore()
       :class="props.mobile ? 'pt-[calc(0.75rem+var(--safe-top))]' : ''"
     >
       <Icon name="users" :size="15" class="text-muted" />
-      <h2 class="text-[12.5px] font-medium text-text">成员</h2>
+      <h2 class="text-[13px] font-medium text-text">成员</h2>
       <span class="ml-auto text-[11px] text-muted">
         {{ groups.reduce((sum, g) => sum + g.members.length, 0) }}
       </span>
@@ -39,7 +39,7 @@ const members = useMembersStore()
 
     <div class="scroll-area flex-1 px-2 py-2 pb-[var(--safe-bottom)]">
       <div v-for="group in groups" :key="group.key" class="mb-2">
-        <p class="px-1.5 py-1 text-[10.5px] font-medium tracking-wide text-muted">
+        <p class="px-1.5 py-1 text-[11px] font-medium tracking-wide text-muted">
           {{ group.label }} — {{ group.members.length }}
         </p>
         <button
@@ -56,7 +56,7 @@ const members = useMembersStore()
             :size="26"
             :online="Boolean(members.online[member.userId])"
           />
-          <span class="min-w-0 flex-1 truncate text-[12.5px] text-text">
+          <span class="min-w-0 flex-1 truncate text-[13px] text-text">
             {{ members.displayName(member) }}
           </span>
           <span

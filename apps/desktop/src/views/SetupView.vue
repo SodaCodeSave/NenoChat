@@ -197,7 +197,7 @@ async function connect(): Promise<void> {
       </div>
       <button
         type="button"
-        class="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11.5px] text-muted hover:bg-surface-2 hover:text-accent disabled:opacity-50"
+        class="flex items-center gap-1 rounded-lg px-2 py-1.5 text-[12px] text-muted hover:bg-surface-2 hover:text-accent disabled:opacity-50"
         :disabled="probing"
         :title="probing ? '正在测试' : '重新测试所有服务器'"
         @click="testServers"
@@ -214,11 +214,11 @@ async function connect(): Promise<void> {
       <div class="flex items-start gap-2">
         <Icon name="wifiOff" :size="15" class="mt-0.5 text-danger" />
         <div class="min-w-0">
-          <p class="text-[12.5px] font-medium text-text-strong">当前安装包缺少本地网络支持</p>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-muted">
+          <p class="text-[13px] font-medium text-text-strong">当前安装包缺少本地网络支持</p>
+          <p class="mt-1 text-[12px] leading-relaxed text-muted">
             这个安装包没有带原生权限声明，系统会静默拦截对局域网服务器的访问。请更新或重新安装客户端。
           </p>
-          <p class="mt-2 font-mono text-[10.5px] text-muted">{{ diagnosticLine }}</p>
+          <p class="mt-2 font-mono text-[11px] text-muted">{{ diagnosticLine }}</p>
         </div>
       </div>
     </div>
@@ -230,22 +230,22 @@ async function connect(): Promise<void> {
       <div class="flex items-start gap-2">
         <Icon name="wifiOff" :size="15" class="mt-0.5 text-accent" />
         <div class="min-w-0">
-          <p class="text-[12.5px] font-medium text-text-strong">需要「附近的设备」权限</p>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-muted">
+          <p class="text-[13px] font-medium text-text-strong">需要「附近的设备」权限</p>
+          <p class="mt-1 text-[12px] leading-relaxed text-muted">
             Android 17 起系统会拦截应用对局域网服务器的访问，允许本地网络权限后才能连接。
           </p>
-          <p class="mt-2 font-mono text-[10.5px] text-muted">{{ diagnosticLine }}</p>
+          <p class="mt-2 font-mono text-[11px] text-muted">{{ diagnosticLine }}</p>
           <div class="mt-2 flex flex-wrap gap-2">
             <button
               type="button"
-              class="rounded-lg bg-accent px-3 py-1.5 text-[11.5px] font-medium text-accent-text"
+              class="rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text"
               @click="grantPermission"
             >
               {{ localNetwork === 'denied' ? '重新请求权限' : '允许访问' }}
             </button>
             <button
               type="button"
-              class="rounded-lg border border-line px-3 py-1.5 text-[11.5px] text-muted hover:text-accent"
+              class="rounded-lg border border-line px-3 py-1.5 text-[12px] text-muted hover:text-accent"
               @click="goToSettings"
             >
               去系统设置
@@ -283,7 +283,7 @@ async function connect(): Promise<void> {
             <span class="truncate text-[13px] font-medium text-text-strong">{{ server.name }}</span>
             <span
               v-if="versions[server.id]"
-              class="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-[10.5px] text-muted"
+              class="shrink-0 rounded bg-surface-3 px-1.5 py-0.5 text-[11px] text-muted"
             >{{ versions[server.id] }}</span>
           </span>
           <span class="block truncate text-[11px] text-muted">{{ server.baseUrl }}</span>

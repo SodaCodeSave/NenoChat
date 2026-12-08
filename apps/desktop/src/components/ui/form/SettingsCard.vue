@@ -42,7 +42,7 @@ withDefaults(
           {{ title }}
           <slot name="badge" />
         </h3>
-        <p v-if="description" class="mt-0.5 text-[11.5px] leading-relaxed text-muted">
+        <p v-if="description" class="mt-0.5 text-[12px] leading-relaxed text-muted">
           {{ description }}
         </p>
       </div>

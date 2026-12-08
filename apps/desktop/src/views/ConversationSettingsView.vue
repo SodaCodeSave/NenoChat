@@ -369,7 +369,7 @@ function backToChat(): void {
                       {{ RELATIONSHIP_STAGE_LABELS[persona.relationship.stage] }}
                     </span>
                   </p>
-                  <p class="mt-1 line-clamp-3 text-[11.5px] leading-relaxed text-muted">
+                  <p class="mt-1 line-clamp-3 text-[12px] leading-relaxed text-muted">
                     {{ persona.description || persona.personality || persona.systemPrompt || '还没有写角色设定' }}
                   </p>
                 </div>
@@ -389,7 +389,7 @@ function backToChat(): void {
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0">
                   <p class="text-[13px] font-medium text-text-strong">对话模式</p>
-                  <p class="mt-1 text-[11.5px] leading-relaxed text-muted">
+                  <p class="mt-1 text-[12px] leading-relaxed text-muted">
                     {{
                       isRoleplayMode
                         ? '按情景与角色演下去，允许动作描写；不注入现实记忆与日程，也不会主动发消息。'
@@ -406,7 +406,7 @@ function backToChat(): void {
 
           <section v-else-if="!isGroup" class="rounded-xl border border-dashed border-line p-6 text-center">
             <p class="text-[13px] text-text">这里是群设置</p>
-            <p class="mt-1 text-[11.5px] text-muted">私聊资料请到「设置」里修改</p>
+            <p class="mt-1 text-[12px] text-muted">私聊资料请到「设置」里修改</p>
           </section>
 
           <template v-else>
@@ -448,12 +448,12 @@ function backToChat(): void {
               ></textarea>
 
               <div class="mt-3 flex items-center justify-between">
-                <p class="text-[11.5px] text-muted">
+                <p class="text-[12px] text-muted">
                   {{ detail.members.length }} 位成员 · 群主可管理权限
                 </p>
                 <button
                   type="button"
-                  class="rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-text disabled:opacity-50"
+                  class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-text disabled:opacity-50"
                   :disabled="!canManage || saving"
                   @click="saveInfo"
                 >
@@ -466,7 +466,7 @@ function backToChat(): void {
             <section class="rounded-xl border border-line bg-surface p-4">
               <div class="mb-2 flex items-center justify-between">
                 <p class="text-[13px] font-medium text-text-strong">成员</p>
-                <p class="text-[11.5px] text-muted">{{ detail.members.length }} 人</p>
+                <p class="text-[12px] text-muted">{{ detail.members.length }} 人</p>
               </div>
 
               <div
@@ -483,11 +483,11 @@ function backToChat(): void {
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-[13px] text-text-strong">
                     {{ displayName(member) }}
-                    <span v-if="member.role === 'owner'" class="ml-1 text-[10.5px] text-accent">群主</span>
-                    <span v-else-if="member.role === 'admin'" class="ml-1 text-[10.5px] text-muted">管理员</span>
+                    <span v-if="member.role === 'owner'" class="ml-1 text-[11px] text-accent">群主</span>
+                    <span v-else-if="member.role === 'admin'" class="ml-1 text-[11px] text-muted">管理员</span>
                     <span
                       v-if="personaByUserId.has(member.userId) && ui.showAiBadge"
-                      class="ml-1 rounded bg-mention-soft px-1 py-0.5 text-[9.5px] text-mention"
+                      class="ml-1 rounded bg-mention-soft px-1 py-0.5 text-[10px] text-mention"
                     >
                       AI
                     </span>
@@ -605,7 +605,7 @@ function backToChat(): void {
 
               <button
                 type="button"
-                class="mt-3 w-full rounded-lg bg-accent px-3 py-1.5 text-[12.5px] font-medium text-accent-text disabled:opacity-50"
+                class="mt-3 w-full rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-text disabled:opacity-50"
                 :disabled="addSelected.length === 0 || adding"
                 @click="addMembers"
               >
@@ -638,7 +638,7 @@ function backToChat(): void {
                     @click="transferTo(member)"
                   >
                     <Avatar :name="displayName(member)" :src="member.user?.avatarUrl" :seed="member.userId" :size="24" />
-                    <span class="truncate text-[12.5px] text-text">{{ displayName(member) }}</span>
+                    <span class="truncate text-[13px] text-text">{{ displayName(member) }}</span>
                   </button>
                 </div>
 
@@ -665,7 +665,7 @@ function backToChat(): void {
           <!-- 通知：所有会话类型都能单独设置，AI 会话也不会因为全局开关被忽略 -->
           <section v-if="me" class="rounded-xl border border-line bg-surface p-4">
             <p class="text-[13px] font-medium text-text-strong">消息通知</p>
-            <p class="mt-0.5 mb-3 text-[11.5px] text-muted">
+            <p class="mt-0.5 mb-3 text-[12px] text-muted">
               只影响这个会话的系统提醒，设置页里的免打扰仍然优先
             </p>
             <div class="grid grid-cols-2 gap-1.5">
@@ -682,12 +682,12 @@ function backToChat(): void {
                 @click="setNotificationLevel(option.key)"
               >
                 <span
-                  class="block text-[12.5px]"
+                  class="block text-[13px]"
                   :class="notificationLevel === option.key ? 'font-medium text-accent' : 'text-text'"
                 >
                   {{ option.label }}
                 </span>
-                <span class="mt-0.5 block text-[10.5px] text-muted">{{ option.hint }}</span>
+                <span class="mt-0.5 block text-[11px] text-muted">{{ option.hint }}</span>
               </button>
             </div>
           </section>

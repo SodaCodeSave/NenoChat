@@ -23,7 +23,7 @@ describe('SettingOptionPreview', () => {
   })
 
   it('其余预览跟随当前主题变量，深浅色切换后自动更新', () => {
-    for (const variable of ['surface', 'line', 'rail', 'selected', 'muted', 'accent', 'text-strong']) {
+    for (const variable of ['surface', 'border', 'rail', 'selected', 'muted', 'accent', 'text-strong']) {
       expect(source, variable).toContain(`var(--${variable})`)
     }
   })

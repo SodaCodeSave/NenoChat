@@ -15,7 +15,7 @@ const emit = defineEmits<{
 <template>
   <Transition name="fade">
     <div v-if="suggestions.length > 0 || loading" class="px-3 pt-1.5">
-      <div class="mb-1 flex items-center gap-1 text-[10.5px] text-muted">
+      <div class="mb-1 flex items-center gap-1 text-[11px] text-muted">
         <Icon name="sparkles" :size="11" class="text-accent" />
         <span>GalGame 快捷回复</span>
       </div>
@@ -31,7 +31,7 @@ const emit = defineEmits<{
           v-for="text in suggestions"
           :key="text"
           type="button"
-          class="max-w-full truncate rounded-full border border-line bg-surface-2 px-3 py-[3px] text-[12.5px] text-text transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
+          class="max-w-full truncate rounded-full border border-line bg-surface-2 px-3 py-[3px] text-[13px] text-text transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
           :title="text"
           @click="emit('pick', text)"
         >

@@ -204,7 +204,7 @@ onMounted(async () => {
       data-tauri-drag-region
     >
       <h1 class="text-[16px] font-semibold text-text-strong">动态</h1>
-      <p class="text-[11.5px] text-muted">全服可见</p>
+      <p class="text-[12px] text-muted">全服可见</p>
       <button
         type="button"
         class="ml-auto rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-text active:bg-surface-3"
@@ -237,7 +237,7 @@ onMounted(async () => {
                 />
                 <span v-else class="block h-full w-full" :style="bannerStyle" />
                 <span
-                  class="absolute inset-0 hidden items-center justify-center gap-1.5 bg-[#0b0b0a]/45 text-[12.5px] font-medium text-white transition-opacity group-hover:opacity-100 md:flex"
+                  class="absolute inset-0 hidden items-center justify-center gap-1.5 bg-[#0b0b0a]/45 text-[13px] font-medium text-white transition-opacity group-hover:opacity-100 md:flex"
                   :class="bannerUploading ? 'opacity-100' : 'opacity-0'"
                 >
                   <Icon name="camera" :size="15" />
@@ -261,7 +261,7 @@ onMounted(async () => {
                   class="-mt-7"
                 />
                 <div class="min-w-0 pb-1">
-                  <p class="truncate text-[14.5px] font-semibold text-text-strong">
+                  <p class="truncate text-[15px] font-semibold text-text-strong">
                     {{ auth.user?.displayName ?? '我' }}
                   </p>
                   <p class="truncate text-[12px] leading-[1.6] text-muted">
@@ -277,7 +277,7 @@ onMounted(async () => {
                 class="hidden"
                 @change="onBannerChange"
               />
-              <p v-if="bannerError" class="px-4 pb-2 text-[11.5px] text-danger">{{ bannerError }}</p>
+              <p v-if="bannerError" class="px-4 pb-2 text-[12px] text-danger">{{ bannerError }}</p>
             </section>
 
             <!-- 发布框：桌面端常驻内嵌；手机端紧凑条点开弹窗发帖 -->
@@ -295,7 +295,7 @@ onMounted(async () => {
                 :seed="auth.user?.id ?? 'me'"
                 :size="32"
               />
-              <span class="min-w-0 flex-1 truncate text-[12.5px] text-muted">分享点什么…</span>
+              <span class="min-w-0 flex-1 truncate text-[13px] text-muted">分享点什么…</span>
               <Icon name="image" :size="16" class="text-muted" />
             </button>
 
@@ -403,7 +403,7 @@ onMounted(async () => {
                   </div>
 
                   <div class="mt-2.5 flex items-center justify-between gap-3">
-                    <span class="text-[11.5px] text-muted">{{ feedTime(post.createdAt) }}</span>
+                    <span class="text-[12px] text-muted">{{ feedTime(post.createdAt) }}</span>
                     <div class="flex items-center gap-4 text-muted">
                       <button
                         type="button"
@@ -451,7 +451,7 @@ onMounted(async () => {
                       :key="comment.id"
                       class="group flex items-start gap-1 py-0.5"
                     >
-                      <p class="min-w-0 flex-1 text-[12.5px] leading-[1.6] break-words text-text"><span class="font-medium text-text-strong">{{ comment.author?.displayName ?? '用户' }}</span><template v-if="replyAuthorName(post.id, comment)"> 回复 <span class="font-medium text-text-strong">{{ replyAuthorName(post.id, comment) }}</span></template><span v-if="comment.personaId" class="mx-1 text-[10px] text-muted">AI</span>：{{ comment.content }}</p>
+                      <p class="min-w-0 flex-1 text-[13px] leading-[1.6] break-words text-text"><span class="font-medium text-text-strong">{{ comment.author?.displayName ?? '用户' }}</span><template v-if="replyAuthorName(post.id, comment)"> 回复 <span class="font-medium text-text-strong">{{ replyAuthorName(post.id, comment) }}</span></template><span v-if="comment.personaId" class="mx-1 text-[10px] text-muted">AI</span>：{{ comment.content }}</p>
                       <button
                         v-if="comment.authorId === auth.user?.id || isMine(post)"
                         type="button"
@@ -465,7 +465,7 @@ onMounted(async () => {
                     </div>
                     <p
                       v-if="(moments.comments[post.id] ?? []).length === 0"
-                      class="py-0.5 text-[11.5px] text-muted"
+                      class="py-0.5 text-[12px] text-muted"
                     >
                       暂无评论，来说两句
                     </p>
@@ -480,7 +480,7 @@ onMounted(async () => {
                       />
                       <button
                         type="button"
-                        class="rounded-lg bg-accent px-3 py-1 text-[12.5px] font-medium text-accent-text disabled:opacity-50"
+                        class="rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50"
                         :disabled="!(commentDrafts[post.id] ?? '').trim()"
                         @click="submitComment(post)"
                       >

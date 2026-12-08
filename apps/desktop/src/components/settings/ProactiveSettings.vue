@@ -303,7 +303,7 @@ onBeforeUnmount(() => {
             :disabled="form.maxPerDay < 0"
             @update:model-value="setNumber('maxPerDay', $event, 0, 998, PROACTIVE_DEFAULTS.maxPerDay)"
           />
-          <label class="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+          <label class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
             <Switch
               size="sm"
               :model-value="form.maxPerDay < 0"
@@ -447,7 +447,7 @@ onBeforeUnmount(() => {
             :disabled="form.momentsPostsPerDay < 0"
             @update:model-value="setNumber('momentsPostsPerDay', $event, 0, 10, MOMENT_AI_DEFAULTS.postsPerDay)"
           />
-          <label class="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+          <label class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
             <Switch
               size="sm"
               :model-value="form.momentsPostsPerDay < 0"
@@ -481,7 +481,7 @@ onBeforeUnmount(() => {
               setNumber('momentsCommentsPerDay', $event, 0, 20, MOMENT_AI_DEFAULTS.commentsPerDay)
             "
           />
-          <label class="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+          <label class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
             <Switch
               size="sm"
               :model-value="form.momentsCommentsPerDay < 0"
@@ -513,7 +513,7 @@ onBeforeUnmount(() => {
             :disabled="form.momentsLikesPerDay < 0"
             @update:model-value="setNumber('momentsLikesPerDay', $event, 0, 20, MOMENT_AI_DEFAULTS.likesPerDay)"
           />
-          <label class="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+          <label class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
             <Switch
               size="sm"
               :model-value="form.momentsLikesPerDay < 0"
@@ -568,7 +568,7 @@ onBeforeUnmount(() => {
               setNumber('groupRepliesPerDay', $event, 0, 50, GROUP_AI_DEFAULTS.repliesPerDay)
             "
           />
-          <label class="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+          <label class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
             <Switch
               size="sm"
               :model-value="form.groupRepliesPerDay < 0"
@@ -600,7 +600,7 @@ onBeforeUnmount(() => {
               setNumber('groupAutonomyPerDay', $event, 0, 10, GROUP_AI_DEFAULTS.autonomyPerDay)
             "
           />
-          <label class="flex shrink-0 items-center gap-1.5 text-[11.5px] text-muted">
+          <label class="flex shrink-0 items-center gap-1.5 text-[12px] text-muted">
             <Switch
               size="sm"
               :model-value="form.groupAutonomyPerDay < 0"

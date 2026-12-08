@@ -76,7 +76,7 @@ function runPrimary(): void {
         <span class="text-muted">已是最新</span>
       </p>
 
-      <p v-if="state.size" class="text-[11.5px] text-muted">
+      <p v-if="state.size" class="text-[12px] text-muted">
         安装包 {{ state.size }}
         <span v-if="state.mirror" class="mx-1">·</span>
         <span v-if="state.mirror">经 {{ state.mirror.replace(/^https?:\/\//, '').replace(/\/$/, '') }} 下载</span>
@@ -84,7 +84,7 @@ function runPrimary(): void {
 
       <p
         v-if="state.notes"
-        class="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2.5 text-[12.5px] leading-relaxed text-text"
+        class="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2.5 text-[13px] leading-relaxed text-text"
       >{{ state.notes }}</p>
 
       <div v-if="state.status === 'downloading' || state.status === 'installing'">
@@ -94,13 +94,13 @@ function runPrimary(): void {
             :style="{ width: `${percent}%` }"
           />
         </div>
-        <p class="mt-1.5 text-right text-[11.5px] text-muted">
+        <p class="mt-1.5 text-right text-[12px] text-muted">
           {{ state.status === 'installing' ? '安装中，马上就好…' : `${percent}%` }}
         </p>
       </div>
 
-      <p v-if="state.status === 'error'" class="text-[12.5px] text-danger">{{ state.error }}</p>
-      <p v-else-if="state.status === 'needs-permission'" class="text-[12.5px] text-muted">
+      <p v-if="state.status === 'error'" class="text-[13px] text-danger">{{ state.error }}</p>
+      <p v-else-if="state.status === 'needs-permission'" class="text-[13px] text-muted">
         {{ state.error }}
         <br />
         打开授权后回到这里再点「立即更新」即可。

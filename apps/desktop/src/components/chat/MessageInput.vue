@@ -648,8 +648,8 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="uploadError" class="mb-1.5 text-[11.5px] text-danger">{{ uploadError }}</p>
-    <p v-else-if="recorderError || asrError" class="mb-1.5 text-[11.5px] text-danger">
+    <p v-if="uploadError" class="mb-1.5 text-[12px] text-danger">{{ uploadError }}</p>
+    <p v-else-if="recorderError || asrError" class="mb-1.5 text-[12px] text-danger">
       {{ recorderError || asrError }}
     </p>
 
@@ -660,7 +660,7 @@ onBeforeUnmount(() => {
     >
       <Icon name="mic" :size="14" class="animate-pulse text-accent" />
       <span class="text-[13px] tabular-nums text-text">{{ formatRecordSeconds(recorderSeconds) }}</span>
-      <span class="min-w-0 flex-1 truncate text-[11.5px] text-muted">
+      <span class="min-w-0 flex-1 truncate text-[12px] text-muted">
         {{ asrTranscribing ? '正在识别…' : '正在听…（再点一次麦克风结束）' }}
       </span>
       <Button
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
         <button
           v-if="sending"
           type="button"
-          class="flex items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-medium text-accent-text"
+          class="flex items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium text-accent-text"
           :class="ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1'"
           disabled
         >
@@ -838,7 +838,7 @@ onBeforeUnmount(() => {
         <button
           v-else-if="sendError"
           type="button"
-          class="send-tap flex items-center gap-1 rounded-lg bg-danger px-2.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+          class="send-tap flex items-center gap-1 rounded-lg bg-danger px-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
           :class="ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1'"
           :title="sendError"
           @click="retrySend"
@@ -849,7 +849,7 @@ onBeforeUnmount(() => {
         <button
           v-else
           type="button"
-          class="flex items-center gap-1 rounded-lg px-2.5 text-[12.5px] font-medium transition-colors"
+          class="flex items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium transition-colors"
           :class="[
             ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1',
             canSend
@@ -871,7 +871,7 @@ onBeforeUnmount(() => {
       >
         <button
           type="button"
-          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-text transition-colors hover:bg-surface-2"
           @click="openAttachmentFromPlus"
         >
           <Icon name="paperclip" :size="15" class="text-muted" />
@@ -879,7 +879,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-text transition-colors hover:bg-surface-2"
           @click="openEmojiFromPlus"
         >
           <Icon name="smile" :size="15" class="text-muted" />
@@ -892,7 +892,7 @@ onBeforeUnmount(() => {
         v-if="mentionOpen && mentionCandidates.length > 0"
         class="animate-rise-in absolute bottom-full left-2 mb-2 w-[248px] overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-soft)]"
       >
-        <p class="border-b border-line px-3 py-1.5 text-[10.5px] text-muted">提及成员</p>
+        <p class="border-b border-line px-3 py-1.5 text-[11px] text-muted">提及成员</p>
         <div ref="mentionList" class="scroll-area max-h-[220px] py-1">
           <button
             v-for="(candidate, index) in mentionCandidates"
@@ -909,7 +909,7 @@ onBeforeUnmount(() => {
               :seed="candidate.seed ?? candidate.name"
               :size="22"
             />
-            <span class="min-w-0 flex-1 truncate text-[12.5px] text-text">{{ candidate.name }}</span>
+            <span class="min-w-0 flex-1 truncate text-[13px] text-text">{{ candidate.name }}</span>
             <span
               v-if="candidate.userId === null"
               class="rounded bg-accent-soft px-1 text-[10px] text-accent"
@@ -928,7 +928,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
           <button
             type="button"
-            class="rounded-md px-2 py-0.5 text-[11.5px] transition-colors"
+            class="rounded-md px-2 py-0.5 text-[12px] transition-colors"
             :class="panelTab === 'emoji' ? 'bg-accent text-accent-text' : 'text-muted hover:bg-surface-2'"
             @click="panelTab = 'emoji'"
           >
@@ -938,7 +938,7 @@ onBeforeUnmount(() => {
             v-for="entry in stickers.packs"
             :key="entry.pack.id"
             type="button"
-            class="max-w-[72px] truncate rounded-md px-2 py-0.5 text-[11.5px] transition-colors"
+            class="max-w-[72px] truncate rounded-md px-2 py-0.5 text-[12px] transition-colors"
             :class="
               panelTab === entry.pack.id ? 'bg-accent text-accent-text' : 'text-muted hover:bg-surface-2'
             "
@@ -946,7 +946,7 @@ onBeforeUnmount(() => {
           >
             {{ entry.pack.name }}
           </button>
-          <span v-if="stickers.loading" class="ml-auto text-[10.5px] text-muted">加载中…</span>
+          <span v-if="stickers.loading" class="ml-auto text-[11px] text-muted">加载中…</span>
         </div>
 
         <div v-if="panelTab === 'emoji'" class="grid grid-cols-8 gap-1 p-2">
@@ -980,7 +980,7 @@ onBeforeUnmount(() => {
               />
             </button>
           </div>
-          <p v-else class="py-6 text-center text-[11.5px] text-muted">
+          <p v-else class="py-6 text-center text-[12px] text-muted">
             这个分组还没有表情<br />
             去「设置 → 表情包」上传
           </p>

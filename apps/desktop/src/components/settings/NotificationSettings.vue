@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
         </template>
         <div class="flex items-center gap-2">
           <Button variant="ghost" size="sm" @click="sendTestNotification">发送测试通知</Button>
-          <span v-if="testHint" class="text-[11.5px] text-muted">{{ testHint }}</span>
+          <span v-if="testHint" class="text-[12px] text-muted">{{ testHint }}</span>
         </div>
       </SettingsCard>
 
@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
           </div>
           <p
             v-if="fieldError('dndStart') || fieldError('dndEnd')"
-            class="pb-2 text-[11.5px] text-danger"
+            class="pb-2 text-[12px] text-danger"
           >
             {{ fieldError('dndStart') || fieldError('dndEnd') }}
             <button type="button" class="font-medium underline underline-offset-2" @click="retryPatch">

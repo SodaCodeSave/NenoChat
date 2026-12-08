@@ -54,7 +54,7 @@ function open(id: string): void {
       data-tauri-drag-region
     >
       <h1 class="text-[14px] font-semibold text-text-strong">消息</h1>
-      <span class="rounded bg-surface-2 px-1.5 py-0.5 text-[10.5px] text-muted">
+      <span class="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">
         {{ servers.current?.name ?? '未连接' }}
       </span>
     </header>
@@ -69,38 +69,38 @@ function open(id: string): void {
         <h2 class="text-[18px] font-semibold text-text-strong">
           {{ greeting }}，{{ auth.user?.displayName ?? '朋友' }}
         </h2>
-        <p class="mt-1 text-[12.5px] text-muted">{{ statusText }}</p>
+        <p class="mt-1 text-[13px] text-muted">{{ statusText }}</p>
 
         <div class="mt-6 grid grid-cols-2 gap-2">
           <button
             type="button"
-            class="flex flex-col items-start gap-1 rounded-xl border border-line bg-surface p-3 text-left transition-colors hover:border-accent"
+            class="flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
             @click="dialogOpen = true"
           >
             <Icon name="plus" :size="16" class="text-accent" />
             <span class="text-[13px] font-medium text-text-strong">发起会话</span>
-            <span class="text-[11.5px] text-muted">私聊或创建群聊</span>
+            <span class="text-[12px] text-muted">私聊或创建群聊</span>
           </button>
           <button
             type="button"
-            class="flex flex-col items-start gap-1 rounded-xl border border-line bg-surface p-3 text-left transition-colors hover:border-accent"
+            class="flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
             @click="router.push('/contacts')"
           >
             <Icon name="users" :size="16" class="text-accent" />
             <span class="text-[13px] font-medium text-text-strong">通讯录</span>
-            <span class="text-[11.5px] text-muted">搜索并添加好友</span>
+            <span class="text-[12px] text-muted">搜索并添加好友</span>
           </button>
         </div>
 
         <div
           v-if="noContacts"
-          class="mt-6 rounded-xl border border-dashed border-line bg-surface p-5 text-left"
+          class="mt-6 rounded-xl bg-surface-2 p-5 text-left"
         >
           <div class="flex items-center gap-2">
             <Icon name="sparkles" :size="18" class="text-accent" />
             <p class="text-[13.5px] font-medium text-text-strong">还没有联系人</p>
           </div>
-          <p class="mt-1.5 text-[11.5px] text-muted">
+          <p class="mt-1.5 text-[12px] text-muted">
             创建 AI 角色，立刻开始一段对话
           </p>
           <button
@@ -119,7 +119,7 @@ function open(id: string): void {
             v-for="item in conversations.ordered.slice(0, 6)"
             :key="item.id"
             type="button"
-            class="mb-1 flex w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:border-accent"
+            class="mb-1 flex w-full items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-left hover:bg-surface-3"
             @click="open(item.id)"
           >
             <Icon

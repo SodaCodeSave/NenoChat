@@ -146,7 +146,7 @@ onMounted(() => {
             class="h-1.5 w-1.5 shrink-0 rounded-full"
             :class="isPicked(prefix) ? 'bg-accent' : 'bg-surface-3 ring-1 ring-line'"
           />
-          <span class="min-w-0 flex-1 truncate font-mono text-[11.5px] text-text">
+          <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-text">
             {{ mirrorLabel(prefix) }}
           </span>
           <span class="shrink-0 text-[11px]" :class="latencyTone(prefix)">
@@ -188,7 +188,7 @@ onMounted(() => {
       :description="probing ? '正在测速…' : '选中的源不可用时会自动回退到其它可用源'"
     >
       <div class="flex items-center gap-2">
-        <span class="max-w-[180px] truncate font-mono text-[11.5px] text-muted">
+        <span class="max-w-[180px] truncate font-mono text-[12px] text-muted">
           {{ activeLabel }}
         </span>
         <Button
@@ -206,7 +206,7 @@ onMounted(() => {
       label="版本检测"
       description="官方接口不可达时会自动尝试用镜像转发，但多数镜像不代理 api 域"
     >
-      <span class="max-w-[180px] truncate font-mono text-[11.5px] text-muted">
+      <span class="max-w-[180px] truncate font-mono text-[12px] text-muted">
         {{ detectLabel }}
       </span>
     </SettingRow>

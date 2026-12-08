@@ -185,7 +185,7 @@ onMounted(async () => {
 
 .boot-error__hint {
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--muted);
 }
 
 .boot-error__retry {

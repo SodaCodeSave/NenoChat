@@ -645,7 +645,7 @@ onMounted(() => {
             </button>
             <p
               v-if="message.content"
-              class="mt-1 text-[12.5px] leading-relaxed"
+              class="mt-1 text-[13px] leading-relaxed"
               :class="ownSide ? 'text-accent-text/85' : 'text-muted'"
             >
               {{ message.content }}

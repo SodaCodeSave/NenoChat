@@ -114,7 +114,7 @@ const submitLabel = computed(() =>
   <div class="flex w-full flex-col items-center">
     <BrandLogo class="h-8 text-text-strong" />
 
-    <p class="mt-2.5 text-[11.5px] text-muted">
+    <p class="mt-2.5 text-[12px] text-muted">
       {{ servers.current ? `正在登录「${servers.current.name}」服务器` : '未选择服务器' }}
     </p>
 
@@ -131,7 +131,7 @@ const submitLabel = computed(() =>
         <button
           v-if="canRetryRestore"
           type="button"
-          class="mt-1.5 text-[12.5px] font-medium text-accent disabled:opacity-60"
+          class="mt-1.5 text-[13px] font-medium text-accent disabled:opacity-60"
           :disabled="retrying"
           @click="retryAutoLogin"
         >
@@ -142,7 +142,7 @@ const submitLabel = computed(() =>
       <div class="mt-6 flex w-full gap-1 rounded-xl bg-surface-2 p-0.5">
         <button
           type="button"
-          class="flex-1 rounded-lg py-1 text-[12.5px] transition-colors"
+          class="flex-1 rounded-lg py-1 text-[13px] transition-colors"
           :class="mode === 'login' ? 'bg-surface font-medium shadow-sm' : 'text-muted'"
           @click="switchMode('login')"
         >
@@ -150,7 +150,7 @@ const submitLabel = computed(() =>
         </button>
         <button
           type="button"
-          class="flex-1 rounded-lg py-1 text-[12.5px] transition-colors"
+          class="flex-1 rounded-lg py-1 text-[13px] transition-colors"
           :class="mode === 'register' ? 'bg-surface font-medium shadow-sm' : 'text-muted'"
           :disabled="!registrationOpen"
           @click="switchMode('register')"
@@ -159,7 +159,7 @@ const submitLabel = computed(() =>
         </button>
         <button
           type="button"
-          class="flex-1 rounded-lg py-1 text-[12.5px] transition-colors"
+          class="flex-1 rounded-lg py-1 text-[13px] transition-colors"
           :class="mode === 'pair' ? 'bg-surface font-medium shadow-sm' : 'text-muted'"
           @click="switchMode('pair')"
         >
@@ -235,7 +235,7 @@ const submitLabel = computed(() =>
 
     <button
       type="button"
-      class="mt-5 text-[11.5px] text-muted transition-colors hover:text-accent"
+      class="mt-5 text-[12px] text-muted transition-colors hover:text-accent"
       @click="router.replace('/setup')"
     >
       更换服务器
