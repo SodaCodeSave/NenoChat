@@ -28,6 +28,13 @@ describe('上下文档位表', () => {
     expect(prev).not.toBeNull()
   })
 
+  it('人设子预算之和不超过人设总量，尾部不会被静默砍掉', () => {
+    for (const tier of AI_CONTEXT_TIERS) {
+      const budget = deriveContextBudget(AI_CONTEXT_LIMITS[tier])
+      expect(budget.instructions + budget.definition).toBeLessThanOrEqual(budget.system)
+    }
+  })
+
   it('各档推导出的总量也在逐级变大', () => {
     const totals = AI_CONTEXT_TIERS.map((tier) => {
       const budget = deriveContextBudget(AI_CONTEXT_LIMITS[tier])

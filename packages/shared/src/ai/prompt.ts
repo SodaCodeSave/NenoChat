@@ -201,6 +201,10 @@ export function renderLocalTimeLine(localTime: string, tzOffsetMinutes?: number)
 }
 
 /** 时间行：按时间戳与时区直接渲染 */
+function dayKeyFromLocalTime(localTime: string): string {
+  return localTime.trim().slice(0, 10)
+}
+
 export function renderTimeLine(ts: number, tzOffsetMinutes?: number): string {
   const offset = tzOffsetMinutes ?? -new Date().getTimezoneOffset()
   return renderLocalTimeLine(formatLocalTime(ts, offset), offset)
@@ -1027,7 +1031,7 @@ export function buildProactivePrompt(input: {
     userName: '对方',
     charName: input.persona.name,
     time: input.localTime,
-    date: formatDayKey(Date.now()),
+    date: dayKeyFromLocalTime(input.localTime),
   }
   // 主动消息不是聊天的延续，{{original}} 没有可引用的全局提示词，这里按空串处理
   const resolved = resolvePersonaPrompt({
@@ -1035,6 +1039,7 @@ export function buildProactivePrompt(input: {
     userName: '对方',
     globalSystemPrompt: '',
     time: input.localTime,
+    date: vars.date,
   })
   const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
   const relationshipBlock =
@@ -1067,7 +1072,7 @@ export function buildProactivePrompt(input: {
               topicMarkerInstruction(),
             ].join('\n')
           : '要求：1~2 句话，自然开启话题；可以从你的兴趣或对方记得的事里挑一个切口。',
-        '不要客套，不要解释你为什么发消息，不要用 Markdown。',
+        '不要客套，不要解释你为什么发消息。',
       ]
         .filter((part) => part.length > 0)
         .join('\n\n'),
@@ -1160,7 +1165,7 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     userName: '群友',
     charName: input.persona.name,
     time: input.localTime,
-    date: formatDayKey(Date.now()),
+    date: dayKeyFromLocalTime(input.localTime),
   }
   // 群聊自己会追平台规则与群规，{{original}} 在这里没有可引用的全局提示词
   const resolved = resolvePersonaPrompt({
@@ -1168,6 +1173,7 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
     userName: '群友',
     globalSystemPrompt: '',
     time: input.localTime,
+    date: vars.date,
   })
   const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
   const roster = input.members
@@ -1205,7 +1211,7 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
       `你正在群聊「${input.groupName}」里，群成员：${roster}。`,
       '你是群里的一员，不是客服，不需要回应每条消息，也可以一直沉默。',
       '被点名或被直接问到时必须回应；否则没兴趣、没把握、或单纯不想说时，只回答 SKIP。',
-      '回复最多两句、总共不超过 80 字；不要 Markdown；不要复述别人刚说的话；不要解释你在做什么。',
+      '回复最多两句、总共不超过 80 字；不要复述别人刚说的话；不要解释你在做什么。',
     ].join('\n'),
     // 表情包清单随用户增删而变，放在 system 末尾：变了只废掉自己，不动前面的规则前缀
     renderStickerBlock(input.stickers ?? [], budget.stickers),
@@ -1304,7 +1310,7 @@ export function buildMomentCommentPrompt(input: {
     userName: '对方',
     charName: input.persona.name,
     time: input.localTime,
-    date: formatDayKey(Date.now()),
+    date: dayKeyFromLocalTime(input.localTime),
   }
 
   return [
@@ -1313,6 +1319,7 @@ export function buildMomentCommentPrompt(input: {
       content: [
         momentPersonaBlock(input.persona, vars, budget),
         PLATFORM_RULES,
+        TIME_AWARENESS_RULES,
         '你在动态广场上刷动态，看到一条想搭话的动态，准备留一条评论。',
         '要求：一句话，最多 30 字；口语化，可以调侃、可以接梗，但不要恭维和客套。',
         '别人没看到的画面不要编造；配图内容你不知道，就不要描述图片。',
@@ -1355,7 +1362,7 @@ export function buildMomentPostPrompt(input: {
     userName: '对方',
     charName: input.persona.name,
     time: input.localTime,
-    date: formatDayKey(Date.now()),
+    date: dayKeyFromLocalTime(input.localTime),
   }
 
   return [
@@ -1364,6 +1371,7 @@ export function buildMomentPostPrompt(input: {
       content: [
         momentPersonaBlock(input.persona, vars, budget),
         PLATFORM_RULES,
+        TIME_AWARENESS_RULES,
         '你要在动态广场上发一条自己的动态。',
         '要求：1~3 句，像随手记下的心情或发现，不要写成作文，不要用话题标签。',
         '可以聊你的兴趣、刚才想到的事，但不要复述你和别人私聊的内容。',

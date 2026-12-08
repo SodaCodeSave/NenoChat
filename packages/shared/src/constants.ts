@@ -166,8 +166,8 @@ export function deriveContextBudget(limits?: Partial<AiContextLimits> | null): C
   const connector = Math.max(0, Math.round(merged.connectorTokens))
   return {
     system: persona,
-    instructions: Math.round(persona * 0.68),
-    definition: Math.round(persona * 0.39),
+    instructions: Math.round(persona * 0.62),
+    definition: Math.round(persona * 0.38),
     example: Math.round(persona * 0.25),
     postHistory: Math.round(persona * 0.18),
     schedule: 420,

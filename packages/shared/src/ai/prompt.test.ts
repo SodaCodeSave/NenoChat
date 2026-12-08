@@ -1366,10 +1366,9 @@ describe('动态广场的提示词精简与缓存前缀', () => {
     tzOffsetMinutes: 480,
   })
 
-  it('评论与发帖不再注入整段时间规则，时间只留在 user 行', () => {
-    // 这两类调用输出只有一句话，逐条照搬 216 token 的时间规则纯属浪费
-    expect(String(comment[0]!.content)).not.toContain('关于时间和日期')
-    expect(String(post[0]!.content)).not.toContain('关于时间和日期')
+  it('评论与发帖带时间基准，具体时间只留在 user 行', () => {
+    expect(String(comment[0]!.content)).toContain('关于时间和日期')
+    expect(String(post[0]!.content)).toContain('关于时间和日期')
     expect(String(comment[1]!.content)).toContain('时间：2026-12-02 23:40')
     expect(String(post[1]!.content)).toContain('时间：2026-12-02 23:40')
   })
@@ -1543,6 +1542,94 @@ describe('记忆预算', () => {
     })
 
     expect(messages.some((m) => typeof m.content === 'string' && m.content.startsWith('【之前聊过的】'))).toBe(true)
+  })
+})
+
+describe('提示词细节', () => {
+  const dated = () => persona({ systemPrompt: '今天是 {{date}}，现在 {{time}}。' })
+  const localTime = '2000-01-02 23:30'
+
+  it('{{date}} 来自本轮本地时间，不用服务端当天日期', () => {
+    const proactive = buildProactivePrompt({
+      persona: dated(),
+      memoryDigest: '',
+      idleHours: 2,
+      localTime,
+    })
+    const group = buildGroupPrompt({
+      persona: dated(),
+      mood: '平静',
+      energy: 60,
+      groupName: '夜谈会',
+      members: [{ name: '小禾', isSelf: true }],
+      recent: [],
+      mode: 'autonomy',
+      localTime,
+    })
+    const comment = buildMomentCommentPrompt({
+      persona: dated(),
+      postAuthor: '阿岚',
+      postContent: '在干嘛',
+      imageCount: 0,
+      minutesAgo: 3,
+      comments: [],
+      localTime,
+    })
+    const post = buildMomentPostPrompt({
+      persona: dated(),
+      memoryDigest: '',
+      recentMoments: [],
+      localTime,
+    })
+
+    for (const system of [proactive, group, comment, post].map((messages) => messages[0]!.content)) {
+      expect(system).toContain('今天是 2000-01-02')
+      expect(system).toContain('现在 2000-01-02 23:30')
+    }
+  })
+
+  it('广场提示词带时间基准', () => {
+    const comment = buildMomentCommentPrompt({
+      persona: persona(),
+      postAuthor: '阿岚',
+      postContent: '在干嘛',
+      imageCount: 0,
+      minutesAgo: 3,
+      comments: [],
+      localTime,
+    })
+    const post = buildMomentPostPrompt({
+      persona: persona(),
+      memoryDigest: '',
+      recentMoments: [],
+      localTime,
+    })
+    expect(comment[0]!.content).toContain('关于时间和日期')
+    expect(post[0]!.content).toContain('关于时间和日期')
+  })
+
+  it('不要 Markdown 只在平台规则里出现一次', () => {
+    const proactive = buildProactivePrompt({
+      persona: persona(),
+      memoryDigest: '',
+      idleHours: 2,
+      localTime,
+    })
+    const group = buildGroupPrompt({
+      persona: persona(),
+      mood: '平静',
+      energy: 60,
+      groupName: '夜谈会',
+      members: [{ name: '小禾', isSelf: true }],
+      recent: [],
+      mode: 'autonomy',
+      localTime,
+    })
+    for (const system of [proactive, group].map((messages) => messages[0]!.content)) {
+      expect(system).toContain('不要用 Markdown 标题')
+      expect(system).not.toContain('不要用 Markdown。')
+      expect(system).not.toContain('不要 Markdown；')
+    }
   })
 })
 
