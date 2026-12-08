@@ -385,6 +385,23 @@ function pinToBottom(): void {
   scrollTop.value = el.scrollTop
 }
 
+/**
+ * 可视区高度变化（手机端键盘弹起、窗口缩放）：
+ * 容器变矮时 scrollTop 不会自动补上差值，贴底状态下必须手动拉回底部，
+ * 否则最新消息会被输入框挤出屏幕。
+ */
+let viewportObserver: ResizeObserver | null = null
+
+function onViewportResize(): void {
+  const el = scroller.value
+  if (!el) return
+  const height = el.clientHeight
+  const changed = Math.abs(height - viewportHeight.value) > 1
+  viewportHeight.value = height
+  scheduleMeasure()
+  if (changed && stickBottom) requestAnimationFrame(pinToBottom)
+}
+
 watch(
   () => layout.value.total,
   () => {
@@ -548,7 +565,12 @@ watch(
 
 onMounted(() => {
   const el = scroller.value
-  if (el) viewportHeight.value = el.clientHeight
+  if (el) {
+    viewportHeight.value = el.clientHeight
+    // 键盘弹起、软键盘收起、窗口缩放都只会改容器的盒子尺寸，不会触发滚动
+    viewportObserver = new ResizeObserver(onViewportResize)
+    viewportObserver.observe(el)
+  }
   void nextTick(() => {
     scrollToBottom()
     scheduleMeasure()
@@ -556,6 +578,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  viewportObserver?.disconnect()
+  viewportObserver = null
   cancelAnimationFrame(measureRaf)
   curve.destroy()
   window.clearTimeout(highlightTimer)

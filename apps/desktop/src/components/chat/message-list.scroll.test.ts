@@ -39,3 +39,25 @@ describe('新消息曲线贴底', () => {
     expect(listSource).toContain('curve.destroy()')
   })
 })
+
+describe('可视区尺寸变化后保持贴底', () => {
+  it('用 ResizeObserver 盯住滚动容器，键盘弹起只改盒子尺寸不触发滚动', () => {
+    expect(listSource).toContain('viewportObserver = new ResizeObserver(onViewportResize)')
+    expect(listSource).toContain('viewportObserver.observe(el)')
+  })
+
+  it('高度变化时重新测量窗口并刷新视口高度', () => {
+    expect(listSource).toMatch(/function onViewportResize[\s\S]*?viewportHeight\.value = height/)
+    expect(listSource).toMatch(/function onViewportResize[\s\S]*?scheduleMeasure\(\)/)
+  })
+
+  it('贴着底部时把被键盘挤下去的消息拉回来', () => {
+    expect(listSource).toMatch(
+      /function onViewportResize[\s\S]*?if \(changed && stickBottom\) requestAnimationFrame\(pinToBottom\)/,
+    )
+  })
+
+  it('卸载时断开观察器', () => {
+    expect(listSource).toContain('viewportObserver?.disconnect()')
+  })
+})
