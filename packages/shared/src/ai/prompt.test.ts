@@ -1472,3 +1472,70 @@ describe('记忆预算', () => {
     expect(messages.some((m) => typeof m.content === 'string' && m.content.startsWith('【之前聊过的】'))).toBe(true)
   })
 })
+
+describe('表情消息的历史注记', () => {
+  const stickers: StickerOption[] = [{ id: 'stk1', tags: ['开心'] }]
+
+  it('助手自己的表情消息不进历史', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      recent: [
+        { ...baseMessage, id: 's1', senderType: 'ai', type: 'sticker', content: '', seq: 1 },
+        { ...baseMessage, id: 's2', senderType: 'ai', type: 'sticker', content: '', seq: 2 },
+      ],
+      userInput: '在吗',
+      userName: '阿岚',
+      stickers,
+    })
+
+    expect(messages.some((m) => m.role === 'assistant')).toBe(false)
+    expect(JSON.stringify(messages.filter((m) => m.role !== 'system'))).not.toContain(
+      '（发了一个表情包）',
+    )
+  })
+
+  it('对方表情用 [表情]，不写括号动作描写', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      recent: [
+        { ...baseMessage, id: 's1', type: 'sticker', content: '', seq: 1 },
+        { ...baseMessage, id: 's2', content: '你好', seq: 2 },
+        { ...baseMessage, id: 's3', senderType: 'ai', content: '嗨', seq: 3 },
+      ],
+      userInput: '在吗',
+      userName: '阿岚',
+      stickers,
+    })
+
+    const userLines = messages.filter((m) => m.role === 'user').map((m) => m.content)
+    expect(userLines).toEqual(['[表情]', '你好', '在吗'])
+    expect(JSON.stringify(messages.filter((m) => m.role !== 'system'))).not.toContain(
+      '（发了一个表情包）',
+    )
+  })
+
+  it('没有表情授权时不注入清单，也不注记历史表情', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      recent: [{ ...baseMessage, id: 's1', type: 'sticker', content: '', seq: 1 }],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+
+    expect(JSON.stringify(messages)).not.toContain('【表情包】')
+    expect(JSON.stringify(messages)).not.toContain('[表情]')
+    expect(JSON.stringify(messages.filter((m) => m.role !== 'system'))).not.toContain(
+      '（发了一个表情包）',
+    )
+  })
+
+  it('平台规则禁止括号动作描写', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      recent: [],
+      userInput: '在吗',
+      userName: '阿岚',
+    })
+    expect(JSON.stringify(messages)).toContain('不要用括号描写动作')
+  })
+})

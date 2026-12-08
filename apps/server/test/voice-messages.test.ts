@@ -499,4 +499,24 @@ describe('appendAiSegment 语音分条落库', () => {
     expect(message.type).toBe('text')
     expect(message.content).toBe('你好')
   })
+
+  it('落库前剥掉与上下文注记同形的括号文案', async () => {
+    const orphanId = ulid()
+    const ts = Date.now()
+    await run(
+      db,
+      `INSERT INTO users (id, username, display_name, password_hash, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [orphanId, `notes_orphan_${ts}`, '无连接器用户', 'x', ts, ts],
+    )
+    const conversationId = await insertAiConversation(orphanId)
+    const message = await appendAiSegment(db, conversationId, {
+      generationId: ulid(),
+      index: 0,
+      content: '你好（发了一个表情包）（发送了一张图片）',
+      clientNonce: `notes-seg-${ulid()}`,
+    })
+    expect(message.type).toBe('text')
+    expect(message.content).toBe('你好')
+  })
 })

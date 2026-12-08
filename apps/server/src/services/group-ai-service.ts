@@ -5,6 +5,7 @@ import {
   extractStickerMarker,
   isSkipReply,
   splitSegments,
+  stripPlaceholderNotes,
   ulid,
   type AiGlobalSettings,
   type Message,
@@ -482,8 +483,9 @@ async function appendGroupSegmentCore(
   if (existing) return messagesRepo.mapMessage(existing)
 
   const enabledIds = await aiEnabledStickerIds(db, input.persona)
-  const marker = enabledIds.size > 0 ? extractStickerMarker(input.content, enabledIds) : null
-  const text = marker?.stickerId ? marker.text : input.content
+  const content = stripPlaceholderNotes(input.content)
+  const marker = enabledIds.size > 0 ? extractStickerMarker(content, enabledIds) : null
+  const text = marker?.stickerId ? marker.text : content
 
   const buildMeta = (index: number): MessageMeta => ({
     ai: {

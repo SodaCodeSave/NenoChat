@@ -142,7 +142,8 @@ const PLATFORM_RULES = [
   '不要用 Markdown 标题、项目符号、加粗。',
   '内容多的时候自然会分成几条短消息说，而不是一大段。',
   '不知道的事就说不知道，不要编造事实。',
-].join('')
+  '不要用括号描写动作，也不要写「（发了一个表情包）」这类文字假装发表情或发图。',
+].join('\n')
 
 /**
  * 时间基准。平台级硬约束，跨轮字节固定，单独成条注入：
@@ -240,10 +241,10 @@ function imagesOf(message: Message): AttachmentRef[] {
   return (message.meta?.attachments ?? []).filter((a) => a.kind === 'image')
 }
 
-/** 表情消息在上下文里的占位描述，让模型知道对方发过一张表情 */
-function stickerNoteOf(message: Message): string | null {
-  if (message.type !== 'sticker') return null
-  return message.content.trim() ? `（发了表情包：${message.content.trim()}）` : '（发了一个表情包）'
+/** 对方表情消息在上下文里的占位描述；没有表情授权时不注记 */
+function stickerNoteOf(message: Message, stickersEnabled: boolean): string | null {
+  if (message.type !== 'sticker' || !stickersEnabled || message.senderType === 'ai') return null
+  return '[表情]'
 }
 
 /**
@@ -617,8 +618,15 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     2,
     Math.round(input.contextLimits?.historyMessages ?? DEFAULT_AI_CONTEXT_LIMITS.historyMessages),
   )
+  // AI 自己的表情消息不含文本信息；对方的表情在没有授权时也按没有表情处理。
+  // 两种都在算预算前剔除，避免空轮次进历史和 few-shot 示范污染模型输出。
+  const stickersEnabled = (input.stickers?.length ?? 0) > 0
+  const usableRecent = input.recent.filter(
+    (message) =>
+      message.type !== 'sticker' || (message.senderType !== 'ai' && stickersEnabled),
+  )
   const history =
-    input.recent.length > historyLimit ? input.recent.slice(-historyLimit) : input.recent
+    usableRecent.length > historyLimit ? usableRecent.slice(-historyLimit) : usableRecent
 
   let fitFrom = history.length
   let used = 0
@@ -701,7 +709,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
   for (const message of recentLines) {
     const role: ChatMessage['role'] = message.senderType === 'ai' ? 'assistant' : 'user'
-    const stickerNote = stickerNoteOf(message)
+    const stickerNote = stickerNoteOf(message, stickersEnabled)
     const note = stickerNote ?? historyImageNote(message)
     const text = note ? (message.content ? `${message.content}\n${note}` : note) : message.content
     messages.push({ role, content: text })

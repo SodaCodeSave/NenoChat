@@ -17,6 +17,7 @@ import {
   resolveProviderProfile,
   segmentDelay,
   splitSegments,
+  stripPlaceholderNotes,
   stripStickerMarkers,
   stripVoiceMarkers,
   renderVoiceBlock,
@@ -1313,7 +1314,7 @@ export async function appendAiSegment(
   const personaRow = personaId ? await aiRepo.findPersona(db, personaId) : undefined
   // 助手回复里的客户端指令先剥出来：正文不留指令块，指令随消息 meta 下发给客户端
   const agentActions = personaRow?.is_system === 1 ? extractNenoActions(input.content) : null
-  const body = agentActions ? agentActions.text : input.content
+  const body = stripPlaceholderNotes(agentActions ? agentActions.text : input.content)
   const enabledIds = ownerId
     ? personaRow
       ? await aiEnabledStickerIds(db, personaRow)
@@ -2240,7 +2241,7 @@ async function runGenerationOnServer(
           conversationId: input.conversationId,
           index: startIndex + i,
           // 表情与语音标记都在落库时才拆成真正的消息，实时气泡里不能露出原始标记
-          text: stripVoiceMarkers(stripStickerMarkers(ready[i]!)),
+          text: stripVoiceMarkers(stripStickerMarkers(stripPlaceholderNotes(ready[i]!))),
         })
       })().catch(() => {})
     }
