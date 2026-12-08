@@ -574,106 +574,109 @@ defineExpose({ scrollToBottom })
     @wheel.passive="cancelEasing"
     @touchstart.passive="cancelEasing"
   >
-    <div
-      v-if="hasMoreOlder"
-      class="mx-auto mb-2 w-fit rounded-full bg-surface-2 px-3 py-1 text-[11px] text-muted"
-    >
-      {{ loading ? '加载中…' : '上滑加载更多历史消息' }}
-    </div>
+    <!-- 阅读列：宽屏居中收窄，气泡百分比宽度才不会把一行拉成上千像素 -->
+    <div class="mx-auto w-full max-w-[var(--chat-col)]">
+      <div
+        v-if="hasMoreOlder"
+        class="mx-auto mb-2 w-fit rounded-full bg-surface-2 px-3 py-1 text-[11px] text-muted"
+      >
+        {{ loading ? '加载中…' : '上滑加载更多历史消息' }}
+      </div>
 
-    <!-- 首次加载：骨架屏占位，数据到了直接替换 -->
-    <div v-if="loading && messages.length === 0" class="space-y-4 px-4 py-3" aria-hidden="true">
-      <div v-for="index in 5" :key="index" class="flex gap-2.5">
-        <Skeleton circle width="36px" height="36px" />
-        <div class="min-w-0 flex-1 space-y-2 pt-0.5">
-          <Skeleton :width="`${28 + (index % 3) * 10}%`" height="11px" />
-          <Skeleton :width="`${52 + (index % 4) * 11}%`" height="12px" />
-          <Skeleton v-if="index % 2 === 0" :width="`${26 + (index % 5) * 9}%`" height="12px" />
+      <!-- 首次加载：骨架屏占位，数据到了直接替换 -->
+      <div v-if="loading && messages.length === 0" class="space-y-4 px-4 py-3" aria-hidden="true">
+        <div v-for="index in 5" :key="index" class="flex gap-2.5">
+          <Skeleton circle width="36px" height="36px" />
+          <div class="min-w-0 flex-1 space-y-2 pt-0.5">
+            <Skeleton :width="`${28 + (index % 3) * 10}%`" height="11px" />
+            <Skeleton :width="`${52 + (index % 4) * 11}%`" height="12px" />
+            <Skeleton v-if="index % 2 === 0" :width="`${26 + (index % 5) * 9}%`" height="12px" />
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- 上方留白：代表被窗口化裁掉的行 -->
-    <div v-if="topSpacer > 0" :style="{ height: `${topSpacer}px` }" aria-hidden="true" />
+      <!-- 上方留白：代表被窗口化裁掉的行 -->
+      <div v-if="topSpacer > 0" :style="{ height: `${topSpacer}px` }" aria-hidden="true" />
 
-    <div
-      v-for="row in renderedRows"
-      :key="row.key"
-      :data-row-key="row.key"
-      class="flow-root"
-      :class="[
-        row.kind === 'message' && highlighted === row.message.id
-          ? 'animate-pulse bg-accent-soft/60'
-          : '',
-        row.kind === 'message' && freshIds.has(row.message.id)
-          ? ['animate-fade-up', row.message.senderId === auth.user?.id ? 'enter-own' : 'enter-other']
-          : '',
-      ]"
-    >
-      <div v-if="row.kind === 'day'" class="my-3 flex items-center gap-3 px-4">
-        <span class="h-px flex-1 bg-line" />
-        <span class="text-[11px] text-muted">{{ dayLabel(row.ts) }}</span>
-        <span class="h-px flex-1 bg-line" />
+      <div
+        v-for="row in renderedRows"
+        :key="row.key"
+        :data-row-key="row.key"
+        class="flow-root"
+        :class="[
+          row.kind === 'message' && highlighted === row.message.id
+            ? 'animate-pulse bg-accent-soft/60'
+            : '',
+          row.kind === 'message' && freshIds.has(row.message.id)
+            ? ['animate-fade-up', row.message.senderId === auth.user?.id ? 'enter-own' : 'enter-other']
+            : '',
+        ]"
+      >
+        <div v-if="row.kind === 'day'" class="my-3 flex items-center gap-3 px-4">
+          <span class="h-px flex-1 bg-line" />
+          <span class="text-[11px] text-muted">{{ dayLabel(row.ts) }}</span>
+          <span class="h-px flex-1 bg-line" />
+        </div>
+
+        <DecisionStrip v-else-if="row.kind === 'decision'" :decision="row.decision" />
+
+        <ThinkingAnimation
+          v-else-if="row.message.id === STREAMING_MESSAGE_ID && streaming?.pending"
+          :live-connector="ai.connectorLive[props.conversationId] ?? null"
+          :live-tool="ai.toolLive[props.conversationId] ?? null"
+        />
+
+        <MessageItem
+          v-else
+          :message="row.message"
+          :sender-name="senderName(row.message)"
+          :sender-avatar="senderAvatar(row.message)"
+          :sender-seed="senderSeed(row.message)"
+          :is-own="row.message.senderId === auth.user?.id"
+          :show-header="row.showHeader"
+          :mention-me="row.mentionMe"
+          :pending="row.message.localStatus === 'pending'"
+          :failed="row.message.localStatus === 'failed'"
+          :streaming="
+            row.message.id === STREAMING_MESSAGE_ID ||
+            Boolean(streamingId && row.message.aiGenerationId === streamingId)
+          "
+          :thinking="row.message.id === STREAMING_MESSAGE_ID && Boolean(streaming?.pending)"
+          :ephemeral="row.message.id === STREAMING_MESSAGE_ID"
+          :ai-group-size="row.aiGroupSize"
+          :ai-group-start="row.aiGroupStart"
+          :live-connector="
+            row.message.id === STREAMING_MESSAGE_ID
+              ? (ai.connectorLive[props.conversationId] ?? null)
+              : null
+          "
+          :live-tool="
+            row.message.id === STREAMING_MESSAGE_ID
+              ? (ai.toolLive[props.conversationId] ?? null)
+              : null
+          "
+          :reply="replyViewOf(row.message)"
+          :debug-line="row.debugLine"
+          :select-mode="selectMode"
+          :selected="Boolean(selectMode && selectedIds?.has(row.message.id))"
+          :is-group="isGroup"
+          @reply="(id) => emit('reply', id)"
+          @recall="(id) => emit('recall', id)"
+          @edit="(id) => emit('edit', id)"
+          @pin="(id) => emit('pin', id)"
+          @jump="jumpTo"
+          @context="(payload) => emit('context', payload)"
+          @preview="(url) => emit('preview', url)"
+          @toggle-select="(id) => emit('toggle-select', id)"
+        />
       </div>
 
-      <DecisionStrip v-else-if="row.kind === 'decision'" :decision="row.decision" />
+      <!-- 下方留白 -->
+      <div v-if="bottomSpacer > 0" :style="{ height: `${bottomSpacer}px` }" aria-hidden="true" />
 
-      <ThinkingAnimation
-        v-else-if="row.message.id === STREAMING_MESSAGE_ID && streaming?.pending"
-        :live-connector="ai.connectorLive[props.conversationId] ?? null"
-        :live-tool="ai.toolLive[props.conversationId] ?? null"
-      />
-
-      <MessageItem
-        v-else
-        :message="row.message"
-        :sender-name="senderName(row.message)"
-        :sender-avatar="senderAvatar(row.message)"
-        :sender-seed="senderSeed(row.message)"
-        :is-own="row.message.senderId === auth.user?.id"
-        :show-header="row.showHeader"
-        :mention-me="row.mentionMe"
-        :pending="row.message.localStatus === 'pending'"
-        :failed="row.message.localStatus === 'failed'"
-        :streaming="
-          row.message.id === STREAMING_MESSAGE_ID ||
-          Boolean(streamingId && row.message.aiGenerationId === streamingId)
-        "
-        :thinking="row.message.id === STREAMING_MESSAGE_ID && Boolean(streaming?.pending)"
-        :ephemeral="row.message.id === STREAMING_MESSAGE_ID"
-        :ai-group-size="row.aiGroupSize"
-        :ai-group-start="row.aiGroupStart"
-        :live-connector="
-          row.message.id === STREAMING_MESSAGE_ID
-            ? (ai.connectorLive[props.conversationId] ?? null)
-            : null
-        "
-        :live-tool="
-          row.message.id === STREAMING_MESSAGE_ID
-            ? (ai.toolLive[props.conversationId] ?? null)
-            : null
-        "
-        :reply="replyViewOf(row.message)"
-        :debug-line="row.debugLine"
-        :select-mode="selectMode"
-        :selected="Boolean(selectMode && selectedIds?.has(row.message.id))"
-        :is-group="isGroup"
-        @reply="(id) => emit('reply', id)"
-        @recall="(id) => emit('recall', id)"
-        @edit="(id) => emit('edit', id)"
-        @pin="(id) => emit('pin', id)"
-        @jump="jumpTo"
-        @context="(payload) => emit('context', payload)"
-        @preview="(url) => emit('preview', url)"
-        @toggle-select="(id) => emit('toggle-select', id)"
-      />
-    </div>
-
-    <!-- 下方留白 -->
-    <div v-if="bottomSpacer > 0" :style="{ height: `${bottomSpacer}px` }" aria-hidden="true" />
-
-    <div v-if="messages.length === 0 && !loading" class="grid place-items-center py-16">
-      <p class="text-[13px] text-muted">还没有消息，说点什么吧</p>
+      <div v-if="messages.length === 0 && !loading" class="grid place-items-center py-16">
+        <p class="text-[13px] text-muted">还没有消息，说点什么吧</p>
+      </div>
     </div>
   </div>
 </template>

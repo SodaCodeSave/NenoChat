@@ -11,6 +11,7 @@ import {
   upsertConversation,
 } from '@/db/dao/conversations'
 import { lastMessageSummaryOf, type Message } from '@nenochat/shared'
+import { rememberLastConversation } from '@/app/last-conversation'
 import { hasLocalDb } from '@/platform/db'
 import { useServersStore } from './servers'
 
@@ -111,6 +112,8 @@ export const useConversationsStore = defineStore('conversations', () => {
 
   function setActive(id: string | null): void {
     activeId.value = id
+    // 记住最后停留的会话，下次冷启动直接落回去
+    if (id) rememberLastConversation(serverId.value, id)
   }
 
   /** 会话被删除（例如角色被删）时从列表剔除；本地行由 DAO 打 deleted_at 保留可追溯 */

@@ -26,6 +26,7 @@
 - **卡片靠底色差区分，不靠描边**（2026-12 定）：一级卡片（页面底 `--surface` 上）就是 `rounded-xl bg-surface-2` + 无描边，参照 `components/ui/form/SettingsCard.vue`。整组列表同理，用「一个 `bg-surface-2` 容器 + 项间 `border-t border-line`」做分组，不要每项各画一圈。
   - `border border-line` 配 `bg-surface` 等于什么都没画：两者只差 1%，卡片边界实际不可见。这种写法已经清掉，不要写回去。
   - 卡片悬停用 `bg-surface-3`（或明度提亮），不要 `hover:border-accent`。只有「等用户处理」这类需要抢注意力的块才允许 `bg-accent-soft` / `border-accent/30`。
+  - **往上一层的子卡用 `bg-raised`，不要用 `bg-surface`**：`--surface` 和 `--surface-2` 的明暗方向在浅色和暗色下是相反的（浅色里 `surface` 更亮，暗色里更暗），拿它当「提亮一档」在暗色下会变成凹陷。`--raised` 是专为此设的前景面（浅色纯白 / 暗色 `#20201e`），两套主题都是浮起方向。例：`AiSettings` 里 `SettingsCard` 内部的子卡。
 
 - **浅色底跟着主题色染色**：彩度压到 1% 上下，只换色相不换明度阶梯（`surface` 0.99 → `selected` 0.89），所以层级差与正文对比度都不变。Claude 与背景图取色失败时落在上面那套中性暖灰；暗色一律不染色，深底叠色相会发浑。
 - 输入框聚焦不加 outline，套一圈灰环（`--field-ring`）并把投影加重一档（`--field-shadow-focus`）；手写 input/textarea 一律套 `.field-shell`，不要再写 `focus:border-accent`。
@@ -39,6 +40,13 @@
   - 首屏加载用骨架屏（`Skeleton.vue` + `.skeleton`），不做扫光渐变。
   - 所有动效必须能被「减少动效」开关关掉。CSS 之外的滚动（`scrollTo` / `scrollIntoView` 的 `smooth`）CSS 拦不住，要用 `composables/motion.ts` 判断。
 - 图标统一走 `Icon` 组件一套，正文和按钮里不放 emoji。
+
+## 布局
+
+- **聊天区有阅读列宽**：消息列与输入框共用 `--chat-col`（820px，`max-w-[var(--chat-col)]` + 居中）。气泡用的是百分比宽度，列宽不收窄时，2560px 屏上一段正文能横跨 1900px，读不下去。改列宽只改 `index.css` 的 `--chat-col`，两处自动跟着走。
+- **断点按内容能不能站住来定，不按设备种类**：两栏布局（动态页左右分栏）从 `lg`（1024）起，`md`（768）区间保持单栏；三栏布局（设置页导航 + 正文 + 页内目录）的第三栏从 `xl`（1280）起，1024–1279 让宽度给正文。
+  - 判据：剩下的正文宽度不能低于内容区上限的 70%。设置页 1024px 上三栏只剩 560px，比 `max-w-[880px]` 窄掉三分之一，所以目录必须等宽屏。
+- **冷启动落回上次的会话**（`app/last-conversation.ts`）：桌面端有记录就直接进 `/c/:id`，没记录才留在首页空态。手机端不跳——那边首页就是会话列表，跳过去等于跳过列表。落点必须在解除加载态之前定好，否则首页会先闪一帧再跳走。
 
 ## 输入框
 

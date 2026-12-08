@@ -70,10 +70,12 @@ describe('MomentsView 空间帖子样式', () => {
   })
 
   it('桌面端左右两栏：个人卡片和发布框在左栏吸顶，动态在右栏', () => {
-    expect(source).toContain('md:max-w-5xl')
-    expect(source).toContain('md:grid md:grid-cols-[280px_minmax(0,1fr)] md:items-start md:gap-5')
-    expect(source).toContain('md:sticky md:top-5')
+    expect(source).toContain('lg:max-w-5xl')
+    expect(source).toContain('lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-5')
+    expect(source).toContain('lg:sticky lg:top-5')
     expect(source).toContain('<!-- 右栏：动态信息流 -->')
+    // 平板区间保持单栏：两栏会把右侧动态压到 440px，读不下去
+    expect(source).not.toContain('md:grid md:grid-cols-[280px_minmax(0,1fr)]')
     // 手机端仍保留单列发布入口
     expect(source).toContain('v-else')
   })

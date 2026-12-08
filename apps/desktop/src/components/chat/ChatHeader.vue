@@ -110,7 +110,13 @@ const subtitle = computed(() => {
         :active="scheduleActive"
         @click="emit('toggle-schedule')"
       />
-      <IconButton v-if="!ui.isMobile" icon="search" label="搜索（即将开放）" :size="17" />
+      <IconButton
+        v-if="!ui.isMobile"
+        icon="search"
+        label="搜索会话（Ctrl+K）"
+        :size="17"
+        @click="ui.commandOpen = true"
+      />
       <IconButton
         v-if="isGroup"
         icon="panelRight"

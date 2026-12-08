@@ -216,10 +216,10 @@ onMounted(async () => {
     </header>
 
     <div class="scroll-area flex-1">
-      <div class="mx-auto w-full max-w-2xl px-3 py-3 md:max-w-5xl md:px-5 md:py-5">
-        <div class="md:grid md:grid-cols-[280px_minmax(0,1fr)] md:items-start md:gap-5">
+      <div class="mx-auto w-full max-w-2xl px-3 py-3 md:px-5 md:py-5 lg:max-w-5xl">
+        <div class="lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-5">
           <!-- 左栏：个人卡片 + 发布框，桌面端滚动吸顶 -->
-          <div class="md:sticky md:top-5">
+          <div class="lg:sticky lg:top-5">
             <!-- 空间头：头图 + 头像 + 签名，签名复用个人资料的 bio -->
             <section class="overflow-hidden rounded-2xl bg-surface-2">
               <button

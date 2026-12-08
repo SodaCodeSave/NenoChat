@@ -613,7 +613,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="px-3 pt-2"
+    class="mx-auto w-full max-w-[var(--chat-col)] px-3 pt-2"
     :class="ui.isMobile ? 'pb-[calc(0.75rem+var(--safe-bottom))]' : 'pb-3'"
   >
     <!-- 引用 / 编辑提示条 -->

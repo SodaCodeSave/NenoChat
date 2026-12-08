@@ -51,9 +51,16 @@ describe('层级不靠边框', () => {
 
 describe('输入框聚焦', () => {
   it('前景面是纯白，静息只有一层软投影', () => {
-    expect(block(styles, ':root')).toContain('--field-bg: #ffffff')
+    // 抬升面统一走 --raised：浅色纯白、暗色 #20201e，两套主题都是浮起方向
+    expect(block(styles, ':root')).toContain('--raised: #ffffff')
+    expect(block(styles, ':root')).toContain('--field-bg: var(--raised)')
     expect(block(styles, ':root')).toContain('--field-shadow:')
     expect(styles).toMatch(/\.field-shell\s*\{[^}]*box-shadow: var\(--field-shadow\)/)
+  })
+
+  it('暗色的抬升面比画布亮，不会跟在浅色里一样取反', () => {
+    expect(block(styles, '.dark')).toContain('--raised: #20201e')
+    expect(block(styles, '.dark')).toContain('--field-bg: var(--raised)')
   })
 
   it('聚焦套一圈灰环并把投影加重，不加 outline', () => {

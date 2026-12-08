@@ -69,12 +69,15 @@ async function togglePin(event: MouseEvent): Promise<void> {
 
 <template>
   <div
+    role="button"
+    tabindex="0"
+    :aria-current="props.active ? 'true' : undefined"
+    :aria-label="title"
     class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors active:bg-surface-3"
-    :class="[
-      props.active ? 'bg-selected' : 'hover:bg-surface-2',
-      isAi && !props.active ? 'bg-surface-2/60' : '',
-    ]"
+    :class="props.active ? 'bg-selected' : 'hover:bg-surface-2'"
     @click="onTap"
+    @keydown.enter.self.prevent="onTap"
+    @keydown.space.self.prevent="onTap"
     @touchstart.passive="onTouchStart"
     @touchmove.passive="press.onTouchMove"
     @touchend="press.onTouchEnd"

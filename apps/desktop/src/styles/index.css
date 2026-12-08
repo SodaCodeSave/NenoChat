@@ -35,8 +35,11 @@
   --shadow-soft: 0 1px 2px rgb(22 22 15 / 0.04), 0 8px 24px rgb(22 22 15 / 0.05);
   --radius-panel: 12px;
   --radius-bubble: 10px;
+  /* 聊天阅读列宽：宽屏下消息与输入框居中限制在这个宽度，避免长文一行横跨整块屏幕 */
+  --chat-col: 820px;
   /* 输入框是高一层的前景，用比画布更亮的白面，靠软投影浮起来而不是描边 */
-  --field-bg: #ffffff;
+  --raised: #ffffff;
+  --field-bg: var(--raised);
   --field-shadow: 0 1px 2px rgb(22 22 15 / 0.07), 0 2px 6px rgb(22 22 15 / 0.04);
   /* 聚焦：一圈灰环把控件圈住，投影加重一档，浮起的高度跟着抬起来 */
   --field-ring: #e2e0da;
@@ -79,7 +82,8 @@ html[data-native-insets='true'] {
   --toast-text: #f2f0ea;
   --shadow-soft: 0 1px 2px rgb(6 6 4 / 0.4), 0 8px 24px rgb(6 6 4 / 0.32);
   /* 暗色下前景控件比画布亮一档，同样是靠投影分层 */
-  --field-bg: #20201e;
+  --raised: #20201e;
+  --field-bg: var(--raised);
   --field-shadow: 0 1px 2px rgb(6 6 4 / 0.36), 0 2px 6px rgb(6 6 4 / 0.2);
   --field-ring: #34342f;
   --field-shadow-focus: 0 3px 10px rgb(6 6 4 / 0.46), 0 8px 22px rgb(6 6 4 / 0.3);
@@ -98,6 +102,7 @@ html[data-native-insets='true'] {
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
+  --color-raised: var(--raised);
   --color-rail: var(--rail);
   --color-rail-active: var(--rail-active);
   --color-selected: var(--selected);
@@ -468,6 +473,16 @@ a {
     font-family: inherit;
     font-size: inherit;
     color: inherit;
+  }
+
+  /*
+   * 键盘焦点：统一一圈主题色描边，鼠标操作不出现。
+   * 用 :where() 把特异性压到最低，组件自己声明了 focus-visible:ring 或 outline-none 的仍然优先；
+   * 输入框除外，它们的焦点反馈由 .field-shell 的灰环负责。
+   */
+  :where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 }
 

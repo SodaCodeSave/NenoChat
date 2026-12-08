@@ -617,10 +617,10 @@ function submitSearch(): void {
         <SettingsSaveBar />
       </div>
 
-      <!-- 桌面宽屏：本页目录 -->
+      <!-- 桌面宽屏：本页目录。1280 以下让位给正文，否则三栏把内容挤到 560px -->
       <aside
         v-if="!ui.isMobile && anchors.length > 2"
-        class="hidden w-[168px] shrink-0 py-6 pr-5 lg:block"
+        class="hidden w-[168px] shrink-0 py-6 pr-5 xl:block"
       >
         <div class="sticky top-0">
           <p class="mb-2 px-2 text-[11px] font-medium uppercase tracking-wide text-muted">

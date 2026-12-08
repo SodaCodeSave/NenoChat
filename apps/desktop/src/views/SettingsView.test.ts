@@ -69,9 +69,10 @@ describe('设置页分组与统一保存反馈', () => {
     expect(source).toContain('settingsStatus.reset()')
   })
 
-  it('页内目录在 1024px 起就显示，不再只给宽屏', () => {
-    expect(source).toContain('lg:block')
-    expect(source).not.toContain('xl:block')
+  it('页内目录到 1280px 才出现，1024–1279 让宽度给正文', () => {
+    // 1024px 下导航栏 236 + 目录 168 之后正文只剩 560px，比内容区上限窄太多
+    expect(source).toContain('xl:block')
+    expect(source).not.toContain('py-6 pr-5 lg:block')
   })
 
   it('内容区给状态条留出底部余量，最后一行不会被浮层压住', () => {

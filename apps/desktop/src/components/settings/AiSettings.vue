@@ -962,7 +962,7 @@ onBeforeUnmount(() => {
 
       <!-- 服务器统一供 AI：大字余额 + 充值 + 可用模型价格，自定义供应商停用 -->
       <div v-if="serverAi?.enabled" class="space-y-4">
-        <div class="flex items-center justify-between gap-3 rounded-xl bg-surface px-4 py-3.5">
+        <div class="flex items-center justify-between gap-3 rounded-xl bg-raised px-4 py-3.5">
           <div class="min-w-0">
             <div class="text-[12px] text-muted">余额</div>
             <div class="text-[28px] font-semibold leading-tight tabular-nums text-text-strong">
@@ -984,7 +984,7 @@ onBeforeUnmount(() => {
           <p class="mb-2 text-[11px] leading-relaxed text-muted">
             按实际用量计费（元 / 百万 token）；缓存命中部分按缓存价计，未配缓存价按输入价计
           </p>
-          <div class="overflow-hidden rounded-lg bg-surface">
+          <div class="overflow-hidden rounded-lg bg-raised">
             <div
               v-for="m in serverAi.models"
               :key="m.model"
@@ -1005,7 +1005,7 @@ onBeforeUnmount(() => {
       </div>
       <template v-else>
       <!-- 快速导入：选预设 + 填密钥一步落库，模型列表与余额随后自动补齐 -->
-      <div v-if="!showProviderForm" class="mb-3 space-y-2.5 rounded-lg bg-surface p-3">
+      <div v-if="!showProviderForm" class="mb-3 space-y-2.5 rounded-lg bg-raised p-3">
         <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p class="text-[12px] font-medium text-text-strong">快速导入</p>
           <button
@@ -1067,7 +1067,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-if="showProviderForm" class="mb-3 space-y-3 rounded-lg bg-surface p-3">
+      <div v-if="showProviderForm" class="mb-3 space-y-3 rounded-lg bg-raised p-3">
         <p v-if="editingProvider" class="text-[12px] text-muted">
           正在编辑 <span class="font-medium text-text-strong">{{ editingProvider.name }}</span>
         </p>
@@ -1126,7 +1126,7 @@ onBeforeUnmount(() => {
           <div
             v-for="(draft, index) in keyDrafts"
             :key="draft.id ?? `new-${index}`"
-            class="space-y-2 rounded-lg bg-surface px-2.5 py-2"
+            class="space-y-2 rounded-lg bg-raised px-2.5 py-2"
           >
             <div class="flex flex-wrap items-center gap-2">
               <TextInput v-model="draft.label" class="w-40" placeholder="标签，如 主力" />
@@ -1252,7 +1252,7 @@ onBeforeUnmount(() => {
             <div
               v-for="(entry, index) in providerForm.models"
               :key="entry.model"
-              class="space-y-1.5 rounded-lg bg-surface px-2.5 py-2"
+              class="space-y-1.5 rounded-lg bg-raised px-2.5 py-2"
             >
               <div class="flex items-center gap-2">
                 <span
@@ -1361,7 +1361,7 @@ onBeforeUnmount(() => {
         <div
           v-for="provider in providers"
           :key="provider.id"
-          class="flex flex-wrap items-center gap-2 rounded-lg bg-surface px-3 py-2"
+          class="flex flex-wrap items-center gap-2 rounded-lg bg-raised px-3 py-2"
           :class="editingProviderId === provider.id ? 'bg-accent-soft' : ''"
         >
           <span class="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-surface">

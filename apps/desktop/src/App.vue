@@ -6,12 +6,15 @@ import BareLayout from '@/layouts/BareLayout.vue'
 import LoadingScreen from '@/components/layout/LoadingScreen.vue'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
 import { bootstrap } from '@/app/bootstrap'
+import { lastConversationOf } from '@/app/last-conversation'
 import { applyPairLink, listenPairLink, takeStartupPairLink } from '@/app/pairing'
 import { scheduleStartupCheck } from '@/composables/use-updater'
 import UpdateDialog from '@/components/update/UpdateDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAgentStore } from '@/stores/agent'
+import { useConversationsStore } from '@/stores/conversations'
 import { useServersStore } from '@/stores/servers'
+import { useUiStore } from '@/stores/ui'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +28,19 @@ const fatal = ref<string | null>(null)
 const fatalAction = ref<'retry' | 'login'>('retry')
 
 const layout = computed(() => (route.meta.layout === 'bare' ? BareLayout : MainLayout))
+
+/**
+ * 用户上次停留的会话：冷启动直接落回去，省得每次都从欢迎页再点一次。
+ * 记录不存在（新设备、会话已删）时留在原地。
+ */
+async function landOnLastConversation(): Promise<boolean> {
+  if (useUiStore().isMobile) return false
+  if (route.name !== 'home') return false
+  const id = lastConversationOf(servers.currentId ?? '')
+  if (!id || !useConversationsStore().byId.get(id)) return false
+  await router.replace(`/c/${id}`)
+  return true
+}
 
 /** 启动引导；重试按钮会重跑一遍，先清掉上一次的失败状态 */
 async function start(): Promise<void> {
@@ -44,11 +60,12 @@ async function start(): Promise<void> {
   }
 
   const ok = await bootstrap()
-  ready.value = true
   if (ok) {
-    // 离线态只读本地镜像：联网增强全部跳过，等恢复登录后由 recovery 补上
+    // 落点先定好再解除加载态，否则首页会先闪一帧再跳走
     if (auth.isOffline) {
       if (route.meta.layout === 'bare') await router.replace('/')
+      await landOnLastConversation()
+      ready.value = true
       return
     }
     // 助手由服务器统一控制；能力未知时照常尝试，服务端会兜底拒绝
@@ -59,13 +76,18 @@ async function start(): Promise<void> {
       await agent.ensure().catch(() => undefined)
       if (agent.shouldGuide && agent.conversationId) {
         await router.replace(`/c/${agent.conversationId}`)
+        ready.value = true
         return
       }
     }
     // 自动登录成功：地址栏若还停在登录/设置页，回到首页
     if (route.meta.layout === 'bare') await router.replace('/')
+    await landOnLastConversation()
+    ready.value = true
     return
   }
+
+  ready.value = true
 
   if (pairFailure) {
     fatal.value = pairFailure
