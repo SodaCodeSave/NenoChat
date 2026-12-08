@@ -172,3 +172,19 @@ export function matchProviderIcon(name: string, baseUrl: string): string | null 
   }
   return null
 }
+
+/** 根据模型名猜测所属家族的图标，匹配不到返回 null */
+export function matchModelIcon(model: string): string | null {
+  const name = model.toLowerCase()
+  if (/^(gpt|chatgpt|o[134]\b)/.test(name) || name.includes('text-embedding')) return openaiIcon
+  if (name.includes('claude')) return anthropicIcon
+  if (name.includes('gemini')) return geminiIcon
+  if (name.includes('deepseek')) return deepseekIcon
+  if (name.includes('kimi') || name.includes('moonshot')) return kimiIcon
+  if (name.includes('glm')) return zhipuIcon
+  if (name.includes('qwen')) return qwenIcon
+  if (name.includes('minimax') || name.includes('abab')) return minimaxIcon
+  if (name.includes('doubao') || name.includes('豆包')) return volcengineIcon
+  if (name.includes('llama') || name.includes('mistral')) return ollamaIcon
+  return null
+}

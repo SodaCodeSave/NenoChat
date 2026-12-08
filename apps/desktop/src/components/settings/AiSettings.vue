@@ -39,6 +39,7 @@ import { isTauri } from '@/platform/device'
 import ProviderAdBanner from '@/components/settings/ProviderAdBanner.vue'
 import AdvancedModeToggle from '@/components/settings/AdvancedModeToggle.vue'
 import ModelPicker from '@/components/settings/ModelPicker.vue'
+import GlobalModelPicker from '@/components/settings/GlobalModelPicker.vue'
 
 const ai = useAiStore()
 const settingsStatus = useSettingsStatusStore()
@@ -544,17 +545,12 @@ async function saveProvider(): Promise<void> {
   }
 }
 
+/** 统一模型选择框共用的模型缓存，Pinia 的 ref 在模板里显式解包一次 */
+const modelCache = computed(() => ai.modelsByProvider)
+
 /** 读取某服务商已缓存的模型列表 */
 function modelsOf(providerId?: string | null): string[] {
   return providerId ? ai.modelsByProvider[providerId] ?? [] : []
-}
-
-/** 可选模型：配置了 AI 列表时只显示启用的；没配置时回退到拉取到的完整列表 */
-function selectableModels(provider: AiProvider | null | undefined): string[] {
-  if (!provider) return []
-  const list = provider.models ?? []
-  if (list.length > 0) return list.filter((m) => m.enabled).map((m) => m.model)
-  return modelsOf(provider.id)
 }
 
 /** 表单里主模型 / 识图模型的可选项，跟随表单里的 AI 列表实时变化 */
@@ -879,19 +875,6 @@ async function removeProvider(): Promise<void> {
   }
 }
 
-/** reka 的 SelectItem 不允许空字符串 value，用哨兵值表示「不设置」 */
-const SLOT_NONE = '__none__'
-
-/** 服务商下拉选项：第一项「不设置」用于取消该项默认模型 */
-const slotProviderOptions = computed(() => [
-  { value: SLOT_NONE, label: '不设置' },
-  ...providers.value.map((p) => ({ value: p.id, label: p.name })),
-])
-
-function providerById(id: string | null | undefined): AiProvider | null {
-  return id ? (providers.value.find((p) => p.id === id) ?? null) : null
-}
-
 /** 默认模型槽位即时保存：服务商或模型任一清空都视为取消该项 */
 async function saveModelSlot(kind: ModelSlotKind, slot: ModelSlot): Promise<void> {
   modelSlotError.value = null
@@ -923,19 +906,12 @@ async function saveModelSlot(kind: ModelSlotKind, slot: ModelSlot): Promise<void
   }
 }
 
-/** 槽位换服务商：原模型不在新服务商的列表里就清掉，等用户重选 */
-function onSlotProvider(kind: ModelSlotKind, value: string | number | null): void {
+/** 统一选择框一次给出服务商与模型，即时保存 */
+function onSlotPick(kind: ModelSlotKind, value: { providerId: string; model: string }): void {
   const slot = modelSlots.value[kind]
-  slot.providerId = value == null || value === SLOT_NONE ? '' : String(value)
-  const models = selectableModels(providerById(slot.providerId))
-  if (slot.model && models.length > 0 && !models.includes(slot.model)) slot.model = ''
+  slot.providerId = value.providerId
+  slot.model = value.model
   void saveModelSlot(kind, slot)
-}
-
-/** 槽位换模型，即时保存 */
-function onSlotModel(kind: ModelSlotKind, value: string): void {
-  modelSlots.value[kind].model = value
-  void saveModelSlot(kind, modelSlots.value[kind])
 }
 
 onMounted(() => {
@@ -1489,24 +1465,16 @@ onBeforeUnmount(() => {
         label="主模型"
         description="角色没单独指定服务商和模型时，聊天回复用它"
       >
-        <div class="flex w-full items-center gap-1.5">
-          <div class="w-44 shrink-0">
-            <Select
-              :model-value="modelSlots.default.providerId || SLOT_NONE"
-              :options="slotProviderOptions"
-              placeholder="服务商"
-              @update:model-value="onSlotProvider('default', $event)"
-            />
-          </div>
-          <ModelPicker
-            class="min-w-0 max-w-[340px] flex-1"
-            :model-value="modelSlots.default.model"
-            :models="selectableModels(providerById(modelSlots.default.providerId))"
-            :provider="providerById(modelSlots.default.providerId)"
-            placeholder="选择或输入模型名"
-            @update:model-value="onSlotModel('default', $event)"
-          />
-        </div>
+        <GlobalModelPicker
+          class="min-w-0 max-w-[420px] flex-1"
+          :model-value="modelSlots.default.model"
+          :provider-id="modelSlots.default.providerId"
+          :providers="providers"
+          :models-by-provider="modelCache"
+          allow-none
+          placeholder="搜索或选择模型"
+          @select="(value) => onSlotPick('default', value)"
+        />
       </SettingRow>
 
       <SettingRow
@@ -1514,24 +1482,16 @@ onBeforeUnmount(() => {
         label="识图模型"
         description="把聊天图片转成文字描述，帮不支持看图的模型理解图片"
       >
-        <div class="flex w-full items-center gap-1.5">
-          <div class="w-44 shrink-0">
-            <Select
-              :model-value="modelSlots.vision.providerId || SLOT_NONE"
-              :options="slotProviderOptions"
-              placeholder="服务商"
-              @update:model-value="onSlotProvider('vision', $event)"
-            />
-          </div>
-          <ModelPicker
-            class="min-w-0 max-w-[340px] flex-1"
-            :model-value="modelSlots.vision.model"
-            :models="selectableModels(providerById(modelSlots.vision.providerId))"
-            :provider="providerById(modelSlots.vision.providerId)"
-            placeholder="选择或输入识图模型名"
-            @update:model-value="onSlotModel('vision', $event)"
-          />
-        </div>
+        <GlobalModelPicker
+          class="min-w-0 max-w-[420px] flex-1"
+          :model-value="modelSlots.vision.model"
+          :provider-id="modelSlots.vision.providerId"
+          :providers="providers"
+          :models-by-provider="modelCache"
+          allow-none
+          placeholder="搜索或选择识图模型"
+          @select="(value) => onSlotPick('vision', value)"
+        />
       </SettingRow>
 
       <template v-if="modelAdvanced">
@@ -1540,24 +1500,16 @@ onBeforeUnmount(() => {
           label="记忆模型"
           description="对话记忆压缩用的模型，可以选个便宜快速的"
         >
-          <div class="flex w-full items-center gap-1.5">
-            <div class="w-44 shrink-0">
-              <Select
-                :model-value="modelSlots.memory.providerId || SLOT_NONE"
-                :options="slotProviderOptions"
-                placeholder="服务商"
-                @update:model-value="onSlotProvider('memory', $event)"
-              />
-            </div>
-            <ModelPicker
-              class="min-w-0 max-w-[340px] flex-1"
-              :model-value="modelSlots.memory.model"
-              :models="selectableModels(providerById(modelSlots.memory.providerId))"
-              :provider="providerById(modelSlots.memory.providerId)"
-              placeholder="选择或输入模型名"
-              @update:model-value="onSlotModel('memory', $event)"
-            />
-          </div>
+          <GlobalModelPicker
+            class="min-w-0 max-w-[420px] flex-1"
+            :model-value="modelSlots.memory.model"
+            :provider-id="modelSlots.memory.providerId"
+            :providers="providers"
+            :models-by-provider="modelCache"
+            allow-none
+            placeholder="搜索或选择模型"
+            @select="(value) => onSlotPick('memory', value)"
+          />
         </SettingRow>
 
         <SettingRow
@@ -1565,24 +1517,16 @@ onBeforeUnmount(() => {
           label="向量模型"
           description="记忆检索用的 embedding 模型，留空则按关键词与重要度检索"
         >
-          <div class="flex w-full items-center gap-1.5">
-            <div class="w-44 shrink-0">
-              <Select
-                :model-value="modelSlots.embedding.providerId || SLOT_NONE"
-                :options="slotProviderOptions"
-                placeholder="服务商"
-                @update:model-value="onSlotProvider('embedding', $event)"
-              />
-            </div>
-            <ModelPicker
-              class="min-w-0 max-w-[340px] flex-1"
-              :model-value="modelSlots.embedding.model"
-              :models="selectableModels(providerById(modelSlots.embedding.providerId))"
-              :provider="providerById(modelSlots.embedding.providerId)"
-              placeholder="例如 text-embedding-3-small"
-              @update:model-value="onSlotModel('embedding', $event)"
-            />
-          </div>
+          <GlobalModelPicker
+            class="min-w-0 max-w-[420px] flex-1"
+            :model-value="modelSlots.embedding.model"
+            :provider-id="modelSlots.embedding.providerId"
+            :providers="providers"
+            :models-by-provider="modelCache"
+            allow-none
+            placeholder="搜索或选择向量模型"
+            @select="(value) => onSlotPick('embedding', value)"
+          />
         </SettingRow>
 
         <SettingRow
@@ -1590,24 +1534,16 @@ onBeforeUnmount(() => {
           label="动态模型"
           description="角色自动发动态、评论动态用的模型"
         >
-          <div class="flex w-full items-center gap-1.5">
-            <div class="w-44 shrink-0">
-              <Select
-                :model-value="modelSlots.moments.providerId || SLOT_NONE"
-                :options="slotProviderOptions"
-                placeholder="服务商"
-                @update:model-value="onSlotProvider('moments', $event)"
-              />
-            </div>
-            <ModelPicker
-              class="min-w-0 max-w-[340px] flex-1"
-              :model-value="modelSlots.moments.model"
-              :models="selectableModels(providerById(modelSlots.moments.providerId))"
-              :provider="providerById(modelSlots.moments.providerId)"
-              placeholder="选择或输入模型名"
-              @update:model-value="onSlotModel('moments', $event)"
-            />
-          </div>
+          <GlobalModelPicker
+            class="min-w-0 max-w-[420px] flex-1"
+            :model-value="modelSlots.moments.model"
+            :provider-id="modelSlots.moments.providerId"
+            :providers="providers"
+            :models-by-provider="modelCache"
+            allow-none
+            placeholder="搜索或选择模型"
+            @select="(value) => onSlotPick('moments', value)"
+          />
         </SettingRow>
       </template>
 

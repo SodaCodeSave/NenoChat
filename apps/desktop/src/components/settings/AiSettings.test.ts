@@ -31,10 +31,10 @@ describe('AiSettings', () => {
     expect(source).toContain('已获取 ${models.length} 个模型')
   })
 
-  it('模型选择器覆盖服务商主模型与五个默认模型槽位', () => {
-    expect(source.match(/<ModelPicker/g)).toHaveLength(6)
-    expect(source).not.toContain('keyLocation')
-    expect(source).not.toContain('loadProviderKey')
+  it('默认模型槽位改用统一模型选择框，服务商编辑表单仍保留单服务商选择', () => {
+    expect(source.match(/<ModelPicker/g)).toHaveLength(1)
+    expect(source.match(/<GlobalModelPicker/g)).toHaveLength(5)
+    expect(source).toContain("import GlobalModelPicker from '@/components/settings/GlobalModelPicker.vue'")
   })
 
   it('默认模型卡片提供基础/高级模式切换', () => {
@@ -90,27 +90,26 @@ describe('AiSettings', () => {
     expect(advancedAt).toBeGreaterThan(rowAt)
   })
 
-  it('默认模型槽位是服务商加模型的组合，清空任一即取消', () => {
+  it('默认模型槽位由统一选择框一次写入服务商与模型，即时保存', () => {
     expect(source).toContain(
       "type ModelSlotKind = 'default' | 'vision' | 'memory' | 'embedding' | 'moments'",
     )
     expect(source).toContain('async function saveModelSlot')
-    expect(source).toContain('function onSlotProvider')
-    expect(source).toContain('function onSlotModel')
-    // reka 的 SelectItem 不接受空字符串 value，用哨兵值表示「不设置」
-    expect(source).toContain('const SLOT_NONE')
-    expect(source).toContain("{ value: SLOT_NONE, label: '不设置' }")
-    // 识图模型迁到全局默认模型后，服务商配置里不再出现识图选择
-    expect(source).not.toContain('provider-vision')
-    expect(source).not.toContain('saveVisionModel')
+    expect(source).toContain('function onSlotPick')
+    expect(source).toContain('slot.providerId = value.providerId')
+    expect(source).toContain('slot.model = value.model')
+    // 旧的两级选择 helper 已移除
+    expect(source).not.toContain('function onSlotProvider')
+    expect(source).not.toContain('function onSlotModel')
+    expect(source).not.toContain('SLOT_NONE')
   })
 
-  it('默认模型槽位一行两个框：提供商在左、模型在右', () => {
-    // Select 根节点自带 w-full，直接传 w-44 会被覆盖成整行宽，必须套定宽容器
-    expect(source.match(/<div class="w-44 shrink-0">/g)).toHaveLength(5)
-    expect(source).not.toContain('flex w-full flex-wrap items-center gap-1.5')
-    // 模型选择器限宽，避免拉成半屏宽的下拉
-    expect(source.match(/class="min-w-0 max-w-\[340px\] flex-1"/g)).toHaveLength(5)
+  it('默认模型槽位一行一个统一选择框，宽度受限避免拉满', () => {
+    expect(source.match(/class="min-w-0 max-w-\[420px\] flex-1"/g)).toHaveLength(5)
+    expect(source).not.toContain('class="w-44 shrink-0"')
+    // 每个槽位都接上服务商与模型缓存，并允许清空
+    expect(source.match(/:models-by-provider="modelCache"/g)).toHaveLength(5)
+    expect(source.match(/allow-none/g)).toHaveLength(5)
   })
 
   it('服务商可以挂多把 Key，每把各自绑定模型', () => {
@@ -146,7 +145,6 @@ describe('AiSettings', () => {
     expect(source).toContain('function importFormModels')
     expect(source).toContain('function addManualModel')
     expect(source).toContain('function removeFormModel')
-    expect(source).toContain('function selectableModels')
     // 关闭的 AI 不可被选用：表单里的模型选择器只给启用的模型
     expect(source).toContain('function formSelectableModels')
     // 保存时把 AI 列表一起提交

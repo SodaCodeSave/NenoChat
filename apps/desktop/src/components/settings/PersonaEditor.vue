@@ -30,7 +30,7 @@ import { aiApi, type PersonaInput } from '@/api/ai'
 import { uploadFile } from '@/api/files'
 import { useAiStore } from '@/stores/ai'
 import { useStickersStore } from '@/stores/stickers'
-import ModelPicker from './ModelPicker.vue'
+import GlobalModelPicker from './GlobalModelPicker.vue'
 
 const props = defineProps<{
   persona?: AiPersona | null
@@ -49,20 +49,11 @@ onMounted(() => {
   void stickers.load().catch(() => undefined)
 })
 
-/** 当前角色所选的服务商：没指定时取第一个 */
-const providerForModelPicker = computed(() => {
-  const id = form.value.providerId ?? props.providers[0]?.id
-  return props.providers.find((p) => p.id === id) ?? null
-})
-
-/** 当前角色所选服务商的可选模型：配置了 AI 列表时只显示启用的；默认服务商取第一个 */
-const modelsForSelectedProvider = computed(() => {
-  const provider = providerForModelPicker.value
-  if (!provider) return []
-  const list = provider.models ?? []
-  if (list.length > 0) return list.filter((m) => m.enabled).map((m) => m.model)
-  return ai.modelsByProvider[provider.id] ?? []
-})
+/** 统一选择框选中模型后同时写入服务商与模型覆盖 */
+function onModelPick(value: { providerId: string; model: string }): void {
+  form.value.providerId = value.providerId || null
+  form.value.modelOverride = value.model || null
+}
 
 const MAX_INTERESTS = 20
 /** 旧版角色卡正文的上限：服务端 card 列按文本处理，超长没有意义 */
@@ -1009,18 +1000,6 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
       </p>
 
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="服务商">
-          <Select
-            :model-value="form.providerId ?? '__default__'"
-            :options="[
-              { value: '__default__', label: '默认服务商' },
-              ...providers.map((provider) => ({ value: provider.id, label: provider.name })),
-            ]"
-            @update:model-value="
-              (value) => (form.providerId = value === '__default__' ? null : String(value))
-            "
-          />
-        </Field>
         <Field label="回复风格">
           <Select
             :model-value="form.replyStyle ?? 'chatty'"
@@ -1046,14 +1025,17 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
         </Field>
       </div>
 
-      <Field label="模型覆盖" for-id="persona-model" optional hint="留空则使用服务商配置的模型">
-        <ModelPicker
+      <Field label="模型覆盖" for-id="persona-model" optional hint="留空则跟随全局默认模型">
+        <GlobalModelPicker
           id="persona-model"
           :model-value="form.modelOverride ?? ''"
-          :models="modelsForSelectedProvider"
-          :provider="providerForModelPicker"
-          placeholder="选择或输入模型名"
-          @update:model-value="form.modelOverride = $event || null"
+          :provider-id="form.providerId ?? ''"
+          :providers="providers"
+          :models-by-provider="ai.modelsByProvider"
+          allow-none
+          none-label="跟随默认模型"
+          placeholder="搜索或选择模型"
+          @select="onModelPick"
         />
       </Field>
     </PersonaSection>
