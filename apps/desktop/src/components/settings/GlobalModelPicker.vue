@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   ComboboxAnchor,
   ComboboxContent,
@@ -62,7 +62,19 @@ const emit = defineEmits<{
   select: [value: { providerId: string; model: string }]
 }>()
 
-const search = ref('')
+const search = ref(props.modelValue)
+/** 记住最近选中的模型名，关闭下拉时回显，避免等外部 props 异步更新 */
+const lastSelected = ref(props.modelValue)
+const isOpen = ref(false)
+
+watch(
+  () => props.modelValue,
+  (value) => {
+    lastSelected.value = value
+    if (!isOpen.value) search.value = value
+  },
+  { flush: 'sync' },
+)
 
 /** 选项值用 JSON 编码，服务商和模型名里带分隔符也不会串 */
 function optionValue(providerId: string, model: string): string {
@@ -140,11 +152,6 @@ const selectedValue = computed(() =>
   props.modelValue ? optionValue(props.providerId, props.modelValue) : props.allowNone ? NONE_VALUE : '',
 )
 
-/** 输入框只回显模型名，内部编码不露出 */
-function displayValue(value: unknown): string {
-  return parseValue(value)?.model ?? ''
-}
-
 const selectedIcon = computed(() => {
   const family = matchModelIcon(props.modelValue)
   if (family) return family
@@ -152,13 +159,29 @@ const selectedIcon = computed(() => {
   return provider ? (matchProviderIcon(provider.name, provider.baseUrl) ?? null) : null
 })
 
+/** 打开时清掉回显词，让全部模型都能直接搜；关闭时恢复回显 */
+function onOpenChange(open: boolean): void {
+  isOpen.value = open
+  if (open) {
+    if (search.value === lastSelected.value) search.value = ''
+  } else {
+    search.value = lastSelected.value
+  }
+}
+
 function onSelect(value: unknown): void {
   if (value === NONE_VALUE) {
+    lastSelected.value = ''
+    search.value = ''
     emit('select', { providerId: '', model: '' })
     return
   }
   const parsed = parseValue(value)
-  if (parsed) emit('select', parsed)
+  if (parsed) {
+    lastSelected.value = parsed.model
+    search.value = parsed.model
+    emit('select', parsed)
+  }
 }
 </script>
 
@@ -167,7 +190,10 @@ function onSelect(value: unknown): void {
     :model-value="selectedValue"
     :disabled="disabled"
     ignore-filter
+    :reset-search-term-on-select="false"
+    :reset-search-term-on-blur="false"
     @update:model-value="onSelect"
+    @update:open="onOpenChange"
   >
     <ComboboxAnchor
       :id="id"
@@ -183,7 +209,6 @@ function onSelect(value: unknown): void {
       </span>
       <ComboboxInput
         :model-value="search"
-        :display-value="displayValue"
         :placeholder="placeholder"
         class="min-w-0 flex-1 bg-transparent text-inherit outline-none placeholder:text-muted/60"
         @update:model-value="search = $event"

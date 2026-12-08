@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import source from './GlobalModelPicker.vue?raw'
+import claudeModelIcon from '@lobehub/icons-static-svg/icons/claude-color.svg?raw'
+import anthropicIcon from '@lobehub/icons-static-svg/icons/anthropic.svg?raw'
 import { matchModelIcon } from '../../config/ai-providers'
 
 describe('GlobalModelPicker', () => {
@@ -30,9 +32,19 @@ describe('GlobalModelPicker', () => {
 
   it('模型家族图标按模型名匹配，未知模型返回空', () => {
     expect(matchModelIcon('gpt-4o-mini')).toBeTruthy()
-    expect(matchModelIcon('claude-sonnet-4-5')).toBeTruthy()
+    expect(matchModelIcon('claude-sonnet-4-5')).toBe(claudeModelIcon)
+    expect(matchModelIcon('claude-sonnet-4-5')).not.toBe(anthropicIcon)
     expect(matchModelIcon('deepseek-chat')).toBeTruthy()
     expect(matchModelIcon('some-random-model')).toBeNull()
+  })
+
+  it('打开下拉时清空搜索词，关闭时回显已选模型', () => {
+    expect(source).toContain(':reset-search-term-on-select="false"')
+    expect(source).toContain(':reset-search-term-on-blur="false"')
+    expect(source).toContain('@update:open="onOpenChange"')
+    expect(source).toContain("if (search.value === lastSelected.value) search.value = ''")
+    expect(source).toContain('search.value = lastSelected.value')
+    expect(source).not.toContain(':display-value=')
   })
 
   it('允许清空时给出空的服务商与模型，取消对应默认项', () => {

@@ -2,6 +2,7 @@ import openaiIcon from '@lobehub/icons-static-svg/icons/openai.svg?raw'
 import openaiTextIcon from '@lobehub/icons-static-svg/icons/openai-text.svg?raw'
 import anthropicIcon from '@lobehub/icons-static-svg/icons/anthropic.svg?raw'
 import anthropicTextIcon from '@lobehub/icons-static-svg/icons/anthropic-text.svg?raw'
+import claudeIcon from '@lobehub/icons-static-svg/icons/claude-color.svg?raw'
 import geminiIcon from '@lobehub/icons-static-svg/icons/gemini-color.svg?raw'
 import geminiTextIcon from '@lobehub/icons-static-svg/icons/gemini-text.svg?raw'
 import deepseekIcon from '@lobehub/icons-static-svg/icons/deepseek-color.svg?raw'
@@ -177,7 +178,7 @@ export function matchProviderIcon(name: string, baseUrl: string): string | null 
 export function matchModelIcon(model: string): string | null {
   const name = model.toLowerCase()
   if (/^(gpt|chatgpt|o[134]\b)/.test(name) || name.includes('text-embedding')) return openaiIcon
-  if (name.includes('claude')) return anthropicIcon
+  if (name.includes('claude')) return claudeIcon
   if (name.includes('gemini')) return geminiIcon
   if (name.includes('deepseek')) return deepseekIcon
   if (name.includes('kimi') || name.includes('moonshot')) return kimiIcon
