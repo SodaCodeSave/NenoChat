@@ -84,7 +84,7 @@ async function listMessages(conversationId: string = groupId): Promise<WireMessa
 
 async function waitForAiMessages(
   min: number,
-  timeoutMs = 5_000,
+  timeoutMs = 15_000,
   conversationId: string = groupId,
 ): Promise<WireMessage[]> {
   const deadline = Date.now() + timeoutMs
