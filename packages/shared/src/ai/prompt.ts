@@ -110,11 +110,6 @@ export interface BuildContextInput {
   connectorFetchContext?: string | null
   /** 关系系统总闸；缺省视为开启，关闭时不注入关系块 */
   relationshipEnabled?: boolean
-  /**
-   * 全局 System Prompt（即 {{original}} 指向的「原始系统提示词」）。
-   * 不传时用内置的平台规则 + 对方称呼，与改造前完全一致。
-   */
-  globalSystemPrompt?: string | null
   now?: number
   /** 用户时区偏移（分钟，东八区 480）；缺省取当前设备时区 */
   tzOffsetMinutes?: number
@@ -219,16 +214,9 @@ function renderNowBlock(lines: string[]): string {
   return ['【此刻】', ...lines].join('\n')
 }
 
-/**
- * 全局 System Prompt 的默认文案，也就是角色提示词里 {{original}} 指向的「原始系统提示词」。
- * 平台规则与对方称呼单独成条且不参与人设截断：人设再长也不能把「别写 Markdown」挤掉。
- */
+/** 对方称呼单独成条且不参与人设截断，replace / {{original}} 时也不会丢 */
 export function renderUserAddressRule(userName: string): string {
   return `正在对话的人叫「${userName}」。`
-}
-
-export function defaultGlobalSystemPrompt(userName: string): string {
-  return [PLATFORM_RULES, renderUserAddressRule(userName)].join('\n\n')
 }
 
 function truncateByToken(text: string, budget: number): string {
@@ -273,6 +261,13 @@ function historyImageNote(message: Message): string | null {
     return images.length > 1 ? `（发了 ${images.length} 张图片）` : '（发送了一张图片）'
   }
   return `（这条消息带了图片：${descriptions.join('；')}）`
+}
+
+/** 群聊历史里的非文本消息只留中性占位标签，不让模型照着空行编话 */
+export function groupHistoryContent(message: Pick<Message, 'type' | 'content'>): string {
+  if (message.type === 'sticker') return '[表情]'
+  if (message.type === 'image') return '[图片]'
+  return message.content.trim()
 }
 
 /**
@@ -464,14 +459,12 @@ function renderPersonaMessage(input: {
   const { persona, vars, budget } = input
   const blocks: string[] = []
 
+  const speechStyle = fillPlaceholders((persona.speechStyle ?? '').trim(), vars)
+  const behaviorRules = fillPlaceholders((persona.behaviorRules ?? '').trim(), vars)
   const instruction = [
     input.instruction,
-    fillPlaceholders((persona.speechStyle ?? '').trim(), vars)
-      ? `【说话风格】\n${fillPlaceholders((persona.speechStyle ?? '').trim(), vars)}`
-      : '',
-    fillPlaceholders((persona.behaviorRules ?? '').trim(), vars)
-      ? `【行为规则】\n${fillPlaceholders((persona.behaviorRules ?? '').trim(), vars)}`
-      : '',
+    speechStyle ? `【说话风格】\n${speechStyle}` : '',
+    behaviorRules ? `【行为规则】\n${behaviorRules}` : '',
   ]
     .filter((part) => part.length > 0)
     .join('\n\n')
@@ -960,7 +953,7 @@ export function buildMemoryConsolidationPrompt(input: {
         '你负责整理聊天记忆。输出严格 JSON，不要任何多余文字。',
         '格式：{"summary":"不超过 120 字的中文摘要",' +
           '"profile":"可选，不超过 150 字的长期画像",' +
-          '"items":[{"op":"add|update|drop","id":"update 和 drop 必填","scope":"global|persona|conversation","kind":"profile|preference|event|plan|relation|world","content":"一句话事实","importance":0.0-1.0}]' +
+          '"items":[{"op":"add|update|drop","id":"update 和 drop 必填","scope":"global|persona|conversation","kind":"profile|preference|event|plan|relation|world","content":"一句话事实","importance":0.8}]' +
           (withRelationship ? ',"relationship":{"stage":"stranger|acquaintance|friend|close_friend|partner","description":"不超过 150 字"}' : '') +
           '}。',
         'summary 保留：这段对话聊了什么、对方的近况、还没做完的事。',

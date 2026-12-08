@@ -4,6 +4,7 @@ import {
   buildGroupPrompt,
   deriveContextBudget,
   extractStickerMarker,
+  groupHistoryContent,
   isSkipReply,
   prepareStickerOptions,
   splitSegments,
@@ -379,10 +380,12 @@ async function toPromptRecent(
     replyTo?: { speaker: string; content: string } | null
   }> = []
   for (const message of messages) {
-    if (message.senderType === 'system' || message.deletedAt || message.content.trim().length === 0) continue
+    if (message.senderType === 'system' || message.deletedAt) continue
+    const content = groupHistoryContent(message)
+    if (!content) continue
     out.push({
       speaker: nameById.get(message.senderId ?? '') ?? '某人',
-      content: message.content,
+      content,
       isSelf: message.senderId === selfBotId,
       mentionsSelf: Boolean(message.meta?.mentions?.includes(selfBotId)),
       replyTo: await quotedOfMessage(db, message.replyToId, nameById),

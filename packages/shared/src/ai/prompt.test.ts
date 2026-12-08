@@ -11,6 +11,7 @@ import {
   buildPersonaUpgradePrompt,
   buildProactivePrompt,
   composeChatPrompt,
+  groupHistoryContent,
   isSkipReply,
   personaDefinitionSource,
   resolvePersonaPrompt,
@@ -725,6 +726,18 @@ describe('关系系统', () => {
       transcript: '我：在吗',
     })
     expect(messages[0]!.content).not.toContain('relationship')
+  })
+
+  it('压缩提示词里的 JSON 模板可被直接解析', () => {
+    const messages = buildMemoryConsolidationPrompt({
+      previousProfile: null,
+      existing: [],
+      transcript: '我：在吗',
+    })
+    const system = messages[0]!.content as string
+    const line = system.split('\n').find((item) => item.startsWith('格式：'))!
+    const template = line.replace(/^格式：/, '').replace(/。$/, '')
+    expect(() => JSON.parse(template)).not.toThrow()
   })
 })
 
@@ -1542,6 +1555,14 @@ describe('记忆预算', () => {
     })
 
     expect(messages.some((m) => typeof m.content === 'string' && m.content.startsWith('【之前聊过的】'))).toBe(true)
+  })
+})
+
+describe('群聊历史注记', () => {
+  it('表情与图片不会在转录里留下空行', () => {
+    expect(groupHistoryContent({ type: 'sticker', content: '' })).toBe('[表情]')
+    expect(groupHistoryContent({ type: 'image', content: '' })).toBe('[图片]')
+    expect(groupHistoryContent({ type: 'text', content: '  你好  ' })).toBe('你好')
   })
 })
 
