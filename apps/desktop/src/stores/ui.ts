@@ -14,6 +14,7 @@ const REDUCE_MOTION_KEY = 'nenochat.reduceMotion'
 const THINKING_ANIMATION_KEY = 'nenochat.showThinkingAnimation'
 const CONVERSATION_LIST_KEY = 'nenochat.conversationListCollapsed'
 const NAV_LABELS_KEY = 'nenochat.showNavLabels'
+const NAV_VISIBILITY_KEY = 'nenochat.visibleNav'
 const FONT_PRESET_KEY = 'nenochat.fontPreset'
 const FONT_CUSTOM_KEY = 'nenochat.fontCustom'
 const CONNECTOR_HINTS_KEY = 'nenochat.showConnectorHints'
@@ -54,6 +55,9 @@ const TINT_VARS = [
 
 export type NavSection = 'messages' | 'contacts' | 'moments' | 'settings'
 export type MobileTab = 'messages' | 'contacts' | 'moments' | 'me'
+/** 可自定义显示的一级导航；主页恒定保留，设置/我的不参与这项配置 */
+export type PrimaryNavKey = 'messages' | 'contacts' | 'moments'
+const PRIMARY_NAV_KEYS: readonly PrimaryNavKey[] = ['messages', 'contacts', 'moments']
 export type RightPanel = 'none' | 'members' | 'memory' | 'detail'
 /** 消息排版风格：discord 扁平流式，qq 气泡式（自己靠右），simple 简洁对话（无头像无名字） */
 export type MessageStyle = 'discord' | 'qq' | 'simple'
@@ -82,6 +86,20 @@ const AVATAR_POSITIONS: readonly AvatarPosition[] = ['top', 'bottom']
 
 function readAvatarPosition(raw: string | null): AvatarPosition {
   return AVATAR_POSITIONS.includes(raw as AvatarPosition) ? (raw as AvatarPosition) : 'top'
+}
+
+/** 从本地偏好恢复可见导航：非法值剔除，主页恒定保留，顺序固定 */
+function readVisibleNav(raw: string | null): PrimaryNavKey[] {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '')
+    if (!Array.isArray(parsed)) return [...PRIMARY_NAV_KEYS]
+    const picked = parsed.filter(
+      (key): key is PrimaryNavKey => PRIMARY_NAV_KEYS.includes(key as PrimaryNavKey),
+    )
+    return PRIMARY_NAV_KEYS.filter((key) => key === 'messages' || picked.includes(key))
+  } catch {
+    return [...PRIMARY_NAV_KEYS]
+  }
 }
 
 /** 枚举 localStorage 值的通用读取：不在候选内一律回落默认值 */
@@ -133,6 +151,8 @@ export const useUiStore = defineStore('ui', () => {
   )
   /** 导航栏是否显示菜单文字，关闭后只留图标并把栏宽收窄 */
   const showNavLabels = ref(localStorage.getItem(NAV_LABELS_KEY) !== 'false')
+  /** 一级导航的可见项，桌面侧栏与手机底栏共用这份偏好 */
+  const visibleNav = ref<PrimaryNavKey[]>(readVisibleNav(localStorage.getItem(NAV_VISIBILITY_KEY)))
   /** 是否在消息里显示连接器动作提示（"已联网搜索"等小字），纯本地偏好 */
   const showConnectorHints = ref(localStorage.getItem(CONNECTOR_HINTS_KEY) !== 'false')
   /** 是否显示 AI 角标（会话列表、聊天标题、朋友圈、成员列表等处的 AI 标），纯本地偏好 */
@@ -257,6 +277,19 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(NAV_LABELS_KEY, String(next))
   }
 
+  /** 切换通讯录/动态的显示；主页不在入参内，始终可见 */
+  function setNavVisible(key: Exclude<PrimaryNavKey, 'messages'>, visible: boolean): void {
+    const picked = new Set(visibleNav.value)
+    if (visible) picked.add(key)
+    else picked.delete(key)
+    visibleNav.value = PRIMARY_NAV_KEYS.filter((item) => item === 'messages' || picked.has(item))
+    localStorage.setItem(NAV_VISIBILITY_KEY, JSON.stringify(visibleNav.value))
+  }
+
+  function isNavVisible(key: PrimaryNavKey): boolean {
+    return visibleNav.value.includes(key)
+  }
+
   function setFontPreset(next: FontPreset): void {
     fontPreset.value = next
     localStorage.setItem(FONT_PRESET_KEY, next)
@@ -354,6 +387,7 @@ export const useUiStore = defineStore('ui', () => {
     fontCustom,
     conversationListCollapsed,
     showNavLabels,
+    visibleNav,
     showConnectorHints,
     showAiBadge,
     aiMarkdown,
@@ -385,6 +419,8 @@ export const useUiStore = defineStore('ui', () => {
     setConversationListCollapsed,
     toggleConversationList,
     setShowNavLabels,
+    setNavVisible,
+    isNavVisible,
     setShowConnectorHints,
     setShowAiBadge,
     setAiMarkdown,

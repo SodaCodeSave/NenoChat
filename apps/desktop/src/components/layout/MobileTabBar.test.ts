@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import tabBar from './MobileTabBar.vue?raw'
 import icon from '@/components/ui/Icon.vue?raw'
 import uiStore from '@/stores/ui?raw'
+import navRail from '@/components/layout/NavRail.vue?raw'
+import appearance from '@/components/settings/sections/AppearanceSettings.vue?raw'
 import { iconFilledPaths } from '@/components/ui/icons'
 
 describe('手机端底栏与侧边栏同款行为', () => {
@@ -35,5 +37,33 @@ describe('手机端底栏与侧边栏同款行为', () => {
     expect(tabBar).toContain(':aria-label="tab.label"')
     // 角标挂在图标容器上，图标居中时不会飘到按钮角落
     expect(tabBar).toContain('<span class="relative grid place-items-center">')
+  })
+})
+
+describe('导航按钮自定义', () => {
+  it('ui store 用一份本地偏好记录一级导航可见项', () => {
+    expect(uiStore).toContain("const NAV_VISIBILITY_KEY = 'nenochat.visibleNav'")
+    expect(uiStore).toContain("type PrimaryNavKey = 'messages' | 'contacts' | 'moments'")
+    expect(uiStore).toContain('function setNavVisible(')
+    expect(uiStore).toContain("item === 'messages' || picked.has(item)")
+  })
+
+  it('桌面侧栏按偏好过滤一级导航，底部工具区不受影响', () => {
+    expect(navRail).toContain('items.filter((item) => ui.visibleNav.includes(item.key))')
+    expect(navRail).toContain('v-for="item in visibleItems"')
+    expect(navRail).toContain('v-if="isChatArea"')
+  })
+
+  it('手机底栏过滤未保留的导航项，我的（设置）入口固定', () => {
+    expect(tabBar).toContain('tab.navKey === null || ui.visibleNav.includes(tab.navKey)')
+    expect(tabBar).toContain('v-for="tab in visibleTabs"')
+    expect(tabBar).toContain("{ key: 'me', navKey: null,")
+  })
+
+  it('侧边栏设置卡片并入通讯录与动态开关，两端共用同一偏好', () => {
+    expect(appearance).toContain('label="显示通讯录"')
+    expect(appearance).toContain('label="显示动态"')
+    expect(appearance).toContain("ui.setNavVisible('contacts', $event)")
+    expect(appearance).toContain("ui.setNavVisible('moments', $event)")
   })
 })

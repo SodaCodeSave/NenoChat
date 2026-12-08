@@ -36,6 +36,9 @@ const items: NavItem[] = [
   { key: 'moments', icon: 'compass', label: '动态', to: '/moments' },
 ]
 
+/** 一级导航按偏好过滤，底部工具区与设置入口不受影响 */
+const visibleItems = computed(() => items.filter((item) => ui.visibleNav.includes(item.key)))
+
 /** 设置入口在底部工具区，和顶部三个菜单项共用同一套选中态 */
 type RailKey = NavItem['key'] | 'settings'
 
@@ -161,7 +164,7 @@ onBeforeUnmount(() => {
     </button>
 
     <button
-      v-for="item in items"
+      v-for="item in visibleItems"
       :key="item.key"
       type="button"
       class="group relative flex h-11 w-11 flex-col items-center justify-center rounded-xl transition-colors"

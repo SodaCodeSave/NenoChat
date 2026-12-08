@@ -5,19 +5,30 @@ import Icon from '@/components/ui/Icon.vue'
 import Badge from '@/components/ui/Badge.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useConversationsStore } from '@/stores/conversations'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, type PrimaryNavKey } from '@/stores/ui'
 
 const route = useRoute()
 const router = useRouter()
 const ui = useUiStore()
 const conversations = useConversationsStore()
 
-const tabs: Array<{ key: 'messages' | 'contacts' | 'moments' | 'me'; icon: IconName; label: string; to: string }> = [
-  { key: 'messages', icon: 'message', label: '消息', to: '/' },
-  { key: 'contacts', icon: 'users', label: '通讯录', to: '/contacts' },
-  { key: 'moments', icon: 'compass', label: '动态', to: '/moments' },
-  { key: 'me', icon: 'user', label: '我的', to: '/settings' },
+const tabs: Array<{
+  key: 'messages' | 'contacts' | 'moments' | 'me'
+  navKey: PrimaryNavKey | null
+  icon: IconName
+  label: string
+  to: string
+}> = [
+  { key: 'messages', navKey: 'messages', icon: 'message', label: '消息', to: '/' },
+  { key: 'contacts', navKey: 'contacts', icon: 'users', label: '通讯录', to: '/contacts' },
+  { key: 'moments', navKey: 'moments', icon: 'compass', label: '动态', to: '/moments' },
+  { key: 'me', navKey: null, icon: 'user', label: '我的', to: '/settings' },
 ]
+
+/** 我的（设置入口）固定显示，其余导航项跟随共用偏好 */
+const visibleTabs = computed(() =>
+  tabs.filter((tab) => tab.navKey === null || ui.visibleNav.includes(tab.navKey)),
+)
 
 const active = computed(() => {
   if (route.path.startsWith('/contacts')) return 'contacts'
@@ -37,7 +48,7 @@ function go(tab: { key: string; to: string }): void {
     class="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[var(--safe-bottom)] backdrop-blur"
   >
     <button
-      v-for="tab in tabs"
+      v-for="tab in visibleTabs"
       :key="tab.key"
       type="button"
       class="relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center transition-colors active:bg-surface-2"

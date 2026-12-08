@@ -234,6 +234,22 @@ async function removeBackground(): Promise<void> {
         />
       </SettingRow>
 
+      <SettingRow label="显示通讯录" description="关闭后桌面侧栏与手机底栏都不再显示通讯录入口">
+        <Switch
+          :model-value="ui.isNavVisible('contacts')"
+          aria-label="显示通讯录"
+          @update:model-value="ui.setNavVisible('contacts', $event)"
+        />
+      </SettingRow>
+
+      <SettingRow label="显示动态" description="关闭后桌面侧栏与手机底栏都不再显示动态入口">
+        <Switch
+          :model-value="ui.isNavVisible('moments')"
+          aria-label="显示动态"
+          @update:model-value="ui.setNavVisible('moments', $event)"
+        />
+      </SettingRow>
+
       <SettingRow label="头像位置" description="头像放底部后，点击显示账号信息小窗" stacked>
         <Segmented
           :model-value="ui.avatarPosition"
