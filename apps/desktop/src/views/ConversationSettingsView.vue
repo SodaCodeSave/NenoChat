@@ -381,7 +381,7 @@ function backToChat(): void {
                 <Button size="sm" icon="edit" @click="openPersonaSettings">角色设置</Button>
               </div>
             </section>
-            <section v-else class="rounded-xl border border-dashed border-line p-6 text-center">
+            <section v-else class="rounded-xl bg-surface-2 p-6 text-center">
               <p class="text-[13px] text-text">这个会话还没有绑定 AI 角色</p>
             </section>
 
@@ -404,14 +404,14 @@ function backToChat(): void {
             </section>
           </template>
 
-          <section v-else-if="!isGroup" class="rounded-xl border border-dashed border-line p-6 text-center">
+          <section v-else-if="!isGroup" class="rounded-xl bg-surface-2 p-6 text-center">
             <p class="text-[13px] text-text">这里是群设置</p>
             <p class="mt-1 text-[12px] text-muted">私聊资料请到「设置」里修改</p>
           </section>
 
           <template v-else>
             <!-- 群资料 -->
-            <section class="rounded-xl border border-line bg-surface p-4">
+            <section class="rounded-xl bg-surface-2 p-4">
               <div class="flex items-start gap-4">
                 <AvatarUploader
                   :src="avatarUrl"
@@ -463,7 +463,7 @@ function backToChat(): void {
             </section>
 
             <!-- 成员 -->
-            <section class="rounded-xl border border-line bg-surface p-4">
+            <section class="rounded-xl bg-surface-2 p-4">
               <div class="mb-2 flex items-center justify-between">
                 <p class="text-[13px] font-medium text-text-strong">成员</p>
                 <p class="text-[12px] text-muted">{{ detail.members.length }} 人</p>
@@ -535,7 +535,7 @@ function backToChat(): void {
             </section>
 
             <!-- 添加成员 -->
-            <section v-if="canManage" class="rounded-xl border border-line bg-surface p-4">
+            <section v-if="canManage" class="rounded-xl bg-surface-2 p-4">
               <p class="mb-2 text-[13px] font-medium text-text-strong">添加成员</p>
               <div class="relative">
                 <span class="absolute top-1/2 left-3 -translate-y-1/2 text-muted">
@@ -614,13 +614,13 @@ function backToChat(): void {
             </section>
 
             <!-- 危险操作 -->
-            <section class="rounded-xl border border-line bg-surface p-4">
+            <section class="rounded-xl bg-surface-2 p-4">
               <p class="mb-2 text-[13px] font-medium text-text-strong">群管理</p>
 
               <div v-if="isOwner" class="space-y-2">
                 <button
                   type="button"
-                  class="flex w-full items-center justify-between rounded-lg border border-line px-3 py-2 text-[13px] text-text hover:bg-surface-2"
+                  class="flex w-full items-center justify-between rounded-lg bg-surface-3 px-3 py-2 text-[13px] text-text hover:brightness-[1.05]"
                   @click="transferOpen = !transferOpen"
                 >
                   转让群主
@@ -654,7 +654,7 @@ function backToChat(): void {
               <button
                 v-else
                 type="button"
-                class="w-full rounded-lg border border-line px-3 py-2 text-[13px] text-text hover:bg-surface-2"
+                class="w-full rounded-lg bg-surface-3 px-3 py-2 text-[13px] text-text hover:brightness-[1.05]"
                 @click="leave"
               >
                 退出群聊
@@ -663,7 +663,7 @@ function backToChat(): void {
           </template>
 
           <!-- 通知：所有会话类型都能单独设置，AI 会话也不会因为全局开关被忽略 -->
-          <section v-if="me" class="rounded-xl border border-line bg-surface p-4">
+          <section v-if="me" class="rounded-xl bg-surface-2 p-4">
             <p class="text-[13px] font-medium text-text-strong">消息通知</p>
             <p class="mt-0.5 mb-3 text-[12px] text-muted">
               只影响这个会话的系统提醒，设置页里的免打扰仍然优先

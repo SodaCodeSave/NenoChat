@@ -221,7 +221,7 @@ onMounted(async () => {
           <!-- 左栏：个人卡片 + 发布框，桌面端滚动吸顶 -->
           <div class="md:sticky md:top-5">
             <!-- 空间头：头图 + 头像 + 签名，签名复用个人资料的 bio -->
-            <section class="overflow-hidden rounded-2xl border border-line bg-surface">
+            <section class="overflow-hidden rounded-2xl bg-surface-2">
               <button
                 type="button"
                 class="group relative block h-28 w-full md:h-36"
@@ -286,7 +286,7 @@ onMounted(async () => {
             <button
               v-else
               type="button"
-              class="mt-3 flex w-full items-center gap-3 rounded-2xl border border-line bg-surface px-3 py-2.5 text-left active:bg-surface-2"
+              class="mt-3 flex w-full items-center gap-3 rounded-2xl bg-surface-2 px-3 py-2.5 text-left active:bg-surface-3"
               @click="composerOpen = true"
             >
               <Avatar
@@ -314,7 +314,7 @@ onMounted(async () => {
               <div
                 v-for="index in 2"
                 :key="index"
-                class="rounded-2xl border border-line bg-surface p-3"
+                class="rounded-2xl bg-surface-2 p-3"
               >
                 <div class="flex items-start gap-3">
                   <Skeleton circle width="38px" height="38px" />
@@ -389,7 +389,7 @@ onMounted(async () => {
                       :href="resolveFileUrl(attachment.url) ?? '#'"
                       target="_blank"
                       rel="noreferrer"
-                      class="block overflow-hidden rounded border border-line"
+                      class="block overflow-hidden rounded"
                       :class="post.attachments.length === 1 ? 'w-fit' : 'aspect-square'"
                     >
                       <img
