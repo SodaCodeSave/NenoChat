@@ -16,7 +16,7 @@ import type {
   PersonaRelationship,
   ProactiveTopic,
 } from '../entities'
-import { MEMORY_KIND_LABELS, RELATIONSHIP_STAGE_LABELS } from '../enums'
+import { ChatMode, MEMORY_KIND_LABELS, RELATIONSHIP_STAGE_LABELS } from '../enums'
 import { currentScheduleItem, formatDayKey, formatLocalTime } from './schedule'
 import { estimateTokens } from './tokens'
 import { renderStickerBlock, type StickerOption } from './sticker-markers'
@@ -108,6 +108,12 @@ export interface BuildContextInput {
   connectorContext?: string | null
   /** 用户消息里链接的网页正文摘要，独立预算，与 connectorContext 同一注入通道 */
   connectorFetchContext?: string | null
+  /**
+   * 对话模式，缺省 daily。
+   * roleplay 换用扮演规则与剧情时间基准，并整块跳过记忆、关系与日程：
+   * 现实记忆一旦进剧情就是穿帮，日程会硬塞一个「此刻在做某事」的设定。
+   */
+  chatMode?: ChatMode
   /** 关系系统总闸；缺省视为开启，关闭时不注入关系块 */
   relationshipEnabled?: boolean
   now?: number
@@ -135,7 +141,8 @@ export interface PromptComposition {
   systemPromptMode: ResolvedSystemPromptMode
 }
 
-const PLATFORM_RULES = [
+/** 日常对话的平台规则：像真人发消息，不表演动作 */
+export const PLATFORM_RULES = [
   '你正在一个即时聊天软件里和人对话，不是写文档。',
   '说话像真人：句子短、口语化、有停顿感。',
   '不要用 Markdown 标题、项目符号、加粗。',
@@ -143,6 +150,22 @@ const PLATFORM_RULES = [
   '不知道的事就说不知道，不要编造事实。',
   '不要用括号描写动作，也不要写「（发了一个表情包）」这类文字假装发表情或发图。',
 ].join('\n')
+
+/**
+ * 场景扮演的平台规则。与日常规则互斥：日常规则明令禁止动作描写，
+ * 扮演规则要求用星号动作推进场景，两套不能同时注入，
+ * 否则模型会在「像真人聊天」和「演一段戏」之间反复摇摆。
+ */
+export const PLATFORM_RULES_ROLEPLAY = [
+  '你正在以这个角色的身份参与一段情景演绎，不是写小说，也不是写剧本。',
+  '说话要像这个人在那个场合真的会说的话：句子短、口语化、有停顿感；不用 Markdown 标题、项目符号、加粗。',
+  '动作、神态与环境用单个星号包裹，与对白写在同一段，例如：*她把杯子往你面前推了推* 喝吧，凉了不好喝。',
+  '对白直接写，不要加「他说」「她说」这类转述，也不要替对方说台词、替对方做决定。',
+  '一次只推进一小步，把回应的空间留给对方，不要一口气把整段剧情写完。',
+  '不要跳出角色评价对话、解释设定，也不要提起「扮演」「剧情」「角色设定」这类词。',
+  '没有给出具体情景时，顺着当前对话自然延续，不要自己另起一个新场面。',
+].join('\n')
+
 
 /**
  * 时间基准。平台级硬约束，跨轮字节固定，单独成条注入：
@@ -156,6 +179,18 @@ export const TIME_AWARENESS_RULES = [
   '- 对方说的「现在」「刚才」「今天」「明天」「昨晚」都按【此刻】解析；【此刻】的日期已经翻篇时，不要沿用历史里前一天的「今天」。',
   '- 【此刻】缺失、或和对话里明确的时间说法冲突时，直接说你现在拿不到准确时间、让对方确认；不要猜、不要编一个时间，也不要含糊带过。',
   '- 用口语说时间（「快十点了」「刚过中午」），不要念 ISO 字符串，也不要说「根据系统时间」这类话。',
+].join('\n')
+
+/**
+ * 扮演模式的时间基准。现实时钟不参与剧情：剧情时间以对话里已经出现的说法为准，
+ * 用户说「天亮了」就是天亮了；没有提到就保持模糊，不要拿现实日期去推算。
+ */
+export const TIME_AWARENESS_RULES_ROLEPLAY = [
+  '关于时间与场景：',
+  '- 剧情里的时间、地点以对话中已经出现的说法为准；对方说「天亮了」「下午了」「第二天」，就按这个推进。',
+  '- 不要用现实日期、星期或真实时钟去推算剧情时间，也不要主动报出具体日期。',
+  '- 对话里没有提到时间时保持模糊，不要说「现在几点」这类需要精确时钟的话。',
+  '- 场景与时间必须连贯：不要在同一段里既说深夜又说正午。',
 ].join('\n')
 
 /**
@@ -213,6 +248,13 @@ export function renderTimeLine(ts: number, tzOffsetMinutes?: number): string {
 function renderNowBlock(lines: string[]): string {
   return ['【此刻】', ...lines].join('\n')
 }
+
+/**
+ * 扮演模式的【此刻】只有这一行：不给任何现实时间戳。
+ * 一旦把真实时钟带进剧情，模型就会用它去推「现在几点」、「今天周几」，
+ * 而剧情里的时间本该由对话决定。
+ */
+const ROLEPLAY_TIME_ANCHOR = '剧情时间由对话推进，不引用现实日期与时钟。'
 
 /** 对方称呼单独成条且不参与人设截断，replace / {{original}} 时也不会丢 */
 export function renderUserAddressRule(userName: string): string {
@@ -420,17 +462,27 @@ function renderPersonaDefinition(
   persona: AiPersona,
   vars: PromptVars,
   budget: number,
+  chatMode: ChatMode = ChatMode.Daily,
 ): string {
   if (personaDefinitionSource(persona) === 'card') {
     const card = fillPlaceholders((persona.card ?? '').trim(), vars)
     return card ? truncateByToken(`【角色卡】\n${card}`, budget) : ''
   }
 
-  const fields: Array<[string, string | null | undefined]> = [
-    ['角色简介', persona.description],
-    ['性格', persona.personality],
-    ['当前场景', persona.scenario],
-  ]
+  // 扮演模式把情景提到最前：这一轮演的就是「在什么情境里」，
+  // 简介与性格是配角，均分预算被截断时不能先把情景挤掉
+  const fields: Array<[string, string | null | undefined]> =
+    chatMode === ChatMode.Roleplay
+      ? [
+          ['当前情景', persona.scenario],
+          ['角色简介', persona.description],
+          ['性格', persona.personality],
+        ]
+      : [
+          ['角色简介', persona.description],
+          ['性格', persona.personality],
+          ['当前场景', persona.scenario],
+        ]
   const filled = fields
     .map(([label, value]) => [label, fillPlaceholders((value ?? '').trim(), vars)] as const)
     .filter(([, value]) => value.length > 0)
@@ -455,6 +507,7 @@ function renderPersonaMessage(input: {
   instruction: string
   relationshipEnabled: boolean
   budget: ContextBudget
+  chatMode: ChatMode
 }): string {
   const { persona, vars, budget } = input
   const blocks: string[] = []
@@ -475,7 +528,7 @@ function renderPersonaMessage(input: {
     if (relationshipBlock) blocks.push(relationshipBlock)
   }
 
-  const definition = renderPersonaDefinition(persona, vars, budget.definition)
+  const definition = renderPersonaDefinition(persona, vars, budget.definition, input.chatMode)
   if (definition) blocks.push(definition)
 
   const interests = (persona.interests ?? []).filter((item) => item.trim().length > 0)
@@ -557,7 +610,8 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const budget = deriveContextBudget(input.contextLimits)
   const messages: ChatMessage[] = []
   const parts: PromptPartNote[] = []
-  const globalPrompt = PLATFORM_RULES
+  const roleplay = (input.chatMode ?? ChatMode.Daily) === ChatMode.Roleplay
+  const globalPrompt = roleplay ? PLATFORM_RULES_ROLEPLAY : PLATFORM_RULES
   const persona = input.persona
   const vars: PromptVars = {
     userName: input.userName,
@@ -577,7 +631,11 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   if (resolved.includeGlobal) {
     messages.push({ role: 'system', content: globalPrompt })
     parts.push({
-      label: resolved.mode === 'none' ? '全局系统提示词（角色未设置）' : '全局系统提示词',
+      label: roleplay
+        ? '扮演规则'
+        : resolved.mode === 'none'
+          ? '全局系统提示词（角色未设置）'
+          : '全局系统提示词',
       source: 'global',
       tokens: estimateTokens(globalPrompt),
     })
@@ -588,16 +646,20 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   messages.push({ role: 'system', content: addressRule })
   parts.push({ label: '对方称呼', source: 'userName', tokens: estimateTokens(addressRule) })
 
-  // 时间基准固定成条：字节稳定不伤缓存，也不受全局提示词被替换的影响
-  messages.push({ role: 'system', content: TIME_AWARENESS_RULES })
-  parts.push({ label: '时间基准', source: 'timeRules', tokens: estimateTokens(TIME_AWARENESS_RULES) })
+  // 时间基准固定成条：字节稳定不伤缓存，也不受全局提示词被替换的影响。
+  // 扮演模式换成剧情时间基准，现实时钟不参与剧情。
+  const timeRules = roleplay ? TIME_AWARENESS_RULES_ROLEPLAY : TIME_AWARENESS_RULES
+  messages.push({ role: 'system', content: timeRules })
+  parts.push({ label: '时间基准', source: 'timeRules', tokens: estimateTokens(timeRules) })
 
   const personaMessage = renderPersonaMessage({
     persona,
     vars,
     instruction: resolved.instruction,
-    relationshipEnabled: input.relationshipEnabled !== false,
+    // 扮演模式下关系块说的是现实里的相处进度，进剧情会直接把角色拽回日常语气
+    relationshipEnabled: input.relationshipEnabled !== false && !roleplay,
     budget,
+    chatMode: input.chatMode ?? ChatMode.Daily,
   })
   if (personaMessage) {
     const content = truncateByToken(personaMessage, budget.system)
@@ -691,7 +753,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   /** 常驻块已经占掉多少额度，剩下的留给相关块；两块共享同一份记忆预算 */
   let coreMemoryTokens = 0
 
-  if (input.memory) {
+  // 扮演模式整块跳过记忆：画像与摘要记的是现实里发生的事，
+  // 注入之后角色会拿真实生活去解释剧情，一句话就穿帮
+  if (input.memory && !roleplay) {
     const profileBlock = renderProfileBlock(input.memory.profile, budget.profile)
     if (profileBlock) {
       messages.push({ role: 'system', content: profileBlock })
@@ -793,7 +857,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
   // 日程每天换一次，放在历史之后：换了只废掉它后面的易变区，
   // 不会把整段历史的前缀缓存一起作废（放在历史之前的话，跨天第一轮就要全量重算）。
-  if (input.schedule && input.schedule.items.length > 0) {
+  // 扮演模式不注入：日程描述的是现实里的这个人在做什么，
+  // 塞进剧情就会凭空多出一个与情景无关的活动设定。
+  if (input.schedule && input.schedule.items.length > 0 && !roleplay) {
     const scheduleBlock = truncateByToken(renderScheduleBlock(input.schedule), budget.schedule)
     messages.push({ role: 'system', content: scheduleBlock })
     parts.push({ label: '今日日程', source: 'schedule', tokens: estimateTokens(scheduleBlock) })
@@ -811,7 +877,8 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // 按话题检索出的记忆跟着本轮输入走：内容每轮都可能不同，放进稳定前缀会毁掉缓存，
   // 因此和连接器资料同属易变区，位置在本次输入之后。
   // 额度与常驻块共享：常驻块先占了，剩下的才给这里，两块加起来不超过记忆总预算。
-  if (input.memory?.relevant.length) {
+  // 扮演模式同样不注入：常驻块被跳过时这里的预算会变成全额，必须一起拦掉。
+  if (input.memory?.relevant.length && !roleplay) {
     const relevantBlock = renderMemoryBlock(
       '和此刻话题有关的记忆（自然带入，不要罗列）：',
       input.memory.relevant,
@@ -845,8 +912,8 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
   // 变量块（时间 + 此刻活动）是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
   // 它之前的所有字节都保持稳定，上游前缀缓存才能命中。
-  const nowLines = [renderTimeLine(now, tzOffset)]
-  if (input.schedule && input.schedule.items.length > 0) {
+  const nowLines = roleplay ? [ROLEPLAY_TIME_ANCHOR] : [renderTimeLine(now, tzOffset)]
+  if (!roleplay && input.schedule && input.schedule.items.length > 0) {
     nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
   const nowBlock = renderNowBlock(nowLines)

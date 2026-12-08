@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AI_CONTEXT_LIMITS, AI_SKIP_TOKEN, deriveContextBudget } from '../constants'
 import type { AiMemoryItem, AiMemorySummary, AiPersona, AiSchedule, Message } from '../entities'
-import { ReplyStyle } from '../enums'
+import { ChatMode, RelationshipStage, ReplyStyle } from '../enums'
 import {
   buildChatMessages,
   buildMemoryConsolidationPrompt,
@@ -14,8 +14,12 @@ import {
   groupHistoryContent,
   isSkipReply,
   personaDefinitionSource,
+  PLATFORM_RULES,
+  PLATFORM_RULES_ROLEPLAY,
   resolvePersonaPrompt,
+  TIME_AWARENESS_RULES_ROLEPLAY,
 } from './prompt'
+import type { MemoryContext } from './prompt'
 import type { StickerOption } from './sticker-markers'
 import { estimateTokens } from './tokens'
 
@@ -408,6 +412,138 @@ describe('buildChatMessages', () => {
     const firstC = historyOf(turnC)[0]!
     expect(firstB.content).toContain('第30句')
     expect(firstC.content).toContain('第40句')
+  })
+})
+
+describe('对话模式：日常闲聊与场景扮演', () => {
+  /** 带齐结构化设定、关系、记忆与日程的角色：用来验证扮演模式跳过了哪些块 */
+  const roleplayPersona = () =>
+    persona({
+      description: '在小酒馆上夜班的调酒师。',
+      personality: '话少，听得多。',
+      scenario: '打烊前的半小时，店里只剩你们两个。',
+      relationship: { stage: RelationshipStage.CloseFriend, description: '认识三年，什么都能聊。' },
+    })
+
+  const memory = (): MemoryContext => ({
+    profile: '对方是一名后端工程师，最近在搬家。',
+    summaries: [],
+    core: [
+      {
+        id: 'f1',
+        ownerId: 'u1',
+        scope: 'persona',
+        scopeId: 'p1',
+        personaId: 'p1',
+        kind: 'preference',
+        content: '对方不吃香菜',
+        importance: 0.9,
+        confidence: 0.9,
+        validFrom: 0,
+        validTo: null,
+        lastUsedAt: null,
+        useCount: 0,
+        status: 'active',
+        sourceMessageId: null,
+        createdAt: 0,
+        updatedAt: 0,
+      },
+    ],
+    relevant: [],
+  })
+
+  const schedule: AiSchedule = {
+    personaId: 'p1',
+    dayKey: '2026-11-17',
+    items: [{ start: '20:00', end: '23:00', activity: '在酒馆上班' }],
+    source: 'manual',
+    updatedAt: 0,
+  }
+
+  const base = {
+    persona: roleplayPersona(),
+    memory: memory(),
+    recent: [],
+    userInput: '来一杯',
+    userName: '阿岚',
+    schedule,
+    scheduleNowMinutes: 1290,
+    now: 1_700_000_000_000,
+  }
+
+  const contentsOf = (messages: ReturnType<typeof buildChatMessages>) =>
+    messages.map((message) => String(message.content))
+
+  it('缺省是日常模式：第一条就是真人聊天规则', () => {
+    const messages = buildChatMessages(base)
+    expect(messages[0]!.content).toBe(PLATFORM_RULES)
+    expect(String(messages[0]!.content)).toContain('不要用括号描写动作')
+  })
+
+  it('扮演模式换成扮演规则，日常规则一条都不留', () => {
+    const all = contentsOf(buildChatMessages({ ...base, chatMode: ChatMode.Roleplay })).join('\n')
+    expect(all).not.toContain('不要用括号描写动作')
+    expect(all).toContain('单个星号')
+  })
+
+  it('扮演模式的时间基准换成剧情时间，【此刻】不带现实时钟', () => {
+    const daily = buildChatMessages(base)
+    const roleplay = contentsOf(buildChatMessages({ ...base, chatMode: ChatMode.Roleplay }))
+
+    expect(roleplay).toContain(TIME_AWARENESS_RULES_ROLEPLAY)
+    const nowBlock = roleplay[roleplay.length - 1]!
+    expect(nowBlock).toContain('【此刻】')
+    // 现实日期一旦进【此刻】，模型就会拿它去推剧情里的「今天」
+    expect(nowBlock).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+    expect(String(daily[daily.length - 1]!.content)).toMatch(/\d{4}-\d{2}-\d{2}/)
+  })
+
+  it('扮演模式整块跳过记忆、关系与日程', () => {
+    const all = contentsOf(buildChatMessages({ ...base, chatMode: ChatMode.Roleplay })).join('\n')
+    expect(all).not.toContain('长期记忆')
+    expect(all).not.toContain('关于对方你记得的事')
+    expect(all).not.toContain('与你的关系')
+    expect(all).not.toContain('今日日程')
+    expect(all).not.toContain('你此刻正在')
+  })
+
+  it('同一份输入在日常模式下记忆、关系与日程都还在（对照组）', () => {
+    const all = contentsOf(buildChatMessages(base)).join('\n')
+    expect(all).toContain('长期记忆')
+    expect(all).toContain('与你的关系')
+    expect(all).toContain('今日日程')
+    expect(all).toContain('你此刻正在')
+  })
+
+  it('扮演模式把情景排到简介与性格之前', () => {
+    const definition = contentsOf(buildChatMessages({ ...base, chatMode: ChatMode.Roleplay })).find(
+      (content) => content.includes('【当前情景】'),
+    )!
+    expect(definition).toBeDefined()
+    expect(definition.indexOf('【当前情景】')).toBeLessThan(definition.indexOf('【角色简介】'))
+    expect(definition).not.toContain('【当前场景】')
+  })
+
+  it('日常模式仍用旧标签，情景排在简介与性格之后', () => {
+    const definition = contentsOf(buildChatMessages(base)).find((content) =>
+      content.includes('【当前场景】'),
+    )!
+    expect(definition.indexOf('【当前场景】')).toBeGreaterThan(definition.indexOf('【角色简介】'))
+  })
+
+  it('角色用 {{original}} 接管提示词时，扮演规则只填进占位符、不单独成条', () => {
+    const takeover = persona({
+      description: '在小酒馆上夜班的调酒师。',
+      scenario: '打烊前的半小时，店里只剩你们两个。',
+      systemPrompt: '按你的方式演。{{original}}',
+    })
+    const contents = contentsOf(
+      buildChatMessages({ ...base, persona: takeover, chatMode: ChatMode.Roleplay }),
+    )
+
+    expect(contents.filter((content) => content.includes('单个星号'))).toHaveLength(1)
+    expect(contents[0]).not.toContain('单个星号')
+    expect(contents.some((content) => content.includes('按你的方式演。'))).toBe(true)
   })
 })
 

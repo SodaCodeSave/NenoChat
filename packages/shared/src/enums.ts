@@ -89,6 +89,17 @@ export const PostVisibility = {
 } as const
 export type PostVisibility = (typeof PostVisibility)[keyof typeof PostVisibility]
 
+/**
+ * AI 会话的对话模式，决定平台规则、时间基准与上下文注入范围。
+ * - daily：日常闲聊，像真人发消息，禁止动作描写
+ * - roleplay：场景扮演，按角色与情景演绎，允许星号动作，不注入现实记忆与日程
+ */
+export const ChatMode = {
+  Daily: 'daily',
+  Roleplay: 'roleplay',
+} as const
+export type ChatMode = (typeof ChatMode)[keyof typeof ChatMode]
+
 /** AI 回复风格，决定长回复的分条力度 */
 export const ReplyStyle = {
   Chatty: 'chatty',
