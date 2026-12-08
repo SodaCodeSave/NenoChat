@@ -138,6 +138,11 @@ export const messageApi = {
     http.get<{ messages: Message[]; hasMore: boolean }>(
       p(`/conversations/${conversationId}/messages/around/${messageId}`),
     ),
+  /** 按幂等键回查：确认一条发送是否真的落库（回执可能在断线时丢了） */
+  byNonce: (conversationId: string, nonce: string) =>
+    http.get<{ message: Message | null }>(
+      p(`/conversations/${conversationId}/messages/by-nonce/${encodeURIComponent(nonce)}`),
+    ),
   send: (body: SendMessageBody) =>
     http.post<{ message: Message; duplicated: boolean }>(p('/messages'), body),
   forward: (messageIds: string[], targetConversationIds: string[]) =>

@@ -1324,6 +1324,8 @@ export async function createGeneration(
     personaId: string
     runLocation: 'local' | 'server'
     model: string
+    /** 幂等键：同一会话里同一个 nonce 只允许一条生成记录 */
+    clientNonce?: string | null
   },
 ): Promise<string> {
   const id = ulid()
@@ -1331,8 +1333,9 @@ export async function createGeneration(
     db,
     `INSERT INTO ai_generations
        (id, conversation_id, user_id, user_message_id, provider_id, persona_id, run_location,
-        model, status, error, prompt_tokens, completion_tokens, message_ids, started_at, finished_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'streaming', NULL, NULL, NULL, NULL, ?, NULL)`,
+        model, status, error, prompt_tokens, completion_tokens, message_ids, started_at, finished_at,
+        client_nonce)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'streaming', NULL, NULL, NULL, NULL, ?, NULL, ?)`,
     [
       id,
       input.conversationId,
@@ -1343,9 +1346,40 @@ export async function createGeneration(
       input.runLocation,
       input.model,
       now(),
+      input.clientNonce ?? null,
     ],
   )
   return id
+}
+
+export interface GenerationByNonceRow {
+  id: string
+  status: string
+  messageIds: string[]
+}
+
+/** 按会话 + 幂等键找生成记录：用于识别重复的生成请求 */
+export async function findGenerationByNonce(
+  db: Executor,
+  conversationId: string,
+  clientNonce: string,
+): Promise<GenerationByNonceRow | undefined> {
+  const row = await one<{ id: string; status: string; message_ids: string | null }>(
+    db,
+    'SELECT id, status, message_ids FROM ai_generations WHERE conversation_id = ? AND client_nonce = ? LIMIT 1',
+    [conversationId, clientNonce],
+  )
+  if (!row) return undefined
+  let messageIds: string[] = []
+  if (row.message_ids) {
+    try {
+      const parsed = JSON.parse(row.message_ids) as unknown
+      if (Array.isArray(parsed)) messageIds = parsed.filter((id): id is string => typeof id === 'string')
+    } catch {
+      /* 历史脏数据按「没有分段」处理 */
+    }
+  }
+  return { id: row.id, status: row.status, messageIds }
 }
 
 export async function finishGeneration(

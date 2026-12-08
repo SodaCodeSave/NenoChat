@@ -172,3 +172,64 @@ describe('AI 用户消息不会被写三遍', () => {
     expect(userTurns).toHaveLength(1)
   })
 })
+
+describe('同一轮生成不会被跑第二遍', () => {
+  it('同 nonce 重复请求只产出一份回复，且第二次直接复用已有生成', async () => {
+    const content = '退到后台再回来，别回两遍'
+    const nonce = 'dedupe-generation-once'
+
+    await api('POST', '/messages', {
+      conversationId,
+      clientNonce: nonce,
+      type: 'text',
+      content,
+    })
+
+    const before = capturedPrompts.length
+    const first = await api<{ generation: { generationId: string } }>('POST', '/ai/generations', {
+      conversationId,
+      content,
+      clientNonce: nonce,
+    })
+    expect(first.status).toBe(200)
+
+    // 客户端回执丢了、浏览器把 POST 又发了一次：服务端必须认幂等键，不能再跑一轮
+    const second = await api<{ generation: { generationId: string } }>('POST', '/ai/generations', {
+      conversationId,
+      content,
+      clientNonce: nonce,
+    })
+    expect(second.status).toBe(200)
+    expect(second.json.generation.generationId).toBe(first.json.generation.generationId)
+
+    // 上游只被调用一次：分段投递是 setTimeout，等它落库后再数
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    expect(capturedPrompts.length - before).toBe(1)
+
+    const page = await api<{ messages: Array<{ senderType: string; aiGenerationId?: string | null }> }>(
+      'GET',
+      `/conversations/${conversationId}/messages?limit=50`,
+    )
+    const replies = page.json.messages.filter(
+      (message) => message.senderType === 'ai' && message.aiGenerationId === first.json.generation.generationId,
+    )
+    expect(replies.length).toBeGreaterThan(0)
+    expect(replies.length).toBeLessThanOrEqual(1)
+  })
+
+  it('按幂等键能回查生成记录，查不到时返回 null', async () => {
+    const found = await api<{ generation: { id: string } | null }>(
+      'GET',
+      `/ai/generations/lookup?conversationId=${conversationId}&clientNonce=dedupe-generation-once`,
+    )
+    expect(found.status).toBe(200)
+    expect(found.json.generation?.id).toBeTruthy()
+
+    const missing = await api<{ generation: unknown }>(
+      'GET',
+      `/ai/generations/lookup?conversationId=${conversationId}&clientNonce=never-sent`,
+    )
+    expect(missing.status).toBe(200)
+    expect(missing.json.generation).toBeNull()
+  })
+})

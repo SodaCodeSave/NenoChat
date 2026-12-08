@@ -1824,6 +1824,14 @@ async function runGenerationOnServer(
 ): Promise<ServerGenerationResult> {
   const conversation = await ownedConversation(db, input.userId, input.conversationId)
 
+  // 生成幂等：客户端超时重发、断线重放或浏览器重试都可能把同一轮请求再送一次，
+  // 同一 nonce 只跑一轮，否则用户会收到两份一模一样的回复。
+  // 带 systemNote 的回传不走这里：它没有对应的用户消息，也没有可复用的 nonce。
+  if (!input.systemNote) {
+    const previous = await aiRepo.findGenerationByNonce(db, input.conversationId, input.clientNonce)
+    if (previous) return { generationId: previous.id, segments: previous.messageIds.length }
+  }
+
   // 老版本建出来的会话可能没有 ai_sessions 行，这里补建而不是直接报错
   let session = await aiRepo.findSession(db, input.conversationId)
   const personaId = session?.persona_id ?? conversation.ai_persona_id
@@ -2116,6 +2124,7 @@ async function runGenerationOnServer(
     personaId: persona.id,
     runLocation: 'server',
     model,
+    clientNonce: input.systemNote ? null : input.clientNonce,
   })
 
   // 流式开关与自动分段任一开启就走流式上游：

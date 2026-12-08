@@ -93,6 +93,22 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     return result
   })
 
+  /**
+   * 按幂等键回查自己发过的消息。
+   * 客户端请求超时或连接中途断开时，回执可能已经丢失；靠它判断这条消息到底进没进库，
+   * 避免「其实发出去了，界面却报发送失败」。
+   */
+  app.get<{ Params: { id: string; nonce: string } }>(
+    '/conversations/:id/messages/by-nonce/:nonce',
+    async (request) => {
+      const userId = await requireUserId(request)
+      await assertMember(db, request.params.id, userId)
+      const row = await messagesRepo.findByNonceInConversation(db, request.params.id, request.params.nonce)
+      // 只认自己发的：别人的 nonce 查了也不回，免得成为读他人消息的旁路
+      return { message: row && row.sender_id === userId ? messagesRepo.mapMessage(row) : null }
+    },
+  )
+
   app.post('/messages/forward', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(ForwardMessagesSchema, request.body)

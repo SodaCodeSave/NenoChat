@@ -83,4 +83,12 @@ describe('输入框发送中 / 失败态', () => {
       aiSource.indexOf('composerSend: true'),
     )
   })
+
+  it('用户消息已发出后生成失败只提示，不回填输入框', () => {
+    // 回填会让用户以为没发出去而再发一遍，服务端就多回一轮
+    expect(conversationSource).toContain('let sent = false')
+    expect(conversationSource).toContain('if (sent) showToast(reason)')
+    expect(conversationSource).toContain("else fail(e, '发送失败')")
+    expect(conversationSource).not.toContain("fail(e, 'AI 生成失败')")
+  })
 })

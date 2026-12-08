@@ -427,18 +427,72 @@ export const useAiStore = defineStore('ai', () => {
     generating.value[conversationId] = true
     armServerWatchdog(conversationId)
     try {
-      await aiApi.startGeneration({
-        conversationId,
-        content,
-        clientNonce,
-        providerId: provider.id,
-        // 时间按本机时区渲染，服务端容器时区不可信
-        tzOffset: -new Date().getTimezoneOffset(),
-      })
+      const existing = await requestGeneration(conversationId, provider, content, clientNonce)
+      // 回查到的这一轮早就跑完了：本端的 ai.done 是在断线期间错过的，
+      // 直接按终态收尾，否则「生成中」要挂到看门狗超时才散
+      if (existing && existing.status !== 'streaming') {
+        applyServerDone(
+          { generationId: existing.id, conversationId },
+          existing.status === 'error',
+        )
+      }
     } catch (e) {
       disarmServerWatchdog(conversationId)
       generating.value[conversationId] = false
       throw e
+    }
+  }
+
+  /**
+   * 按 nonce 回查服务端这一轮生成。查不到（含离线、请求确实没到）返回 null，
+   * 由调用方决定是否补发。
+   */
+  async function findGeneration(
+    conversationId: string,
+    clientNonce: string,
+  ): Promise<{ id: string; status: string } | null> {
+    try {
+      const result = await aiApi.findGeneration(conversationId, clientNonce)
+      return result.generation ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 把这一轮生成请求送出去，返回「回查到的已有生成」。
+   * 退到后台时系统会掐断这次 HTTP，回执收不到不代表服务端没开工：
+   * 先回查一次，确认已经在跑就交给 WS 事件收尾；确实没开工才补发一次。
+   * 服务端按 clientNonce 幂等，补发不会多出一份回复。
+   */
+  async function requestGeneration(
+    conversationId: string,
+    provider: AiProvider,
+    content: string,
+    clientNonce: string,
+  ): Promise<{ id: string; status: string } | null> {
+    const body = {
+      conversationId,
+      content,
+      clientNonce,
+      providerId: provider.id,
+      // 时间按本机时区渲染，服务端容器时区不可信
+      tzOffset: -new Date().getTimezoneOffset(),
+    }
+    try {
+      await aiApi.startGeneration(body)
+      return null
+    } catch (e) {
+      const existing = await findGeneration(conversationId, clientNonce)
+      if (existing) return existing
+      try {
+        await aiApi.startGeneration(body)
+        return null
+      } catch (retryError) {
+        const found = await findGeneration(conversationId, clientNonce)
+        if (found) return found
+        throw new Error(retryError instanceof Error ? retryError.message : '回复没有生成出来')
+      }
     }
   }
 

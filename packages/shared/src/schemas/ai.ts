@@ -282,6 +282,12 @@ export const StartGenerationSchema = z.object({
   tzOffset: z.coerce.number().int().min(-840).max(840).optional(),
 })
 
+/** 按幂等键回查生成记录：客户端用它确认「回执丢了」还是「没开工」 */
+export const GenerationLookupSchema = z.object({
+  conversationId: z.string().min(1),
+  clientNonce: z.string().min(1).max(64),
+})
+
 /** 生成快捷回复：exclude 是本轮已经丢弃的候选，服务端补足时要避开 */
 export const ReplySuggestionsSchema = z.object({
   conversationId: z.string().min(1),

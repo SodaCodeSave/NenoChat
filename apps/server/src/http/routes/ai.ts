@@ -10,6 +10,7 @@ import {
 
 
   ConversationChatModeSchema,
+  GenerationLookupSchema,
   MemoryItemPatchSchema,
   MemoryWriteSchema,
   OpenAiConversationSchema,
@@ -374,6 +375,21 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
   })
 
   /* ------------------------------ 生成 ------------------------------ */
+
+  /**
+   * 按幂等键回查这一轮生成是否已经在跑或已经跑完。
+   * 客户端的生成请求可能在退到后台时被系统掐断，收不到回执不代表服务端没开工；
+   * 有这个查询就能区分「只是回执丢了」和「请求压根没到」。
+   */
+  app.get('/ai/generations/lookup', async (request) => {
+    const userId = await requireUserId(request)
+    const query = parse(GenerationLookupSchema, request.query)
+    const conv = await conversationsRepo.findById(db, query.conversationId)
+    if (!conv || conv.type !== 'ai') return { generation: null }
+    if (conv.ai_owner_user_id !== userId) throw err.forbidden('无权访问该 AI 会话')
+    const generation = await aiRepo.findGenerationByNonce(db, query.conversationId, query.clientNonce)
+    return { generation: generation ?? null }
+  })
 
   /** 服务端托管密钥时由此触发生成，分条结果通过普通消息事件下发 */
   app.post(

@@ -410,8 +410,12 @@ async function handleSend(
       const target = replyTo.value
       replyTo.value = null
       turnBusy.value = true
+      // 用户消息一旦落地，后面的失败只可能是生成这一环：
+      // 此时绝不能把正文回填到输入框，否则用户会以为没发出去而再发一遍，AI 就回两遍
+      let sent = false
       try {
         await ai.sendTurn(id, content, target, attachments ?? [], undefined, () => {
+          sent = true
           // 输入框的「发送中」只覆盖用户消息发出，不含 AI 生成
           messageInput.value?.finishSend()
         })
@@ -419,7 +423,8 @@ async function handleSend(
       } catch (e) {
         const reason = e instanceof Error ? e.message : 'AI 生成失败'
         aiError.value = reason
-        fail(e, 'AI 生成失败')
+        if (sent) showToast(reason)
+        else fail(e, '发送失败')
       } finally {
         turnBusy.value = false
       }

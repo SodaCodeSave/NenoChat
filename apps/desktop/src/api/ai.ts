@@ -254,6 +254,13 @@ export const aiApi = {
     providerId: string
     tzOffset?: number
   }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations'), body),
+  /** 回查这一轮生成是否已经在服务端开跑：请求回执丢了时靠它判断 */
+  findGeneration: (conversationId: string, clientNonce: string) =>
+    http.get<{ generation: { id: string; status: string; messageIds: string[] } | null }>(
+      p(
+        `/ai/generations/lookup?conversationId=${encodeURIComponent(conversationId)}&clientNonce=${encodeURIComponent(clientNonce)}`,
+      ),
+    ),
   cancelGeneration: (id: string) => http.post<{ ok: boolean }>(p(`/ai/generations/${id}/cancel`)),
 
   /** 快捷回复候选：exclude 是本轮已经丢弃的候选，服务端补足时避开 */

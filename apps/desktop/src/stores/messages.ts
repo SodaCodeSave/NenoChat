@@ -254,6 +254,14 @@ export const useMessagesStore = defineStore('messages', () => {
       await applyConfirmed(conversationId, nonce, confirmed)
       return confirmed
     } catch (e) {
+      // 超时与断线不代表服务端没收下：退到后台时定时器被冻结，超时会在回前台那一刻才触发，
+      // 而服务端早就落库了。先按 nonce 回查一次，命中就当这条发成功了。
+      const landed = isRetryableSendError(e) ? await findByNonce(conversationId, nonce) : null
+      if (landed) {
+        await applyConfirmed(conversationId, nonce, landed)
+        return landed
+      }
+
       if (options.composerSend) {
         patchBucket(conversationId, (bucket) => ({
           ...bucket,
@@ -315,6 +323,16 @@ export const useMessagesStore = defineStore('messages', () => {
         const delay = Math.min(1000 * 2 ** Math.min(row.attempts, 6), 60000)
         await bumpOutboxAttempt(row.id, e instanceof Error ? e.message : '重发失败', delay)
       }
+    }
+  }
+
+  /** 按幂等键回查服务端：查不到（含离线、非本人消息）一律当没发出去 */
+  async function findByNonce(conversationId: string, nonce: string): Promise<Message | null> {
+    try {
+      const result = await messageApi.byNonce(conversationId, nonce)
+      return result.message
+    } catch {
+      return null
     }
   }
 
