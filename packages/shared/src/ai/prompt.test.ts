@@ -162,7 +162,7 @@ describe('buildChatMessages', () => {
     expect(joined.length).toBeLessThan(8000 * 2)
   })
 
-  it('顺序为 规则+名字 → 时间基准 → 人设 → 本次输入 → 变量块，时间不在前部', () => {
+  it('顺序为 规则 → 对方称呼 → 时间基准 → 人设 → 本次输入 → 变量块，时间不在前部', () => {
     const messages = buildChatMessages({
       persona: persona(),
       memory: { profile: null, summaries: [], core: [], relevant: [] },
@@ -172,19 +172,20 @@ describe('buildChatMessages', () => {
       now: 1_700_000_000_000,
     })
 
-    expect(messages).toHaveLength(5)
+    expect(messages).toHaveLength(6)
     expect(messages[0]!.role).toBe('system')
-    expect(messages[0]!.content).toContain('正在对话的人叫「阿岚」')
+    expect(messages[0]!.content).toContain('不要用 Markdown 标题')
+    expect(messages[1]!.content).toContain('正在对话的人叫「阿岚」')
     // 分钟级时间戳一旦出现在前部，前缀缓存立即失效，首条 system 不允许出现
     expect(messages[0]!.content).not.toContain('【此刻】')
     // 时间基准是固定文案：只讲规则、不带具体时刻，才能跨轮字节稳定
-    expect(messages[1]!.content).toContain('关于时间和日期')
-    expect(messages[1]!.content).not.toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
-    expect(messages[2]!.role).toBe('system')
-    expect(messages[3]).toEqual({ role: 'user', content: '你好' })
+    expect(messages[2]!.content).toContain('关于时间和日期')
+    expect(messages[2]!.content).not.toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(messages[3]!.role).toBe('system')
+    expect(messages[4]).toEqual({ role: 'user', content: '你好' })
     // 变量块固定是最后一条消息，之后不再有任何字节
-    expect(messages[4]!.role).toBe('system')
-    expect(messages[4]!.content).toMatch(
+    expect(messages[5]!.role).toBe('system')
+    expect(messages[5]!.content).toMatch(
       /^【此刻】\n时间：\d{4}-\d{2}-\d{2} \d{2}:\d{2}（周.，UTC[+-]\d{2}:\d{2}）$/,
     )
   })
@@ -909,7 +910,7 @@ describe('系统提示词优先级', () => {
     const joined = joinedOf(messages)
     expect(joined).toContain('你只按自己的规则说话。')
     expect(joined).not.toContain('不要用 Markdown 标题')
-    expect(joined).not.toContain('正在对话的人叫「阿岚」')
+    expect(joined).toContain('正在对话的人叫「阿岚」')
     // 设定仍然照常注入，替换的只是系统提示词
     expect(joined).toContain('【角色简介】')
   })
@@ -928,13 +929,13 @@ describe('系统提示词优先级', () => {
     expect(systemPromptMode).toBe('placeholder')
     const joined = joinedOf(messages)
     expect(countOf(joined, '正在对话的人叫「阿岚」')).toBe(1)
-    expect(joined.indexOf('【原始规则】')).toBeLessThan(joined.indexOf('正在对话的人叫「阿岚」'))
-    expect(joined.indexOf('正在对话的人叫「阿岚」')).toBeLessThan(joined.indexOf('【角色规则】'))
-    // 人设块本身同时含全局提示词与角色规则，说明全局提示词没有再单独发一遍
+    expect(joined.indexOf('正在对话的人叫「阿岚」')).toBeLessThan(joined.indexOf('【原始规则】'))
+    // 人设块本身含全局平台规则与角色规则，说明全局提示词没有再单独发一遍
     const personaIndex = messages.findIndex((message) =>
       String(message.content).includes('【原始规则】'),
     )
-    expect(String(messages[personaIndex]!.content)).toContain('正在对话的人叫「阿岚」')
+    expect(String(messages[personaIndex]!.content)).toContain('不要用 Markdown 标题')
+    expect(String(messages[personaIndex]!.content)).not.toContain('正在对话的人叫「阿岚」')
   })
 
   it('replace 模式但没写提示词时回落到现有默认行为', () => {
@@ -947,8 +948,8 @@ describe('系统提示词优先级', () => {
     })
 
     expect(systemPromptMode).toBe('none')
-    expect(String(messages[0]!.content)).toContain('正在对话的人叫「阿岚」')
     expect(String(messages[0]!.content)).toContain('不要用 Markdown 标题')
+    expect(String(messages[1]!.content)).toContain('正在对话的人叫「阿岚」')
   })
 
   it('resolvePersonaPrompt 的四种解析结果互斥且不重复注入', () => {
@@ -1028,7 +1029,7 @@ describe('组装结果的来源标注（预览用）', () => {
     })
 
     const sources = parts.map((part) => part.source)
-    expect(sources).toEqual(['global', 'timeRules', 'persona', 'exampleMessages', 'now'])
+    expect(sources).toEqual(['global', 'userName', 'timeRules', 'persona', 'exampleMessages', 'now'])
     for (const part of parts) {
       expect(part.tokens).toBeGreaterThan(0)
       expect(messages.some((message) => String(message.content).length > 0)).toBe(true)
@@ -1087,6 +1088,7 @@ describe('稳定附加块与来源标注', () => {
     const sources = parts.map((part) => part.source)
     expect(sources).toEqual([
       'global',
+      'userName',
       'timeRules',
       'persona',
       'exampleMessages',

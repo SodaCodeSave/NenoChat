@@ -219,8 +219,12 @@ function renderNowBlock(lines: string[]): string {
  * 全局 System Prompt 的默认文案，也就是角色提示词里 {{original}} 指向的「原始系统提示词」。
  * 平台规则与对方称呼单独成条且不参与人设截断：人设再长也不能把「别写 Markdown」挤掉。
  */
+export function renderUserAddressRule(userName: string): string {
+  return `正在对话的人叫「${userName}」。`
+}
+
 export function defaultGlobalSystemPrompt(userName: string): string {
-  return [PLATFORM_RULES, `正在对话的人叫「${userName}」。`].join('\n\n')
+  return [PLATFORM_RULES, renderUserAddressRule(userName)].join('\n\n')
 }
 
 function truncateByToken(text: string, budget: number): string {
@@ -539,7 +543,7 @@ function renderNowActivity(schedule: AiSchedule, nowMinutes?: number): string {
 
 /**
  * 组装一次对话所需的完整上下文。
- * 顺序固定为 全局提示词（或{{original}}替换后的人设指令） → 时间基准 → 人设 → 示例对话 →
+ * 顺序固定为 全局提示词（或{{original}}替换后的人设指令） → 对方称呼 → 时间基准 → 人设 → 示例对话 →
  * 长期画像 → 近期摘要 → 常驻记忆 → 表情包 → 日程 → 最近原文 → 本次输入 →
  * 历史后指令 → 相关记忆 → 连接器资料 → 变量块【此刻】（时间 + 此刻活动），
  * 按「稳定 → 易变」排列，每一段都有独立 token 预算，避免长会话把上下文挤爆。
@@ -548,7 +552,7 @@ function renderNowActivity(schedule: AiSchedule, nowMinutes?: number): string {
  * 所以易变内容一律后置：时间与状态集中在末尾的【此刻】块，相关记忆紧跟本次输入。
  * 全局提示词单独成一条且不参与截断：人设再长也不能把「别写 Markdown」挤掉；
  * 角色用 replace 或 {{original}} 接管它时，这一条就不再单独出现，避免同一段话注入两遍。
- * 时间基准不跟着全局提示词走，任何时候都在，角色替换提示词也不会丢掉时间约束。
+ * 对方称呼与时间基准都不跟着全局提示词走，角色替换提示词也不会丢掉。
  */
 export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const now = input.now ?? Date.now()
@@ -556,7 +560,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const budget = deriveContextBudget(input.contextLimits)
   const messages: ChatMessage[] = []
   const parts: PromptPartNote[] = []
-  const globalPrompt = input.globalSystemPrompt?.trim() || defaultGlobalSystemPrompt(input.userName)
+  const globalPrompt = PLATFORM_RULES
   const persona = input.persona
   const vars: PromptVars = {
     userName: input.userName,
@@ -581,6 +585,11 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
       tokens: estimateTokens(globalPrompt),
     })
   }
+
+  // 对方称呼单独成条：角色 replace / {{original}} 掉全局提示词时也要知道在跟谁说话
+  const addressRule = renderUserAddressRule(input.userName)
+  messages.push({ role: 'system', content: addressRule })
+  parts.push({ label: '对方称呼', source: 'userName', tokens: estimateTokens(addressRule) })
 
   // 时间基准固定成条：字节稳定不伤缓存，也不受全局提示词被替换的影响
   messages.push({ role: 'system', content: TIME_AWARENESS_RULES })

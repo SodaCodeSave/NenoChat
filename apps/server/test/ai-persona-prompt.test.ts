@@ -221,7 +221,7 @@ describe('提示词预览', () => {
 
     const text = joinedOf(preview.json)
     expect(preview.json.systemPromptMode).toBe('replace')
-    expect(text).not.toContain('正在对话的人叫「阿岚」')
+    expect(text).toContain('正在对话的人叫「阿岚」')
     expect(text).not.toContain('不要用 Markdown 标题')
     expect(text).toContain('你是小禾，别自称助手。')
     expect(text).toContain('【角色简介】')
@@ -244,8 +244,9 @@ describe('提示词预览', () => {
     const text = joinedOf(preview.json)
     expect(preview.json.systemPromptMode).toBe('placeholder')
     expect(countOf(text, '正在对话的人叫「阿岚」')).toBe(1)
-    expect(text.indexOf('【角色规则开始】')).toBeLessThan(text.indexOf('正在对话的人叫「阿岚」'))
-    expect(text.indexOf('正在对话的人叫「阿岚」')).toBeLessThan(text.indexOf('【角色规则结束】'))
+    expect(text.indexOf('正在对话的人叫「阿岚」')).toBeLessThan(text.indexOf('【角色规则开始】'))
+    expect(countOf(text, '不要用 Markdown 标题')).toBe(1)
+    expect(text.indexOf('【角色规则开始】')).toBeLessThan(text.indexOf('【角色规则结束】'))
   })
 
   it('草稿优先于已保存的值，可以边改边看', async () => {
