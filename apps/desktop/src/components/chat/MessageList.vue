@@ -5,8 +5,8 @@ import MessageItem from './MessageItem.vue'
 import ThinkingAnimation from './ThinkingAnimation.vue'
 import DecisionStrip from './DecisionStrip.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
-import { smoothScrollBehavior } from '@/composables/motion'
-import { hasIncomingMessage } from '@/composables/chat-scroll'
+import { prefersReducedMotion } from '@/composables/motion'
+import { createCurveScroller } from '@/composables/curve-scroll'
 import { dayKey, dayLabel, useMessageDisplay } from '@/composables/message-display'
 import { describeUsage } from './debug-labels'
 import { useAiStore } from '@/stores/ai'
@@ -232,9 +232,21 @@ let highlightTimer = 0
 
 /** 是否贴着底部；曲线滚动的中间帧也按贴底处理，避免被误判成翻历史 */
 let stickBottom = true
-/** 曲线贴底进行中，挡住测量补偿的硬跳 */
-let easingToBottom = false
-let easeTimer = 0
+
+/**
+ * 贴底曲线：自己插值，不用原生 behavior:'smooth'——那时长不可控，
+ * 连续到达的新消息会各自重新起跑，看起来一顿一顿。
+ */
+const curve = createCurveScroller(() => scroller.value, {
+  onSettle: () => {
+    // 收尾时把高度测量的误差补平；用户已经翻走就不拉回来，差太小也不动
+    const el = scroller.value
+    if (!el || !isNearBottom()) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) return
+    el.scrollTop = el.scrollHeight
+    scrollTop.value = el.scrollTop
+  },
+})
 
 /** 刚追加的消息 id：只给它们放入场动画，滚动回来重新挂载时不重播 */
 const freshIds = ref<Set<string>>(new Set())
@@ -318,7 +330,7 @@ function scheduleMeasure(): void {
     if (!changed) return
     heights.value = next
     // 高度收敛后重新贴底，否则「贴底」状态会被测量误差顶开
-    if (stickBottom && !easingToBottom) {
+    if (stickBottom && !curve.isActive()) {
       requestAnimationFrame(() => {
         const el = scroller.value
         if (el) el.scrollTop = el.scrollHeight
@@ -333,44 +345,40 @@ function isNearBottom(): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight < AUTOSCROLL_THRESHOLD_PX
 }
 
-let scrollRaf = 0
 function scrollToBottom(smooth = false): void {
   const el = scroller.value
   if (!el) return
-  cancelAnimationFrame(scrollRaf)
-  // 平滑滚动由 JS 发起，CSS 的减少动效拦不住，这里自己判断
-  const behavior = smooth ? smoothScrollBehavior() : 'auto'
-  window.clearTimeout(easeTimer)
-  // 发起时立刻上锁，否则高度补偿的硬跳会抢在曲线前面
-  easingToBottom = behavior === 'smooth'
-  if (easingToBottom) easeTimer = window.setTimeout(finishEasing, 700)
-  scrollRaf = requestAnimationFrame(() => {
-    el.scrollTo({ top: el.scrollHeight, behavior })
+  // 减少动效时曲线就是折磨，直接到位
+  if (!smooth || prefersReducedMotion()) {
+    curve.stop()
+    el.scrollTop = el.scrollHeight
     scrollTop.value = el.scrollTop
-  })
+    return
+  }
+  curve.to(() => el.scrollHeight)
 }
 
-/** 用户主动滚动时立刻交还控制权 */
-function cancelEasing(): void {
-  if (!easingToBottom) return
-  easingToBottom = false
-  window.clearTimeout(easeTimer)
-}
-
-/** 曲线收尾时把测量误差补平，但用户已经翻走就不拉回来 */
-function finishEasing(): void {
-  if (!easingToBottom) return
-  easingToBottom = false
+/** 内容自己在长高（流式出字、占位换行）：只挪落点，不重启曲线 */
+function followBottom(): void {
   const el = scroller.value
-  if (!el || !isNearBottom()) return
+  if (!el) return
+  if (curve.isActive()) {
+    curve.update(() => el.scrollHeight)
+    return
+  }
   el.scrollTop = el.scrollHeight
   scrollTop.value = el.scrollTop
 }
 
+/** 用户主动滚动时立刻交还控制权 */
+function cancelEasing(): void {
+  curve.stop()
+}
+
 /** 总高度变化（窗口化行数增加）后仍然贴底 */
 function pinToBottom(): void {
-  // 曲线滚动自己会走到终点，硬跳补偿会掐断它
-  if (easingToBottom) return
+  // 曲线每帧自己重取落点，这里的硬跳会掐断它
+  if (curve.isActive()) return
   const el = scroller.value
   if (!el) return
   el.scrollTop = el.scrollHeight
@@ -390,6 +398,8 @@ function focusMessage(id: string): boolean {
   const index = rows.value.findIndex((row) => row.kind === 'message' && row.message.id === id)
   if (!el || index === -1) return false
 
+  // 跳转是用户主动发起的，贴底曲线必须让位，否则下一帧就被它拽回去
+  cancelEasing()
   stickBottom = false
   el.scrollTop = Math.max(0, layout.value.offsets[index]! - 80)
   scrollTop.value = el.scrollTop
@@ -416,14 +426,12 @@ function onScroll(): void {
   if (!el) return
 
   // 曲线贴底单向向下，反向位移只可能来自用户，立刻放手
-  if (easingToBottom && el.scrollTop < lastScrollTop - 2) cancelEasing()
+  if (curve.isActive() && el.scrollTop < lastScrollTop - 2) cancelEasing()
   lastScrollTop = el.scrollTop
 
   scrollTop.value = el.scrollTop
   viewportHeight.value = el.clientHeight
-  const nearBottom = isNearBottom()
-  if (nearBottom) cancelEasing()
-  stickBottom = nearBottom || easingToBottom
+  stickBottom = isNearBottom() || curve.isActive()
 
   if (el.scrollTop < 80 && props.hasMoreOlder && !props.loading) {
     emit('load-older')
@@ -474,9 +482,8 @@ watch(
     }
 
     if (wasStick || (prev ?? 0) === 0) {
-      // 首屏与切会话要立刻到位；只有他人的新消息到达才走曲线
-      const incoming = hasIncomingMessage(props.messages, prev ?? 0, auth.user?.id)
-      scrollToBottom(incoming && (prev ?? 0) > 0)
+      // 首屏、切会话立刻到位；运行中的新消息一律走曲线
+      scrollToBottom((prev ?? 0) > 0)
     }
   },
 )
@@ -486,7 +493,7 @@ watch(
   async () => {
     await nextTick()
     scheduleMeasure()
-    if (stickBottom) scrollToBottom()
+    if (stickBottom) followBottom()
   },
 )
 
@@ -496,7 +503,7 @@ watch(
   async () => {
     await nextTick()
     scheduleMeasure()
-    if (stickBottom) scrollToBottom()
+    if (stickBottom) followBottom()
   },
 )
 
@@ -550,10 +557,9 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(measureRaf)
-  cancelAnimationFrame(scrollRaf)
+  curve.destroy()
   window.clearTimeout(highlightTimer)
   window.clearTimeout(freshTimer)
-  window.clearTimeout(easeTimer)
 })
 
 defineExpose({ scrollToBottom })
