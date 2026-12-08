@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   extractStickerMarker,
+  prepareStickerOptions,
   renderStickerBlock,
+  stickerIdOfNumber,
   stickerOptionsFromPacks,
+  stickerValidNumbers,
   stripStickerMarkers,
   type StickerPackWithStickers,
 } from './sticker-markers'
+import { estimateTokens } from './tokens'
 
 const ids = new Set(['ABC1', 'DEF2'])
 
@@ -110,9 +114,36 @@ describe('renderStickerBlock', () => {
     expect(renderStickerBlock([])).toBe('')
   })
 
-  it('清单包含标记格式、标签与使用规则', () => {
-    const block = renderStickerBlock([{ id: 'ABC1', tags: ['开心', '庆祝'] }])
-    expect(block).toContain('[[sticker:ABC1]]：开心、庆祝')
+  it('清单包含序号、标记格式、标签与使用规则', () => {
+    const block = renderStickerBlock([{ id: 'ABC1', tags: ['开心', '庆祝'] }], 1000)
+    expect(block).toContain('- 1：开心、庆祝')
+    expect(block).toContain('[[sticker:1]]')
     expect(block).toContain('最多写一个标记')
+  })
+
+  it('最坏情况下整块不超预算，且序号按清单稳定排列', () => {
+    const options = Array.from({ length: 60 }, (_, index) => ({
+      id: `S${index}`,
+      tags: Array.from({ length: 10 }, () => '标签'.repeat(12)),
+    }))
+    const budget = 600
+    const block = renderStickerBlock(options, budget)
+    const prepared = prepareStickerOptions(options, budget)
+    expect(estimateTokens(block)).toBeLessThanOrEqual(budget)
+    expect(prepared.length).toBeGreaterThan(0)
+    expect(prepared.map((entry) => entry.number)).toEqual(
+      prepared.map((_, index) => index + 1),
+    )
+    expect(prepared.every((entry) => entry.tags.length <= 5)).toBe(true)
+  })
+
+  it('序号只在本次请求内有效，映射回真实 id', () => {
+    const prepared = prepareStickerOptions([{ id: 'REAL1', tags: ['开心'] }], 1000)
+    expect(stickerValidNumbers(prepared)).toEqual(new Set(['1']))
+    expect(stickerIdOfNumber(prepared, '1')).toBe('REAL1')
+    expect(stickerIdOfNumber(prepared, '2')).toBeNull()
+    const marker = extractStickerMarker('太好了 [[sticker:1]]', stickerValidNumbers(prepared))
+    expect(marker.stickerId).toBe('1')
+    expect(stickerIdOfNumber(prepared, marker.stickerId)).toBe('REAL1')
   })
 })

@@ -151,6 +151,8 @@ export interface ContextBudget {
   connector: number
   /** 用户消息里链接的网页正文摘要，独立预算，不挤占搜索/B 站资料 */
   connectorFetch: number
+  /** 表情包清单：按人设预算的固定比例切分，防止长标签把历史和记忆挤空 */
+  stickers: number
 }
 
 /**
@@ -176,6 +178,7 @@ export function deriveContextBudget(limits?: Partial<AiContextLimits> | null): C
     recent: Math.max(200, Math.round(merged.historyTokens)),
     connector,
     connectorFetch: Math.round(connector * 0.75),
+    stickers: Math.max(200, Math.round(persona * 0.12)),
   }
 }
 

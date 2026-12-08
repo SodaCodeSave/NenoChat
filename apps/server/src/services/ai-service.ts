@@ -10,9 +10,13 @@ import {
   composeChatPrompt,
   connectorModeOf,
   cutStreamingSegments,
+  deriveContextBudget,
   estimateTokens,
   extractNenoActions,
   extractStickerMarker,
+  prepareStickerOptions,
+  stickerIdOfNumber,
+  stickerValidNumbers,
   packProviderMessages,
   resolveProviderProfile,
   segmentDelay,
@@ -1310,28 +1314,35 @@ export async function appendAiSegment(
   const personaId = input.personaId ?? session?.persona_id ?? conv.ai_persona_id ?? undefined
   const ownerId = conv.ai_owner_user_id ?? null
 
-  // 表情标记解析：按角色的表情包授权取有效编号（没授权任何表情包时按普通文字处理）
+  // 表情标记解析：提示词里写的是序号，这里按同一份清单映射回真实表情 id
   const personaRow = personaId ? await aiRepo.findPersona(db, personaId) : undefined
   // 助手回复里的客户端指令先剥出来：正文不留指令块，指令随消息 meta 下发给客户端
   const agentActions = personaRow?.is_system === 1 ? extractNenoActions(input.content) : null
   const body = stripPlaceholderNotes(agentActions ? agentActions.text : input.content)
-  const enabledIds = ownerId
+  const stickerOptions = ownerId
     ? personaRow
-      ? await aiEnabledStickerIds(db, personaRow)
-      : new Set((await stickersRepo.listAiStickers(db, ownerId)).map((row) => row.id))
-    : new Set<string>()
-  const marker = enabledIds.size > 0 ? extractStickerMarker(body, enabledIds) : null
+      ? await aiStickerOptionsForPersona(db, personaRow)
+      : (await stickersRepo.listAiStickers(db, ownerId)).map((row) => ({ id: row.id, tags: row.keywords }))
+    : []
+  const stickerSettings = ownerId ? await aiRepo.readGlobalSettings(db, ownerId) : null
+  const numbered = prepareStickerOptions(
+    stickerOptions,
+    deriveContextBudget(stickerSettings?.contextLimits).stickers,
+  )
+  const validNumbers = stickerValidNumbers(numbered)
+  const marker = validNumbers.size > 0 ? extractStickerMarker(body, validNumbers) : null
+  const stickerId = stickerIdOfNumber(numbered, marker ? marker.stickerId : null)
 
   // 语音：[[voice]] 标记（工具模式）或连接器概率命中时整条分段转语音；
   // 与表情标记同段出现时表情优先，语音只吃纯文字分段，合成失败降级为文字。
   const voicePlan =
-    ownerId && !marker?.stickerId
+    ownerId && !stickerId
       ? await voiceService.planVoiceSegment(db, ownerId, body)
       : null
   const text =
     voicePlan && (voicePlan.voice || voicePlan.marked)
       ? voicePlan.text
-      : marker?.stickerId
+      : stickerId && marker
         ? marker.text
         : body
 
@@ -1372,7 +1383,7 @@ export async function appendAiSegment(
 
   const stickerPayload = (index: number, clientNonce: string | null) => ({
     conversationId,
-    stickerId: marker!.stickerId!,
+    stickerId: stickerId!,
     generationId: input.generationId,
     index,
     clientNonce,
@@ -1395,19 +1406,19 @@ export async function appendAiSegment(
     })
 
   let first: Message
-  if (marker?.stickerId && marker.stickerFirst) {
+  if (stickerId && marker?.stickerFirst) {
     const sticker = await appendStickerMessage(db, stickerPayload(input.index, input.clientNonce ? `${input.clientNonce}-s` : null))
     const textIndex = sticker ? input.index + 1 : input.index
     first = sticker ?? (await appendText(text, input.index))
     if (text.trim()) await appendText(text, textIndex)
-  } else if (marker?.stickerId) {
+  } else if (stickerId) {
     const textMessage = text.trim() ? await appendText(text, input.index) : null
     const sticker = await appendStickerMessage(
       db,
       stickerPayload(textMessage ? input.index + 1 : input.index, input.clientNonce ? `${input.clientNonce}-s` : null),
     )
     // 文字与表情都没落成时退回原文，宁可显示标记也不能丢整条回复
-    first = textMessage ?? sticker ?? (await appendText(body, input.index))
+    first = textMessage ?? sticker ?? (await appendText(marker ? marker.text : body, input.index))
   } else {
     first = await appendText(text, input.index)
   }

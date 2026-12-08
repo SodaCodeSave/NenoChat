@@ -500,6 +500,57 @@ describe('appendAiSegment 语音分条落库', () => {
     expect(message.content).toBe('你好')
   })
 
+  async function uploadSticker(): Promise<string> {
+    const boundary = '----nenochatStickerBoundary'
+    const png = Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(24, 0x02),
+    ])
+    const head = Buffer.from(
+      `--${boundary}\r\n` +
+        `Content-Disposition: form-data; name="file"; filename="sticker.png"\r\n` +
+        `Content-Type: image/png\r\n\r\n`,
+    )
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`)
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/files?kind=sticker',
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: Buffer.concat([head, png, tail]),
+    })
+    expect(res.statusCode).toBe(200)
+    return (res.json() as { attachment: { id: string } }).attachment.id
+  }
+
+  it('提示词里的表情序号映射回真实 id 后落库', async () => {
+    const packs = await api<{ packs: Array<{ pack: { id: string } }> }>('GET', '/stickers/packs', { token })
+    const packId = packs.json.packs[0]!.pack.id
+    const updated = await api('PATCH', `/stickers/packs/${packId}`, {
+      token,
+      body: { allowAi: true },
+    })
+    expect(updated.status).toBe(200)
+    const attachmentId = await uploadSticker()
+    const created = await api<{ sticker: { id: string } }>('POST', '/stickers', {
+      token,
+      body: { packId, attachmentId, keywords: ['开心'] },
+    })
+    expect(created.status).toBe(200)
+
+    const conversationId = await insertAiConversation(userId)
+    const message = await appendAiSegment(db, conversationId, {
+      generationId: ulid(),
+      index: 0,
+      content: '[[sticker:1]] 太好了',
+      clientNonce: `sticker-seg-${ulid()}`,
+    })
+    expect(message.type).toBe('sticker')
+    expect(message.meta?.stickerId).toBe(created.json.sticker.id)
+  })
+
   it('落库前剥掉与上下文注记同形的括号文案', async () => {
     const orphanId = ulid()
     const ts = Date.now()

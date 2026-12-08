@@ -702,7 +702,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     }
   }
 
-  const stickerBlock = renderStickerBlock(input.stickers ?? [])
+  const stickerBlock = renderStickerBlock(input.stickers ?? [], budget.stickers)
   if (stickerBlock) {
     messages.push({ role: 'system', content: stickerBlock })
   }
@@ -1163,7 +1163,7 @@ export function buildGroupPrompt(input: GroupPromptInput): ChatMessage[] {
       '回复最多两句、总共不超过 80 字；不要 Markdown；不要复述别人刚说的话；不要解释你在做什么。',
     ].join('\n'),
     // 表情包清单随用户增删而变，放在 system 末尾：变了只废掉自己，不动前面的规则前缀
-    renderStickerBlock(input.stickers ?? []),
+    renderStickerBlock(input.stickers ?? [], budget.stickers),
   ]
     .filter((part) => part.length > 0)
     .join('\n\n')

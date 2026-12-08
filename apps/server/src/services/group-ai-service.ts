@@ -2,9 +2,13 @@ import {
   GROUP_AI_DEFAULTS,
   MEMORY_COMPACT,
   buildGroupPrompt,
+  deriveContextBudget,
   extractStickerMarker,
   isSkipReply,
+  prepareStickerOptions,
   splitSegments,
+  stickerIdOfNumber,
+  stickerValidNumbers,
   stripPlaceholderNotes,
   ulid,
   type AiGlobalSettings,
@@ -29,7 +33,6 @@ import { err } from '../util/errors'
 import { now } from '../util/clock'
 import {
   aiStickerOptionsForPersona,
-  aiEnabledStickerIds,
   callUpstream,
   appendStickerMessage,
   resolveEmbeddingTarget,
@@ -482,10 +485,14 @@ async function appendGroupSegmentCore(
   const existing = await messagesRepo.findByNonceInConversation(db, input.conversationId, input.clientNonce)
   if (existing) return messagesRepo.mapMessage(existing)
 
-  const enabledIds = await aiEnabledStickerIds(db, input.persona)
+  const options = await aiStickerOptionsForPersona(db, input.persona)
+  const settings = await aiRepo.readGlobalSettings(db, input.persona.owner_id)
+  const numbered = prepareStickerOptions(options, deriveContextBudget(settings.contextLimits).stickers)
+  const validNumbers = stickerValidNumbers(numbered)
   const content = stripPlaceholderNotes(input.content)
-  const marker = enabledIds.size > 0 ? extractStickerMarker(content, enabledIds) : null
-  const text = marker?.stickerId ? marker.text : content
+  const marker = validNumbers.size > 0 ? extractStickerMarker(content, validNumbers) : null
+  const stickerId = stickerIdOfNumber(numbered, marker ? marker.stickerId : null)
+  const text = stickerId && marker ? marker.text : content
 
   const buildMeta = (index: number): MessageMeta => ({
     ai: {
@@ -516,7 +523,7 @@ async function appendGroupSegmentCore(
   const stickerAppend = async (index: number, replyToId: string | null): Promise<Message | null> =>
     (await appendStickerMessage(db, {
       conversationId: input.conversationId,
-      stickerId: marker!.stickerId!,
+      stickerId: stickerId!,
       generationId: input.generationId,
       index,
       clientNonce: stickerNonce,
@@ -527,7 +534,7 @@ async function appendGroupSegmentCore(
     })) ?? null
 
   // replyToId 只挂在第一片上：文字在前挂文字，表情在前挂表情
-  if (marker?.stickerId && marker.stickerFirst) {
+  if (stickerId && marker?.stickerFirst) {
     const sticker = await stickerAppend(input.index, input.replyToId ?? null)
     const textIndex = sticker ? input.index + 1 : input.index
     const first = sticker ?? (await appendText(text, input.index, input.replyToId ?? null))
@@ -536,7 +543,7 @@ async function appendGroupSegmentCore(
   }
 
   const hasText = text.trim().length > 0
-  if (marker?.stickerId) {
+  if (stickerId) {
     const textMessage = hasText ? await appendText(text, input.index, input.replyToId ?? null) : null
     const sticker = await stickerAppend(textMessage ? input.index + 1 : input.index, textMessage ? null : input.replyToId ?? null)
     return textMessage ?? sticker!
