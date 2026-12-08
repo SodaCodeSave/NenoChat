@@ -265,6 +265,10 @@ async function fireOnServer(
   log: FastifyBaseLogger,
 ): Promise<void> {
   const config = resolveConfig(candidate)
+  // 扮演模式的会话不发主动消息：一句日常语气的「在干嘛」会把剧情直接打断，
+  // 而且模型已经在上下文里看到了，没法让它当作没发生。这里不占当天额度。
+  const session = await aiRepo.findSession(db, candidate.conversation_id)
+  if (session && session.chat_mode === 'roleplay') return
   const slot = await reserveSlot(db, {
     conversationId: candidate.conversation_id,
     userId: candidate.owner_id,
@@ -275,7 +279,6 @@ async function fireOnServer(
   })
   if (slot === null) return
 
-  const session = await aiRepo.findSession(db, candidate.conversation_id)
   const provider = session ? await aiRepo.findProvider(db, session.provider_id) : undefined
   if (!provider) {
     await finishSlot(db, {

@@ -9,6 +9,7 @@ import {
 
 
 
+  ConversationChatModeSchema,
   MemoryItemPatchSchema,
   MemoryWriteSchema,
   OpenAiConversationSchema,
@@ -323,6 +324,25 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
   )
 
   /* ------------------------------ 会话 ------------------------------ */
+
+  /** 批量读对话模式：客户端启动时一次拿全，之后切换只在本地更新 */
+  app.get('/ai/sessions', async (request) => {
+    const userId = await requireUserId(request)
+    return { sessions: await aiService.listChatModes(db, userId) }
+  })
+
+  /** 切换会话的对话模式：只改这个会话，角色的默认值不动 */
+  app.patch<{ Params: { id: string } }>('/ai/conversations/:id/mode', async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(ConversationChatModeSchema, request.body)
+    const chatMode = await aiService.setConversationChatMode(
+      db,
+      userId,
+      request.params.id,
+      input.chatMode,
+    )
+    return { conversationId: request.params.id, chatMode }
+  })
 
   app.post('/ai/conversations', async (request) => {
     const userId = await requireUserId(request)

@@ -17,6 +17,7 @@ import type {
 import {
   AI_CONTEXT_LIMITS,
   AI_CONTEXT_TIERS,
+  ChatMode,
   DEFAULT_AI_CONTEXT_LIMITS,
   GROUP_AI_DEFAULTS,
   MOMENT_AI_DEFAULTS,
@@ -458,6 +459,8 @@ export interface PersonaRow {
   /** 与用户的关系阶段；描述为空表示还没建立关系 */
   relationship_stage: string
   relationship_description: string
+  /** 新会话的默认对话模式：daily / roleplay */
+  default_chat_mode: string
   proactive_enabled: number
   proactive_config: string | null
   proactive_mode: string
@@ -582,6 +585,7 @@ export function mapPersona(row: PersonaRow): AiPersona {
     relationship: parseRelationship(row),
     proactive: parseProactive(row),
     proactiveMode: row.proactive_mode === 'custom' ? 'custom' : 'global',
+    defaultChatMode: toChatMode(row.default_chat_mode),
     lastProactiveAt: row.last_proactive_at,
     isSystem: row.is_system === 1,
     createdAt: row.created_at,
@@ -646,6 +650,8 @@ export interface CreatePersonaInput {
   relationship?: PersonaRelationship | null
   proactive?: Partial<ProactiveConfig>
   proactiveMode?: ProactiveMode
+  /** 新会话的默认对话模式；不传按 daily */
+  defaultChatMode?: ChatMode
 }
 
 /** 空串与 null 在库里统一存空串：列全是 NOT NULL DEFAULT ''，读的时候再转回 null */
@@ -690,9 +696,9 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
         description, personality, scenario, creator_notes, tags, system_prompt_mode,
         prompt_format, speech_style, behavior_rules, example_messages, post_history_instructions,
         alternate_greetings, card_spec, card_raw,
-        last_proactive_at, created_at, updated_at, deleted_at)
+        last_proactive_at, default_chat_mode, created_at, updated_at, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL)
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
      RETURNING *`,
     [
       id,
@@ -730,6 +736,7 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
       jsonList(input.alternateGreetings),
       input.cardSpec ?? null,
       input.cardRaw ?? null,
+      input.defaultChatMode === 'roleplay' ? 'roleplay' : 'daily',
       ts,
       ts,
     ],
@@ -772,6 +779,8 @@ export interface UpdatePersonaInput {
   relationship?: PersonaRelationship | null
   proactive?: Partial<ProactiveConfig>
   proactiveMode?: ProactiveMode
+  /** 新会话的默认对话模式；只影响之后新建的会话 */
+  defaultChatMode?: ChatMode
 }
 
 export async function updatePersona(db: Executor, id: string, patch: UpdatePersonaInput): Promise<PersonaRow> {
@@ -808,7 +817,7 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
          description = ?, personality = ?, scenario = ?, creator_notes = ?, tags = ?,
          system_prompt_mode = ?, speech_style = ?, behavior_rules = ?, example_messages = ?,
          post_history_instructions = ?, alternate_greetings = ?, card_spec = ?, card_raw = ?,
-         prompt_format = ?, updated_at = ?
+         prompt_format = ?, default_chat_mode = ?, updated_at = ?
      WHERE id = ?
      RETURNING *`,
     [
@@ -861,6 +870,7 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
       patch.cardRaw === undefined ? current.card_raw : patch.cardRaw,
       // undefined = 不改，null = 回到「按内容自动判断」
       patch.promptFormat === undefined ? current.prompt_format : patch.promptFormat,
+      patch.defaultChatMode ?? current.default_chat_mode,
       now(),
       id,
     ],
@@ -1181,11 +1191,18 @@ export async function listUsersWithMomentsEnabled(db: Executor): Promise<string[
 
 /* ------------------------------ 会话扩展 ------------------------------ */
 
+/** 库里的模式字符串归一成枚举：非 roleplay 一律按 daily，脏数据不影响默认行为 */
+export function toChatMode(raw: string | null | undefined): ChatMode {
+  return raw === 'roleplay' ? ChatMode.Roleplay : ChatMode.Daily
+}
+
 export interface SessionRow {
   conversation_id: string
   persona_id: string
   provider_id: string
   memory_enabled: number
+  /** daily / roleplay，决定这一轮怎么拼提示词 */
+  chat_mode: string
   last_compacted_seq: number
   messages_since_compact: number
   token_estimate: number
@@ -1203,6 +1220,7 @@ export function mapSession(row: SessionRow): AiSession {
     personaId: row.persona_id,
     providerId: row.provider_id,
     memoryEnabled: row.memory_enabled === 1,
+    chatMode: toChatMode(row.chat_mode),
     lastCompactedSeq: row.last_compacted_seq,
     messagesSinceCompact: row.messages_since_compact,
     tokenEstimate: row.token_estimate,
@@ -1213,20 +1231,63 @@ export function mapSession(row: SessionRow): AiSession {
 
 export async function createSession(
   db: Executor,
-  input: { conversationId: string; personaId: string; providerId: string },
+  input: { conversationId: string; personaId: string; providerId: string; chatMode?: ChatMode },
 ): Promise<SessionRow> {
   const ts = now()
   const row = await one<SessionRow>(
     db,
     `INSERT INTO ai_sessions
-       (conversation_id, persona_id, provider_id, memory_enabled, last_compacted_seq,
+       (conversation_id, persona_id, provider_id, memory_enabled, chat_mode, last_compacted_seq,
         messages_since_compact, token_estimate, created_at, updated_at)
-     VALUES (?, ?, ?, 1, 0, 0, 0, ?, ?)
+     VALUES (?, ?, ?, 1, ?, 0, 0, 0, ?, ?)
      RETURNING *`,
-    [input.conversationId, input.personaId, input.providerId, ts, ts],
+    [
+      input.conversationId,
+      input.personaId,
+      input.providerId,
+      toChatMode(input.chatMode),
+      ts,
+      ts,
+    ],
   )
   if (!row) throw new Error('创建 AI 会话扩展失败')
   return row
+}
+
+/** 切换会话的对话模式；会话行不存在时什么也不做，由调用方先确保它存在 */
+export async function setSessionChatMode(
+  db: Executor,
+  conversationId: string,
+  chatMode: ChatMode,
+): Promise<void> {
+  await run(db, 'UPDATE ai_sessions SET chat_mode = ?, updated_at = ? WHERE conversation_id = ?', [
+    toChatMode(chatMode),
+    now(),
+    conversationId,
+  ])
+}
+
+/**
+ * 批量读模式：客户端打开应用时一次拿全，不必为每个 AI 会话单独请求。
+ * 只返回当前用户名下的 AI 会话，删掉的会话不参与。
+ */
+export async function listSessionModes(
+  db: Executor,
+  ownerId: string,
+): Promise<Array<{ conversationId: string; chatMode: ChatMode }>> {
+  const rows = await all<{ conversation_id: string; chat_mode: string }>(
+    db,
+    `SELECT s.conversation_id, s.chat_mode
+       FROM ai_sessions s
+       JOIN conversations c ON c.id = s.conversation_id
+      WHERE c.ai_owner_user_id = ? AND c.deleted_at IS NULL
+      ORDER BY c.created_at`,
+    [ownerId],
+  )
+  return rows.map((row) => ({
+    conversationId: row.conversation_id,
+    chatMode: toChatMode(row.chat_mode),
+  }))
 }
 
 export async function bumpSessionProgress(db: Executor, conversationId: string, messageCount: number, tokens: number): Promise<void> {

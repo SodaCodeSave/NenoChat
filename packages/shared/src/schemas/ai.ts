@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { AI_CONTEXT_TIERS } from '../constants'
-import { MemoryFactSubject, MemoryKind, MemoryScope, ReplyStyle } from '../enums'
+import { ChatMode, MemoryFactSubject, MemoryKind, MemoryScope, ReplyStyle } from '../enums'
+
+/** 会话对话模式：日常闲聊 / 场景扮演 */
+export const ChatModeSchema = z.enum([ChatMode.Daily, ChatMode.Roleplay] as const)
 
 /** 供应商下的单个 AI：模型名 + 开关 + 计费价格（元 / 百万 token） */
 export const ProviderModelSchema = z.object({
@@ -111,6 +114,8 @@ export const PersonaSchema = z.object({
   stickerPackIds: z.array(z.string().min(1).max(64)).max(100).nullable().optional(),
   /** 主动消息跟随全局还是单独配置；不传时按是否显式启用推断 */
   proactiveMode: z.enum(['global', 'custom']).optional(),
+  /** 新会话的默认对话模式；只影响之后新建的会话 */
+  defaultChatMode: ChatModeSchema.optional(),
   /** 与用户的关系；null 表示清掉 */
   relationship: z
     .object({
@@ -147,6 +152,8 @@ export const PromptPreviewSchema = z.object({
   userName: z.string().trim().max(32).optional(),
   /** 预览用的示例输入；不传用一句占位文案 */
   userInput: z.string().max(2000).optional(),
+  /** 按哪种模式预览；不传按日常，方便对照两种模式的差异 */
+  chatMode: ChatModeSchema.optional(),
 })
 
 /**
@@ -279,6 +286,11 @@ export const StartGenerationSchema = z.object({
 export const ReplySuggestionsSchema = z.object({
   conversationId: z.string().min(1),
   exclude: z.array(z.string().max(64)).max(20).optional(),
+})
+
+/** 切换会话对话模式 */
+export const ConversationChatModeSchema = z.object({
+  chatMode: ChatModeSchema,
 })
 
 export const MemoryWriteSchema = z.object({

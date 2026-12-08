@@ -1,4 +1,5 @@
 import {
+  ChatMode,
   ContactRelation,
   ConversationType,
   Role,
@@ -499,6 +500,8 @@ export interface PersonaPayload {
   stickerPackIds?: string[] | null
   /** 与用户的关系；null = 清掉 */
   relationship?: PersonaRelationship | null
+  /** 新会话的默认对话模式；只影响之后新建的会话 */
+  defaultChatMode?: ChatMode
   proactive?: {
     enabled: boolean
     minIdleHours: number
@@ -552,6 +555,7 @@ export async function ensureAiConversation(
         conversationId: conv.id,
         personaId: input.persona.id,
         providerId: input.providerId,
+        chatMode: aiRepo.toChatMode(input.persona.default_chat_mode),
       })
     }
 
@@ -606,6 +610,7 @@ export async function createPersona(db: DB, ownerId: string, input: PersonaPaylo
       greeting: input.greeting ?? null,
       stickerPackIds: input.stickerPackIds ?? null,
       relationship: input.relationship ?? null,
+      defaultChatMode: input.defaultChatMode,
       proactive: input.proactive,
     })
 
@@ -945,6 +950,8 @@ export async function previewPersonaPrompt(
     persona?: Partial<PersonaPayload>
     userName?: string
     userInput?: string
+    /** 按哪种模式预览：日常 / 扮演，缺省日常 */
+    chatMode?: ChatMode
   },
 ): Promise<PromptPreviewResult> {
   const owner = await one<{ display_name: string }>(db, 'SELECT display_name FROM users WHERE id = ?', [
@@ -982,6 +989,8 @@ export async function previewPersonaPrompt(
     recent: [],
     userInput: input.userInput?.trim() || '（这是一条示例消息）',
     userName,
+    // 预览也走模式：扮演模式的规则、时间基准与跳过项要和真实请求一致
+    chatMode: input.chatMode ?? ChatMode.Daily,
     relationshipEnabled: settings.relationshipEnabled,
     contextLimits: settings.contextLimits,
     stickers,
@@ -1212,6 +1221,7 @@ export async function openConversation(
           conversationId: ensured.conversationId,
           personaId: persona.id,
           providerId,
+          chatMode: aiRepo.toChatMode(persona.default_chat_mode),
         })
       } else if (session.provider_id !== providerId) {
         await run(
@@ -1463,6 +1473,37 @@ async function ownedConversation(db: DB, userId: string, conversationId: string)
   return conv
 }
 
+/* ------------------------------ 对话模式 ------------------------------ */
+
+/** 批量读模式：客户端启动时一次拿全，之后切换只在本地更新 */
+export async function listChatModes(
+  db: DB,
+  userId: string,
+): Promise<Array<{ conversationId: string; chatMode: ChatMode }>> {
+  return aiRepo.listSessionModes(db, userId)
+}
+
+/**
+ * 切换某个 AI 会话的对话模式。
+ * 只改 ai_sessions，不碰角色的默认值——角色那列只决定新会话的初值，
+ * 已有会话的模式完全独立。
+ */
+export async function setConversationChatMode(
+  db: DB,
+  userId: string,
+  conversationId: string,
+  chatMode: ChatMode,
+): Promise<ChatMode> {
+  await ownedConversation(db, userId, conversationId)
+
+  const session = await aiRepo.findSession(db, conversationId)
+  // 会话行只在「建会话时还没配服务商」这条老路径上缺失，这里补不出来（缺 provider_id）
+  if (!session) throw err.validation('这个会话还没初始化，先发一条消息再切换模式')
+
+  await aiRepo.setSessionChatMode(db, conversationId, chatMode)
+  return chatMode
+}
+
 export async function listMemory(
   db: DB,
   userId: string,
@@ -1616,6 +1657,22 @@ async function compactMemoryAfterGeneration(
   try {
     const session = await aiRepo.findSession(db, input.conversationId)
     if (!session || session.messages_since_compact < MEMORY_COMPACT.messagesSinceCompact) return
+
+    // 扮演模式不沉淀记忆：剧情里编造的设定一旦被写成「用户的事实」，
+    // 会污染这个角色之后的所有日常会话，而且没有回滚手段。
+    // 水位照常推到最新，免得切回日常时一次性补课一大批剧情对话。
+    if (session.chat_mode === 'roleplay') {
+      const newest = await one<{ seq: number }>(
+        db,
+        'SELECT COALESCE(MAX(seq), 0) AS seq FROM messages WHERE conversation_id = ?',
+        [input.conversationId],
+      )
+      const lastCompactedSeq = await memoryRepo.lastCompactedSeq(db, input.conversationId)
+      if (newest && newest.seq > lastCompactedSeq) {
+        await aiRepo.markCompacted(db, input.conversationId, newest.seq)
+      }
+      return
+    }
 
     const lastCompacted = await memoryRepo.lastCompactedSeq(db, input.conversationId)
     const pendingRows = await all<{ seq: number; sender_type: string; content: string }>(
@@ -1809,6 +1866,7 @@ async function runGenerationOnServer(
         conversationId: input.conversationId,
         personaId,
         providerId,
+        chatMode: aiRepo.toChatMode(persona.default_chat_mode),
       }),
     )
     session = await aiRepo.findSession(db, input.conversationId)
@@ -2002,6 +2060,8 @@ async function runGenerationOnServer(
     connectorContext: connector.context,
     connectorFetchContext: connector.fetchContext,
     relationshipEnabled: settings.relationshipEnabled,
+    // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话
+    chatMode: aiRepo.toChatMode(session?.chat_mode),
     tzOffsetMinutes: tzOffset,
     contextLimits: settings.contextLimits,
   })

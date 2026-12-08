@@ -198,11 +198,15 @@ export function cutStreamingSegments(
 
   if (!finished) {
     const regex = compilePattern(rule.pattern)
+    const ranges = actionRanges(pending)
     let lastEnd: number | null = null
     for (const match of pending.matchAll(regex)) {
       if (match[0].length === 0) continue
       const end = (match.index ?? 0) + match[0].length
-      if (end < pending.length) lastEnd = end
+      if (end >= pending.length) continue
+      // 动作块还没闭合时不能在这里断，否则流式出字会从斜体中间切开
+      if (splitsAction(pending, ranges, end)) continue
+      lastEnd = end
     }
     if (lastEnd === null) return { ready: [], rest: pending }
     return { ready: splitSegments(pending.slice(0, lastEnd), rule), rest: pending.slice(lastEnd) }
@@ -255,6 +259,44 @@ function compilePattern(pattern: string): RegExp {
   }
 }
 
+/**
+ * 场景扮演里的动作块 *...* 在原文中的区间。
+ * 句读标点常常就在动作里（「*她笑了。*」），按标点硬切会把斜体标记拆成两半，
+ * 渲染成一个半截的 * 加一行斜体，比不切还难看。
+ */
+function actionRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  for (const match of text.matchAll(/\*[^*\n]+\*/g)) {
+    const start = match.index ?? 0
+    ranges.push([start, start + match[0].length])
+  }
+  return ranges
+}
+
+/** 切点落在动作块内部：这个位置不能断 */
+function insideAction(ranges: Array<[number, number]>, position: number): boolean {
+  return ranges.some(([start, end]) => position > start && position < end)
+}
+
+/**
+ * 还没闭合的动作块起点。流式出字时星号可能只到一半，
+ * 这半段属于「还没说完的动作」，不能在它中间断开。
+ */
+function openActionStart(text: string): number | null {
+  const last = text.lastIndexOf('*')
+  if (last < 0) return null
+  let count = 0
+  for (let i = 0; i < text.length; i++) if (text[i] === '*') count++
+  return count % 2 === 1 ? last : null
+}
+
+/** 这个切点是否会拆开动作块（含未闭合的那种） */
+function splitsAction(text: string, ranges: Array<[number, number]>, end: number): boolean {
+  if (insideAction(ranges, end)) return true
+  const open = openActionStart(text)
+  return open !== null && end > open
+}
+
 /** 纯标点（如连续「！！」）不单独成条，并回上一段 */
 function pushPiece(out: string[], piece: string): void {
   const last = out[out.length - 1]
@@ -276,12 +318,15 @@ export function splitSegments(raw: string, rule: SegmentRule = SEGMENT_REPLY_DEF
   if (!rule.enabled) return [text]
 
   const regex = compilePattern(rule.pattern)
+  const ranges = actionRanges(text)
   const out: string[] = []
   let start = 0
   for (const match of text.matchAll(regex)) {
     // 零宽匹配不能当切点，否则会切出一堆无意义的空片段
     if (match[0].length === 0) continue
     const end = (match.index ?? 0) + match[0].length
+    // 动作块内部的标点不算切点，start 保持不动，动作与后面的话留在同一条里
+    if (splitsAction(text, ranges, end)) continue
     const piece = text.slice(start, end).trim()
     if (piece) pushPiece(out, piece)
     start = end

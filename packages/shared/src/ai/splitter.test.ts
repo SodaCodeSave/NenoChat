@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { ReplyStyle } from '../enums'
-import { segmentDelay, splitIncremental, splitReply, splitSegments, SPLIT_DEFAULTS } from './splitter'
+import {
+  cutStreamingSegments,
+  segmentDelay,
+  splitIncremental,
+  splitReply,
+  splitSegments,
+  SPLIT_DEFAULTS,
+} from './splitter'
 
 describe('splitReply', () => {
   it('短回复不切分', () => {
@@ -106,5 +113,42 @@ describe('splitSegments', () => {
 
   it('正则写错时退回默认规则', () => {
     expect(splitSegments('甲。乙！', { enabled: true, pattern: '([' })).toEqual(['甲。', '乙！'])
+  })
+})
+
+describe('动作块不参与切分', () => {
+  const rule = { enabled: true, pattern: '[。！？!?\\n]' }
+
+  it('动作内部的句号不算切点，动作与后面的话留在同一条', () => {
+    expect(splitSegments('*她笑了。*喝吧。')).toEqual(['*她笑了。*喝吧。'])
+  })
+
+  it('动作前面的句子照常切', () => {
+    expect(splitSegments('你好。*她笑了。*')).toEqual(['你好。', '*她笑了。*'])
+  })
+
+  it('两条动作之间按对白切分', () => {
+    expect(splitSegments('*坐下。*嗯。*她又站起来。*')).toEqual(['*坐下。*嗯。', '*她又站起来。*'])
+  })
+
+  it('流式半截动作（星号未闭合）不切', () => {
+    const first = cutStreamingSegments('*她笑了。', rule, false)
+    expect(first.ready).toEqual([])
+    expect(first.rest).toBe('*她笑了。')
+
+    const second = cutStreamingSegments('啊。*她笑了。', rule, false)
+    expect(second.ready).toEqual(['啊。'])
+    expect(second.rest).toBe('*她笑了。')
+  })
+
+  it('动作闭合后整条吐出，斜体标记保持成对', () => {
+    // 末尾的句号后面可能还有下文，流式阶段先攒着
+    expect(cutStreamingSegments('*她笑了。*喝吧。', rule, false).ready).toEqual([])
+
+    const done = cutStreamingSegments('*她笑了。*喝吧。', rule, true)
+    expect(done.ready).toEqual(['*她笑了。*喝吧。'])
+    done.ready.forEach((piece) => {
+      expect((piece.match(/\*/g) ?? []).length % 2).toBe(0)
+    })
   })
 })

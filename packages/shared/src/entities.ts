@@ -1,4 +1,5 @@
 import type {
+  ChatMode,
   ContactRelation,
   ConversationType,
   RunLocation,
@@ -501,6 +502,11 @@ export interface AiPersona {
   proactiveMode: ProactiveMode
   /** 与用户的关系；未设置（描述为空）时为 null */
   relationship?: PersonaRelationship | null
+  /**
+   * 新会话的默认对话模式；缺省 daily。
+   * 只在新会话创建时复制进 ai_sessions，之后会话自己的模式才是真相。
+   */
+  defaultChatMode?: ChatMode
   lastProactiveAt?: number | null
   /** 系统内置角色（Neno 助手）：不出现在人格列表、不可编辑与删除 */
   isSystem?: boolean
@@ -737,6 +743,8 @@ export interface AiSession {
   personaId: string
   providerId: string
   memoryEnabled: boolean
+  /** 会话自己的对话模式：决定这一轮怎么拼提示词 */
+  chatMode: ChatMode
   lastCompactedSeq: number
   messagesSinceCompact: number
   tokenEstimate: number
