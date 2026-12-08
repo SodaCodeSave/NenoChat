@@ -112,6 +112,20 @@ describe('Markdown 正文尾部逐字浮现', () => {
     expect(paragraphs[1]!.querySelectorAll('.stream-char')).toHaveLength(3)
   })
 
+  it('Markdown 末尾那段换行每帧都在，不能顶掉真正的新字', () => {
+    const root = document.createElement('div')
+    const paragraph = document.createElement('p')
+    paragraph.textContent = '你好'
+    root.append(paragraph, document.createTextNode('\n'))
+    revealAppendedText(root)
+
+    paragraph.textContent = '你好世界'
+    expect(revealAppendedText(root)).toBe(2)
+    const spans = Array.from(root.querySelectorAll('.stream-char'), (span) => span.textContent)
+    expect(spans).toEqual(['世', '界'])
+    expect(root.textContent).toBe('你好世界\n')
+  })
+
   it('内容被整体替换时按首次处理，不整段重播', () => {
     const root = mount('<p>一段很长很长的旧内容</p>')
     revealAppendedText(root)

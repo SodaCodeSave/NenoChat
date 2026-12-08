@@ -1,0 +1,108 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest'
+import { createApp, h, nextTick, reactive, type App } from 'vue'
+import { createPinia } from 'pinia'
+import { SenderType, type Message } from '@nenochat/shared'
+import MessageItem from './MessageItem.vue'
+import { useUiStore } from '@/stores/ui'
+
+let app: App | null = null
+const host = document.createElement('div')
+document.body.appendChild(host)
+
+interface Harness {
+  message: Message
+  flush: () => Promise<void>
+}
+
+function mountStreaming(content: string, markdown = true): Harness {
+  const pinia = createPinia()
+  if (!markdown) useUiStore(pinia).setAiMarkdown(false)
+
+  const message = reactive({
+    id: 'm1',
+    conversationId: 'c1',
+    senderId: 'ai',
+    senderType: SenderType.Ai,
+    type: 'text',
+    content,
+    seq: 1,
+    createdAt: 0,
+    updatedAt: 0,
+  }) as Message
+
+  app = createApp({
+    render: () =>
+      h(MessageItem, {
+        message,
+        senderName: 'AI',
+        isOwn: false,
+        showHeader: true,
+        streaming: true,
+      }),
+  })
+  app.use(pinia)
+  app.mount(host)
+
+  return {
+    message,
+    async flush() {
+      await nextTick()
+      await nextTick()
+    },
+  }
+}
+
+function chars(): string[] {
+  return Array.from(host.querySelectorAll<HTMLElement>('.stream-char'), (node) => node.textContent ?? '')
+}
+
+afterEach(() => {
+  app?.unmount()
+  app = null
+  host.innerHTML = ''
+  localStorage.clear()
+})
+
+describe('流式正文逐字浮现', () => {
+  it('挂载即出字不报错：setup 期不能先于 store 初始化读状态', () => {
+    expect(() => mountStreaming('你好')).not.toThrow()
+    expect(host.textContent).toContain('你好')
+  })
+
+  it('Markdown 开启时，尾部新增的字被逐字包上', async () => {
+    const { message, flush } = mountStreaming('你好')
+    await flush()
+    expect(chars()).toEqual([])
+
+    message.content = '你好世界'
+    await flush()
+    expect(host.textContent).toContain('你好世界')
+    expect(chars()).toEqual(['世', '界'])
+
+    // 下一帧整段重写，只包这一帧新出的字
+    message.content = '你好世界，今天'
+    await flush()
+    expect(chars()).toEqual(['，', '今', '天'])
+  })
+
+  it('带 Markdown 语法时，包裹不破坏渲染结果', async () => {
+    const { message, flush } = mountStreaming('**加粗**')
+    await flush()
+    message.content = '**加粗**后面'
+    await flush()
+    expect(host.querySelector('.ai-md')?.textContent).toContain('加粗后面')
+    expect(chars()).toEqual(['后', '面'])
+  })
+
+  it('Markdown 关闭时走逐字 span，稳定段不重播', async () => {
+    const { message, flush } = mountStreaming('a', false)
+    await flush()
+    expect(host.querySelector('.ai-md')).toBeNull()
+    expect(chars()).toEqual(['a'])
+
+    message.content = 'ab'
+    await flush()
+    expect(chars()).toEqual(['b'])
+  })
+})

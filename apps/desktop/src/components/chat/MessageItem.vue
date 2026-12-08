@@ -230,24 +230,6 @@ const streamPieces = computed<StreamPiece[]>(() => {
   return pieces
 })
 
-/** 出字中每次重写 Markdown 后，把尾部新增的字逐字包上动画 */
-watch(
-  renderedMarkdown,
-  () => {
-    if (!charStream.value) return
-    const el = markdownBody.value
-    if (el) revealAppendedText(el)
-  },
-  { flush: 'post' },
-)
-
-/** 挂载时先记下基线字数，这样流式的第一批字也能播动画 */
-onMounted(() => {
-  const el = markdownBody.value
-  if (el) takeAppended(el, el.textContent ?? '')
-})
-
-
 /** 正文里的链接：每条都渲染卡片，失败时卡片组件自身降级为不显示 */
 const linkUrls = computed(() => extractUrls(props.message.content))
 
@@ -402,6 +384,25 @@ const liveConnectorLabel = computed(() => {
       : props.liveConnector === 'weather'
         ? '正在查询天气…'
         : '正在获取 B 站视频资料…'
+})
+
+/* --------------------------- Markdown 出字 --------------------------- */
+
+/** 出字中每次重写 Markdown 后，把尾部新增的字逐字包上动画 */
+watch(
+  renderedMarkdown,
+  () => {
+    if (!charStream.value) return
+    const el = markdownBody.value
+    if (el) revealAppendedText(el)
+  },
+  { flush: 'post' },
+)
+
+/** 挂载时先记下基线字数，这样流式的第一批字也能播动画 */
+onMounted(() => {
+  const el = markdownBody.value
+  if (el) takeAppended(el, el.textContent ?? '')
 })
 </script>
 

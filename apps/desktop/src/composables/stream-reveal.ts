@@ -87,16 +87,24 @@ export function splitTail(text: string, take: number): { head: string; tail: str
 
 const seenLength = new WeakMap<object, number>()
 
+/** 结尾空白不算新字：Markdown 输出末尾的换行每帧都在，按原样计数会顶掉真正的新字 */
+const TRAILING_SPACE = /\s+$/u
+
+function visibleLength(text: string): number {
+  return text.replace(TRAILING_SPACE, '').length
+}
+
 /**
  * 这一帧新出现了多少个字。
  * 首次见到该容器时不播动画（历史消息、刚打开设置的那一批不该整段晕开），
  * 内容变短视为整体替换，同样不播。
  */
 export function takeAppended(key: object, text: string): number {
+  const length = visibleLength(text)
   const previous = seenLength.get(key)
-  seenLength.set(key, text.length)
+  seenLength.set(key, length)
   if (previous === undefined) return 0
-  return Math.max(0, text.length - previous)
+  return Math.max(0, length - previous)
 }
 
 function textNodesOf(root: Node): Text[] {
@@ -128,9 +136,16 @@ export function revealAppendedText(root: HTMLElement, options: RevealOptions = {
   let remaining = Math.min(appended, options.maxChars ?? MAX_REVEAL_CHARS)
   const targets: Array<{ node: Text; take: number; head: string; tail: string[] }> = []
   const nodes = textNodesOf(root)
+  /** 最右侧那段文字先摘掉结尾空白，新字的起点才对得上 */
+  let trimming = true
   for (let index = nodes.length - 1; index >= 0 && remaining > 0; index -= 1) {
     const node = nodes[index]!
-    const raw = node.textContent ?? ''
+    let raw = node.textContent ?? ''
+    if (trimming) {
+      raw = raw.replace(TRAILING_SPACE, '')
+      if (raw.length === 0) continue
+      trimming = false
+    }
     if (raw.length === 0) continue
     const take = Math.min(raw.length, remaining)
     const { head, tail } = splitTail(raw, take)
