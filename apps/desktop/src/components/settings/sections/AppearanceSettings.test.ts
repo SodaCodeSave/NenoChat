@@ -42,7 +42,29 @@ describe('AppearanceSettings 样式预览', () => {
   })
 
   it('反色预设的预览取当前文字色', () => {
-    expect(source).toContain("accent.key === 'mono' ? 'var(--text-strong)' : accent.color")
+    expect(source).toMatch(/accent\.key === 'mono'\s*\?\s*'var\(--text-strong\)'/)
+  })
+
+  it('新增配色与自定义档都在色板里', () => {
+    for (const [key, label] of [
+      ['teal', '青碧'],
+      ['crimson', '朱砂'],
+      ['amber', '琥珀'],
+      ['slate', '石墨蓝'],
+      ['indigo', '靛蓝'],
+      ['lime', '青柠'],
+      ['manual', '自定义'],
+    ]) {
+      expect(source, key).toContain(`{ key: '${key}', label: '${label}'`)
+    }
+  })
+
+  it('自定义档提供取色器与 HEX 输入，非法输入不打断键入', () => {
+    expect(source).toContain('v-if="ui.accent === \'manual\'"')
+    expect(source).toContain('type="color"')
+    expect(source).toContain(':model-value="hexDraft"')
+    expect(source).toContain('@update:model-value="onHexInput"')
+    expect(source).toContain('ui.setAccentManual(next)')
   })
 
   it('每个缩略图按当前选项值渲染', () => {

@@ -48,7 +48,19 @@ describe('Claude 预设', () => {
 
 describe('背景随主题色染色', () => {
   it('彩色预设各有一套浅色底，Claude 保持中性暖灰', () => {
-    for (const key of ['blue', 'violet', 'green', 'orange', 'pink']) {
+    for (const key of [
+      'blue',
+      'violet',
+      'green',
+      'orange',
+      'pink',
+      'teal',
+      'crimson',
+      'amber',
+      'slate',
+      'indigo',
+      'lime',
+    ]) {
       const tint = block(styles, `:root:not(.dark)[data-accent='${key}']`)
       expect(tint, key).toContain('--surface:')
       expect(tint, key).toContain('--rail:')
@@ -59,16 +71,45 @@ describe('背景随主题色染色', () => {
   })
 
   it('染色只在浅色生效，深色底维持中性', () => {
-    const tinted = styles.match(/:root:not\(\.dark\)\[data-accent='(?:blue|violet|green|orange|pink)'\]/g)
-    expect(tinted).toHaveLength(5)
+    const tinted = styles.match(
+      /:root:not\(\.dark\)\[data-accent='(?:blue|violet|green|orange|pink|teal|crimson|amber|slate|indigo|lime)'\]/g,
+    )
+    expect(tinted).toHaveLength(11)
     // 深色块里不许出现底色覆盖，否则会把染色漏进暗色
-    for (const key of ['blue', 'violet', 'green', 'orange', 'pink', 'claude', 'custom']) {
+    for (const key of [
+      'blue',
+      'violet',
+      'green',
+      'orange',
+      'pink',
+      'teal',
+      'crimson',
+      'amber',
+      'slate',
+      'indigo',
+      'lime',
+      'claude',
+      'custom',
+      'manual',
+    ]) {
       expect(block(styles, `.dark[data-accent='${key}']`)).not.toContain('--surface')
     }
   })
 
   it('染色不换明度阶梯：surface 最亮、selected 最暗', () => {
-    for (const key of ['blue', 'violet', 'green', 'orange', 'pink']) {
+    for (const key of [
+      'blue',
+      'violet',
+      'green',
+      'orange',
+      'pink',
+      'teal',
+      'crimson',
+      'amber',
+      'slate',
+      'indigo',
+      'lime',
+    ]) {
       const tint = block(styles, `:root:not(.dark)[data-accent='${key}']`)
       const surface = value(tint, 'surface')
       const surface2 = value(tint, 'surface-2')
@@ -84,7 +125,8 @@ describe('背景随主题色染色', () => {
     const custom = block(styles, ":root:not(.dark)[data-accent='custom']")
     expect(custom).toContain('--surface: var(--surface-custom, #fcfcfb)')
     expect(custom).toContain('--selected: var(--selected-custom, #ddd9d1)')
-    expect(uiStore).toContain("['--surface-custom', 'surface']")
+    expect(uiStore).toContain('function writeAccentVars(')
+    expect(uiStore).toContain('`--${key}-${suffix}`')
     expect(uiStore).toContain('surfaceTints(bgAccent)')
   })
 })
@@ -142,6 +184,62 @@ describe('反色预设', () => {
     expect(luminance(surface)).toBeGreaterThan(luminance(surface2))
     expect(luminance(surface2)).toBeGreaterThan(luminance(surface3))
     expect(luminance(surface3)).toBeGreaterThan(luminance(selected))
+  })
+})
+
+describe('新增配色预设', () => {
+  const presets = [
+    { key: 'teal', light: '#0d9488', dark: '#2dd4bf' },
+    { key: 'crimson', light: '#d92d20', dark: '#f87171' },
+    { key: 'amber', light: '#c2740a', dark: '#e5a23c' },
+    { key: 'slate', light: '#52637a', dark: '#94a3b8' },
+    { key: 'indigo', light: '#4f46e5', dark: '#818cf8' },
+    { key: 'lime', light: '#65a30d', dark: '#a3e635' },
+  ]
+
+  it('六套都有浅深两档主色、soft 底与气泡底', () => {
+    for (const { key, light, dark } of presets) {
+      const l = block(styles, `:root[data-accent='${key}']`)
+      const d = block(styles, `.dark[data-accent='${key}']`)
+      expect(l, key).toContain(`--accent: ${light}`)
+      expect(l, key).toContain('--accent-soft:')
+      expect(l, key).toContain('--bubble-own:')
+      expect(d, key).toContain(`--accent: ${dark}`)
+      expect(d, key).toContain('--accent-soft:')
+      expect(d, key).toContain('--bubble-own:')
+      expect(d, key).not.toContain('--surface')
+    }
+  })
+
+  it('深色档主色比浅色档亮，保证暗底上可读', () => {
+    for (const { key, light, dark } of presets) {
+      expect(luminance(dark), key).toBeGreaterThan(luminance(light))
+    }
+  })
+})
+
+describe('手动自定义主题色', () => {
+  it('与随背景档分开，用独立的 -manual 内联变量', () => {
+    const light = block(styles, ":root[data-accent='manual']")
+    const dark = block(styles, ".dark[data-accent='manual']")
+    expect(light).toContain('--accent: var(--accent-manual,')
+    expect(light).toContain('--bubble-own: var(--accent-soft-manual,')
+    expect(dark).toContain('--accent: var(--accent-manual-dark,')
+    expect(dark).toContain('--bubble-own: var(--accent-soft-manual-dark,')
+    expect(dark).not.toContain('--surface')
+  })
+
+  it('浅色染色走内联变量，缺变量时回落到中性暖灰', () => {
+    const tint = block(styles, ":root:not(.dark)[data-accent='manual']")
+    expect(tint).toContain('--surface: var(--surface-manual, #fcfcfb)')
+    expect(tint).toContain('--selected: var(--selected-manual, #ddd9d1)')
+  })
+
+  it('store 提供 HEX 设置入口，非法色值不写入', () => {
+    expect(uiStore).toContain('const ACCENT_MANUAL_KEY')
+    expect(uiStore).toContain('function setAccentManual(next: string): void')
+    expect(uiStore).toContain('const normalized = normalizeHex(next)')
+    expect(uiStore).toContain("accent.value === 'manual'")
   })
 })
 

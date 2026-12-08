@@ -2,10 +2,17 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { ThemeMode, type UserSettings } from '@nenochat/shared'
 import { useMediaQuery } from '@vueuse/core'
-import { accentVariants, normalizeHex, surfaceTints } from '@/platform/bg-accent'
+import {
+  accentVariants,
+  normalizeHex,
+  surfaceTints,
+  type AccentVariants,
+  type SurfaceTints,
+} from '@/platform/bg-accent'
 
 const THEME_KEY = 'nenochat.theme'
 const ACCENT_KEY = 'nenochat.accent'
+const ACCENT_MANUAL_KEY = 'nenochat.accentManual'
 const MESSAGE_STYLE_KEY = 'nenochat.messageStyle'
 const INPUT_STYLE_KEY = 'nenochat.inputStyle'
 const LINK_DISPLAY_KEY = 'nenochat.linkDisplay'
@@ -25,33 +32,56 @@ const CHAT_BG_ACCENT_KEY = 'nenochat.chatBgAccent'
 const ACCENT_FOLLOW_BG_KEY = 'nenochat.accentFollowBg'
 const AVATAR_POSITION_KEY = 'nenochat.avatarPosition'
 
-/** data-accent='custom' 时派生变量写进 <html> 内联 style，CSS 里按深浅模式取用 */
-const CUSTOM_ACCENT_VARS = [
-  '--accent-custom',
-  '--accent-soft-custom',
-  '--accent-custom-dark',
-  '--accent-soft-custom-dark',
-  '--surface-custom',
-  '--surface-2-custom',
-  '--surface-3-custom',
-  '--rail-custom',
-  '--rail-active-custom',
-  '--selected-custom',
-  '--border-custom',
-  '--field-ring-custom',
+/** 随背景(custom)与手动(manual)两档的派生变量都写进 <html> 内联 style */
+const DERIVED_SUFFIXES = ['custom', 'manual'] as const
+/** 染色变量名后缀与 SurfaceTints 字段一一对应，顺序与 index.css 一致 */
+const TINT_KEYS = [
+  'surface',
+  'surface-2',
+  'surface-3',
+  'rail',
+  'rail-active',
+  'selected',
+  'border',
+  'field-ring',
+] as const
+const TINT_FIELDS = [
+  'surface',
+  'surface2',
+  'surface3',
+  'rail',
+  'railActive',
+  'selected',
+  'border',
+  'fieldRing',
 ] as const
 
-/** 背景染色变量对应的派生字段，顺序与 index.css 里的映射一致 */
-const TINT_VARS = [
-  ['--surface-custom', 'surface'],
-  ['--surface-2-custom', 'surface2'],
-  ['--surface-3-custom', 'surface3'],
-  ['--rail-custom', 'rail'],
-  ['--rail-active-custom', 'railActive'],
-  ['--selected-custom', 'selected'],
-  ['--border-custom', 'border'],
-  ['--field-ring-custom', 'fieldRing'],
-] as const
+function derivedVarNames(suffix: string): string[] {
+  return [
+    `--accent-${suffix}`,
+    `--accent-soft-${suffix}`,
+    `--accent-${suffix}-dark`,
+    `--accent-soft-${suffix}-dark`,
+    ...TINT_KEYS.map((key) => `--${key}-${suffix}`),
+  ]
+}
+const ALL_DERIVED_VARS = DERIVED_SUFFIXES.flatMap(derivedVarNames)
+
+/** 把派生配色与染色写进内联变量；suffix 决定落在随背景档还是手动档 */
+function writeAccentVars(
+  root: HTMLElement,
+  suffix: string,
+  variants: AccentVariants,
+  tints: SurfaceTints | null,
+): void {
+  root.style.setProperty(`--accent-${suffix}`, variants.light)
+  root.style.setProperty(`--accent-soft-${suffix}`, variants.softLight)
+  root.style.setProperty(`--accent-${suffix}-dark`, variants.dark)
+  root.style.setProperty(`--accent-soft-${suffix}-dark`, variants.softDark)
+  if (tints) {
+    TINT_KEYS.forEach((key, i) => root.style.setProperty(`--${key}-${suffix}`, tints[TINT_FIELDS[i]!]))
+  }
+}
 
 export type NavSection = 'messages' | 'contacts' | 'moments' | 'settings'
 export type MobileTab = 'messages' | 'contacts' | 'moments' | 'me'
@@ -123,6 +153,10 @@ export const useUiStore = defineStore('ui', () => {
 
   const theme = ref<ThemeMode>((localStorage.getItem(THEME_KEY) as ThemeMode) || ThemeMode.System)
   const accent = ref<string>(localStorage.getItem(ACCENT_KEY) || 'blue')
+  /** 手动自定义主题色 HEX，data-accent='manual' 时派生两档配色与染色 */
+  const accentManual = ref<string>(
+    normalizeHex(localStorage.getItem(ACCENT_MANUAL_KEY) ?? '') ?? '#2f6bff',
+  )
   const density = ref<'cozy' | 'compact'>('cozy')
   const fontScale = ref(1)
   const reduceMotion = ref(localStorage.getItem(REDUCE_MOTION_KEY) === 'true')
@@ -189,25 +223,22 @@ export const useUiStore = defineStore('ui', () => {
   function applyTheme(): void {
     const root = document.documentElement
     root.classList.toggle('dark', resolvedTheme.value === 'dark')
-    // 主题色跟随背景：切到 custom 档，把提取主色的四档派生色写进内联变量
-    //（浅色读 --accent-custom*，深色读 --accent-custom-dark*，见 index.css）
+    // 派生变量每次全清，切档后不会残留上一个来源的色值
+    for (const name of ALL_DERIVED_VARS) root.style.removeProperty(name)
+
+    // 主题色跟随背景：切到 custom 档，用提取主色派生；灰阶源图染色返回 null 时回落到中性底
     const bgAccent = accentFollowBg.value ? chatBgAccent.value : null
-    const variants = bgAccent ? accentVariants(bgAccent) : null
-    if (variants && bgAccent) {
+    const bgVariants = bgAccent ? accentVariants(bgAccent) : null
+    if (bgVariants && bgAccent) {
       root.dataset.accent = 'custom'
-      root.style.setProperty('--accent-custom', variants.light)
-      root.style.setProperty('--accent-soft-custom', variants.softLight)
-      root.style.setProperty('--accent-custom-dark', variants.dark)
-      root.style.setProperty('--accent-soft-custom-dark', variants.softDark)
-      // 背景染色：灰阶源图拿不到稳定色相，返回 null 时清掉变量回落到中性底
-      const tints = surfaceTints(bgAccent)
-      for (const [name, key] of TINT_VARS) {
-        if (tints) root.style.setProperty(name, tints[key])
-        else root.style.removeProperty(name)
-      }
+      writeAccentVars(root, 'custom', bgVariants, surfaceTints(bgAccent))
+    } else if (accent.value === 'manual') {
+      // 手动档与随背景档共用派生算法，但走独立的 -manual 变量
+      root.dataset.accent = 'manual'
+      const variants = accentVariants(accentManual.value)
+      if (variants) writeAccentVars(root, 'manual', variants, surfaceTints(accentManual.value))
     } else {
       root.dataset.accent = accent.value
-      for (const name of CUSTOM_ACCENT_VARS) root.style.removeProperty(name)
     }
     root.dataset.reduceMotion = reduceMotion.value ? 'true' : 'false'
     root.dataset.font = fontPreset.value
@@ -233,6 +264,14 @@ export const useUiStore = defineStore('ui', () => {
       accentFollowBg.value = false
       localStorage.setItem(ACCENT_FOLLOW_BG_KEY, 'false')
     }
+    applyTheme()
+  }
+
+  function setAccentManual(next: string): void {
+    const normalized = normalizeHex(next)
+    if (!normalized) return
+    accentManual.value = normalized
+    localStorage.setItem(ACCENT_MANUAL_KEY, normalized)
     applyTheme()
   }
 
@@ -375,6 +414,7 @@ export const useUiStore = defineStore('ui', () => {
   return {
     theme,
     accent,
+    accentManual,
     density,
     fontScale,
     reduceMotion,
@@ -408,6 +448,7 @@ export const useUiStore = defineStore('ui', () => {
     setTheme,
     toggleTheme,
     setAccent,
+    setAccentManual,
     setMessageStyle,
     setInputStyle,
     setLinkDisplay,

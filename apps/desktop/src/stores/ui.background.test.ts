@@ -166,3 +166,68 @@ describe('聊天背景与主题色跟随', () => {
     expect(root.dataset.accent).toBe('blue')
   })
 })
+
+describe('手动自定义主题色', () => {
+  const MANUAL_VARS = [
+    '--accent-manual',
+    '--accent-soft-manual',
+    '--accent-manual-dark',
+    '--accent-soft-manual-dark',
+  ] as const
+
+  it('切到 manual 档写入 -manual 变量，不碰随背景档', async () => {
+    const { useUiStore } = await freshUi()
+    const ui = useUiStore()
+
+    ui.setAccent('manual')
+
+    expect(root.dataset.accent).toBe('manual')
+    for (const name of MANUAL_VARS) expect(customVars.get(name)).toMatch(/^#[0-9a-f]{6}$/)
+    for (const name of CUSTOM_ACCENT_VARS) expect(customVars.has(name)).toBe(false)
+    expect(customVars.get('--surface-manual')).toMatch(/^#[0-9a-f]{6}$/)
+  })
+
+  it('setAccentManual 立即改写派生色，非法色值被忽略', async () => {
+    const { useUiStore } = await freshUi()
+    const ui = useUiStore()
+    ui.setAccent('manual')
+    const before = customVars.get('--accent-manual')
+
+    ui.setAccentManual('#db2f85')
+    expect(ui.accentManual).toBe('#db2f85')
+    expect(customVars.get('--accent-manual')).not.toBe(before)
+    expect(storage.get('nenochat.accentManual')).toBe('#db2f85')
+
+    const afterValid = customVars.get('--accent-manual')
+    ui.setAccentManual('#zzzzzz')
+    expect(ui.accentManual).toBe('#db2f85')
+    expect(customVars.get('--accent-manual')).toBe(afterValid)
+  })
+
+  it('从随背景档切到 manual 会清掉 custom 变量，反之亦然', async () => {
+    const { useUiStore } = await freshUi()
+    const ui = useUiStore()
+    ui.setChatBackground('/files/bg.png', '#7c5cff')
+    expect(customVars.has('--accent-custom')).toBe(true)
+
+    ui.setAccent('manual')
+    expect(root.dataset.accent).toBe('manual')
+    expect(customVars.has('--accent-custom')).toBe(false)
+    expect(customVars.has('--accent-manual')).toBe(true)
+
+    ui.setAccentFollowBg(true)
+    expect(root.dataset.accent).toBe('custom')
+    expect(customVars.has('--accent-manual')).toBe(false)
+  })
+
+  it('localStorage 里的自定义色在启动时读回', async () => {
+    storage.set('nenochat.accent', 'manual')
+    storage.set('nenochat.accentManual', '#0d9488')
+    const { useUiStore } = await freshUi()
+    const ui = useUiStore()
+
+    expect(ui.accentManual).toBe('#0d9488')
+    expect(root.dataset.accent).toBe('manual')
+    expect(customVars.get('--accent-manual')).toMatch(/^#[0-9a-f]{6}$/)
+  })
+})

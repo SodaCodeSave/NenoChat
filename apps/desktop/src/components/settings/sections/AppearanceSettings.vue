@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ThemeMode } from '@nenochat/shared'
 import SettingsBlock from '@/components/ui/form/SettingsBlock.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -31,10 +31,31 @@ const accents = [
   { key: 'green', label: '松石绿', color: '#16a34a' },
   { key: 'orange', label: '落日橙', color: '#ea7317' },
   { key: 'pink', label: '莓果粉', color: '#db2f85' },
+  { key: 'teal', label: '青碧', color: '#0d9488' },
+  { key: 'crimson', label: '朱砂', color: '#d92d20' },
+  { key: 'amber', label: '琥珀', color: '#c2740a' },
+  { key: 'slate', label: '石墨蓝', color: '#52637a' },
+  { key: 'indigo', label: '靛蓝', color: '#4f46e5' },
+  { key: 'lime', label: '青柠', color: '#65a30d' },
   { key: 'claude', label: 'Claude', color: '#d97757' },
+  // 自定义档色板显示用户输入的 HEX
+  { key: 'manual', label: '自定义', color: '#2f6bff' },
   // 反色预设的色板随深浅模式取当前文字色：浅色显示黑圆点，深色显示白圆点
   { key: 'mono', label: '反色', color: 'var(--accent)' },
 ]
+
+/** 自定义色输入框的临时文本：没输完的 HEX 先留在框里，不打断键入 */
+const hexDraft = ref(ui.accentManual)
+watch(
+  () => ui.accentManual,
+  (next) => {
+    hexDraft.value = next
+  },
+)
+function onHexInput(next: string): void {
+  hexDraft.value = next
+  ui.setAccentManual(next)
+}
 
 const themeOptions = [
   { value: ThemeMode.Light, label: '浅色', icon: 'sun' as const },
@@ -140,7 +161,7 @@ async function removeBackground(): Promise<void> {
 
       <SettingRow
         label="主题色"
-        description="按钮、链接与选中态会使用这个颜色；设置聊天背景并开启「主题色随背景」后，会改用从背景提取的颜色"
+        description="按钮、链接与选中态会使用这个颜色；选「自定义」可手动输入 HEX，开启「主题色随背景」后则改用从背景提取的颜色"
         stacked
       >
         <div class="grid grid-cols-4 gap-2 sm:grid-cols-7">
@@ -158,7 +179,13 @@ async function removeBackground(): Promise<void> {
             <SettingOptionPreview
               kind="accent"
               :value="accent.key"
-              :color="accent.key === 'mono' ? 'var(--text-strong)' : accent.color"
+              :color="
+                accent.key === 'mono'
+                  ? 'var(--text-strong)'
+                  : accent.key === 'manual'
+                    ? ui.accentManual
+                    : accent.color
+              "
             />
             <span
               class="w-full truncate text-center text-[11px]"
@@ -175,6 +202,26 @@ async function removeBackground(): Promise<void> {
               </svg>
             </span>
           </button>
+        </div>
+        <div v-if="ui.accent === 'manual'" class="flex flex-wrap items-center gap-2 pt-1">
+          <input
+            type="color"
+            :value="ui.accentManual"
+            aria-label="自定义主题色取色器"
+            class="h-9 w-10 cursor-pointer rounded-md border border-line bg-transparent p-0.5"
+            @input="ui.setAccentManual(($event.target as HTMLInputElement).value)"
+          />
+          <div class="w-28">
+            <TextInput
+              :model-value="hexDraft"
+              size="sm"
+              mono
+              aria-label="自定义主题色色值"
+              placeholder="#2f6bff"
+              @update:model-value="onHexInput"
+            />
+          </div>
+          <span class="text-[11px] text-muted">输入 HEX 色值，主色、气泡与浅色背景一起变</span>
         </div>
       </SettingRow>
     </SettingsCard>
