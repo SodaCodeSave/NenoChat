@@ -83,22 +83,35 @@ describe('暗色字重补偿', () => {
 })
 
 describe('流式出字', () => {
-  it('单字 90ms、相邻错开 30ms、指定缓动', () => {
+  it('单字 90ms、相邻错开 30ms、总错开封顶 120ms、指定缓动', () => {
     expect(styles).toContain('--dur-char-in: 90ms')
     expect(styles).toContain('--stagger-char-in: 30ms')
+    expect(styles).toContain('--stagger-char-budget: 120ms')
     expect(styles).toContain('--ease-char-in: cubic-bezier(0.215, 0.61, 0.355, 1)')
     expect(styles).toMatch(/@keyframes neno-char-in[\s\S]*blur\(6px\)[\s\S]*blur\(0\)/)
   })
 
-  it('只有新出的字播动画，已经稳定下来的字不重播', () => {
+  it('逐字成块，已经稳定下来的字不重播', () => {
     expect(messageItem).toContain('const streamPieces = computed<StreamPiece[]>')
-    expect(messageItem).toContain('piece.delay ? { animationDelay: piece.delay } : undefined')
-    // 拉丁词跨帧追加时切开，稳定前缀不重复播
-    expect(messageItem).toContain('pieces.push({ text: token.text.slice(0, cut), delay: null })')
+    expect(messageItem).toContain(':style="{ animationDelay: piece.delay }"')
+    // 稳定段整体渲染，不逐字拆，也就不会重播
+    expect(messageItem).toContain("pieces.push({ key: 'settled', text: content.slice(0, settled), delay: null })")
+    // 逐字段按字在原文里的偏移做 key，新增的字必然重新挂载
+    expect(messageItem).toContain('key: `c${offset}`')
   })
 
-  it('拉丁词整体成块，正文出字时不把字母拆开', () => {
-    expect(messageItem).toContain("const pattern = /\\n|[^\\S\\n]+|[A-Za-z0-9][A-Za-z0-9'’._-]*|[\\s\\S]/gu")
+  it('Markdown 正文同样逐字浮现：v-html 落地后再包尾部新字', () => {
+    expect(messageItem).toContain('ref="markdownBody"')
+    expect(messageItem).toContain('revealAppendedText(el)')
+    expect(messageItem).toContain("{ flush: 'post' }")
+    // 挂载时记基线，流式的第一批字才不会被当成「已经存在」
+    expect(messageItem).toContain("takeAppended(el, el.textContent ?? '')")
+  })
+
+  it('逐字 span 不许是内联块，否则拉丁词会从中间断行', () => {
+    const rule = block(styles, '.stream-char')
+    expect(rule).toContain('animation: neno-char-in')
+    expect(rule).not.toContain('display: inline-block')
   })
 })
 

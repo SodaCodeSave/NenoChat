@@ -152,9 +152,10 @@ html[data-native-insets='true'] {
   );
   --dur-spring-firm: 220ms;
   --dur-spring-soft: 480ms;
-  /* 流式出字：单字从虚到实，相邻字错开一个节拍 */
+  /* 流式出字：单字从虚到实，相邻字错开一个节拍；节拍总量封顶，来得再快也不会积压 */
   --dur-char-in: 90ms;
   --stagger-char-in: 30ms;
+  --stagger-char-budget: 120ms;
   --ease-char-in: cubic-bezier(0.215, 0.61, 0.355, 1);
 }
 
@@ -648,14 +649,11 @@ a {
 }
 
 /*
- * 单个字从虚到实。逐字成行，靠内联块的边界提供换行点，
- * 所以拉丁单词按整词成块，不要拆到字母。
+ * 单个字从虚到实。纯行内：行内元素的边界不产生换行点，
+ * 所以拉丁单词被拆成逐字 span 之后也不会从中间断行。
+ * 空白字不包 span，换行交给容器的 white-space。
  */
 .stream-char {
-  display: inline-block;
-  max-width: 100%;
-  white-space: pre;
-  overflow-wrap: anywhere;
   animation: neno-char-in var(--dur-char-in) var(--ease-char-in) both;
 }
 

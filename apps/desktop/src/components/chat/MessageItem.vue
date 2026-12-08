@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   type ConnectorActionMeta,
   type Message,
@@ -22,6 +22,7 @@ import { formatMessageTime } from '@/composables/conversation'
 import { useLongPress } from '@/composables/use-long-press'
 import { useVoicePlayer } from '@/composables/use-voice-player'
 import { renderMarkdown } from '@/composables/markdown'
+import { charDelays, graphemes, revealAppendedText, takeAppended } from '@/composables/stream-reveal'
 import { useUiStore } from '@/stores/ui'
 
 const props = defineProps<{
@@ -158,39 +159,19 @@ const renderedMarkdown = computed(() =>
   useMarkdown.value ? renderMarkdown(props.message.content) : '',
 )
 
+/**
+ * Markdown 正文容器：v-html 每帧整段重写，v-for 的 key 用不上，
+ * 出字动画只能等 DOM 落地后回头把尾部新增的字包起来。
+ */
+const markdownBody = ref<HTMLElement | null>(null)
+
 const isImage = computed(() => props.message.type === 'image')
 const isSticker = computed(() => props.message.type === 'sticker')
 
 /* --------------------------- 流式出字 --------------------------- */
 
-/** 出字切片：空白与拉丁词整体成块，其余逐字；块与块之间才是换行点 */
-interface StreamToken {
-  text: string
-  /** 该块在原文中的起始位置，用来判断是不是这一帧新出的字 */
-  start: number
-}
-
-/** 落在行首会破坏中文排版的收尾标点，并入前一个块一起出现 */
-const CLOSING_PUNCT = /^[，。、；：？！…—～）》」』】”’,.;:?!)\]}]+$/
-
-function tokenize(text: string): StreamToken[] {
-  const tokens: StreamToken[] = []
-  const pattern = /\n|[^\S\n]+|[A-Za-z0-9][A-Za-z0-9'’._-]*|[\s\S]/gu
-  for (const match of text.matchAll(pattern)) {
-    const previous = tokens[tokens.length - 1]
-    if (previous && CLOSING_PUNCT.test(match[0])) {
-      previous.text += match[0]
-    } else {
-      tokens.push({ text: match[0], start: match.index ?? 0 })
-    }
-  }
-  return tokens
-}
-
 /** 逐字渲染只在真正出字时开；思考中的占位行还是整段灰字 */
 const charStream = computed(() => props.streaming && !props.thinking && !deleted.value)
-
-const streamTokens = computed(() => (charStream.value ? tokenize(props.message.content) : []))
 
 /**
  * 上一帧已有的字数：只有超出它的字才播入场动画，
@@ -207,46 +188,63 @@ watch(
 )
 
 /**
- * 把块拆成「已经稳定」与「这一帧新出」两段：
- * 拉丁词是整块存在的，追加字母时要切开，不能让整个词重播一次模糊。
+ * 把正文拆成「已经稳定」与「这一帧新出」两段，新出的字逐个成块。
+ * 每个字一个 span，才能保证无论增量多大、来得多快，每个字都真的播一次动画。
  */
 interface StreamPiece {
+  /** 稳定的 key：已稳定段固定，逐字段按字在原文里的偏移，新增的字才会重新挂载 */
+  key: string
   text: string
   /** 有值表示这一帧新出，值为它的错开延迟 */
   delay: string | null
 }
 
+/** 一次到货太多字就不再逐字铺开：上千个 span 的排版和动画都撑不住 */
+const CHAR_SPLIT_LIMIT = 400
+
 const streamPieces = computed<StreamPiece[]>(() => {
-  const settled = settledLength.value
+  const content = props.message.content
+  const settled = Math.min(settledLength.value, content.length)
   const pieces: StreamPiece[] = []
-  let freshIndex = 0
+  if (settled > 0) pieces.push({ key: 'settled', text: content.slice(0, settled), delay: null })
 
-  /** 一次吐很多字时封顶，避免尾巴拖太长 */
-  const delayOf = (index: number) => `calc(var(--stagger-char-in) * ${Math.min(index, 11)})`
-
-  for (const token of streamTokens.value) {
-    const end = token.start + token.text.length
-    if (token.start >= settled) {
-      pieces.push({ text: token.text, delay: delayOf(freshIndex) })
-      freshIndex += 1
-      continue
-    }
-    if (end <= settled) {
-      pieces.push({ text: token.text, delay: null })
-      continue
-    }
-
-    // 切点不能落在一对 UTF-16 代理中间，否则会切出半个字符
-    let cut = settled - token.start
-    const lastCode = token.text.charCodeAt(cut - 1)
-    if (lastCode >= 0xd800 && lastCode <= 0xdbff) cut -= 1
-
-    pieces.push({ text: token.text.slice(0, cut), delay: null })
-    pieces.push({ text: token.text.slice(cut), delay: delayOf(freshIndex) })
-    freshIndex += 1
+  const fresh = graphemes(content.slice(settled))
+  if (fresh.length === 0) return pieces
+  if (fresh.length > CHAR_SPLIT_LIMIT) {
+    pieces.push({ key: 'burst', text: fresh.join(''), delay: null })
+    return pieces
   }
 
+  const delays = charDelays(fresh.length)
+  let offset = settled
+  for (const [index, unit] of fresh.entries()) {
+    // 空白包 span 看不见，还把节点数翻倍，交给容器的 white-space 处理
+    const animated = unit.trim() !== ''
+    pieces.push({
+      key: `c${offset}`,
+      text: unit,
+      delay: animated ? `${delays[index] ?? 0}ms` : null,
+    })
+    offset += unit.length
+  }
   return pieces
+})
+
+/** 出字中每次重写 Markdown 后，把尾部新增的字逐字包上动画 */
+watch(
+  renderedMarkdown,
+  () => {
+    if (!charStream.value) return
+    const el = markdownBody.value
+    if (el) revealAppendedText(el)
+  },
+  { flush: 'post' },
+)
+
+/** 挂载时先记下基线字数，这样流式的第一批字也能播动画 */
+onMounted(() => {
+  const el = markdownBody.value
+  if (el) takeAppended(el, el.textContent ?? '')
 })
 
 
@@ -537,6 +535,7 @@ const liveConnectorLabel = computed(() => {
               <!-- AI 消息且 Markdown 开启：正文按净化后的 HTML 渲染，流式期间实时成型 -->
               <template v-if="useMarkdown">
                 <div
+                  ref="markdownBody"
                   class="ai-md text-[13.5px]"
                   :class="[
                     ownSide ? 'text-accent-text' : 'text-text',
@@ -557,14 +556,14 @@ const liveConnectorLabel = computed(() => {
               >
                 <!-- 出字中：逐字从虚到实，结构文本（链接、提及）等出完再解析 -->
                 <template v-if="charStream">
-                  <template v-for="(piece, index) in streamPieces" :key="index">
-                    <br v-if="piece.text === '\n'" />
+                  <template v-for="piece in streamPieces" :key="piece.key">
                     <span
-                      v-else
-                      :class="piece.delay ? 'stream-char' : ''"
-                      :style="piece.delay ? { animationDelay: piece.delay } : undefined"
+                      v-if="piece.delay"
+                      class="stream-char"
+                      :style="{ animationDelay: piece.delay }"
                       >{{ piece.text }}</span
                     >
+                    <template v-else>{{ piece.text }}</template>
                   </template>
                 </template>
                 <template v-else>
