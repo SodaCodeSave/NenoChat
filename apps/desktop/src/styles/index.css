@@ -507,7 +507,7 @@ a {
 @keyframes neno-fade-up {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate(var(--enter-x, 0px), 3px);
   }
   to {
     opacity: 1;
@@ -516,7 +516,15 @@ a {
 }
 
 .animate-fade-up {
-  animation: neno-fade-up 160ms ease-out both;
+  animation: neno-fade-up 140ms ease-out both;
+}
+
+/* 新消息按发送方从两侧轻微滑入 */
+.enter-own {
+  --enter-x: 3px;
+}
+.enter-other {
+  --enter-x: -3px;
 }
 
 @keyframes neno-blink {
@@ -671,6 +679,20 @@ a {
     scale var(--dur-spring-soft) var(--ease-spring-soft),
     background-color 140ms ease-out,
     border-color 140ms ease-out;
+}
+
+/* 输入区按钮：按下快收，松手用欠阻尼曲线弹回 */
+.send-tap {
+  transition:
+    scale var(--dur-spring-soft) var(--ease-spring-soft),
+    opacity 140ms ease-out,
+    background-color 140ms ease-out,
+    color 140ms ease-out;
+}
+.send-tap:active {
+  scale: 0.94;
+  transition-duration: 90ms;
+  transition-timing-function: ease-out;
 }
 
 /* 拖拽遮罩：过阻尼曲线，一路爬升不回头 */

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import messageItem from '@/components/chat/MessageItem.vue?raw'
+import messageList from '@/components/chat/MessageList.vue?raw'
 import messageInput from '@/components/chat/MessageInput.vue?raw'
 import linkCard from '@/components/chat/LinkCard.vue?raw'
 import icon from '@/components/ui/Icon.vue?raw'
@@ -98,6 +99,26 @@ describe('流式出字', () => {
 
   it('拉丁词整体成块，正文出字时不把字母拆开', () => {
     expect(messageItem).toContain("const pattern = /\\n|[^\\S\\n]+|[A-Za-z0-9][A-Za-z0-9'’._-]*|[\\s\\S]/gu")
+  })
+})
+
+describe('新消息入场', () => {
+  it('淡入位移不超过 4px，时长压在 180ms 内', () => {
+    expect(styles).toMatch(
+      /@keyframes neno-fade-up[\s\S]*translate\(var\(--enter-x, 0px\), 3px\)/,
+    )
+    expect(styles).toMatch(/\.animate-fade-up\s*\{[^}]*neno-fade-up 140ms/)
+    expect(styles).toContain('--enter-x: 3px')
+    expect(styles).toContain('--enter-x: -3px')
+  })
+
+  it('按发送方选入场方向，状态与撤回复用现有淡入', () => {
+    expect(messageList).toContain(
+      "['animate-fade-up', row.message.senderId === auth.user?.id ? 'enter-own' : 'enter-other']",
+    )
+    expect(messageItem).toContain('class="animate-fade-in py-0.5 text-[13px] text-muted italic"')
+    expect(messageItem).toContain(':key="statusLabel"')
+    expect(messageItem).toContain('class="animate-fade-in text-[11px]"')
   })
 })
 

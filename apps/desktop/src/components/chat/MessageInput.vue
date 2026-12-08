@@ -725,7 +725,7 @@ onBeforeUnmount(() => {
         <button
           v-if="capsule"
           type="button"
-          class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-text transition-colors hover:bg-surface-2 disabled:opacity-50"
+          class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-text transition-colors hover:bg-surface-2 disabled:opacity-50"
           :disabled="disabled"
           aria-label="更多输入选项"
             :aria-expanded="plusOpen"
@@ -764,7 +764,7 @@ onBeforeUnmount(() => {
           <button
             v-else-if="sendError"
             type="button"
-            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger text-white transition-opacity hover:opacity-90"
+            class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger text-white transition-opacity hover:opacity-90"
             aria-label="重试发送"
             :title="sendError"
             @click="retrySend"
@@ -785,7 +785,7 @@ onBeforeUnmount(() => {
           <button
             v-else-if="canSend"
             type="button"
-            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
+            class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
             aria-label="发送"
             @click="submit"
           >
@@ -794,7 +794,7 @@ onBeforeUnmount(() => {
           <button
             v-else-if="asrReady"
             type="button"
-            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted transition-colors hover:text-text"
+            class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted transition-colors hover:text-text"
             :disabled="disabled"
             aria-label="语音转文字"
             @click="toggleAsr"
@@ -838,7 +838,7 @@ onBeforeUnmount(() => {
         <button
           v-else-if="sendError"
           type="button"
-          class="flex items-center gap-1 rounded-lg bg-danger px-2.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
+          class="send-tap flex items-center gap-1 rounded-lg bg-danger px-2.5 text-[12.5px] font-medium text-white transition-opacity hover:opacity-90"
           :class="ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1'"
           :title="sendError"
           @click="retrySend"
@@ -853,7 +853,7 @@ onBeforeUnmount(() => {
           :class="[
             ui.isMobile ? 'ml-auto h-9 px-3 text-[13px]' : 'ml-1 py-1',
             canSend
-              ? 'bg-accent text-accent-text hover:opacity-90'
+              ? 'send-tap bg-accent text-accent-text hover:opacity-90'
               : 'cursor-not-allowed bg-surface-3 text-muted',
           ]"
           :disabled="!canSend"
@@ -871,7 +871,7 @@ onBeforeUnmount(() => {
       >
         <button
           type="button"
-          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
           @click="openAttachmentFromPlus"
         >
           <Icon name="paperclip" :size="15" class="text-muted" />
@@ -879,7 +879,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
+          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-text transition-colors hover:bg-surface-2"
           @click="openEmojiFromPlus"
         >
           <Icon name="smile" :size="15" class="text-muted" />
@@ -954,7 +954,7 @@ onBeforeUnmount(() => {
             v-for="emoji in QUICK_EMOJI"
             :key="emoji"
             type="button"
-            class="grid h-8 w-8 place-items-center rounded-md text-lg hover:bg-surface-2"
+            class="send-tap grid h-8 w-8 place-items-center rounded-md text-lg hover:bg-surface-2"
             @click="insertEmoji(emoji)"
           >
             {{ emoji }}
@@ -967,7 +967,7 @@ onBeforeUnmount(() => {
               v-for="sticker in activePack.stickers"
               :key="sticker.id"
               type="button"
-              class="grid aspect-square place-items-center rounded-lg p-1 hover:bg-surface-2"
+              class="send-tap grid aspect-square place-items-center rounded-lg p-1 hover:bg-surface-2"
               :title="sticker.keywords.join('、')"
               @click="sendSticker(sticker)"
             >

@@ -501,7 +501,7 @@ const liveConnectorLabel = computed(() => {
           </button>
 
           <!-- 撤回 -->
-          <p v-if="deleted" class="py-0.5 text-[13px] text-muted italic">[消息已撤回]</p>
+          <p v-if="deleted" class="animate-fade-in py-0.5 text-[13px] text-muted italic">[消息已撤回]</p>
 
           <!-- 文本 -->
           <template v-else-if="message.type === 'text' || message.type === 'system'">
@@ -709,7 +709,12 @@ const liveConnectorLabel = computed(() => {
         </div>
 
         <div class="mt-0.5 flex items-center gap-2">
-          <span v-if="statusLabel" class="text-[11px]" :class="failed ? 'text-danger' : 'text-muted'">
+          <span
+            v-if="statusLabel"
+            :key="statusLabel"
+            class="animate-fade-in text-[11px]"
+            :class="failed ? 'text-danger' : 'text-muted'"
+          >
             {{ statusLabel }}
           </span>
           <span v-if="showAiTail" class="text-[11px] text-muted">共 {{ aiGroupSize }} 条</span>

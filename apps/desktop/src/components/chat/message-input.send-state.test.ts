@@ -11,6 +11,19 @@ const cssSource = readFileSync(
   'utf8',
 )
 
+describe('输入区按压反馈', () => {
+  it('发送类按钮按下快收，松手用欠阻尼曲线弹回', () => {
+    expect(cssSource).toMatch(
+      /\.send-tap\s*\{[^}]*scale var\(--dur-spring-soft\) var\(--ease-spring-soft\)/,
+    )
+    expect(cssSource).toMatch(/\.send-tap:active\s*\{[^}]*scale: 0\.94/)
+    expect(inputSource).toContain(
+      'send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent',
+    )
+    expect(inputSource).toContain("? 'send-tap bg-accent text-accent-text hover:opacity-90'")
+  })
+})
+
 describe('输入框发送中 / 失败态', () => {
   it('发送中禁用输入框，按钮显示加载圆环', () => {
     expect(inputSource).toContain('const sending = ref(false)')

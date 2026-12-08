@@ -6,6 +6,7 @@ import ThinkingAnimation from './ThinkingAnimation.vue'
 import DecisionStrip from './DecisionStrip.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { smoothScrollBehavior } from '@/composables/motion'
+import { hasIncomingMessage } from '@/composables/chat-scroll'
 import { dayKey, dayLabel, useMessageDisplay } from '@/composables/message-display'
 import { describeUsage } from './debug-labels'
 import { useAiStore } from '@/stores/ai'
@@ -229,6 +230,12 @@ const viewportHeight = ref(0)
 const highlighted = ref<string | null>(null)
 let highlightTimer = 0
 
+/** 是否贴着底部；曲线滚动的中间帧也按贴底处理，避免被误判成翻历史 */
+let stickBottom = true
+/** 曲线贴底进行中，挡住测量补偿的硬跳 */
+let easingToBottom = false
+let easeTimer = 0
+
 /** 刚追加的消息 id：只给它们放入场动画，滚动回来重新挂载时不重播 */
 const freshIds = ref<Set<string>>(new Set())
 let freshTimer = 0
@@ -311,7 +318,7 @@ function scheduleMeasure(): void {
     if (!changed) return
     heights.value = next
     // 高度收敛后重新贴底，否则「贴底」状态会被测量误差顶开
-    if (stickBottom) {
+    if (stickBottom && !easingToBottom) {
       requestAnimationFrame(() => {
         const el = scroller.value
         if (el) el.scrollTop = el.scrollHeight
@@ -331,18 +338,39 @@ function scrollToBottom(smooth = false): void {
   const el = scroller.value
   if (!el) return
   cancelAnimationFrame(scrollRaf)
+  // 平滑滚动由 JS 发起，CSS 的减少动效拦不住，这里自己判断
+  const behavior = smooth ? smoothScrollBehavior() : 'auto'
+  window.clearTimeout(easeTimer)
+  // 发起时立刻上锁，否则高度补偿的硬跳会抢在曲线前面
+  easingToBottom = behavior === 'smooth'
+  if (easingToBottom) easeTimer = window.setTimeout(finishEasing, 700)
   scrollRaf = requestAnimationFrame(() => {
-    el.scrollTo({
-      top: el.scrollHeight,
-      // 平滑滚动由 JS 发起，CSS 的减少动效拦不住，这里自己判断
-      behavior: smooth ? smoothScrollBehavior() : 'auto',
-    })
+    el.scrollTo({ top: el.scrollHeight, behavior })
     scrollTop.value = el.scrollTop
   })
 }
 
+/** 用户主动滚动时立刻交还控制权 */
+function cancelEasing(): void {
+  if (!easingToBottom) return
+  easingToBottom = false
+  window.clearTimeout(easeTimer)
+}
+
+/** 曲线收尾时把测量误差补平，但用户已经翻走就不拉回来 */
+function finishEasing(): void {
+  if (!easingToBottom) return
+  easingToBottom = false
+  const el = scroller.value
+  if (!el || !isNearBottom()) return
+  el.scrollTop = el.scrollHeight
+  scrollTop.value = el.scrollTop
+}
+
 /** 总高度变化（窗口化行数增加）后仍然贴底 */
 function pinToBottom(): void {
+  // 曲线滚动自己会走到终点，硬跳补偿会掐断它
+  if (easingToBottom) return
   const el = scroller.value
   if (!el) return
   el.scrollTop = el.scrollHeight
@@ -355,8 +383,6 @@ watch(
     if (stickBottom) requestAnimationFrame(pinToBottom)
   },
 )
-
-let stickBottom = true
 
 /** 跳到某条消息并短暂高亮；目标不在已加载范围时返回 false */
 function focusMessage(id: string): boolean {
@@ -384,13 +410,20 @@ function jumpTo(id: string): void {
   emit('load-around', id)
 }
 
+let lastScrollTop = 0
 function onScroll(): void {
   const el = scroller.value
   if (!el) return
 
+  // 曲线贴底单向向下，反向位移只可能来自用户，立刻放手
+  if (easingToBottom && el.scrollTop < lastScrollTop - 2) cancelEasing()
+  lastScrollTop = el.scrollTop
+
   scrollTop.value = el.scrollTop
   viewportHeight.value = el.clientHeight
-  stickBottom = isNearBottom()
+  const nearBottom = isNearBottom()
+  if (nearBottom) cancelEasing()
+  stickBottom = nearBottom || easingToBottom
 
   if (el.scrollTop < 80 && props.hasMoreOlder && !props.loading) {
     emit('load-older')
@@ -440,7 +473,11 @@ watch(
       return
     }
 
-    if (wasStick || (prev ?? 0) === 0) scrollToBottom(false)
+    if (wasStick || (prev ?? 0) === 0) {
+      // 首屏与切会话要立刻到位；只有他人的新消息到达才走曲线
+      const incoming = hasIncomingMessage(props.messages, prev ?? 0, auth.user?.id)
+      scrollToBottom(incoming && (prev ?? 0) > 0)
+    }
   },
 )
 
@@ -493,6 +530,7 @@ watch(
 watch(
   () => props.conversationId,
   async () => {
+    cancelEasing()
     heights.value = {}
     stickBottom = true
     await nextTick()
@@ -515,6 +553,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(scrollRaf)
   window.clearTimeout(highlightTimer)
   window.clearTimeout(freshTimer)
+  window.clearTimeout(easeTimer)
 })
 
 defineExpose({ scrollToBottom })
@@ -526,6 +565,8 @@ defineExpose({ scrollToBottom })
     class="scroll-area relative flex-1 touch-pan-y px-0 py-2"
     :style="chatBgStyle"
     @scroll.passive="onScroll"
+    @wheel.passive="cancelEasing"
+    @touchstart.passive="cancelEasing"
   >
     <div
       v-if="hasMoreOlder"
@@ -558,7 +599,9 @@ defineExpose({ scrollToBottom })
         row.kind === 'message' && highlighted === row.message.id
           ? 'animate-pulse bg-accent-soft/60'
           : '',
-        row.kind === 'message' && freshIds.has(row.message.id) ? 'animate-fade-up' : '',
+        row.kind === 'message' && freshIds.has(row.message.id)
+          ? ['animate-fade-up', row.message.senderId === auth.user?.id ? 'enter-own' : 'enter-other']
+          : '',
       ]"
     >
       <div v-if="row.kind === 'day'" class="my-3 flex items-center gap-3 px-4">
