@@ -94,8 +94,12 @@ export interface BuildContextInput {
   userImages?: TurnImage[]
   /** 直传模式：没有识图模型时把图片以 image_url 分片交给主模型 */
   includeImages?: boolean
-  /** 可选的表情包清单：非空时模型可以在回复里输出 [[sticker:id]] 标记 */
+  /** 可选的表情包清单：非空时模型可以在回复里输出 [[sticker:序号]] 标记 */
   stickers?: StickerOption[]
+  /** 语音标记说明：关键词模式下才传，属于跨轮稳定的附加块 */
+  voiceBlock?: string | null
+  /** 技能目录：名字与描述，属于跨轮稳定的附加块 */
+  skillCatalog?: string | null
   /** 角色当天的日程：让回复自然贴合「此刻在做什么」 */
   schedule?: AiSchedule | null
   /** 角色本地时区下当天已过去的分钟数，用于末尾的「此刻活动」一行 */
@@ -683,7 +687,10 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
   if (input.memory) {
     const profileBlock = renderProfileBlock(input.memory.profile, budget.profile)
-    if (profileBlock) messages.push({ role: 'system', content: profileBlock })
+    if (profileBlock) {
+      messages.push({ role: 'system', content: profileBlock })
+      parts.push({ label: '长期记忆', source: 'profile', tokens: estimateTokens(profileBlock) })
+    }
 
     // 摘要覆盖的那段对话可能还整段躺在历史里：发两遍既花 token，
     // 也让模型把同一件事当成两件事。起点已经落在历史窗口内的摘要直接跳过。
@@ -693,18 +700,41 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
         ? input.memory.summaries.filter((item) => item.fromSeq < historyFloor)
         : input.memory.summaries
     const summaryBlock = renderSummaryBlock(summaries, budget.summary)
-    if (summaryBlock) messages.push({ role: 'system', content: summaryBlock })
+    if (summaryBlock) {
+      messages.push({ role: 'system', content: summaryBlock })
+      parts.push({ label: '近期摘要', source: 'summary', tokens: estimateTokens(summaryBlock) })
+    }
 
     const coreBlock = renderMemoryBlock('关于对方你记得的事：', input.memory.core, budget.memories)
     if (coreBlock) {
       messages.push({ role: 'system', content: coreBlock })
       coreMemoryTokens = estimateTokens(coreBlock)
+      parts.push({ label: '常驻记忆', source: 'memories', tokens: coreMemoryTokens })
     }
   }
 
   const stickerBlock = renderStickerBlock(input.stickers ?? [], budget.stickers)
   if (stickerBlock) {
     messages.push({ role: 'system', content: stickerBlock })
+    parts.push({ label: '表情包', source: 'stickers', tokens: estimateTokens(stickerBlock) })
+  }
+
+  // 语音与技能目录跨轮字节稳定，必须跟在表情包后、历史之前，
+  // 不能追加到【此刻】之后——否则前缀缓存每轮都从这两块开始失效。
+  const voiceBlock = input.voiceBlock?.trim()
+  if (voiceBlock) {
+    messages.push({ role: 'system', content: voiceBlock })
+    parts.push({ label: '语音消息', source: 'voice', tokens: estimateTokens(voiceBlock) })
+  }
+  const skillCatalog = input.skillCatalog?.trim()
+  if (skillCatalog) {
+    messages.push({ role: 'system', content: skillCatalog })
+    parts.push({ label: '技能目录', source: 'skills', tokens: estimateTokens(skillCatalog) })
+  }
+
+  if (recentLines.length > 0) {
+    const historyTokens = recentLines.reduce((sum, message) => sum + estimateTokens(message.content) + 4, 0)
+    parts.push({ label: '聊天历史', source: 'recent', tokens: historyTokens })
   }
 
   for (const message of recentLines) {
@@ -758,10 +788,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // 日程每天换一次，放在历史之后：换了只废掉它后面的易变区，
   // 不会把整段历史的前缀缓存一起作废（放在历史之前的话，跨天第一轮就要全量重算）。
   if (input.schedule && input.schedule.items.length > 0) {
-    messages.push({
-      role: 'system',
-      content: truncateByToken(renderScheduleBlock(input.schedule), budget.schedule),
-    })
+    const scheduleBlock = truncateByToken(renderScheduleBlock(input.schedule), budget.schedule)
+    messages.push({ role: 'system', content: scheduleBlock })
+    parts.push({ label: '今日日程', source: 'schedule', tokens: estimateTokens(scheduleBlock) })
   }
 
   // 历史后指令必须排在聊天历史之后：模型读到完整对话再看这条约束，
@@ -782,7 +811,10 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
       input.memory.relevant,
       Math.max(0, budget.memories - coreMemoryTokens),
     )
-    if (relevantBlock) messages.push({ role: 'system', content: relevantBlock })
+    if (relevantBlock) {
+      messages.push({ role: 'system', content: relevantBlock })
+      parts.push({ label: '相关记忆', source: 'relevant', tokens: estimateTokens(relevantBlock) })
+    }
   }
 
   // 连接器资料是本轮检索结果，几乎每轮都不同，只能放在易变区：
@@ -794,6 +826,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     : ''
   if (connectorBlock) {
     messages.push({ role: 'system', content: connectorBlock })
+    parts.push({ label: '连接器资料', source: 'connector', tokens: estimateTokens(connectorBlock) })
   }
 
   const fetchBlock = input.connectorFetchContext?.trim()
@@ -801,6 +834,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     : ''
   if (fetchBlock) {
     messages.push({ role: 'system', content: fetchBlock })
+    parts.push({ label: '网页正文', source: 'connectorFetch', tokens: estimateTokens(fetchBlock) })
   }
 
   // 变量块（时间 + 此刻活动）是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
@@ -809,7 +843,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   if (input.schedule && input.schedule.items.length > 0) {
     nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
-  messages.push({ role: 'system', content: renderNowBlock(nowLines) })
+  const nowBlock = renderNowBlock(nowLines)
+  messages.push({ role: 'system', content: nowBlock })
+  parts.push({ label: '此刻', source: 'now', tokens: estimateTokens(nowBlock) })
 
   return { messages, parts, systemPromptMode: resolved.mode }
 }

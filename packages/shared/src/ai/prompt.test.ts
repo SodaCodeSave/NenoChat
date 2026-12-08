@@ -1028,11 +1028,82 @@ describe('组装结果的来源标注（预览用）', () => {
     })
 
     const sources = parts.map((part) => part.source)
-    expect(sources).toEqual(['global', 'timeRules', 'persona', 'exampleMessages'])
+    expect(sources).toEqual(['global', 'timeRules', 'persona', 'exampleMessages', 'now'])
     for (const part of parts) {
       expect(part.tokens).toBeGreaterThan(0)
       expect(messages.some((message) => String(message.content).length > 0)).toBe(true)
     }
+  })
+})
+
+describe('稳定附加块与来源标注', () => {
+  it('语音块与技能目录排在历史之前，【此刻】仍是最后一块', () => {
+    const messages = buildChatMessages({
+      persona: persona(),
+      memory: EMPTY_MEMORY,
+      recent: [{ ...baseMessage, id: 'h1', content: '早上好' }],
+      userInput: '在吗',
+      userName: '阿岚',
+      voiceBlock: '【语音消息】\n用 [[voice]] 发语音。',
+      skillCatalog: '【技能】\nread_skill',
+    })
+
+    const at = (needle: string) => messages.findIndex((m) => String(m.content).includes(needle))
+    expect(at('【语音消息】')).toBeLessThan(at('早上好'))
+    expect(at('【技能】')).toBeLessThan(at('早上好'))
+    expect(messages[messages.length - 1]!.content).toContain('【此刻】')
+  })
+
+  it('所有注入块都在 parts 里标出来源', () => {
+    const { messages, parts } = composeChatPrompt({
+      persona: persona({ interests: ['独立音乐'], exampleMessages: '{{char}}: 嗯。' }),
+      memory: {
+        profile: '住在这里',
+        summaries: [
+          {
+            id: 's1',
+            conversationId: 'c1',
+            fromSeq: 0,
+            toSeq: 10,
+            summary: '之前聊过音乐。',
+            tokenEstimate: 10,
+            kind: 'rolling',
+            createdAt: 0,
+          } satisfies AiMemorySummary,
+        ],
+        core: [],
+        relevant: [],
+      },
+      recent: [{ ...baseMessage, id: 'h1', content: '早上好' }],
+      userInput: '在吗',
+      userName: '阿岚',
+      stickers: [{ id: 'stk1', tags: ['开心'] }],
+      voiceBlock: '【语音消息】\n用 [[voice]] 发语音。',
+      skillCatalog: '【技能】\nread_skill',
+      connectorContext: '【联网检索资料】\n一段资料。',
+      connectorFetchContext: '【网页正文】\n一段正文。',
+    })
+
+    const sources = parts.map((part) => part.source)
+    expect(sources).toEqual([
+      'global',
+      'timeRules',
+      'persona',
+      'exampleMessages',
+      'profile',
+      'summary',
+      'stickers',
+      'voice',
+      'skills',
+      'recent',
+      'connector',
+      'connectorFetch',
+      'now',
+    ])
+    const total = parts.reduce((sum, part) => sum + part.tokens, 0)
+    const actual = messages.reduce((sum, message) => sum + estimateTokens(String(message.content)), 0)
+    expect(total / actual).toBeGreaterThan(0.8)
+    expect(total / actual).toBeLessThan(1.2)
   })
 })
 

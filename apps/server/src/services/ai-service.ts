@@ -921,6 +921,17 @@ function mergePersonaDraft(persona: AiPersona, draft: Partial<PersonaPayload> | 
   return { ...persona, ...patch } as AiPersona
 }
 
+/** 语音标记只在关键词模式下进入提示词；工具模式由 send_voice 工具承担 */
+function keywordVoiceBlock(row: { config: string } | null): string {
+  if (!row) return ''
+  try {
+    const config = JSON.parse(row.config || '{}') as ConnectorConfig
+    return config.voiceTool === true && connectorModeOf(config) === 'keyword' ? renderVoiceBlock() : ''
+  } catch {
+    return ''
+  }
+}
+
 /**
  * 组装一份「最终会发给模型」的上下文给用户看。
  * 走的是与真实回复完全相同的 composeChatPrompt，不带历史与记忆，
@@ -942,10 +953,20 @@ export async function previewPersonaPrompt(
   const userName = input.userName?.trim() || owner?.display_name || '用户'
 
   let base: AiPersona
+  let stickers: Awaited<ReturnType<typeof aiStickerOptionsForPersona>> = []
+  let voiceBlock = ''
+  let skillCatalog: string | null = null
   if (input.personaId) {
     const row = await aiRepo.findPersona(db, input.personaId)
     if (!row || row.owner_id !== ownerId) throw err.notFound('角色不存在')
     base = aiRepo.mapPersona(row)
+    const [voiceRow, enabledSkills] = await Promise.all([
+      connectorService.enabledConnectorOfType(db, ownerId, 'mimo'),
+      skillsRepo.listEnabledSkills(db, ownerId),
+    ])
+    stickers = await aiStickerOptionsForPersona(db, row)
+    voiceBlock = keywordVoiceBlock(voiceRow)
+    skillCatalog = enabledSkills.length > 0 ? skillService.renderSkillCatalog(enabledSkills) : null
   } else {
     base = blankPersona(input.persona?.name?.trim() || '角色')
   }
@@ -963,6 +984,9 @@ export async function previewPersonaPrompt(
     userName,
     relationshipEnabled: settings.relationshipEnabled,
     contextLimits: settings.contextLimits,
+    stickers,
+    voiceBlock,
+    skillCatalog,
   })
 
   return {
@@ -1951,6 +1975,8 @@ async function runGenerationOnServer(
   // 全局设置在服务商解析时已读出：关系开关要参与 prompt 组装，分段/流式规则在后面用
   // 时间一律按客户端时区渲染：服务端容器多是 UTC，用进程时区会把晚上说成白天
   const tzOffset = input.tzOffset ?? TZ_OFFSET_MIN
+
+  const voiceBlock = keywordVoiceBlock(voiceRow)
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
     memory,
@@ -1969,6 +1995,8 @@ async function runGenerationOnServer(
     userImages: imageInput.userImages,
     includeImages: imageInput.includeImages,
     stickers,
+    voiceBlock,
+    skillCatalog: enabledSkills.length > 0 ? skillService.renderSkillCatalog(enabledSkills) : null,
     schedule: scheduleRow ? scheduleRepo.mapSchedule(scheduleRow) : null,
     scheduleNowMinutes: minutesOfDay(Date.now(), tzOffset),
     connectorContext: connector.context,
@@ -1978,23 +2006,8 @@ async function runGenerationOnServer(
     contextLimits: settings.contextLimits,
   })
 
-  // 语音标记协议只在关键词模式下注入；工具模式的语音由 send_voice 工具承担
-  if (voiceRow) {
-    let voiceTool = false
-    try {
-      const config = JSON.parse(voiceRow.config || '{}') as ConnectorConfig
-      voiceTool = config.voiceTool === true && connectorModeOf(config) === 'keyword'
-    } catch {
-      voiceTool = false
-    }
-    if (voiceTool) chatMessages.push({ role: 'system', content: renderVoiceBlock() })
-  }
-
   /* ----------------- MCP 工具、连接器工具与技能目录（function calling） ----------------- */
 
-  if (enabledSkills.length > 0) {
-    chatMessages.push({ role: 'system', content: skillService.renderSkillCatalog(enabledSkills) })
-  }
   const genTools: ChatToolDef[] = [...mcpToolset.tools, ...connectorTools.tools]
   if (enabledSkills.length > 0) genTools.push(skillService.READ_SKILL_TOOL_DEF)
   const connectorToolNames = new Set(connectorTools.tools.map((tool) => tool.function.name))
