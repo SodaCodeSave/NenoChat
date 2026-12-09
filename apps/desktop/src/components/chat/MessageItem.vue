@@ -36,8 +36,6 @@ const props = defineProps<{
   pending?: boolean
   failed?: boolean
   streaming?: boolean
-  /** 同一次 AI 回复的总条数，仅在最后一条显示 */
-  aiGroupSize?: number
   /** 是否为该次 AI 生成的第一条：连接器提示只在这里显示一次 */
   aiGroupStart?: boolean
   /** 生成中正在执行的连接器动作，用于占位气泡的实时提示 */
@@ -338,10 +336,6 @@ const statusLabel = computed(() => {
   if (props.pending) return '发送中…'
   return ''
 })
-
-const showAiTail = computed(
-  () => Boolean(props.aiGroupSize && props.aiGroupSize > 1 && props.message.aiIndex === props.aiGroupSize - 1),
-)
 
 /* --------------------------- 连接器调用提示 --------------------------- */
 
@@ -717,7 +711,6 @@ onMounted(() => {
           >
             {{ statusLabel }}
           </span>
-          <span v-if="showAiTail" class="text-[11px] text-muted">共 {{ aiGroupSize }} 条</span>
           <span v-if="debugLine" class="truncate font-mono text-[10px] text-muted/70">
             {{ debugLine }}
           </span>

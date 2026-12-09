@@ -87,7 +87,6 @@ type Row =
       key: string
       message: Message
       showHeader: boolean
-      aiGroupSize?: number
       aiGroupStart?: boolean
       mentionMe: boolean
       debugLine?: string | null
@@ -182,20 +181,6 @@ const rows = computed<Row[]>(() => {
     for (const decision of decisionsByTrigger.value.get(message.id) ?? []) {
       output.push({ kind: 'decision', key: `dec-${decision.id}`, decision })
     }
-  }
-
-  // 回填 AI 分条总数，供最后一条显示「共 N 条」
-  const generationCount = new Map<string, number>()
-  for (const row of output) {
-    if (row.kind !== 'message') continue
-    const gid = row.message.aiGenerationId
-    if (!gid) continue
-    generationCount.set(gid, (generationCount.get(gid) ?? 0) + 1)
-  }
-  for (const row of output) {
-    if (row.kind !== 'message') continue
-    const gid = row.message.aiGenerationId
-    if (gid) row.aiGroupSize = generationCount.get(gid)
   }
 
   // 生成中的占位行挂在列表末尾；关闭思考动画时，出字前不显示任何占位
@@ -667,7 +652,6 @@ defineExpose({ scrollToBottom })
           "
           :thinking="row.message.id === STREAMING_MESSAGE_ID && Boolean(streaming?.pending)"
           :ephemeral="row.message.id === STREAMING_MESSAGE_ID"
-          :ai-group-size="row.aiGroupSize"
           :ai-group-start="row.aiGroupStart"
           :live-connector="
             row.message.id === STREAMING_MESSAGE_ID
