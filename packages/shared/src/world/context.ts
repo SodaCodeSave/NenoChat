@@ -43,6 +43,8 @@ export interface WorldAroundState {
   place?: WorldPlaceState
   /** 最近的事件，按时间倒序，已经是客观描述 */
   recentEvents: string[]
+  /** 自己记得的事（actor 作用域记忆），越靠前越重要 */
+  memories?: string[]
 }
 
 export interface WorldContextInput {
@@ -94,6 +96,9 @@ function aroundLines(around: WorldAroundState): string[] {
   const lines: string[] = []
   if (around.place) {
     lines.push(`${around.place.name}${around.place.open ? '正在营业' : '当前没有营业'}（${around.place.hours}）`)
+  }
+  if (around.memories && around.memories.length > 0) {
+    lines.push(`你记得：${around.memories.join('；')}`)
   }
   if (around.presentActors.length > 0) {
     const people = around.presentActors

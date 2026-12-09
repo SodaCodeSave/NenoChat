@@ -128,6 +128,20 @@ describe('renderWorldContext', () => {
     expect(text).not.toContain('· 事件一二三')
   })
 
+  it('记忆按条目拼成一行，不挤占自身状态', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 400,
+      self: { actorName: '林夏', locationName: '河岸咖啡', activity: '在吧台擦杯子', balance: 120, todayIncome: 40 },
+      around: {
+        presentActors: [],
+        recentEvents: [],
+        memories: ['小禾点过一杯拿铁', '周叔昨天来借过零钱'],
+      },
+    })
+    expect(text).toContain('你记得：小禾点过一杯拿铁；周叔昨天来借过零钱')
+  })
+
   it('没有地点也说清楚，不留空行', () => {
     const { text } = renderWorldContext({
       clock: clock(),

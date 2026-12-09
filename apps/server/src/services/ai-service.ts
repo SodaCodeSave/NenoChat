@@ -3970,6 +3970,12 @@ async function runSceneParticipants(input: {
       content: reply,
       meta: { actor: { id: actorId, name: npc.name, role: npc.title } },
     })
+    await worldService.rememberForActor(input.db, {
+      ownerId: input.ownerId,
+      actorId,
+      content: `${input.userName}对你说「${input.content.slice(0, 40)}」`,
+      importance: 0.45,
+    })
     result.replied += 1
   }
 

@@ -19,6 +19,7 @@ import type { DB } from '../db'
 import { run } from '../db'
 import { withTx } from '../db/tx'
 import * as repo from '../db/repo/world'
+import * as memoryRepo from '../db/repo/memory'
 import { err } from '../util/errors'
 import { now } from '../util/clock'
 
@@ -715,6 +716,15 @@ export async function purchaseProduct(
     })
 
     const witnessIds = await witnessesAt(tx, world.id, business.location_id)
+    for (const witnessId of witnessIds) {
+      if (witnessId === buyer.id) continue
+      await rememberForActor(tx, {
+        ownerId: world.owner_id,
+        actorId: witnessId,
+        content: `${buyer.name}在${business.name}买了${product.name}×${quantity}，花了 ${total} ${world.currency}`,
+        importance: 0.35,
+      })
+    }
     await recordEvent(tx, {
       worldId: world.id,
       kind: 'purchase',
@@ -815,6 +825,7 @@ export async function buildWorldContext(
     repo.listWitnessedEvents(db, actor.id, 5),
     repo.findActorByUser(db, world.id, input.ownerId),
   ])
+  const memories = actor.kind === 'user' ? [] : await actorMemories(db, input.ownerId, actor.id, 3)
 
   const sinceDayStart = now() - clock.minutes * 60_000
   const todayIncome = await repo.sumIncomeSince(db, actor.id, sinceDayStart)
@@ -867,6 +878,7 @@ export async function buildWorldContext(
                 }
               : undefined,
             recentEvents: events.map((event) => event.summary),
+            memories,
           }
         : undefined,
   })
@@ -883,6 +895,39 @@ export async function buildWorldContext(
     actorId: actor.id,
     userActorId: userActor?.id ?? null,
   }
+}
+
+/* ------------------------------ 记忆 ------------------------------ */
+
+/**
+ * NPC / 人物的记忆走 ai_memory_items 的 actor 作用域。
+ * 这里只写规则式的事实条目（谁做了什么），不做 LLM 整理——事件本身已经是结构化的。
+ */
+export async function rememberForActor(
+  db: DB,
+  input: { ownerId: string; actorId: string; content: string; importance?: number; kind?: string },
+): Promise<void> {
+  await memoryRepo.insertItem(db, {
+    ownerId: input.ownerId,
+    scope: 'actor',
+    scopeId: input.actorId,
+    personaId: null,
+    kind: input.kind ?? 'event',
+    content: input.content.slice(0, 200),
+    importance: input.importance ?? 0.4,
+    confidence: 0.9,
+  })
+}
+
+/** 读某个人物自己记得的事，最新的在前 */
+export async function actorMemories(
+  db: DB,
+  ownerId: string,
+  actorId: string,
+  limit = 5,
+): Promise<string[]> {
+  const rows = await memoryRepo.listActive(db, ownerId, [{ scope: 'actor', scopeId: actorId }], limit)
+  return rows.map((row) => row.content)
 }
 
 /* -------------------------- @ 候选与 NPC 上下文 -------------------------- */

@@ -252,6 +252,37 @@ describe('聊天购物', () => {
   })
 })
 
+describe('人物记忆', () => {
+  it('在场 NPC 把这次交易记成 actor 作用域的记忆', async () => {
+    // 用户移到咖啡厅，买一杯拿铁：店员是目击者，应该记住这件事
+    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const cafe = map.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
+    await setBusinessHours(cafe.id, 0, 0)
+    await setWalletBalance(selfActorId, 300)
+    await api('POST', `/world/${worldId}/move`, { token, body: { worldId, locationId: cafe.locationId } })
+
+    const latte = cafe.products.find((row: any) => row.key === 'cafe_latte')
+    const bought = await api<{ result: any }>('POST', `/world/${worldId}/purchase`, {
+      token,
+      body: { productId: latte.id, quantity: 1, clientNonce: 'memory-latte' },
+    })
+    expect(bought.json.result.ok).toBe(true)
+
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    try {
+      const rows = await client.query(
+        `SELECT content FROM ai_memory_items WHERE scope = 'actor' AND scope_id = $1 ORDER BY created_at DESC`,
+        [baristaActorId],
+      )
+      expect(rows.rowCount).toBeGreaterThan(0)
+      expect(rows.rows[0].content).toContain('拿铁')
+    } finally {
+      await client.end()
+    }
+  })
+})
+
 describe('场景接入与 @ 候选', () => {
   it('会话接入 World 后，同地点的人排在候选前面', async () => {
     const provider = await api<{ provider: { id: string } }>('POST', '/ai/providers', {
