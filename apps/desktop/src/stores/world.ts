@@ -29,6 +29,7 @@ export const useWorldStore = defineStore('world', () => {
   const loading = ref(false)
 
   const worldsLoaded = ref(false)
+  const templates = ref<Array<{ id: string; name: string; tz: string }>>([])
 
   async function loadWorlds(force = false): Promise<void> {
     if (worldsLoaded.value && !force) return
@@ -38,6 +39,17 @@ export const useWorldStore = defineStore('world', () => {
       worldsLoaded.value = true
     } catch {
       /* 拉不到就保持空列表 */
+    }
+  }
+
+  /** 模板清单：列表页拿它把 templateId 翻成可读的名字 */
+  async function loadTemplates(): Promise<Array<{ id: string; name: string; tz: string }>> {
+    try {
+      const result = await worldApi.templates()
+      templates.value = result.templates
+      return result.templates
+    } catch {
+      return templates.value
     }
   }
 
@@ -174,6 +186,8 @@ export const useWorldStore = defineStore('world', () => {
 
   return {
     worlds,
+    templates,
+    loadTemplates,
     maps,
     inventory,
     transactions,

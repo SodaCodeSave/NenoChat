@@ -28,6 +28,12 @@ const routes: RouteRecordRaw[] = [
     meta: { layout: 'main' },
   },
   {
+    path: '/world',
+    name: 'world-hub',
+    component: () => import('@/views/WorldHubView.vue'),
+    meta: { layout: 'main' },
+  },
+  {
     path: '/world/:worldId',
     name: 'world',
     component: () => import('@/views/WorldMapView.vue'),

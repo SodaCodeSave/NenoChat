@@ -7,6 +7,9 @@ import routerSource from '@/app/router.ts?raw'
 import conversationSource from '@/views/ConversationView.vue?raw'
 import settingsSource from '@/views/ConversationSettingsView.vue?raw'
 import mapSource from '@/views/WorldMapView.vue?raw'
+import hubSource from '@/views/WorldHubView.vue?raw'
+import sidePanelSource from '@/components/world/WorldSidePanel.vue?raw'
+import navRailSource from '@/components/layout/NavRail.vue?raw'
 
 const lf = (text: string): string => text.replace(/\r\n/g, '\n')
 
@@ -54,12 +57,44 @@ describe('场景 @ 人物', () => {
     expect(source).toContain('接入城市')
   })
 
-  it('地图页展示排班、当班记录与在招岗位', () => {
+  it('地图页拉取排班与招聘，信息交给侧栏组件渲染', () => {
     const source = lf(mapSource)
     expect(source).toContain('world.loadSchedule(worldId.value')
     expect(source).toContain('world.loadJobs(worldId.value')
+    expect(source).toContain('<WorldSidePanel')
+  })
+
+  it('侧栏展示排班、当班记录与在招岗位', () => {
+    const source = lf(sidePanelSource)
     expect(source).toContain('在招的岗位')
     expect(source).toContain('在岗 {{ session.minutes }} 分钟，结算 {{ session.wage }}')
+    expect(source).toContain('工作')
+  })
+
+  it('城市详情是单页两栏：地图占主区，信息栏自己滚动', () => {
+    const source = lf(mapSource)
+    // 桌面端横排，整页不再长条滚动
+    expect(source).toContain('lg:flex-row')
+    expect(source).toContain('lg:w-[340px]')
+    expect(source).toContain('scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-2.5')
+    expect(source).not.toContain("class=\"scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-3\"")
+    // 移动端上下分区，地图固定高度
+    expect(source).toContain('basis-[42vh]')
+  })
+
+  it('世界有独立的侧边栏页面：列表页 + 导航入口', () => {
+    const hub = lf(hubSource)
+    expect(hub).toContain('async function create(): Promise<void> {')
+    // 空状态也给出建城入口，不让用户对着空列表发呆
+    expect(hub).toContain('创建河岸小镇')
+    expect(hub).toContain('@click="open(row)"')
+    expect(lf(routerSource)).toContain("path: '/world'")
+
+    const rail = lf(navRailSource)
+    expect(rail).toContain("{ key: 'world', icon: 'globe', label: '世界', to: '/world' }")
+    // 世界不参与消息/通讯录/动态那套可见性开关
+    expect(rail).toContain("item.key === 'world' || ui.visibleNav.includes(item.key)")
+    expect(rail).toContain("if (route.path.startsWith('/world')) return 'world'")
   })
 
   it('城市是独立路由，不挤占聊天入口', () => {

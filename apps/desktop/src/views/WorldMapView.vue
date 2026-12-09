@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
+import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
 import { useWorldStore } from '@/stores/world'
 
 /**
@@ -16,6 +17,7 @@ const world = useWorldStore()
 const worldId = computed(() => String(route.params.worldId ?? ''))
 const map = computed<WorldMapView | null>(() => world.mapOf(worldId.value))
 const loading = ref(false)
+const refreshing = ref(false)
 
 /** 地点 → 中心坐标：人物圆点按所在地点摆在其中心 */
 function centerOf(locationId: string | null): { x: number; y: number } | null {
@@ -60,17 +62,43 @@ const businesses = computed(() => map.value?.businesses ?? [])
 const mySchedule = computed(() => world.schedule[worldId.value] ?? [])
 const mySessions = computed(() => world.sessions[worldId.value] ?? [])
 const jobs = computed(() => world.jobs[worldId.value] ?? [])
+const openCount = computed(() => businesses.value.filter((row) => row.open).length)
+const working = computed(() => selfActor.value?.activityKind === 'working')
+
+async function load(): Promise<void> {
+  await world.loadMap(worldId.value)
+  await Promise.all([
+    world.loadInventory(worldId.value),
+    world.loadTransactions(worldId.value),
+    world.loadJobs(worldId.value),
+    world.loadSchedule(worldId.value, map.value?.selfActorId ?? undefined),
+  ])
+}
+
+async function refresh(): Promise<void> {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    await load()
+  } finally {
+    refreshing.value = false
+  }
+}
 
 onMounted(async () => {
   loading.value = true
   try {
-    await world.loadMap(worldId.value)
-    await Promise.all([
-      world.loadInventory(worldId.value),
-      world.loadTransactions(worldId.value),
-      world.loadJobs(worldId.value),
-      world.loadSchedule(worldId.value, map.value?.selfActorId ?? undefined),
-    ])
+    await load()
+  } finally {
+    loading.value = false
+  }
+})
+
+// 从列表切到另一个世界时，同一个组件要重新取数据
+watch(worldId, async () => {
+  loading.value = true
+  try {
+    await load()
   } finally {
     loading.value = false
   }
@@ -78,11 +106,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-1 flex-col">
-    <header
-      class="flex h-14 shrink-0 items-center gap-2 bg-surface px-3"
-      data-tauri-drag-region
-    >
+  <div class="flex h-full min-h-0 flex-col">
+    <header class="flex h-14 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
       <button
         type="button"
         class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
@@ -95,177 +120,134 @@ onMounted(async () => {
         <h1 class="truncate text-[14px] font-semibold text-text-strong">
           {{ map?.world.name ?? '城市' }}
         </h1>
-        <p v-if="map" class="truncate text-[11px] text-muted">{{ map.clock.label }}</p>
+        <p v-if="map" class="truncate text-[11px] text-muted">
+          {{ map.clock.label }} · {{ openCount }} 家营业中
+        </p>
       </div>
+      <button
+        type="button"
+        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 disabled:opacity-50"
+        title="重新读取城市状态"
+        :disabled="refreshing"
+        @click="refresh"
+      >
+        <Icon name="refresh" :size="17" />
+      </button>
     </header>
 
     <div v-if="loading && !map" class="flex flex-1 items-center justify-center text-[12px] text-muted">
       正在读取城市…
     </div>
 
-    <div v-else-if="!map" class="flex flex-1 items-center justify-center text-[12px] text-muted">
-      这个世界不存在或已被删除
+    <div v-else-if="!map" class="flex flex-1 flex-col items-center justify-center gap-3 text-[12px] text-muted">
+      <span>这个世界不存在或已被删除</span>
+      <button
+        type="button"
+        class="rounded-lg bg-surface-2 px-3 py-1.5 text-[12px] text-text transition-colors hover:bg-surface-3"
+        @click="router.push('/world')"
+      >
+        回到世界列表
+      </button>
     </div>
 
-    <div v-else class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-3">
-      <div class="mx-auto flex max-w-[960px] flex-col gap-3">
-        <!-- 地图：地点方块 + 人物圆点，一律只读 -->
-        <svg
-          :viewBox="'0 0 1000 860'"
-          class="w-full rounded-xl bg-surface-2"
-          role="img"
-          aria-label="城市地图"
-        >
-          <g v-for="location in map.locations" :key="location.id">
-            <rect
-              :x="location.x"
-              :y="location.y"
-              :width="location.w"
-              :height="location.h"
-              rx="10"
-              class="fill-surface-3"
-              :class="selfActor?.locationId === location.id ? 'stroke-[3] stroke-accent' : 'stroke-none'"
-            />
-            <text
-              :x="location.x + 12"
-              :y="location.y + 24"
-              class="fill-text text-[15px]"
-              style="font-weight: 600"
+    <!-- 单页布局：左边地图一屏看全，右边信息栏自己滚动 -->
+    <div v-else class="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <section class="flex min-h-0 shrink-0 basis-[42vh] flex-col lg:flex-1 lg:basis-auto">
+        <div class="min-h-0 flex-1 p-3">
+          <div class="mx-auto h-full w-full max-w-[900px] rounded-xl bg-surface-2 p-1">
+            <!-- 地图：地点方块 + 人物圆点，一律只读 -->
+            <svg
+              viewBox="0 0 1000 860"
+              class="h-full w-full"
+              role="img"
+              aria-label="城市地图"
+              preserveAspectRatio="xMidYMid meet"
             >
-              {{ location.name }}
-            </text>
-            <text :x="location.x + 12" :y="location.y + 44" class="fill-muted text-[12px]">
-              {{ location.kind === 'home' ? '住处' : location.kind === 'public' ? '公共区域' : '店铺' }}
-            </text>
-          </g>
+              <g v-for="location in map.locations" :key="location.id">
+                <rect
+                  :x="location.x"
+                  :y="location.y"
+                  :width="location.w"
+                  :height="location.h"
+                  rx="10"
+                  class="fill-surface-3"
+                  :class="selfActor?.locationId === location.id ? 'stroke-[3] stroke-accent' : 'stroke-none'"
+                />
+                <text
+                  :x="location.x + 12"
+                  :y="location.y + 24"
+                  class="fill-text text-[15px]"
+                  style="font-weight: 600"
+                >
+                  {{ location.name }}
+                </text>
+                <text :x="location.x + 12" :y="location.y + 44" class="fill-muted text-[12px]">
+                  {{ location.kind === 'home' ? '住处' : location.kind === 'public' ? '公共区域' : '店铺' }}
+                </text>
+              </g>
 
-          <!-- 营业状态：每家店一个角标，避免把商品全画在地图上 -->
-          <g v-for="business in businesses" :key="business.id">
-            <text
-              :x="(map.locations.find((row) => row.id === business.locationId)?.x ?? 0) + 12"
-              :y="(map.locations.find((row) => row.id === business.locationId)?.y ?? 0) + 66"
-              class="text-[12px]"
-              :class="business.open ? 'fill-text' : 'fill-muted'"
-            >
-              {{ business.open ? '营业中' : '未营业' }}
-            </text>
-          </g>
+              <!-- 营业状态：每家店一个角标，避免把商品全画在地图上 -->
+              <g v-for="business in businesses" :key="business.id">
+                <text
+                  :x="(map.locations.find((row) => row.id === business.locationId)?.x ?? 0) + 12"
+                  :y="(map.locations.find((row) => row.id === business.locationId)?.y ?? 0) + 66"
+                  class="text-[12px]"
+                  :class="business.open ? 'fill-text' : 'fill-muted'"
+                >
+                  {{ business.open ? '营业中' : '未营业' }}
+                </text>
+              </g>
 
-          <g v-for="dot in dots" :key="dot.id">
-            <circle
-              :cx="dot.x"
-              :cy="dot.y"
-              :r="dot.self ? 9 : 7"
-              :class="dot.self ? 'fill-accent' : dot.kind === 'npc' ? 'fill-text' : 'fill-muted'"
-            />
-            <text
-              :x="dot.x"
-              :y="dot.y + 26"
-              text-anchor="middle"
-              class="fill-text text-[12px]"
-              :style="dot.self ? 'font-weight:600' : ''"
-            >
-              {{ dot.name }}
-            </text>
-          </g>
-        </svg>
-
-        <!-- 自己的状态 -->
-        <section v-if="selfActor" class="rounded-xl bg-surface-2 px-3 py-2.5">
-          <div class="flex items-baseline justify-between gap-2">
-            <p class="text-[13px] font-medium text-text-strong">你</p>
-            <p class="text-[11px] text-muted">{{ selfActor.locationName ?? '不在任何地点' }}</p>
+              <g v-for="dot in dots" :key="dot.id">
+                <circle
+                  :cx="dot.x"
+                  :cy="dot.y"
+                  :r="dot.self ? 9 : 7"
+                  :class="dot.self ? 'fill-accent' : dot.kind === 'npc' ? 'fill-text' : 'fill-muted'"
+                />
+                <text
+                  :x="dot.x"
+                  :y="dot.y + 26"
+                  text-anchor="middle"
+                  class="fill-text text-[12px]"
+                  :style="dot.self ? 'font-weight:600' : ''"
+                >
+                  {{ dot.name }}
+                </text>
+              </g>
+            </svg>
           </div>
-          <p class="mt-1 text-[12px] text-muted">{{ selfActor.activity || '没什么特别的事' }}</p>
-          <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text">
+        </div>
+      </section>
+
+      <aside
+        class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l"
+      >
+        <!-- 自己的状态固定在栏顶：滚动信息时不丢掉「我在哪、我有多少钱」 -->
+        <div v-if="selfActor" class="shrink-0 border-b border-line px-3 py-2.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <p class="flex items-center gap-1.5 text-[13px] font-medium text-text-strong">
+              你
+              <span v-if="working" class="rounded bg-selected px-1 text-[10px] font-normal text-accent">
+                当班中
+              </span>
+            </p>
+            <p class="truncate text-[11px] text-muted">{{ selfActor.locationName ?? '不在任何地点' }}</p>
+          </div>
+          <p class="mt-1 text-[12px] leading-relaxed text-muted">
+            {{ selfActor.activity || '没什么特别的事' }}
+          </p>
+          <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text">
             <span v-if="map.wallet">余额 {{ map.wallet.balance }} {{ map.world.currency }}</span>
             <span v-if="map.wallet">今天收入 {{ map.wallet.todayIncome }}</span>
-            <span v-if="selfActor.jobTitle">
-              {{ selfActor.jobBusinessName }}·{{ selfActor.jobTitle }}
-            </span>
+            <span v-if="selfActor.jobTitle">{{ selfActor.jobBusinessName }}·{{ selfActor.jobTitle }}</span>
           </div>
-        </section>
+        </div>
 
-        <!-- 排班与工资：作息是确定的，工资按在岗分钟结算 -->
-        <section v-if="mySchedule.length > 0 || mySessions.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
-          <p class="text-[13px] font-medium text-text-strong">工作</p>
-          <ul v-if="mySchedule.length > 0" class="mt-1 flex flex-col gap-1">
-            <li v-for="shift in mySchedule" :key="shift.shiftId" class="text-[12px] text-text">
-              {{ shift.businessName }}·{{ shift.title }}
-              <span class="text-muted">{{ shift.text }}，时薪 {{ shift.hourlyWage }}</span>
-            </li>
-          </ul>
-          <ul v-if="mySessions.length > 0" class="mt-1.5 flex flex-col gap-1">
-            <li v-for="session in mySessions.slice(0, 4)" :key="session.id" class="text-[12px] text-muted">
-              {{ session.dayKey }}
-              <template v-if="session.status === 'closed'">
-                在岗 {{ session.minutes }} 分钟，结算 {{ session.wage }}
-              </template>
-              <template v-else>当班中</template>
-            </li>
-          </ul>
-        </section>
-
-        <!-- 招聘板：聊天里说「我想找份工作」就走这条路 -->
-        <section v-if="jobs.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
-          <p class="text-[13px] font-medium text-text-strong">在招的岗位</p>
-          <ul class="mt-1 flex flex-col gap-1">
-            <li
-              v-for="job in jobs.filter((row) => row.hasVacancy)"
-              :key="job.id"
-              class="flex items-baseline justify-between gap-3 text-[12px]"
-            >
-              <span class="text-text">{{ job.businessName }}·{{ job.title }}</span>
-              <span class="text-muted">时薪 {{ job.hourlyWage }} · {{ job.shiftText }}</span>
-            </li>
-          </ul>
-          <p v-if="jobs.every((row) => !row.hasVacancy)" class="mt-1 text-[12px] text-muted">
-            目前没有空岗位
-          </p>
-        </section>
-
-        <!-- 店铺与商品：价格与库存都来自数据库 -->
-        <section
-          v-for="business in businesses"
-          :key="business.id"
-          class="rounded-xl bg-surface-2 px-3 py-2.5"
-        >
-          <div class="flex items-baseline justify-between gap-2">
-            <p class="text-[13px] font-medium text-text-strong">{{ business.name }}</p>
-            <p class="text-[11px] text-muted">
-              {{ business.open ? '营业中' : '未营业' }}
-            </p>
-          </div>
-          <p class="mt-0.5 text-[12px] text-muted">{{ business.description }}</p>
-          <ul class="mt-1.5 flex flex-col gap-1">
-            <li
-              v-for="product in business.products"
-              :key="product.id"
-              class="flex items-baseline justify-between gap-3 text-[12px]"
-            >
-              <span class="text-text">{{ product.name }}</span>
-              <span class="text-muted">
-                {{ product.price }} {{ map.world.currency }}
-                <template v-if="product.stock !== null"> · 剩 {{ product.stock }}</template>
-              </span>
-            </li>
-          </ul>
-        </section>
-
-        <!-- 最近发生的事 -->
-        <section v-if="map.recentEvents.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
-          <p class="text-[13px] font-medium text-text-strong">最近</p>
-          <ul class="mt-1 flex flex-col gap-1">
-            <li v-for="event in map.recentEvents" :key="event.id" class="text-[12px] text-muted">
-              {{ event.summary }}
-            </li>
-          </ul>
-        </section>
-
-        <p class="px-1 pb-2 text-[11px] text-muted">
-          这是观察视图。想做什么回聊天里说，比如「去便利店上班」或「来杯拿铁」。
-        </p>
-      </div>
+        <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+          <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
+        </div>
+      </aside>
     </div>
   </div>
 </template>

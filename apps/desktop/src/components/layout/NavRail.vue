@@ -24,7 +24,7 @@ onMounted(() => {
 })
 
 interface NavItem {
-  key: 'messages' | 'contacts' | 'moments'
+  key: 'messages' | 'contacts' | 'moments' | 'world'
   icon: IconName
   label: string
   to: string
@@ -34,10 +34,16 @@ const items: NavItem[] = [
   { key: 'messages', icon: 'message', label: '消息', to: '/' },
   { key: 'contacts', icon: 'users', label: '通讯录', to: '/contacts' },
   { key: 'moments', icon: 'compass', label: '动态', to: '/moments' },
+  { key: 'world', icon: 'globe', label: '世界', to: '/world' },
 ]
 
-/** 一级导航按偏好过滤，底部工具区与设置入口不受影响 */
-const visibleItems = computed(() => items.filter((item) => ui.visibleNav.includes(item.key)))
+/**
+ * 一级导航按偏好过滤，底部工具区与设置入口不受影响。
+ * 世界是独立观察入口，不参与「消息/通讯录/动态」那套可见性开关。
+ */
+const visibleItems = computed(() =>
+  items.filter((item) => item.key === 'world' || ui.visibleNav.includes(item.key)),
+)
 
 /** 设置入口在底部工具区，和顶部三个菜单项共用同一套选中态 */
 type RailKey = NavItem['key'] | 'settings'
@@ -45,6 +51,7 @@ type RailKey = NavItem['key'] | 'settings'
 const activeKey = computed<RailKey>(() => {
   if (route.path.startsWith('/contacts')) return 'contacts'
   if (route.path.startsWith('/moments')) return 'moments'
+  if (route.path.startsWith('/world')) return 'world'
   // 角色设置是独立页面，但仍属于设置区，选中态跟着底部设置按钮走
   if (route.path.startsWith('/settings') || route.path.startsWith('/persona')) return 'settings'
   return 'messages'

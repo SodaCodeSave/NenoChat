@@ -225,6 +225,7 @@ describe('主动消息里的世界状态', () => {
         id: 'p1',
         ownerId: 'u1',
         name: '小禾',
+        systemPrompt: '你是小禾。',
         interests: [],
         inContacts: true,
         replyStyle: 'chatty' as never,
