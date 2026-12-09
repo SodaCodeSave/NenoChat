@@ -64,6 +64,29 @@ export const useWorldStore = defineStore('world', () => {
     }
   }
 
+  /** 删除世界并清掉本地缓存；返回被解绑的会话数，失败返回 null */
+  async function deleteWorld(worldId: string): Promise<number | null> {
+    try {
+      const result = await worldApi.remove(worldId)
+      if (!result.ok) return null
+      worlds.value = worlds.value.filter((row) => row.id !== worldId)
+      delete maps.value[worldId]
+      delete inventory.value[worldId]
+      delete transactions.value[worldId]
+      delete candidates.value[worldId]
+      delete jobs.value[worldId]
+      delete schedule.value[worldId]
+      delete sessions.value[worldId]
+      for (const [conversationId, boundWorldId] of Object.entries(sessionWorld.value)) {
+        if (boundWorldId === worldId) sessionWorld.value[conversationId] = null
+      }
+      worldsLoaded.value = true
+      return result.unboundSessions
+    } catch {
+      return null
+    }
+  }
+
   async function loadMap(worldId: string): Promise<WorldMapView | null> {
     loading.value = true
     try {
@@ -195,6 +218,7 @@ export const useWorldStore = defineStore('world', () => {
     loading,
     loadWorlds,
     createWorld,
+    deleteWorld,
     loadMap,
     loadInventory,
     loadTransactions,

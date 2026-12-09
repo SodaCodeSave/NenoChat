@@ -146,6 +146,10 @@ export function touchWorld(db: Executor, worldId: string, ts: number): Promise<v
   return run(db, 'UPDATE worlds SET updated_at = ? WHERE id = ?', [ts, worldId]).then(() => undefined)
 }
 
+export function deleteWorld(db: Executor, worldId: string): Promise<void> {
+  return run(db, 'DELETE FROM worlds WHERE id = ?', [worldId]).then(() => undefined)
+}
+
 /* ------------------------------ locations ------------------------------ */
 
 export function listLocations(db: Executor, worldId: string): Promise<LocationRow[]> {

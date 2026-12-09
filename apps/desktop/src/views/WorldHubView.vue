@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { WorldSummary } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import BetaTag from '@/components/world/BetaTag.vue'
+import WorldDeleteDialog from '@/components/world/WorldDeleteDialog.vue'
 import WorldIntroDialog from '@/components/world/WorldIntroDialog.vue'
+import { useLongPress } from '@/composables/use-long-press'
 import { NENO_WORLD_NAME } from '@/components/world/branding'
 import { useUiStore } from '@/stores/ui'
 import { useWorldStore } from '@/stores/world'
@@ -63,13 +65,98 @@ function open(row: WorldSummary): void {
   void router.push(`/world/${row.id}`)
 }
 
+/* ------------------------- 右键 / 长按菜单 ------------------------- */
+
+const menu = ref<{ id: string; x: number; y: number } | null>(null)
+const pendingDelete = ref<WorldSummary | null>(null)
+const deleting = ref(false)
+const notice = ref('')
+const deleteOpen = computed({
+  get: () => pendingDelete.value !== null,
+  set: (value: boolean) => {
+    if (!value) pendingDelete.value = null
+  },
+})
+let menuOpenedAt = 0
+const pressedId = ref('')
+
+const menuTarget = computed(() => {
+  const current = menu.value
+  return current ? (worlds.value.find((row) => row.id === current.id) ?? null) : null
+})
+
+function openMenu(payload: { id: string; x: number; y: number }): void {
+  menuOpenedAt = Date.now()
+  menu.value = payload
+}
+
+function closeMenu(): void {
+  if (Date.now() - menuOpenedAt < 350) return
+  menu.value = null
+}
+
+function onContext(event: MouseEvent, row: WorldSummary): void {
+  if (ui.isMobile) return
+  event.preventDefault()
+  openMenu({ id: row.id, x: event.clientX, y: event.clientY })
+}
+
+const press = useLongPress((x, y) => {
+  if (pressedId.value) openMenu({ id: pressedId.value, x, y })
+})
+
+function onTouchStart(event: TouchEvent, row: WorldSummary): void {
+  if (!ui.isMobile) return
+  pressedId.value = row.id
+  press.onTouchStart(event)
+}
+
+function onCardClick(row: WorldSummary): void {
+  if (press.consumeLongPressed()) return
+  open(row)
+}
+
+function askDelete(): void {
+  const target = menuTarget.value
+  if (!target) return
+  pendingDelete.value = target
+  menu.value = null
+}
+
+async function confirmDelete(): Promise<void> {
+  const target = pendingDelete.value
+  if (!target || deleting.value) return
+  deleting.value = true
+  error.value = ''
+  try {
+    const unbound = await world.deleteWorld(target.id)
+    if (unbound === null) {
+      pendingDelete.value = null
+      error.value = '删除失败，稍后再试'
+      return
+    }
+    pendingDelete.value = null
+    notice.value =
+      unbound > 0 ? `已删除「${target.name}」，同时解绑了 ${unbound} 个会话` : `已删除「${target.name}」`
+  } finally {
+    deleting.value = false
+  }
+}
+
 function closeIntro(): void {
   ui.markNenoWorldIntroSeen()
 }
 
 onMounted(() => {
   if (ui.nenoWorldEnabled && !ui.nenoWorldIntroSeen) introOpen.value = true
+  window.addEventListener('click', closeMenu)
+  window.addEventListener('scroll', closeMenu, true)
   void refresh()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('click', closeMenu)
+  window.removeEventListener('scroll', closeMenu, true)
 })
 </script>
 
@@ -105,6 +192,7 @@ onMounted(() => {
     <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <div class="mx-auto flex max-w-[960px] flex-col gap-3">
         <p v-if="error" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-danger">{{ error }}</p>
+        <p v-else-if="notice" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-success">{{ notice }}</p>
 
         <div v-if="loading && worlds.length === 0" class="py-10 text-center text-[12px] text-muted">
           正在读取世界…
@@ -139,7 +227,12 @@ onMounted(() => {
             :key="row.id"
             type="button"
             class="group flex flex-col items-start gap-1 rounded-xl bg-surface-2 px-3.5 py-3 text-left transition-colors hover:bg-surface-3"
-            @click="open(row)"
+            @click="onCardClick(row)"
+            @contextmenu="onContext($event, row)"
+            @touchstart.passive="onTouchStart($event, row)"
+            @touchmove.passive="press.onTouchMove"
+            @touchend="press.onTouchEnd"
+            @touchcancel="press.onTouchEnd"
           >
             <div class="flex w-full items-baseline justify-between gap-2">
               <span class="truncate text-[13.5px] font-medium text-text-strong">{{ row.name }}</span>
@@ -165,5 +258,58 @@ onMounted(() => {
     </div>
   </div>
 
+  <!-- 右键 / 长按菜单 -->
+  <Teleport to="body">
+    <template v-if="menu">
+      <div v-if="ui.isMobile" class="animate-fade-in fixed inset-0 z-50 bg-[var(--scrim)]" @click="closeMenu">
+        <div
+          class="animate-sheet-up absolute inset-x-0 bottom-0 overflow-hidden rounded-t-2xl border-t border-line bg-surface pb-[var(--safe-bottom)]"
+          @click.stop
+        >
+          <p class="truncate border-b border-line px-4 py-3 text-center text-[12px] text-muted">
+            {{ menuTarget?.name }}
+          </p>
+          <button
+            type="button"
+            class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-danger active:bg-surface-2"
+            @click="askDelete"
+          >
+            <Icon name="trash" :size="17" />
+            删除世界
+          </button>
+          <button
+            type="button"
+            class="w-full border-t border-line py-3.5 text-[15px] text-muted active:bg-surface-2"
+            @click="menu = null"
+          >
+            取消
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-else
+        class="animate-rise-in fixed z-50 min-w-[168px] overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
+        :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
+        @click.stop
+      >
+        <button
+          type="button"
+          class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-danger hover:bg-surface-2"
+          @click="askDelete"
+        >
+          <Icon name="trash" :size="14" />
+          删除世界
+        </button>
+      </div>
+    </template>
+  </Teleport>
+
+  <WorldDeleteDialog
+    v-model:open="deleteOpen"
+    :world-name="pendingDelete?.name ?? ''"
+    :loading="deleting"
+    @confirm="confirmDelete"
+  />
   <WorldIntroDialog v-model:open="introOpen" @close="closeIntro" />
 </template>

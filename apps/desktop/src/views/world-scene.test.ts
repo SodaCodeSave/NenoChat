@@ -87,7 +87,7 @@ describe('场景 @ 人物', () => {
     expect(hub).toContain('async function create(): Promise<void> {')
     // 空状态也给出建城入口，不让用户对着空列表发呆
     expect(hub).toContain('创建河岸小镇')
-    expect(hub).toContain('@click="open(row)"')
+    expect(hub).toContain('@click="onCardClick(row)"')
     expect(lf(routerSource)).toContain("path: '/world'")
 
     const rail = lf(navRailSource)

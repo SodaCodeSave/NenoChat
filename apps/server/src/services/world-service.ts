@@ -2290,3 +2290,20 @@ export async function createWorldFromDefinition(
   }
   return { worldId, definition: saved.definition }
 }
+
+/** 删除世界：先解绑接入它的会话，再删世界让子表级联清理 */
+export async function deleteWorld(
+  db: DB,
+  input: { ownerId: string; worldId: string },
+): Promise<{ ok: boolean; unboundSessions: number }> {
+  const world = await getWorld(db, input.ownerId, input.worldId)
+  return withTx(db, async (tx) => {
+    const unbound = await run(
+      tx,
+      'UPDATE ai_sessions SET world_id = NULL, actor_id = NULL WHERE world_id = ?',
+      [world.id],
+    )
+    await repo.deleteWorld(tx, world.id)
+    return { ok: true, unboundSessions: unbound.changes }
+  })
+}

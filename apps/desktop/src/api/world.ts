@@ -62,6 +62,8 @@ export const worldApi = {
   list: () => http.get<{ worlds: WorldSummary[] }>(p('/world')),
   create: (body: { name?: string; templateId?: string }) =>
     http.post<{ worldId: string; actorId: string }>(p('/world'), body),
+  remove: (worldId: string) =>
+    http.delete<{ ok: boolean; unboundSessions: number }>(p(`/world/${worldId}`)),
   map: (worldId: string) => http.get<{ map: WorldMapView }>(p(`/world/${worldId}`)),
   mentions: (worldId: string, keyword?: string) =>
     http.get<{ candidates: WorldMentionCandidate[] }>(p(`/world/${worldId}/mentions`), {

@@ -63,6 +63,13 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     return { worldId: created.worldId, actorId: created.actorId }
   })
 
+  /** 删城：会话绑定没有外键，解绑和删行放在同一个事务里 */
+  app.delete('/world/:worldId', { preHandler: rateLimit({ max: 10, windowMs: 60_000 }) }, async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    return worldService.deleteWorld(db, { ownerId: userId, worldId })
+  })
+
   app.get('/world/:worldId', async (request) => {
     const userId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
