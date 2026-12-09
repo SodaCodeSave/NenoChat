@@ -15,6 +15,7 @@ import { useConversationsStore } from '@/stores/conversations'
 import { useMembersStore } from '@/stores/members'
 import { useUiStore } from '@/stores/ui'
 import { useWorldStore } from '@/stores/world'
+import BetaTag from '@/components/world/BetaTag.vue'
 
 interface MemberWithUser extends Member {
   user: PublicUser | null
@@ -463,10 +464,14 @@ function backToChat(): void {
               </div>
             </section>
 
-            <section v-if="persona" class="rounded-xl bg-surface-2 p-4">
+            <!-- NenoWorld 关掉后这一整块都不出现：用户说过不想再看到它 -->
+            <section v-if="persona && ui.nenoWorldEnabled" class="rounded-xl bg-surface-2 p-4">
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0">
-                  <p class="text-[13px] font-medium text-text-strong">城市</p>
+                  <p class="flex items-center gap-1.5 text-[13px] font-medium text-text-strong">
+                    NenoWorld
+                    <BetaTag />
+                  </p>
                   <p class="mt-1 text-[12px] leading-relaxed text-muted">
                     {{
                       worldId

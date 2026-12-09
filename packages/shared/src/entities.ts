@@ -620,6 +620,7 @@ export type AiUsageKind =
   | 'title'
   | 'persona_upgrade'
   | 'suggestion'
+  | 'world'
   | 'client_report'
 
 /** 一次上游 AI 调用的真实 token 用量 */
@@ -836,6 +837,8 @@ export interface UserSettings {
   chatBgUrl: string | null
   /** 客户端从背景图提取的主色（#rrggbb），存库让各设备共用一份、启动即时生效 */
   chatBgAccent: string | null
+  /** NenoWorld（Beta）总开关：关掉后聊天不再注入世界状态，导航与页面入口也会隐藏 */
+  nenoWorldEnabled: boolean
 }
 
 export interface NotificationSettings {

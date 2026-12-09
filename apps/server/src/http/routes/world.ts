@@ -2,7 +2,10 @@ import type { FastifyInstance } from 'fastify'
 import {
   ApplyJobSchema,
   BindWorldSchema,
+  CreateWorldFromDefinitionSchema,
   CreateWorldSchema,
+  GenerateWorldSchema,
+  WorldDefinitionSchema,
   MentionQuerySchema,
   MoveSchema,
   PurchaseSchema,
@@ -16,6 +19,7 @@ import { rateLimit } from '../plugins/rate-limit'
 import * as aiRepo from '../../db/repo/ai'
 import * as repo from '../../db/repo/world'
 import * as worldService from '../../services/world-service'
+import * as worldGenerator from '../../services/world-generator'
 import { err } from '../../util/errors'
 
 /**
@@ -105,6 +109,75 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     if (!actorId) return { transactions: [] }
     return { transactions: await worldService.listTransactions(db, actorId, 30) }
   })
+
+  /**
+   * Agent 造城：一句描述换一份完整定义。
+   * 只返回草稿，不落库——用户看过了再确认，避免模型编坏了留下一个烂城市。
+   */
+  app.post(
+    '/world/generate',
+    // 造城是重操作，但改描述重来很常见，4 次/分钟太紧会把人卡在试错中间
+    { preHandler: rateLimit({ max: 10, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(GenerateWorldSchema, request.body)
+      return worldGenerator.generateWorldDraft(db, {
+        ownerId: userId,
+        prompt: input.prompt,
+        name: input.name,
+        tz: input.tz,
+      })
+    },
+  )
+
+  /** 整份定义：编辑页读它，保存时原样写回去 */
+  app.get('/world/:worldId/definition', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const world = await worldService.getWorld(db, userId, worldId)
+    return { definition: await worldService.loadDefinition(db, userId, world.id) }
+  })
+
+  /**
+   * 保存整份定义：有 id 的更新、没 id 的新增、库里多出来的删除。
+   * 校验与删除保护都在服务端，前端的即时提示只是提前量。
+   */
+  app.put(
+    '/world/:worldId/definition',
+    { preHandler: rateLimit({ max: 30, windowMs: 60_000 }) },
+    async (request, reply) => {
+      const userId = await requireUserId(request)
+      const { worldId } = request.params as { worldId: string }
+      const definition = parse(WorldDefinitionSchema, request.body)
+      const world = await worldService.getWorld(db, userId, worldId)
+      const result = await worldService.saveDefinition(db, {
+        ownerId: userId,
+        worldId: world.id,
+        definition,
+      })
+      if (!result.ok) {
+        const errors = result.errors
+        // 前端既要逐条原因，也要一个能直接显示的一句话；顺手补成标准错误信封
+        return reply.code(400).send({
+          ok: false,
+          errors,
+          error: { code: 'VALIDATION', message: errors.join('；'), details: errors },
+        })
+      }
+      return result
+    },
+  )
+
+  /** 造城确认：把预览里改过的定义整份落库 */
+  app.post(
+    '/world/definition',
+    { preHandler: rateLimit({ max: 6, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(CreateWorldFromDefinitionSchema, request.body)
+      return worldService.createWorldFromDefinition(db, { ownerId: userId, definition: input.definition })
+    },
+  )
 
   /** 招聘板：岗位、薪资、时段与还招几个人 */
   app.get('/world/:worldId/jobs', async (request) => {

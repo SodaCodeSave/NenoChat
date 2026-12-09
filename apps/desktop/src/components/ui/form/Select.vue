@@ -11,6 +11,7 @@ import {
   SelectValue,
   SelectViewport,
 } from 'reka-ui'
+import { computed } from 'vue'
 import Icon from '../Icon.vue'
 import SvgIcon from '../SvgIcon.vue'
 
@@ -23,7 +24,7 @@ export interface SelectOption {
   icon?: string | null
 }
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     options: SelectOption[]
     placeholder?: string
@@ -43,13 +44,24 @@ withDefaults(
 )
 
 const model = defineModel<string | number | null>({ default: null })
+
+/*
+ * 自己算选中项的文字，不依赖 reka 的 SelectValue：
+ * 它是从「已挂载的 SelectItem」里找 label 的，而选项在 SelectPortal 里，
+ * 关闭状态下根本没挂载——于是选择框永远显示占位符「请选择」。
+ */
+const currentLabel = computed<string | null>(() => {
+  if (model.value === null || model.value === undefined) return null
+  const hit = props.options.find((option) => String(option.value) === String(model.value))
+  return hit?.label ?? null
+})
 </script>
 
 <template>
   <SelectRoot v-model="model" :disabled="disabled">
     <SelectTrigger
       :id="id"
-      class="field-shell flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-text outline-none disabled:cursor-not-allowed disabled:opacity-55 data-[placeholder]:text-muted/60"
+      class="field-shell flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-text outline-none disabled:cursor-not-allowed disabled:opacity-55"
       :class="size === 'sm' ? 'h-8 text-[12px]' : 'h-9 text-[13px]'"
     >
       <span
@@ -60,7 +72,12 @@ const model = defineModel<string | number | null>({ default: null })
         <SvgIcon v-if="triggerIcon" :source="triggerIcon" class="h-full w-full" />
         <Icon v-else name="sparkles" :size="size === 'sm' ? 12 : 14" />
       </span>
-      <SelectValue :placeholder="placeholder" class="min-w-0 flex-1 truncate" />
+      <SelectValue
+        :placeholder="placeholder"
+        class="min-w-0 flex-1 truncate"
+        :class="currentLabel === null ? 'text-muted/60' : ''"
+        >{{ currentLabel ?? placeholder }}</SelectValue
+      >
       <SelectIcon class="shrink-0 text-muted">
         <Icon name="chevronDown" :size="13" />
       </SelectIcon>

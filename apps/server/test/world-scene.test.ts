@@ -24,6 +24,8 @@ let selfActorId = ''
 let baristaActorId = ''
 let latteId = ''
 let cafeLocationId = ''
+let storeLocationId = ''
+let zhouActorId = ''
 
 /** 上游替身收到的请求，按顺序记下来给断言用；system 是所有块拼起来的全文 */
 const upstreamCalls: Array<{ isNpc: boolean; tools: string[]; system: string }> = []
@@ -224,9 +226,12 @@ beforeAll(async () => {
 
   const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
   const cafe = map.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
+  const store = map.json.map.businesses.find((row: any) => row.key === 'town_store')
   baristaActorId = map.json.map.actors.find((row: any) => row.name === '林夏').id
+  zhouActorId = map.json.map.actors.find((row: any) => row.name === '周叔').id
   latteId = cafe.products.find((row: any) => row.key === 'cafe_latte').id
   cafeLocationId = cafe.locationId
+  storeLocationId = store.locationId
   await setBusinessOpen(cafe.id)
 
   const provider = await api<{ provider: { id: string } }>('POST', '/ai/providers', {
@@ -462,6 +467,49 @@ describe('@ 店员点单', () => {
     expect(companion.locationId).toBe(cafeLocationId)
   })
 
+  it('模型没调移动工具时，服务端照样按去意挪位置', async () => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    try {
+      const home = await client.query(
+        "SELECT id FROM world_locations WHERE world_id = $1 AND kind = 'home' LIMIT 1",
+        [worldId],
+      )
+      const session = await client.query('SELECT actor_id FROM ai_sessions WHERE conversation_id = $1', [
+        conversationId,
+      ])
+      const companionId = String(session.rows[0].actor_id)
+      await client.query('UPDATE world_shifts SET active = 0 WHERE actor_id = $1', [companionId])
+      await client.query(
+        "UPDATE world_actors SET location_id = $1, activity_kind = 'idle' WHERE id = ANY($2::text[])",
+        [String(home.rows[0].id), [selfActorId, companionId]],
+      )
+    } finally {
+      await client.end()
+    }
+
+    // 替身只对「去河岸咖啡」出工具调用；这句说的是便利店，模型会直接回文本
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: 'scene-intent-1',
+        type: 'text',
+        content: '我去便利店买瓶水',
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '我去便利店买瓶水', clientNonce: 'scene-intent-1' },
+    })
+    expect(generated.status).toBe(200)
+
+    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const self = map.json.map.actors.find((row: any) => row.isSelf)
+    // 位置必须跟着话走：不依赖模型是否愿意调用工具
+    expect(self.locationName).toBe('二十四小时便利店')
+  })
+
   it('重复提交同一轮 nonce 不会二次扣款', async () => {
     const before = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
     const balanceBefore = before.json.map.wallet.balance
@@ -472,5 +520,100 @@ describe('@ 店员点单', () => {
     })
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
     expect(after.json.map.wallet.balance).toBe(balanceBefore)
+  })
+
+  /*
+   * 真实出过的事故：@周叔 买水，模型自己回了个「三块钱」，用户说付了，
+   * 结果一分没扣、背包里也没有。根因是购买完全依赖模型自愿调工具。
+   * 这条用例里的替身对「水」永远不调工具——服务端必须自己把钱扣掉。
+   */
+  it('模型不调工具时，@店员说买水也真的扣款、真的进背包', async () => {
+    await api('POST', `/world/${worldId}/move`, {
+      token,
+      body: { locationId: storeLocationId, actorId: selfActorId },
+    })
+    const before = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const balanceBefore = before.json.map.wallet.balance
+    const inventoryBefore = await api<{ items: any[] }>('GET', `/world/${worldId}/inventory`, { token })
+    const waterBefore =
+      inventoryBefore.json.items.find((row: any) => row.name === '矿泉水')?.quantity ?? 0
+    upstreamCalls.length = 0
+
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: 'scene-water-1',
+        type: 'text',
+        content: '@周叔 帮我拿一瓶水',
+        meta: { actorMentions: [zhouActorId] },
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '@周叔 帮我拿一瓶水', clientNonce: 'scene-water-1' },
+    })
+    expect(generated.status).toBe(200)
+
+    // 钱、货、流水三样都得对上真实价目（矿泉水 5）
+    const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    expect(after.json.map.wallet.balance).toBe(balanceBefore - 5)
+
+    const inventoryAfter = await api<{ items: any[] }>('GET', `/world/${worldId}/inventory`, { token })
+    expect(inventoryAfter.json.items.find((row: any) => row.name === '矿泉水')?.quantity).toBe(
+      waterBefore + 1,
+    )
+
+    const ledger = await api<{ transactions: any[] }>('GET', `/world/${worldId}/transactions`, { token })
+    expect(ledger.json.transactions[0].amount).toBe(-5)
+    expect(ledger.json.transactions[0].memo).toContain('矿泉水')
+
+    // 用户看得到「买了什么、花了多少」，而不是只有一句寒暄
+    const messages = await api<{ messages: Array<any> }>(
+      'GET',
+      `/conversations/${conversationId}/messages?limit=30`,
+      { token },
+    )
+    expect(
+      messages.json.messages.some(
+        (message: any) =>
+          message.senderType === 'system' && message.content.includes('矿泉水') && message.content.includes('5'),
+      ),
+    ).toBe(true)
+
+    // 店员这一轮的上下文里直接有真实价目，用不着靠记忆报价
+    const npcCall = upstreamCalls.find((call) => call.isNpc)
+    expect(npcCall?.system).toContain('店里的价目')
+    expect(npcCall?.system).toContain('矿泉水 5')
+  })
+
+  /*
+   * 设置里关掉 NenoWorld 必须是「彻底关」：不只是藏入口，
+   * 聊天里也不能再出现位置、余额，世界工具也不该继续挂着。
+   */
+  it('关掉 NenoWorld 后，聊天不再注入世界状态、也不再挂世界工具', async () => {
+    const off = await api<{ settings: { nenoWorldEnabled: boolean } }>('PATCH', '/settings', {
+      token,
+      body: { nenoWorldEnabled: false },
+    })
+    expect(off.status).toBe(200)
+    expect(off.json.settings.nenoWorldEnabled).toBe(false)
+
+    upstreamCalls.length = 0
+    const content = '今天外面热吗'
+    await api('POST', '/messages', {
+      token,
+      body: { conversationId, clientNonce: 'scene-off-1', type: 'text', content },
+    })
+    await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content, clientNonce: 'scene-off-1' },
+    })
+
+    const primary = upstreamCalls.find((call) => !call.isNpc)
+    expect(primary).toBeTruthy()
+    expect(primary!.system).not.toContain('【世界状态】')
+    expect(primary!.system).not.toContain('【你住的镇子】')
+    expect(primary!.tools).not.toContain('purchase_product')
   })
 })

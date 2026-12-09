@@ -62,6 +62,10 @@ export const iconPaths = {
   volume: 'M11 5 6 9H3a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h3l5 4V5ZM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.5 9.5 0 0 1 0 13',
   mic: 'M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3ZM19 10v2a7 7 0 0 1-14 0v-2M12 19v3',
   chart: 'M3 3v16a2 2 0 0 0 2 2h16M7 15v-4M12 15V7M17 15v-6',
+  /** 时钟：世界时间是真时间，引导里要能一眼看出来 */
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7.2V12l3.2 2',
+  /** 钱包：余额与扣款 */
+  wallet: 'M4 8.2c0-1.1.9-2 2-2h10.5M4 8.2V18a2 2 0 0 0 2 2h12V6.2H6M15.5 13.2h2.2',
 } as const
 
 export type IconName = keyof typeof iconPaths

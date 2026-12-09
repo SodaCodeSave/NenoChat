@@ -1,6 +1,7 @@
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useServersStore } from '@/stores/servers'
+import { useUiStore } from '@/stores/ui'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -33,10 +34,23 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/WorldHubView.vue'),
     meta: { layout: 'main' },
   },
+  // 必须排在 /world/:worldId 之前，否则 /world/new 会被当成一个世界 id
+  {
+    path: '/world/new',
+    name: 'world-create',
+    component: () => import('@/views/WorldCreateView.vue'),
+    meta: { layout: 'main' },
+  },
   {
     path: '/world/:worldId',
     name: 'world',
     component: () => import('@/views/WorldMapView.vue'),
+    meta: { layout: 'main' },
+  },
+  {
+    path: '/world/:worldId/edit',
+    name: 'world-edit',
+    component: () => import('@/views/WorldEditView.vue'),
     meta: { layout: 'main' },
   },
   {
@@ -94,6 +108,11 @@ const publicRoutes = new Set(['login', 'setup'])
 router.beforeEach((to) => {
   const auth = useAuthStore()
   const isPublic = publicRoutes.has(String(to.name))
+
+  // NenoWorld 被彻底关掉时，/world 开头的路由不该还能手输地址进来
+  if (!useUiStore().nenoWorldEnabled && (to.path === '/world' || to.path.startsWith('/world/'))) {
+    return { name: 'home' }
+  }
 
   // 一体化版没有服务器选择与登录页，任何裸页面都直接回首页
   if (useServersStore().integrated) return isPublic ? { name: 'home' } : true

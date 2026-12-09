@@ -782,3 +782,214 @@ export function listSessionsOfActor(db: Executor, actorId: string, limit: number
     [actorId, limit],
   )
 }
+
+/* ---------------------- 编辑：更新与删除 ---------------------- */
+
+export interface WorldMetaPatch {
+  name: string
+  currency: string
+  tz: string
+}
+
+export function updateWorldMeta(db: Executor, worldId: string, patch: WorldMetaPatch, ts: number): Promise<void> {
+  return run(db, 'UPDATE worlds SET name = ?, currency = ?, tz = ?, updated_at = ? WHERE id = ?', [
+    patch.name,
+    patch.currency,
+    patch.tz,
+    ts,
+    worldId,
+  ]).then(() => undefined)
+}
+
+export interface LocationPatch {
+  name: string
+  kind: string
+  description: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export function updateLocation(db: Executor, locationId: string, patch: LocationPatch): Promise<void> {
+  return run(
+    db,
+    'UPDATE world_locations SET name = ?, kind = ?, description = ?, x = ?, y = ?, w = ?, h = ? WHERE id = ?',
+    [patch.name, patch.kind, patch.description, patch.x, patch.y, patch.w, patch.h, locationId],
+  ).then(() => undefined)
+}
+
+export function deleteLocation(db: Executor, locationId: string): Promise<void> {
+  return run(db, 'DELETE FROM world_locations WHERE id = ?', [locationId]).then(() => undefined)
+}
+
+export interface BusinessPatch {
+  location_id: string
+  name: string
+  kind: string
+  description: string
+  open_minute: number
+  close_minute: number
+}
+
+export function updateBusiness(db: Executor, businessId: string, patch: BusinessPatch): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_businesses
+       SET location_id = ?, name = ?, kind = ?, description = ?, open_minute = ?, close_minute = ?
+     WHERE id = ?`,
+    [
+      patch.location_id,
+      patch.name,
+      patch.kind,
+      patch.description,
+      patch.open_minute,
+      patch.close_minute,
+      businessId,
+    ],
+  ).then(() => undefined)
+}
+
+export function deleteBusiness(db: Executor, businessId: string): Promise<void> {
+  return run(db, 'DELETE FROM world_businesses WHERE id = ?', [businessId]).then(() => undefined)
+}
+
+export interface ProductPatch {
+  name: string
+  kind: string
+  price: number
+  stock: number | null
+  on_sale: number
+}
+
+export function updateProduct(db: Executor, productId: string, patch: ProductPatch): Promise<void> {
+  return run(
+    db,
+    'UPDATE world_products SET name = ?, kind = ?, price = ?, stock = ?, on_sale = ? WHERE id = ?',
+    [patch.name, patch.kind, patch.price, patch.stock, patch.on_sale, productId],
+  ).then(() => undefined)
+}
+
+export function deleteProduct(db: Executor, productId: string): Promise<void> {
+  return run(db, 'DELETE FROM world_products WHERE id = ?', [productId]).then(() => undefined)
+}
+
+export interface NpcPatch {
+  title: string
+  speech_style: string
+  bio: string
+  business_id: string | null
+}
+
+export function updateNpc(db: Executor, actorId: string, patch: NpcPatch): Promise<void> {
+  return run(
+    db,
+    'UPDATE world_npcs SET title = ?, speech_style = ?, bio = ?, business_id = ? WHERE actor_id = ?',
+    [patch.title, patch.speech_style, patch.bio, patch.business_id, actorId],
+  ).then(() => undefined)
+}
+
+export function updateActorName(db: Executor, actorId: string, name: string, ts: number): Promise<void> {
+  return run(db, 'UPDATE world_actors SET name = ?, updated_at = ? WHERE id = ?', [name, ts, actorId]).then(
+    () => undefined,
+  )
+}
+
+/** 删人物：班次、钱包、库存、会话都随外键级联；有流水的人不许删，见 service 的保护规则 */
+export function deleteActor(db: Executor, actorId: string): Promise<void> {
+  return run(db, 'DELETE FROM world_actors WHERE id = ?', [actorId]).then(() => undefined)
+}
+
+export interface JobPatch {
+  title: string
+  description: string
+  hourly_wage: number
+  weekdays: string
+  start_minute: number
+  end_minute: number
+  openings: number
+}
+
+export function updateJob(db: Executor, jobId: string, patch: JobPatch): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_jobs
+       SET title = ?, description = ?, hourly_wage = ?, weekdays = ?,
+           start_minute = ?, end_minute = ?, openings = ?
+     WHERE id = ?`,
+    [
+      patch.title,
+      patch.description,
+      patch.hourly_wage,
+      patch.weekdays,
+      patch.start_minute,
+      patch.end_minute,
+      patch.openings,
+      jobId,
+    ],
+  ).then(() => undefined)
+}
+
+export function deleteJob(db: Executor, jobId: string): Promise<void> {
+  return run(db, 'DELETE FROM world_jobs WHERE id = ?', [jobId]).then(() => undefined)
+}
+
+/** 某人有没有任何流水（删人前的保护判断） */
+export async function countTransactionsOfActor(db: Executor, actorId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    'SELECT COUNT(*)::int AS total FROM world_transactions WHERE actor_id = ?',
+    [actorId],
+  )
+  return row?.total ?? 0
+}
+
+/** 某家店有没有未封账的班次 */
+export async function countOpenSessionsOfBusiness(db: Executor, businessId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    "SELECT COUNT(*)::int AS total FROM world_shift_sessions WHERE business_id = ? AND status = 'open'",
+    [businessId],
+  )
+  return row?.total ?? 0
+}
+
+/** 某地点上挂着几家店 */
+export async function countBusinessesAtLocation(db: Executor, locationId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    'SELECT COUNT(*)::int AS total FROM world_businesses WHERE location_id = ?',
+    [locationId],
+  )
+  return row?.total ?? 0
+}
+
+/** 某地点上站着几个人（不含已离开的） */
+export async function countActorsAtLocation(db: Executor, locationId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    "SELECT COUNT(*)::int AS total FROM world_actors WHERE location_id = ? AND activity_kind <> 'gone'",
+    [locationId],
+  )
+  return row?.total ?? 0
+}
+
+/** 某人身上有没有未封账的班次 */
+export async function countOpenSessionsOfActor(db: Executor, actorId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    "SELECT COUNT(*)::int AS total FROM world_shift_sessions WHERE actor_id = ? AND status = 'open'",
+    [actorId],
+  )
+  return row?.total ?? 0
+}
+
+/** 岗位下已经排了几个人（删岗位前的保护判断） */
+export async function countShiftsOfJob(db: Executor, businessId: string, title: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    'SELECT COUNT(*)::int AS total FROM world_shifts WHERE business_id = ? AND job_title = ? AND active = 1',
+    [businessId, title],
+  )
+  return row?.total ?? 0
+}

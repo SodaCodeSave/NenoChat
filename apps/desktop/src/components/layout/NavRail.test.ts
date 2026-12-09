@@ -8,7 +8,8 @@ import { iconFilledPaths } from '@/components/ui/icons'
 
 describe('导航栏菜单文字开关', () => {
   it('文字受设置项控制，关掉后不再渲染', () => {
-    expect(navRail).toContain('v-if="ui.showNavLabels" class="mt-0.5 text-[10px] leading-none"')
+    expect(navRail).toContain('v-if="ui.showNavLabels && item.lines"')
+    expect(navRail).toContain('v-else-if="ui.showNavLabels" class="mt-0.5 text-[10px] leading-none"')
   })
 
   it('栏宽随文字开关在 64 与 56 之间切换，且带宽度过渡', () => {

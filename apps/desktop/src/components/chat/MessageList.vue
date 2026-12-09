@@ -154,9 +154,22 @@ const rows = computed<Row[]>(() => {
       prev = null
     }
 
-    const sameSender = prev !== null && prev.senderId === message.senderId
+    /*
+     * 分组要连发送者身份一起比：AI 角色、世界人物、系统旁白都没有 senderId，
+     * 只比 senderId 会把「周叔」和「小禾」并成同一个人，
+     * 于是第二个人起就不显示名字，最后混成一条「未知用户」。
+     */
+    const sameActor = (prev?.meta?.actor?.id ?? null) === (message.meta?.actor?.id ?? null)
+    const sameSender =
+      prev !== null && prev.senderType === message.senderType && prev.senderId === message.senderId && sameActor
     const withinWindow = prev !== null && message.createdAt - prev.createdAt < MESSAGE_GROUP_WINDOW_MS
-    const grouped = sameSender && withinWindow && !message.replyToId && message.type !== 'system'
+    // 旁白不参与分组：老消息的 type 还是 text，按 senderType 一起排掉
+    const grouped =
+      sameSender &&
+      withinWindow &&
+      !message.replyToId &&
+      message.type !== 'system' &&
+      message.senderType !== 'system'
 
     const mentionMe = Boolean(
       message.meta?.mentions?.includes(auth.user?.id ?? '') || message.meta?.mentionAll,

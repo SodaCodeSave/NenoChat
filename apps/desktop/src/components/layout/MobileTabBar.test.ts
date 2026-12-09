@@ -49,8 +49,9 @@ describe('导航按钮自定义', () => {
   })
 
   it('桌面侧栏按偏好过滤一级导航，底部工具区不受影响', () => {
-    // 世界是独立观察入口，不参与消息/通讯录/动态那套可见性开关
-    expect(navRail).toContain("item.key === 'world' || ui.visibleNav.includes(item.key)")
+    // NenoWorld 是独立观察入口，不参与消息/通讯录/动态那套可见性开关，
+    // 但它自己有总开关：关掉之后整个入口都不出现
+    expect(navRail).toContain("if (item.key === 'world') return ui.nenoWorldEnabled")
     expect(navRail).toContain('v-for="item in visibleItems"')
     expect(navRail).toContain('v-if="isChatArea"')
   })

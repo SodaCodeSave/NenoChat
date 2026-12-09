@@ -11,6 +11,7 @@ import AppearanceSettings from '@/components/settings/sections/AppearanceSetting
 import ServerSettings from '@/components/settings/sections/ServerSettings.vue'
 import MobilePairing from '@/components/settings/sections/MobilePairing.vue'
 import AboutSettings from '@/components/settings/sections/AboutSettings.vue'
+import NenoWorldSettings from '@/components/settings/sections/NenoWorldSettings.vue'
 import AiSettings from '@/components/settings/AiSettings.vue'
 import UsageStatsSettings from '@/components/settings/UsageStatsSettings.vue'
 import PersonaSettings from '@/components/settings/PersonaSettings.vue'
@@ -38,6 +39,7 @@ type SectionKey =
   | 'connectors'
   | 'mcpSkill'
   | 'stickers'
+  | 'nenoWorld'
   | 'storage'
   | 'about'
 
@@ -186,6 +188,13 @@ const allSections: SettingsSection[] = [
     ],
   },
   {
+    key: 'nenoWorld',
+    label: 'NenoWorld',
+    icon: 'globe',
+    description: '一个跟着现实时间走的城市（Beta），可以在这里彻底关掉',
+    anchors: [{ id: 'neno-world', label: 'NenoWorld 功能开关', keywords: 'world 世界 城市 beta 关闭 开启 引导' }],
+  },
+  {
     key: 'about',
     label: '关于',
     icon: 'message',
@@ -200,7 +209,7 @@ const allSections: SettingsSection[] = [
 
 const groups: { label: string; keys: SectionKey[] }[] = [
   { label: '账号', keys: ['account', 'appearance', 'notification'] },
-  { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'connectors', 'mcpSkill', 'stickers'] },
+  { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'connectors', 'mcpSkill', 'stickers', 'nenoWorld'] },
   { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
 
@@ -216,6 +225,7 @@ const sectionComponents = {
   connectors: ConnectorSettings,
   mcpSkill: McpSkillSettings,
   stickers: StickerSettings,
+  nenoWorld: NenoWorldSettings,
   storage: StorageSettings,
   about: AboutSettings,
 }

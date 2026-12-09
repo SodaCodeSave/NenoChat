@@ -10,6 +10,7 @@ import { useContactsStore } from '@/stores/contacts'
 import { useConversationsStore } from '@/stores/conversations'
 import { useSyncStore } from '@/stores/sync'
 import { useUiStore } from '@/stores/ui'
+import { NENO_WORLD_NAME, NENO_WORLD_NAV_LINES } from '@/components/world/branding'
 
 const ui = useUiStore()
 const route = useRoute()
@@ -28,21 +29,29 @@ interface NavItem {
   icon: IconName
   label: string
   to: string
+  /** NenoWorld 是 Beta 功能：入口上挂角标，关掉开关后整项消失 */
+  beta?: boolean
+  /** 名字太长时分两行写，避免撑破 44px 的图标位 */
+  lines?: readonly string[]
 }
 
 const items: NavItem[] = [
   { key: 'messages', icon: 'message', label: '消息', to: '/' },
   { key: 'contacts', icon: 'users', label: '通讯录', to: '/contacts' },
   { key: 'moments', icon: 'compass', label: '动态', to: '/moments' },
-  { key: 'world', icon: 'globe', label: '世界', to: '/world' },
+  { key: 'world', icon: 'globe', label: NENO_WORLD_NAME, to: '/world', beta: true, lines: NENO_WORLD_NAV_LINES },
 ]
 
 /**
  * 一级导航按偏好过滤，底部工具区与设置入口不受影响。
- * 世界是独立观察入口，不参与「消息/通讯录/动态」那套可见性开关。
+ * NenoWorld 是独立观察入口，不参与「消息/通讯录/动态」那套可见性开关，
+ * 但它自己有总开关：关掉之后整个入口都不出现。
  */
 const visibleItems = computed(() =>
-  items.filter((item) => item.key === 'world' || ui.visibleNav.includes(item.key)),
+  items.filter((item) => {
+    if (item.key === 'world') return ui.nenoWorldEnabled
+    return ui.visibleNav.includes(item.key)
+  }),
 )
 
 /** 设置入口在底部工具区，和顶部三个菜单项共用同一套选中态 */
@@ -186,7 +195,22 @@ onBeforeUnmount(() => {
       @click="router.push(item.to)"
     >
       <Icon :name="item.icon" :size="20" :filled="activeKey === item.key" />
-      <span v-if="ui.showNavLabels" class="mt-0.5 text-[10px] leading-none">{{ item.label }}</span>
+      <span
+        v-if="ui.showNavLabels && item.lines"
+        class="mt-0.5 flex flex-col items-center text-[9px] leading-[1.05]"
+      >
+        <span v-for="line in item.lines" :key="line">{{ line }}</span>
+      </span>
+      <span v-else-if="ui.showNavLabels" class="mt-0.5 text-[10px] leading-none">{{ item.label }}</span>
+
+      <!-- Beta 角标：不是稳定功能，别让用户以为它在正式版里 -->
+      <span
+        v-if="item.beta"
+        class="absolute top-0 right-0.5 rounded-full bg-accent-soft px-1 text-[8px] leading-[12px] font-semibold text-accent"
+        aria-hidden="true"
+      >
+        β
+      </span>
 
       <span
         v-if="item.key === 'messages' && conversations.totalUnread > 0"

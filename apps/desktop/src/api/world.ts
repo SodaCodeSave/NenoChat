@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  type WorldDefinition,
   type WorldInventoryItemView,
   type WorldMapView,
   type WorldSummary,
@@ -82,6 +83,22 @@ export const worldApi = {
     ),
   move: (worldId: string, body: { locationId?: string; locationName?: string; actorId?: string }) =>
     http.post<{ locationName: string }>(p(`/world/${worldId}/move`), body),
+
+  /* -------------------------- 定义：编辑 / 造城 -------------------------- */
+
+  /** 整份定义：编辑页读它，保存时原样写回去 */
+  definition: (worldId: string) => http.get<{ definition: WorldDefinition }>(p(`/world/${worldId}/definition`)),
+  /** 保存整份定义；失败时 errors 是逐条原因，直接展示给用户 */
+  saveDefinition: (worldId: string, definition: WorldDefinition) =>
+    http.put<{ ok: boolean; errors?: string[]; added?: number; removed?: number }>(
+      p(`/world/${worldId}/definition`),
+      definition,
+    ),
+  /** 一句描述造一座城：返回草稿定义与提醒，落库前可以先改 */
+  generate: (body: { prompt: string; name?: string; tz?: string }) =>
+    http.post<{ definition: WorldDefinition; warnings: string[] }>(p('/world/generate'), body),
+  createFromDefinition: (definition: WorldDefinition) =>
+    http.post<{ worldId: string; definition: WorldDefinition }>(p('/world/definition'), { definition }),
 
   sessionWorld: (conversationId: string) =>
     http.get<{ world: WorldSummary | null; actorId: string | null }>(p(`/ai/sessions/${conversationId}/world`)),

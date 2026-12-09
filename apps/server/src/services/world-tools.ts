@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import {
   isOpenAt,
   renderOpenHours,
@@ -116,7 +115,9 @@ const TOOL_DEFS: ChatToolDef[] = [
     type: 'function',
     function: {
       name: 'get_business_info',
-      description: '查询一家店铺的营业时间、商品与真实售价、剩余库存。买之前先查这里。',
+      description:
+        '查询一家店铺的营业时间、商品与真实售价、剩余库存。' +
+        '用户问到价格、问店里有什么、问还剩多少时必须调用，不许凭印象回答。',
       parameters: {
         type: 'object',
         properties: { businessName: { type: 'string', description: '店铺名，可省略表示当前所在店铺' } },
@@ -129,7 +130,9 @@ const TOOL_DEFS: ChatToolDef[] = [
     function: {
       name: 'purchase_product',
       description:
-        '为用户购买商品并真实扣款。只有用户明确说要买时才调用，价格与库存以返回结果为准，不要自己编。',
+        '为用户购买商品并真实扣款、记账、放进背包。' +
+        '用户说要买、来一份、拿一瓶、或者表示已经付钱时都必须调用；' +
+        '价格与库存以返回结果为准，不要自己编。没有返回成功就不能说买到了。',
       parameters: {
         type: 'object',
         properties: {
@@ -234,12 +237,6 @@ const TOOL_DEFS: ChatToolDef[] = [
     },
   },
 ]
-
-/** 同一轮里同样的购买请求只会成交一次 */
-function purchaseKey(prefix: string, args: Record<string, unknown>): string {
-  const digest = createHash('sha1').update(JSON.stringify(args)).digest('hex').slice(0, 16)
-  return `purchase:${prefix}:${digest}`
-}
 
 export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
   const { db, ownerId, worldId } = options
@@ -357,11 +354,17 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
         if (!productName) return '要买什么？'
         const quantity = Math.max(1, Math.min(20, Math.floor(num(args.quantity) ?? 1)))
 
-        const actor = await repo.findActor(db, options.actorId)
+        // 店以买家站的地方为准：服务端的购买兜底也是这么判的，
+        // 两边不一致就会出现「兜底买了一家、工具又买了一家」
+        const buyer = await repo.findActor(db, options.userActorId)
         const wantedBusiness = str(args.businessName)
         let business = wantedBusiness ? await repo.findBusinessByName(db, worldId, wantedBusiness) : undefined
-        if (!business && actor?.location_id) {
-          business = await repo.findBusinessAtLocation(db, worldId, actor.location_id)
+        if (!business && buyer?.location_id) {
+          business = await repo.findBusinessAtLocation(db, worldId, buyer.location_id)
+        }
+        if (!business) {
+          const actor = await repo.findActor(db, options.actorId)
+          if (actor?.location_id) business = await repo.findBusinessAtLocation(db, worldId, actor.location_id)
         }
 
         const result = await world.purchaseProduct(db, {
@@ -370,7 +373,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
           businessId: business?.id,
           productName,
           quantity,
-          idempotencyKey: purchaseKey(options.generationKey, {
+          idempotencyKey: world.purchaseIdempotencyKey(options.generationKey, {
             productName,
             quantity,
             businessId: business?.id ?? '',

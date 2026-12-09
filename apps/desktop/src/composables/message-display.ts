@@ -35,6 +35,8 @@ export function useMessageDisplay(getMessages?: () => Message[]) {
   function senderName(message: Message): string {
     // 世界人物的名字随消息落下，不依赖会话里的成员表
     if (message.senderType === 'actor') return message.meta?.actor?.name ?? '镇上的人'
+    // 旁白没有发言人；落到成员表里会显示成「未知用户」
+    if (message.senderType === 'system') return '旁白'
     if (message.senderType === 'ai') {
       return (
         personaOfMessage(message)?.name ??

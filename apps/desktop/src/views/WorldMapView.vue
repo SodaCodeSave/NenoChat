@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
@@ -92,7 +92,17 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+  // 聊天里说过「去某地」之后切回来，位置应当已经变了
+  window.addEventListener('focus', onFocus)
 })
+
+onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
+
+/** 回到窗口就重读一次：世界在别处被改过（聊天里移动、上班、交易） */
+function onFocus(): void {
+  if (document.visibilityState === 'hidden') return
+  void refresh()
+}
 
 // 从列表切到另一个世界时，同一个组件要重新取数据
 watch(worldId, async () => {
@@ -124,6 +134,14 @@ watch(worldId, async () => {
           {{ map.clock.label }} · {{ openCount }} 家营业中
         </p>
       </div>
+      <button
+        type="button"
+        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
+        title="编辑这座城"
+        @click="router.push(`/world/${worldId}/edit`)"
+      >
+        <Icon name="edit" :size="16" />
+      </button>
       <button
         type="button"
         class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 disabled:opacity-50"

@@ -3,7 +3,10 @@ import {
   clampToWindow,
   findWorldTemplate,
   formatWeekdays,
+  detectMoveTarget,
+  detectPurchaseIntent,
   isOpenAt,
+  layoutIssues,
   minuteToHm,
   isShiftActive,
   parseWeekdays,
@@ -13,6 +16,7 @@ import {
   renderWorldContext,
   shiftProgress,
   ulid,
+  validateWorldDefinition,
   wageFor,
   worldClock,
   type WorldAtlasPerson,
@@ -20,6 +24,7 @@ import {
   type WorldAtlasShop,
   type WorldBusinessView,
   type WorldContextInput,
+  type WorldDefinition,
   type WorldInventoryItemView,
   type WorldMapView,
   type WorldPresentActor,
@@ -577,6 +582,11 @@ export async function moveWithCompanion(
     companion.location_id === actor.location_id &&
     companion.activity_kind !== 'working'
 
+  // 已经站在这里：不重复写事件。模型重复调工具、或兜底与工具撞车时都会走到这一步
+  if (actor.location_id === location.id) {
+    return { locationName: location.name, movedNames: [] }
+  }
+
   const ts = now()
   await withTx(db, async (tx) => {
     await repo.updateActorState(tx, actor.id, {
@@ -849,6 +859,79 @@ export async function purchaseProduct(
   })
 }
 
+/**
+ * 购买的幂等键。工具调用与规则兜底必须用同一套算法——
+ * 同一轮里模型又调了一次工具，也只是读回这一笔，不会二次扣款。
+ */
+export function purchaseIdempotencyKey(
+  prefix: string,
+  args: { productName: string; quantity: number; businessId: string },
+): string {
+  const digest = createHash('sha1')
+    .update(JSON.stringify({ productName: args.productName, quantity: args.quantity, businessId: args.businessId }))
+    .digest('hex')
+    .slice(0, 16)
+  return `purchase:${prefix}:${digest}`
+}
+
+/**
+ * 购买兜底：用户说「买瓶水」时由服务端直接成交，不等模型调工具。
+ *
+ * 规则只在用户站在店里时生效——不在店里就没有可买的货架，
+ * 线上代购之类的事交给工具和对话本身。识别不出商品、或者这句像是在问价，
+ * 都返回 null，让模型照常发挥。
+ */
+export async function applyPurchaseIntent(
+  db: DB,
+  input: {
+    worldId: string
+    userActorId: string
+    text: string
+    /** 本轮生成的幂等前缀，与工具侧一致 */
+    generationKey: string
+    /** 店员（被 @ 的 NPC）；只用于记账归属 */
+    handledByActorId?: string | null
+  },
+): Promise<{ result: PurchaseResult; currency: string } | null> {
+  const world = await repo.findWorld(db, input.worldId)
+  if (!world) return null
+
+  const buyer = await repo.findActor(db, input.userActorId)
+  if (!buyer || buyer.world_id !== world.id) return null
+  if (!buyer.location_id) return null
+
+  const business = await repo.findBusinessAtLocation(db, world.id, buyer.location_id)
+  if (!business) return null
+
+  const products = await repo.listProducts(db, business.id)
+  const intent = detectPurchaseIntent(
+    input.text,
+    products.map((row) => ({
+      id: row.id,
+      name: row.name,
+      price: row.price,
+      stock: row.stock,
+      onSale: row.on_sale === 1,
+    })),
+  )
+  if (!intent) return null
+
+  const result = await purchaseProduct(db, {
+    worldId: world.id,
+    buyerActorId: input.userActorId,
+    businessId: business.id,
+    productId: intent.product.id,
+    quantity: intent.quantity,
+    idempotencyKey: purchaseIdempotencyKey(input.generationKey, {
+      productName: intent.product.name,
+      quantity: intent.quantity,
+      businessId: business.id,
+    }),
+    handledByActorId: input.handledByActorId ?? null,
+  })
+  return { result, currency: world.currency }
+}
+
 /* ------------------------------ 查询视图 ------------------------------ */
 
 export async function listInventory(db: DB, actorId: string): Promise<WorldInventoryItemView[]> {
@@ -927,6 +1010,8 @@ export async function buildWorldContext(
     repo.findActorByUser(db, world.id, input.ownerId),
   ])
   const memories = actor.kind === 'user' ? [] : await actorMemories(db, input.ownerId, actor.id, 3)
+  // 脚下是店铺时把价目一起带上，和 business 各自取一次，省掉一次额外等锁
+  const businessProducts = business ? await repo.listProducts(db, business.id) : []
 
   const sinceDayStart = now() - clock.minutes * 60_000
   const todayIncome = await repo.sumIncomeSince(db, actor.id, sinceDayStart)
@@ -1006,6 +1091,7 @@ export async function buildWorldContext(
   const { text } = renderWorldContext({
     clock,
     budgetTokens: input.budgetTokens,
+    currency: world.currency,
     self: selfState,
     around:
       location || present.length > 0 || events.length > 0
@@ -1018,6 +1104,14 @@ export async function buildWorldContext(
                   hours: renderOpenHours(business.open_minute, business.close_minute),
                 }
               : undefined,
+            // 站在店里就把真实价目摆出来：店员报价不该靠记忆，也不该靠一次额外工具调用
+            products:
+              business && businessProducts.length > 0
+                ? businessProducts
+                    .filter((row) => row.on_sale === 1)
+                    .slice(0, 8)
+                    .map((row) => ({ name: row.name, price: row.price, stock: row.stock }))
+                : undefined,
             recentEvents: events.map((event) => event.summary),
             memories,
           }
@@ -1069,6 +1163,35 @@ export async function actorMemories(
 ): Promise<string[]> {
   const rows = await memoryRepo.listActive(db, ownerId, [{ scope: 'actor', scopeId: actorId }], limit)
   return rows.map((row) => row.content)
+}
+
+/**
+ * 位置兜底：用户说「去便利店」时，不管模型有没有调工具，位置都要跟着话走。
+ * 返回移动到的地点名；没有明确去意时返回 null。
+ */
+export async function applyMoveIntent(
+  db: DB,
+  input: { worldId: string; ownerId: string; userId: string; userActorId: string; companionId?: string | null; text: string },
+): Promise<{ locationName: string; movedNames: string[] } | null> {
+  const world = await repo.findWorld(db, input.worldId)
+  if (!world) return null
+
+  const locations = await repo.listLocations(db, world.id)
+  const target = detectMoveTarget(
+    input.text,
+    locations.map((row) => ({ id: row.id, name: row.name, kind: row.kind })),
+  )
+  if (!target) return null
+
+  // 去自己上班的店里属于「上班」，交给排班对齐，不当成随便移动
+  const moved = await moveWithCompanion(db, {
+    worldId: world.id,
+    ownerId: input.ownerId,
+    actorId: input.userActorId,
+    locationId: target.id,
+    companionId: input.companionId ?? null,
+  })
+  return moved
 }
 
 /* ------------------------------ 城镇概览 ------------------------------ */
@@ -1688,4 +1811,482 @@ export async function reconcileAllWorlds(db: DB): Promise<{ worlds: number; sett
     }
   }
   return { worlds: worlds.length, settled }
+}
+
+/* ------------------------------ 世界编辑 ------------------------------ */
+
+/** 把库里的一份世界读成可编辑的完整定义（带上各实体的 id） */
+export async function loadDefinition(db: DB, ownerId: string, worldId: string): Promise<WorldDefinition> {
+  const world = await getWorld(db, ownerId, worldId)
+  const [locations, businesses, products, jobs, npcs, actors] = await Promise.all([
+    repo.listLocations(db, world.id),
+    repo.listBusinesses(db, world.id),
+    repo.listWorldProducts(db, world.id),
+    repo.listJobs(db, world.id),
+    repo.listNpcs(db, world.id),
+    repo.listActors(db, world.id),
+  ])
+
+  const npcOf = new Map(npcs.map((row) => [row.actor_id, row]))
+  const nameOf = new Map(actors.map((row) => [row.id, row.name]))
+
+  return {
+    name: world.name,
+    tz: world.tz,
+    currency: world.currency,
+    // 起始余额没有落库，读回来用默认值；编辑页只做展示，改它不影响已有钱包
+    startingBalance: DEFAULT_BALANCE,
+    locations: locations.map((row) => ({
+      id: row.id,
+      key: row.loc_key,
+      name: row.name,
+      kind: row.kind as WorldDefinition['locations'][number]['kind'],
+      description: row.description,
+      x: row.x,
+      y: row.y,
+      w: row.w,
+      h: row.h,
+    })),
+    businesses: businesses.map((business) => ({
+      id: business.id,
+      key: business.biz_key,
+      name: business.name,
+      kind: business.kind as WorldDefinition['businesses'][number]['kind'],
+      locationKey: locations.find((row) => row.id === business.location_id)?.loc_key ?? '',
+      description: business.description,
+      openMinute: business.open_minute,
+      closeMinute: business.close_minute,
+      products: products
+        .filter((row) => row.business_id === business.id)
+        .map((row) => ({
+          id: row.id,
+          key: row.prod_key,
+          name: row.name,
+          kind: row.kind as WorldDefinition['businesses'][number]['products'][number]['kind'],
+          price: row.price,
+          stock: row.stock,
+          onSale: row.on_sale === 1,
+        })),
+      staff: actors
+        .filter((row) => npcOf.get(row.id)?.business_id === business.id)
+        .map((row) => ({
+          id: row.id,
+          key: row.id,
+          name: row.name,
+          title: npcOf.get(row.id)?.title ?? '店员',
+          speechStyle: npcOf.get(row.id)?.speech_style ?? '',
+          bio: npcOf.get(row.id)?.bio ?? '',
+        })),
+      jobs: jobs
+        .filter((row) => row.business_id === business.id)
+        .map((row) => ({
+          id: row.id,
+          key: row.job_key,
+          title: row.title,
+          description: row.description,
+          hourlyWage: row.hourly_wage,
+          weekdays: parseWeekdays(row.weekdays),
+          startMinute: row.start_minute,
+          endMinute: row.end_minute,
+          openings: row.openings,
+        })),
+    })),
+  }
+}
+
+export interface SaveDefinitionResult {
+  ok: boolean
+  /** 校验或保护规则挡住时的可读原因 */
+  errors: string[]
+  /** 落库后的定义，前端可直接替换本地状态 */
+  definition?: WorldDefinition
+  removed?: number
+  added?: number
+}
+
+/**
+ * 整份保存：定义里有 id 的更新、没 id 的新增、库里存在但定义里没有的删除。
+ * 删除一律带保护——能删的前提是没人正在用、也没有账目要留。
+ */
+export async function saveDefinition(
+  db: DB,
+  input: { ownerId: string; worldId: string; definition: WorldDefinition },
+): Promise<SaveDefinitionResult> {
+  const structureErrors = validateWorldDefinition(input.definition)
+  const layoutErrorList = layoutIssues(input.definition.locations)
+  const errors = [...structureErrors, ...layoutErrorList.map((row) => row.reason)]
+  if (errors.length > 0) return { ok: false, errors }
+
+  const world = await getWorld(db, input.ownerId, input.worldId)
+  const ts = now()
+
+  return withTx(db, async (tx) => {
+    const current = await loadDefinition(tx, input.ownerId, world.id)
+    const keepLocationIds = new Set(input.definition.locations.map((row) => row.id).filter(Boolean))
+    const keepBusinessIds = new Set(input.definition.businesses.map((row) => row.id).filter(Boolean))
+
+    // 被删掉的实体先做保护检查，任何一条不满足就整份不落库
+    const guards: string[] = []
+    for (const location of current.locations) {
+      if (keepLocationIds.has(location.id)) continue
+      const [shopCount, actorCount] = await Promise.all([
+        repo.countBusinessesAtLocation(tx, location.id!),
+        repo.countActorsAtLocation(tx, location.id!),
+      ])
+      if (shopCount > 0) guards.push(`「${location.name}」上还有店，先把店搬走`)
+      if (actorCount > 0) guards.push(`「${location.name}」上还有人，先把人挪走`)
+    }
+    for (const business of current.businesses) {
+      if (keepBusinessIds.has(business.id)) continue
+      if ((await repo.countOpenSessionsOfBusiness(tx, business.id!)) > 0) {
+        guards.push(`「${business.name}」还有人在当班，先下班`)
+      }
+    }
+    if (guards.length > 0) return { ok: false, errors: guards }
+
+    // 1) 世界本身的元信息
+    await repo.updateWorldMeta(
+      tx,
+      world.id,
+      {
+        name: input.definition.name,
+        currency: input.definition.currency,
+        tz: input.definition.tz,
+      },
+      ts,
+    )
+
+    let removed = 0
+    let added = 0
+
+    // 2) 删除：按引用顺序从叶子往上
+    for (const business of current.businesses) {
+      if (keepBusinessIds.has(business.id)) continue
+      for (const job of business.jobs) {
+        if (job.id) {
+          await repo.deleteJob(tx, job.id)
+          removed += 1
+        }
+      }
+      for (const product of business.products) {
+        if (product.id) {
+          await repo.deleteProduct(tx, product.id)
+          removed += 1
+        }
+      }
+      for (const staff of business.staff) {
+        if (!staff.id) continue
+        const [bills, openSessions] = await Promise.all([
+          repo.countTransactionsOfActor(tx, staff.id),
+          repo.countOpenSessionsOfActor(tx, staff.id),
+        ])
+        if (bills > 0 || openSessions > 0) {
+          return { ok: false, errors: [`「${staff.name}」有交易记录或正在当班，删不掉`] }
+        }
+        await repo.deleteActor(tx, staff.id)
+        removed += 1
+      }
+      await repo.deleteBusiness(tx, business.id!)
+      removed += 1
+    }
+    for (const location of current.locations) {
+      if (keepLocationIds.has(location.id)) continue
+      await repo.deleteLocation(tx, location.id!)
+      removed += 1
+    }
+
+    // 3) 定义内删掉的店铺子项（店铺还在，但商品/店员/岗位被移除）
+    for (const business of input.definition.businesses) {
+      if (!business.id) continue
+      const previous = current.businesses.find((row) => row.id === business.id)
+      if (!previous) continue
+
+      const keepProductIds = new Set(business.products.map((row) => row.id).filter(Boolean))
+      for (const product of previous.products) {
+        if (product.id && !keepProductIds.has(product.id)) {
+          await repo.deleteProduct(tx, product.id)
+          removed += 1
+        }
+      }
+
+      const keepJobIds = new Set(business.jobs.map((row) => row.id).filter(Boolean))
+      for (const job of previous.jobs) {
+        if (!job.id || keepJobIds.has(job.id)) continue
+        // 岗位上还排着人时不能直接删，否则工资依据会凭空消失
+        const shifts = await repo.countShiftsOfJob(tx, business.id, job.title)
+        if (shifts > 0) return { ok: false, errors: [`岗位「${job.title}」上还有人排班，先让他下班`] }
+        await repo.deleteJob(tx, job.id)
+        removed += 1
+      }
+
+      const keepStaffIds = new Set(business.staff.map((row) => row.id).filter(Boolean))
+      for (const staff of previous.staff) {
+        if (!staff.id || keepStaffIds.has(staff.id)) continue
+        const [bills, openSessions] = await Promise.all([
+          repo.countTransactionsOfActor(tx, staff.id),
+          repo.countOpenSessionsOfActor(tx, staff.id),
+        ])
+        if (bills > 0 || openSessions > 0) {
+          return { ok: false, errors: [`「${staff.name}」有交易记录或正在当班，删不掉`] }
+        }
+        await repo.deleteActor(tx, staff.id)
+        removed += 1
+      }
+    }
+
+    // 4) 地点：先更新，再新增（新增的店铺要靠 key → id 定位）
+    const locationIdOf = new Map<string, string>()
+    for (const location of input.definition.locations) {
+      if (location.id) {
+        await repo.updateLocation(tx, location.id, {
+          name: location.name,
+          kind: location.kind,
+          description: location.description,
+          x: location.x,
+          y: location.y,
+          w: location.w,
+          h: location.h,
+        })
+        locationIdOf.set(location.key, location.id)
+        continue
+      }
+      const id = ulid()
+      await repo.insertLocation(tx, {
+        id,
+        world_id: world.id,
+        loc_key: location.key,
+        name: location.name,
+        kind: location.kind,
+        description: location.description,
+        x: location.x,
+        y: location.y,
+        w: location.w,
+        h: location.h,
+      })
+      locationIdOf.set(location.key, id)
+      added += 1
+    }
+
+    // 5) 店铺
+    const businessIdOf = new Map<string, string>()
+    for (const business of input.definition.businesses) {
+      const locationId = locationIdOf.get(business.locationKey)
+      if (!locationId) return { ok: false, errors: [`店铺「${business.name}」指向了不存在的地点`] }
+
+      if (business.id) {
+        await repo.updateBusiness(tx, business.id, {
+          location_id: locationId,
+          name: business.name,
+          kind: business.kind,
+          description: business.description,
+          open_minute: business.openMinute,
+          close_minute: business.closeMinute,
+        })
+        businessIdOf.set(business.key, business.id)
+        continue
+      }
+      const id = ulid()
+      await repo.insertBusiness(tx, {
+        id,
+        world_id: world.id,
+        location_id: locationId,
+        biz_key: business.key,
+        name: business.name,
+        kind: business.kind,
+        description: business.description,
+        open_minute: business.openMinute,
+        close_minute: business.closeMinute,
+        owner_actor_id: null,
+      })
+      businessIdOf.set(business.key, id)
+      added += 1
+    }
+
+    // 6) 商品
+    for (const business of input.definition.businesses) {
+      const businessId = businessIdOf.get(business.key)
+      if (!businessId) continue
+      for (const product of business.products) {
+        const patch = {
+          name: product.name,
+          kind: product.kind,
+          price: product.price,
+          stock: product.stock,
+          on_sale: product.onSale ? 1 : 0,
+        }
+        if (product.id) {
+          await repo.updateProduct(tx, product.id, patch)
+          continue
+        }
+        await repo.insertProduct(tx, {
+          id: ulid(),
+          world_id: world.id,
+          business_id: businessId,
+          prod_key: product.key,
+          name: patch.name,
+          kind: patch.kind,
+          price: patch.price,
+          stock: patch.stock,
+          on_sale: patch.on_sale,
+        })
+        added += 1
+      }
+    }
+
+    // 7) 店员与岗位
+    for (const business of input.definition.businesses) {
+      const businessId = businessIdOf.get(business.key)
+      const locationId = locationIdOf.get(business.locationKey)
+      if (!businessId || !locationId) continue
+
+      const jobIdOf = new Map<string, string>()
+      for (const job of business.jobs) {
+        const patch = {
+          title: job.title,
+          description: job.description,
+          hourly_wage: job.hourlyWage,
+          weekdays: formatWeekdays(job.weekdays),
+          start_minute: job.startMinute,
+          end_minute: job.endMinute,
+          openings: job.openings,
+        }
+        if (job.id) {
+          await repo.updateJob(tx, job.id, patch)
+          jobIdOf.set(job.key, job.id)
+          continue
+        }
+        const id = ulid()
+        await repo.insertJob(tx, {
+          id,
+          world_id: world.id,
+          business_id: businessId,
+          job_key: job.key,
+          title: patch.title,
+          description: patch.description,
+          hourly_wage: patch.hourly_wage,
+          weekdays: patch.weekdays,
+          start_minute: patch.start_minute,
+          end_minute: patch.end_minute,
+          openings: patch.openings,
+          active: 1,
+          created_at: ts,
+        })
+        jobIdOf.set(job.key, id)
+        added += 1
+      }
+
+      let firstStaffId: string | null = null
+      for (const staff of business.staff) {
+        if (staff.id) {
+          await repo.updateActorName(tx, staff.id, staff.name, ts)
+          await repo.updateNpc(tx, staff.id, {
+            title: staff.title,
+            speech_style: staff.speechStyle,
+            bio: staff.bio,
+            business_id: businessId,
+          })
+          firstStaffId ??= staff.id
+          continue
+        }
+        // 岗位认两种写法：店员身上写 jobKey，或岗位里写 staffKey
+        const job = business.jobs.find((row) => row.key === staff.jobKey || row.staffKey === staff.key)
+        const actorId = ulid()
+        await repo.insertActor(tx, {
+          id: actorId,
+          world_id: world.id,
+          owner_id: world.owner_id,
+          kind: 'npc',
+          name: staff.name,
+          user_id: null,
+          persona_id: null,
+          location_id: locationId,
+          activity: `在${business.name}`,
+          activity_kind: 'idle',
+          job_business_id: job ? businessId : null,
+          job_title: job?.title ?? '',
+          created_at: ts,
+          updated_at: ts,
+        })
+        await repo.insertNpc(tx, {
+          actor_id: actorId,
+          world_id: world.id,
+          title: staff.title,
+          speech_style: staff.speechStyle,
+          bio: staff.bio,
+          business_id: businessId,
+        })
+        await repo.insertWallet(tx, {
+          actor_id: actorId,
+          world_id: world.id,
+          balance: 0,
+          total_income: 0,
+          total_expense: 0,
+          updated_at: ts,
+        })
+        firstStaffId ??= actorId
+        added += 1
+
+        // 新店员如果指定了岗位，直接把班排上：职责与作息一次落清
+        if (job) {
+          await repo.insertShift(tx, {
+            id: ulid(),
+            world_id: world.id,
+            actor_id: actorId,
+            business_id: businessId,
+            job_id: jobIdOf.get(job.key) ?? null,
+            job_title: job.title,
+            weekdays: formatWeekdays(job.weekdays),
+            start_minute: job.startMinute,
+            end_minute: job.endMinute,
+            hourly_wage: job.hourlyWage,
+            active: 1,
+            created_at: ts,
+          })
+          await repo.updateActorJob(tx, actorId, { businessId, title: job.title }, ts)
+        }
+      }
+
+      // 店里还没有经营者时，第一个店员就是经营者，收入才有去处
+      const businessRow = await repo.findBusiness(tx, businessId)
+      if (businessRow && !businessRow.owner_actor_id && firstStaffId) {
+        await repo.setBusinessOwner(tx, businessId, firstStaffId)
+      }
+    }
+
+    await repo.touchWorld(tx, world.id, ts)
+    const definition = await loadDefinition(tx, input.ownerId, world.id)
+    return { ok: true, errors: [], definition, removed, added }
+  })
+}
+
+/** 用一份定义建出整个世界：先建 world 行，再走同一条保存逻辑 */
+export async function createWorldFromDefinition(
+  db: DB,
+  input: { ownerId: string; definition: WorldDefinition },
+): Promise<{ worldId: string; definition: WorldDefinition }> {
+  const errors = validateWorldDefinition(input.definition)
+  const layoutErrorList = layoutIssues(input.definition.locations)
+  const all = [...errors, ...layoutErrorList.map((row) => row.reason)]
+  if (all.length > 0) throw err.validation(all.join('；'))
+
+  const ts = now()
+  const worldId = ulid()
+  await repo.insertWorld(db, {
+    id: worldId,
+    owner_id: input.ownerId,
+    name: input.definition.name,
+    template_id: 'custom',
+    tz: input.definition.tz,
+    currency: input.definition.currency,
+    created_at: ts,
+    updated_at: ts,
+  })
+
+  const saved = await saveDefinition(db, { ownerId: input.ownerId, worldId, definition: input.definition })
+  if (!saved.ok || !saved.definition) {
+    // 建到一半失败就把空壳收走，别留一个不能用的世界
+    await run(db, 'DELETE FROM worlds WHERE id = ?', [worldId])
+    throw err.validation(saved.errors.join('；') || '建城失败')
+  }
+  return { worldId, definition: saved.definition }
 }

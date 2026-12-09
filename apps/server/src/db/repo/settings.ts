@@ -13,6 +13,8 @@ export interface UserSettingsRow {
   reduce_motion: number
   chat_bg_url: string | null
   chat_bg_accent: string | null
+  /** NenoWorld（Beta）总开关：0 表示用户彻底关掉了这个功能 */
+  neno_world_enabled: number
   updated_at: number
 }
 
@@ -41,6 +43,7 @@ export function mapUserSettings(row: UserSettingsRow): UserSettings {
     reduceMotion: row.reduce_motion === 1,
     chatBgUrl: row.chat_bg_url,
     chatBgAccent: row.chat_bg_accent,
+    nenoWorldEnabled: row.neno_world_enabled !== 0,
   }
 }
 
@@ -99,7 +102,7 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
     db,
     `UPDATE user_settings
      SET theme = ?, accent = ?, font_scale = ?, density = ?, send_key = ?, locale = ?,
-         reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, updated_at = ?
+         reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, neno_world_enabled = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
@@ -113,12 +116,24 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
       // 背景两列可空：显式区分「未传（保持原值）」与「传 null（清除）」，不能用 ??
       patch.chatBgUrl === undefined ? current.chat_bg_url : patch.chatBgUrl,
       patch.chatBgAccent === undefined ? current.chat_bg_accent : patch.chatBgAccent,
+      patch.nenoWorldEnabled === undefined ? current.neno_world_enabled : patch.nenoWorldEnabled ? 1 : 0,
       now(),
       userId,
     ],
   )
   if (!row) throw new Error('更新用户设置后回读失败')
   return row
+}
+
+/** 聊天链路用的轻量读取：只问「这个用户还开着 NenoWorld 吗」 */
+export async function isNenoWorldEnabled(db: DB, userId: string): Promise<boolean> {
+  const row = await one<{ neno_world_enabled: number }>(
+    db,
+    'SELECT neno_world_enabled FROM user_settings WHERE user_id = ?',
+    [userId],
+  )
+  // 没建档就等于默认值（开着）
+  return row ? row.neno_world_enabled !== 0 : true
 }
 
 export async function updateNotificationSettings(

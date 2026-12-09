@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { ThemeMode, type UserSettings } from '@nenochat/shared'
 import { useMediaQuery } from '@vueuse/core'
+import { settingsApi } from '@/api/endpoints'
 import {
   accentVariants,
   normalizeHex,
@@ -32,6 +33,10 @@ const CHAT_BG_URL_KEY = 'nenochat.chatBgUrl'
 const CHAT_BG_ACCENT_KEY = 'nenochat.chatBgAccent'
 const ACCENT_FOLLOW_BG_KEY = 'nenochat.accentFollowBg'
 const AVATAR_POSITION_KEY = 'nenochat.avatarPosition'
+/** NenoWorld（Beta）总开关的本地镜像；真值在服务端 user_settings */
+const NENO_WORLD_KEY = 'nenochat.nenoWorldEnabled'
+/** 引导弹窗是否看过；纯本地，换设备会再看一次 */
+const NENO_WORLD_INTRO_KEY = 'nenochat.nenoWorldIntroSeen'
 
 /** 随背景(custom)与手动(manual)两档的派生变量都写进 <html> 内联 style */
 const DERIVED_SUFFIXES = ['custom', 'manual'] as const
@@ -223,6 +228,14 @@ export const useUiStore = defineStore('ui', () => {
   /** 主题色是否跟随背景图；关闭后回退到手动选择的主题色 */
   const accentFollowBg = ref(localStorage.getItem(ACCENT_FOLLOW_BG_KEY) !== 'false')
 
+  /**
+   * NenoWorld（Beta）是否开启。真值跟账号走（服务端 user_settings），
+   * localStorage 只做镜像：首屏不闪、离线也能按上次的状态渲染导航。
+   */
+  const nenoWorldEnabled = ref(localStorage.getItem(NENO_WORLD_KEY) !== 'false')
+  /** 第一次进 NenoWorld 页面要弹的引导有没有看过 */
+  const nenoWorldIntroSeen = ref(localStorage.getItem(NENO_WORLD_INTRO_KEY) === 'true')
+
   const navSection = ref<NavSection>('messages')
   const mobileTab = ref<MobileTab>('messages')
   const rightPanel = ref<RightPanel>('members')
@@ -333,6 +346,32 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(THINKING_ANIMATION_STYLE_KEY, next)
   }
 
+  /** 只改本地镜像：服务端下发时用，避免回写触发一次多余的 PATCH */
+  function mirrorNenoWorldEnabled(next: boolean): void {
+    nenoWorldEnabled.value = next
+    localStorage.setItem(NENO_WORLD_KEY, String(next))
+  }
+
+  /**
+   * 开/关 NenoWorld。关掉是「彻底关」：导航入口隐藏、相关路由回首页，
+   * 聊天里也不再注入世界状态（服务端读同一个开关）。
+   */
+  function setNenoWorldEnabled(next: boolean): void {
+    mirrorNenoWorldEnabled(next)
+    void settingsApi.update({ nenoWorldEnabled: next }).catch(() => undefined)
+  }
+
+  function markNenoWorldIntroSeen(): void {
+    nenoWorldIntroSeen.value = true
+    localStorage.setItem(NENO_WORLD_INTRO_KEY, 'true')
+  }
+
+  /** 设置页「重看引导」用：把标记清掉，下次进页面再弹 */
+  function resetNenoWorldIntro(): void {
+    nenoWorldIntroSeen.value = false
+    localStorage.removeItem(NENO_WORLD_INTRO_KEY)
+  }
+
   function setShowNavLabels(next: boolean): void {
     showNavLabels.value = next
     localStorage.setItem(NAV_LABELS_KEY, String(next))
@@ -422,6 +461,8 @@ export const useUiStore = defineStore('ui', () => {
     fontScale.value = settings.fontScale
     setSendKey(settings.sendKey)
     setReduceMotion(settings.reduceMotion)
+    // 老服务端可能没有这个字段：缺省按「开着」处理，别把功能误关
+    mirrorNenoWorldEnabled(settings.nenoWorldEnabled !== false)
     localStorage.setItem(THEME_KEY, settings.theme)
     localStorage.setItem(ACCENT_KEY, settings.accent)
     applyTheme()
@@ -458,6 +499,8 @@ export const useUiStore = defineStore('ui', () => {
     chatBgUrl,
     chatBgAccent,
     accentFollowBg,
+    nenoWorldEnabled,
+    nenoWorldIntroSeen,
     navSection,
     mobileTab,
     rightPanel,
@@ -492,6 +535,9 @@ export const useUiStore = defineStore('ui', () => {
     setAvatarPosition,
     setChatBackground,
     setAccentFollowBg,
+    setNenoWorldEnabled,
+    markNenoWorldIntroSeen,
+    resetNenoWorldIntro,
     applyServerBackground,
     clearServerBackground,
     applyServerSettings,

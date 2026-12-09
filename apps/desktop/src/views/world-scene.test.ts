@@ -91,9 +91,10 @@ describe('场景 @ 人物', () => {
     expect(lf(routerSource)).toContain("path: '/world'")
 
     const rail = lf(navRailSource)
-    expect(rail).toContain("{ key: 'world', icon: 'globe', label: '世界', to: '/world' }")
-    // 世界不参与消息/通讯录/动态那套可见性开关
-    expect(rail).toContain("item.key === 'world' || ui.visibleNav.includes(item.key)")
+    // 功能名统一成 NenoWorld，并带 Beta 标记
+    expect(rail).toContain("{ key: 'world', icon: 'globe', label: NENO_WORLD_NAME, to: '/world', beta: true")
+    // 不参与消息/通讯录/动态那套可见性开关，但受自己的总开关控制
+    expect(rail).toContain("if (item.key === 'world') return ui.nenoWorldEnabled")
     expect(rail).toContain("if (route.path.startsWith('/world')) return 'world'")
   })
 

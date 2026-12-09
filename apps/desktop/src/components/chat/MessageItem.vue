@@ -70,8 +70,17 @@ const emit = defineEmits<{
 
 const deleted = computed(() => Boolean(props.message.deletedAt))
 
+/**
+ * 旁白：世界里的位置、交易这类变化不是谁说的话。
+ * 老消息落库时 type 还是 text，所以 senderType=system 也要按旁白渲染——
+ * 不然历史里那些「你到了便利店」还是挂在「未知用户」头上。
+ */
+const isNarration = computed(
+  () => props.message.type === 'system' || props.message.senderType === 'system',
+)
+
 /** 系统与撤回消息不参与多选 */
-const selectable = computed(() => !deleted.value && props.message.type !== 'system')
+const selectable = computed(() => !deleted.value && !isNarration.value)
 
 /* ------------------------- 消息样式（Discord / QQ / 简洁） ------------------------- */
 
@@ -431,7 +440,17 @@ onMounted(() => {
       <Icon name="check" :size="10" />
     </span>
 
+    <!-- 旁白：世界里的位置、交易这类变化不是谁说的话，居中弱化，不占头像与气泡 -->
+    <div v-if="isNarration" class="flex justify-center py-1">
+      <p
+        class="max-w-[86%] text-center text-[12px] leading-relaxed break-words whitespace-pre-wrap text-muted italic"
+      >
+        {{ message.content }}
+      </p>
+    </div>
+
     <div
+      v-else
       class="flex gap-2.5"
       :class="ownSide ? 'flex-row-reverse' : ''"
       @contextmenu="openContextMenu"
@@ -502,8 +521,8 @@ onMounted(() => {
           <!-- 撤回 -->
           <p v-if="deleted" class="animate-fade-in py-0.5 text-[13px] text-muted italic">[消息已撤回]</p>
 
-          <!-- 文本 -->
-          <template v-else-if="message.type === 'text' || message.type === 'system'">
+          <!-- 文本（system 已在上面的旁白分支里处理） -->
+          <template v-else-if="message.type === 'text'">
             <!-- 动态分享卡片：统一卡片组件，点击回到原动态 -->
             <MomentShareCard v-if="momentCard" :card="momentCard" />
             <template v-else>
@@ -551,7 +570,6 @@ onMounted(() => {
                 class="text-pretty text-[13.5px] leading-[1.6] whitespace-pre-wrap break-words"
                 :class="[
                   ownSide ? 'text-accent-text' : 'text-text',
-                  message.type === 'system' ? 'text-[12px] text-muted' : '',
                   thinking ? (ownSide ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
                 ]"
               >
@@ -726,7 +744,7 @@ onMounted(() => {
 
     <!-- hover 操作条 -->
     <div
-      v-if="!ui.isMobile && !deleted && !ephemeral && !selectMode"
+      v-if="!ui.isMobile && !deleted && !ephemeral && !selectMode && !isNarration"
       class="invisible absolute -top-3 flex items-center gap-0.5 rounded-lg bg-surface px-1 py-0.5 opacity-0 shadow-[var(--shadow-soft)] transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
       :class="ownSide ? 'left-4' : 'right-4'"
     >

@@ -74,6 +74,7 @@ import * as membersRepo from '../db/repo/members'
 import * as messagesRepo from '../db/repo/messages'
 import * as memoryRepo from '../db/repo/memory'
 import * as scheduleRepo from '../db/repo/schedule'
+import { isNenoWorldEnabled } from '../db/repo/settings'
 import * as stickersRepo from '../db/repo/stickers'
 import * as billing from './ai-billing-service'
 import * as memoryService from './memory-service'
@@ -1910,6 +1911,9 @@ async function runGenerationOnServer(
    */
   const worldId = session?.world_id ?? null
   const worldActorId = session?.actor_id ?? null
+  // 用户可能在设置里彻底关掉了 NenoWorld：关掉就不注入世界、也不挂工具，
+  // 不然聊天里还会冒出位置、余额这些他明确不想看到的东西
+  const nenoWorldOn = worldId ? await isNenoWorldEnabled(db, input.userId).catch(() => true) : false
   let worldContext: worldService.WorldContextBundle | null = null
   // 城镇概览：地方、店铺、居民。不做这块，角色只知道脚下这一格，
   // 用户提「河岸咖啡」时她连这个名字都没见过，只能现编。
@@ -1919,7 +1923,7 @@ async function runGenerationOnServer(
   let sceneReplied = false
   let sceneProducedEvent = false
 
-  if (worldId && worldActorId && !input.systemNote) {
+  if (nenoWorldOn && worldId && worldActorId && !input.systemNote) {
     try {
       const ownerRow = await one<{ display_name: string }>(
         db,
@@ -1935,6 +1939,68 @@ async function runGenerationOnServer(
       })
 
       const mentioned = actorMentionsOf(userRow?.meta)
+
+      /*
+       * 位置兜底：模型不一定每次都调移动工具，但「我现在在哪」必须跟话对上。
+       * 先用规则判一次去意，命中就直接走服务端的移动；模型随后再调也只是幂等。
+       * 放在 @ 的 NPC 之前：人要先进店，店员才听得到你点单。
+       */
+      {
+        const moved = await worldService
+          .applyMoveIntent(db, {
+            worldId,
+            ownerId: input.userId,
+            userId: input.userId,
+            userActorId,
+            companionId: worldActorId,
+            text: input.content,
+          })
+          .catch(() => null)
+        if (moved && moved.movedNames.length > 0) {
+          await appendSystemMessage(db, {
+            conversationId: input.conversationId,
+            senderType: 'system',
+            // 场景切换是旁白，不是谁的发言：跟扮演规则一致，用星号裹起来居中显示
+            type: 'system',
+            content:
+              moved.movedNames.length > 1
+                ? `*你们一起到了${moved.locationName}*`
+                : `*你到了${moved.locationName}*`,
+          }).catch(() => null)
+        }
+      }
+
+      /*
+       * 购买兜底：和移动同一个坑——「买」是关键写操作，不能靠模型自觉。
+       * 站在店里说了「买瓶水」，这钱就该当场扣掉、货就该进背包。
+       * 成交/失败都落一条系统消息：用户看得到账，被 @ 的店员在历史里读得到结果，
+       * 于是它报价、收钱都以既成事实为准，不会再自己编一个「三块钱」。
+       */
+      {
+        const bought = await worldService
+          .applyPurchaseIntent(db, {
+            worldId,
+            userActorId,
+            text: input.content,
+            generationKey: `${input.conversationId}:${input.clientNonce}`,
+            handledByActorId: mentioned.length === 1 ? mentioned[0]! : null,
+          })
+          .catch(() => null)
+        if (bought) {
+          const r = bought.result
+          const content = r.ok
+            ? `*你${r.businessName ? `在${r.businessName}` : ''}买下${r.productName}×${r.quantity}，付了 ${r.total} ${bought.currency}，余额 ${r.balanceAfter}${r.replayed ? '（这笔之前已结算）' : ''}*`
+            : `*这次没买成：${r.detail ?? r.reason ?? '交易没有完成'}*`
+          await appendSystemMessage(db, {
+            conversationId: input.conversationId,
+            senderType: 'system',
+            type: 'system',
+            content,
+          }).catch(() => null)
+          if (r.ok) sceneProducedEvent = true
+        }
+      }
+
       if (mentioned.length > 0) {
         const scene = await runSceneParticipants({
           db,
@@ -1952,7 +2018,7 @@ async function runGenerationOnServer(
           generationKey: `${input.conversationId}:${input.clientNonce}`,
         })
         sceneReplied = scene.replied > 0
-        sceneProducedEvent = scene.producedEvent
+        sceneProducedEvent = scene.producedEvent || sceneProducedEvent
       }
 
       worldContext = await worldService.buildWorldContext(db, {
@@ -3862,6 +3928,25 @@ function buildNpcSystemPrompt(input: {
   atlasText?: string | null
   userName: string
 }): string {
+  /*
+   * 只写一句「价格以工具为准」是不够的：模型不知道什么时候该调用，
+   * 就按常识报一个数，用户听到的报价和实际扣款对不上。
+   * 这里把「什么话触发什么工具」写死成规程，再给一条不许编数字的硬约束。
+   */
+  const shopRules = input.npc.businessId
+    ? [
+        `你在${input.npc.locationName || '店里'}看店，柜台这摊事由你负责。`,
+        '- 对方问价、问有什么、问还剩多少：先看【世界状态】里的「店里的价目」，那里就是真实售价与余量；没写到的再用 get_business_info 查。两者都没有，就说你不清楚，不要报价。',
+        '- 对方说要买、来一份、拿一瓶：调用 purchase_product 成交；只有它返回成功，你才能说「收你多少」「给你装上」这类话。',
+        '- 对方说已经付了、转账了、扫码了：同样要调用一次 purchase_product 记账，别只口头确认；返回成功才算收到钱。',
+        '- 钱不够、卖完了、没货、这会儿没营业：照实说，不要抹零、不要赊账、不要替对方垫。',
+        '- 报价时直接说价目里的数字，不要自己加减、不要编「会员价」「老顾客便宜点」这类折扣。',
+      ].join('\n')
+    : [
+        '价格、库存、余额、营业时间这些数字只能来自工具返回或【世界状态】，里面没有就说你不清楚，不要凭印象估一个。',
+        '交易成没成以工具结果为准；没成功就不能说买到了、付过了。',
+      ].join('\n')
+
   return [
     PLATFORM_RULES_ROLEPLAY,
     `你现在是${input.npc.name}，${input.npc.locationName || '镇上'}的${input.npc.title || '居民'}。`,
@@ -3869,7 +3954,7 @@ function buildNpcSystemPrompt(input: {
     input.npc.speechStyle ? `说话风格：${input.npc.speechStyle}` : '',
     `对方是${input.userName}，镇上的住客。`,
     '你只知道自己在场时看到、听到的事；别处发生的事你不知道，也不要编造。',
-    '价格、库存、余额一律以工具返回的结果为准，不要凭印象报数；交易没成功就不能说成功。',
+    shopRules,
     input.atlasText,
     input.worldText,
   ]
@@ -3933,7 +4018,9 @@ async function runSceneParticipants(input: {
       worldId: input.worldId,
       actorId,
       userActorId: input.userActorId,
-      generationKey: `${input.generationKey}:npc:${actorId}`,
+      // 和主角色、和购买兜底共用同一个前缀：这一轮同一件商品只会成交一次，
+      // 店员再调一次 purchase_product 读到的是「已经买过」，不会二次扣款
+      generationKey: input.generationKey,
     })
 
     const messages: ChatMessage[] = [
@@ -3951,7 +4038,8 @@ async function runSceneParticipants(input: {
       },
       ...history.map((row) => ({
         role: row.senderType === 'user' ? ('user' as const) : ('assistant' as const),
-        content: row.content,
+        // 系统消息（到了某地、买了什么）不是谁说的话，标出来免得被当成自己的台词
+        content: row.senderType === 'system' ? `（系统记录：${row.content}）` : row.content,
       })),
       { role: 'user', content: input.content },
     ]
@@ -4006,8 +4094,9 @@ async function runSceneParticipants(input: {
     await appendSystemMessage(input.db, {
       conversationId: input.conversationId,
       senderType: 'system',
-      type: 'text',
-      content: `${missing.join('、')}不在这里，听不到你说话。`,
+      // 也是旁白：不能落成 type='text'，否则会挂着一个「未知用户」的气泡
+      type: 'system',
+      content: `*${missing.join('、')}不在这里，听不到你说话*`,
     })
   }
 

@@ -43,6 +43,11 @@ export interface WorldPlaceState {
 export interface WorldAroundState {
   presentActors: WorldPresentActor[]
   place?: WorldPlaceState
+  /**
+   * 当前店铺在卖什么、真实售价与余量。
+   * 不注入这块，店员就只能凭印象报价——报价和实际扣款对不上，交易就没法信。
+   */
+  products?: Array<{ name: string; price: number; stock: number | null }>
   /** 最近的事件，按时间倒序，已经是客观描述 */
   recentEvents: string[]
   /** 自己记得的事（actor 作用域记忆），越靠前越重要 */
@@ -53,6 +58,8 @@ export interface WorldContextInput {
   clock: WorldClock
   self: WorldSelfState
   around?: WorldAroundState
+  /** 货币单位，如「金币」；只用于渲染价目 */
+  currency?: string
   budgetTokens: number
 }
 
@@ -95,10 +102,19 @@ function selfLines(self: WorldSelfState): string[] {
   return lines
 }
 
-function aroundLines(around: WorldAroundState): string[] {
+function aroundLines(around: WorldAroundState, currency: string): string[] {
   const lines: string[] = []
   if (around.place) {
     lines.push(`${around.place.name}${around.place.open ? '正在营业' : '当前没有营业'}（${around.place.hours}）`)
+  }
+  if (around.products && around.products.length > 0) {
+    const unit = currency ? ` ${currency}` : ''
+    const items = around.products.map((product) => {
+      const stock =
+        product.stock === null ? '' : product.stock > 0 ? `，剩 ${product.stock}` : '，已售完'
+      return `${product.name} ${product.price}${unit}${stock}`
+    })
+    lines.push(`店里的价目：${items.join('、')}`)
   }
   if (around.memories && around.memories.length > 0) {
     lines.push(`你记得：${around.memories.join('；')}`)
@@ -124,7 +140,7 @@ export function renderWorldContext(input: WorldContextInput): WorldContextRender
   const budgetOf = (lines: string[]): number => roughTokens(lines.join('\n'))
 
   if (input.around) {
-    const fixed = aroundLines(input.around)
+    const fixed = aroundLines(input.around, input.currency ?? '')
     const events = [...input.around.recentEvents]
 
     // 事件从最旧的开始砍，留下的都是刚发生的

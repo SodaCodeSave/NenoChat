@@ -17,6 +17,7 @@ import { all, one, run } from '../db'
 import { withTx } from '../db/tx'
 import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
+import { isNenoWorldEnabled } from '../db/repo/settings'
 import { buildMemoryDigest } from './ai-shared'
 import { appendAiSegment, callUpstream, withProviderKey, isModelEnabled } from './ai-service'
 import { enabledConnectorOfType, fetchHeweather } from './connector-service'
@@ -328,9 +329,12 @@ async function fireOnServer(
     topics = await pickTopicsForPersona(db, persona.id)
   } catch { /* 素材池不可用不影响主动消息本身 */ }
 
+  // 关了 NenoWorld 的用户不该收到「我在便利店」这种主动消息
+  const nenoWorldOn = await isNenoWorldEnabled(db, candidate.owner_id).catch(() => true)
+
   // 接了世界就带上她此刻的位置与活动：主动消息从正在发生的事出发，而不是凭空找话
   const worldContext =
-    session?.world_id && session.actor_id
+    nenoWorldOn && session?.world_id && session.actor_id
       ? await worldService
           .buildWorldContext(db, {
             ownerId: candidate.owner_id,
@@ -343,7 +347,7 @@ async function fireOnServer(
       : null
 
   const worldAtlas =
-    session?.world_id
+    nenoWorldOn && session?.world_id
       ? await worldService
           .buildWorldAtlas(db, { ownerId: candidate.owner_id, worldId: session.world_id })
           .then((bundle) => bundle.text)

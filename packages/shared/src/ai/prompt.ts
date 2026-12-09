@@ -206,6 +206,19 @@ export const TIME_AWARENESS_RULES_ROLEPLAY = [
 ].join('\n')
 
 /**
+ * 接入 World 的会话才注入：世界里的位置、钱、货都是真的，
+ * 只写在话里不算数。不给这套规程，模型会把「买下了」「我到了」当成叙事写掉。
+ */
+export const WORLD_TOOL_RULES = [
+  '关于这个世界里的事：',
+  '- 你所在的世界有真实的地点、钱、货和班次。「到了某地」「买下了某物」「开始上班」都必须在世界里真的发生，写成文字不算数。',
+  '- 对方要去某处，调用 move_to_location；要买东西或表示已经付钱，调用 purchase_product；要上班或下班，调用 start_work_shift / end_work_shift；要用工具核对时用对应的查询工具。',
+  '- 价格、库存、余额、营业时间、排班这些数字，只能来自工具返回或上面给出的世界状态；里面没有就说自己不清楚，不要凭常识估一个数。',
+  '- 工具失败、被拒绝或者返回余额不足，就照实说失败的原因；不要为了让对话顺下去而假装成功，也不要自己替对方补钱。',
+  '- 不要向对方描述你在调用什么工具，也不要提「系统」「数据」「接口」这类词，用店里人正常的话说。',
+].join('\n')
+
+/**
  * 主动开口的行为约束：主动消息不是回复，对方大概率不在对话现场。
  * 跨轮字节固定，与【此刻】里的对方状态配合使用。
  */
@@ -823,7 +836,10 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     const role: ChatMessage['role'] = message.senderType === 'ai' ? 'assistant' : 'user'
     const stickerNote = stickerNoteOf(message, stickersEnabled)
     const note = stickerNote ?? historyImageNote(message)
-    const text = note ? (message.content ? `${message.content}\n${note}` : note) : message.content
+    // 旁白（到了某地、买了什么）不是谁说的话：标出来，别让模型当成用户或自己说的
+    const body =
+      message.senderType === 'system' ? `（旁白：${message.content}）` : message.content
+    const text = note ? (body ? `${body}\n${note}` : note) : body
     messages.push({ role, content: text })
   }
 
@@ -931,8 +947,11 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
   // World 状态块只给接入了 World 的会话。位置与活动每轮都可能变，
   // 和【此刻】一起放在末尾，不破坏前面的稳定前缀。
+  // 规程排在状态之前：它跨轮不变，放进缓存前缀里，不跟每轮都变的状态一起重算。
   const worldBlock = input.worldContext?.trim() ? truncateByToken(input.worldContext.trim(), budget.schedule) : ''
   if (worldBlock) {
+    messages.push({ role: 'system', content: WORLD_TOOL_RULES })
+    parts.push({ label: '世界操作规程', source: 'world', tokens: estimateTokens(WORLD_TOOL_RULES) })
     messages.push({ role: 'system', content: worldBlock })
     parts.push({ label: '世界状态', source: 'world', tokens: estimateTokens(worldBlock) })
   }

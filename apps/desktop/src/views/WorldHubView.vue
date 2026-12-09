@@ -3,14 +3,22 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { WorldSummary } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
+import BetaTag from '@/components/world/BetaTag.vue'
+import WorldIntroDialog from '@/components/world/WorldIntroDialog.vue'
+import { NENO_WORLD_NAME } from '@/components/world/branding'
+import { useUiStore } from '@/stores/ui'
 import { useWorldStore } from '@/stores/world'
 
 /**
- * 世界列表：每个 World 是一套独立的时间、人物与钱包。
- * 这里只做选世界与建世界，具体观察进详情页。
+ * NenoWorld 首页：每座城是一套独立的时间、人物与钱包。
+ * 这里只做选城与建城，具体观察进详情页。
  */
 const router = useRouter()
 const world = useWorldStore()
+const ui = useUiStore()
+
+/** 第一次进来先讲清楚这是个什么东西，看完就不再打扰 */
+const introOpen = ref(false)
 
 const loading = ref(true)
 const creating = ref(false)
@@ -55,16 +63,34 @@ function open(row: WorldSummary): void {
   void router.push(`/world/${row.id}`)
 }
 
-onMounted(refresh)
+function closeIntro(): void {
+  ui.markNenoWorldIntroSeen()
+}
+
+onMounted(() => {
+  if (ui.nenoWorldEnabled && !ui.nenoWorldIntroSeen) introOpen.value = true
+  void refresh()
+})
 </script>
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
     <header class="flex h-14 shrink-0 items-center gap-2 bg-surface px-4" data-tauri-drag-region>
       <div class="min-w-0 flex-1">
-        <h1 class="truncate text-[14px] font-semibold text-text-strong">世界</h1>
-        <p class="truncate text-[11px] text-muted">一个世界 = 一套独立的时间、人物与钱包</p>
+        <h1 class="flex items-center gap-1.5 text-[14px] font-semibold text-text-strong">
+          {{ NENO_WORLD_NAME }}
+          <BetaTag />
+        </h1>
+        <p class="truncate text-[11px] text-muted">一座城 = 一套独立的时间、人物与钱包</p>
       </div>
+      <button
+        type="button"
+        class="flex items-center gap-1.5 rounded-lg bg-surface-3 px-2.5 py-1.5 text-[12px] font-medium text-text transition-colors hover:bg-surface-2"
+        @click="router.push('/world/new')"
+      >
+        <Icon name="sparkles" :size="14" />
+        AI 造城
+      </button>
       <button
         type="button"
         class="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-50"
@@ -138,4 +164,6 @@ onMounted(refresh)
       </div>
     </div>
   </div>
+
+  <WorldIntroDialog v-model:open="introOpen" @close="closeIntro" />
 </template>

@@ -12,5 +12,7 @@ export const UserSettingsPatchSchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/, '主色应为 #rrggbb 格式')
     .nullable()
     .optional(),
+  /** NenoWorld（Beta）总开关，跟账号走：换设备登录也是同一个状态 */
+  nenoWorldEnabled: z.boolean().optional(),
 })
 export type UserSettingsPatch = z.infer<typeof UserSettingsPatchSchema>
