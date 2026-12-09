@@ -1,0 +1,330 @@
+import { testDatabaseUrl } from './helpers/pg'
+import http from 'node:http'
+import { Client } from 'pg'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { FastifyInstance, AddressInfo } from 'node:net'
+
+const dataDir = mkdtempSync(path.join(tmpdir(), 'nenochat-scene-'))
+process.env.NODE_ENV = 'test'
+process.env.DATA_DIR = dataDir
+process.env.DATABASE_URL = testDatabaseUrl(import.meta.url)
+process.env.LOG_LEVEL = 'fatal'
+process.env.JWT_SECRET = 'test-jwt-secret-at-least-16-chars'
+process.env.SECRET_KEY = 'test-aes-secret-at-least-16-chars'
+
+let app: FastifyInstance
+let upstream: http.Server
+let token = ''
+let worldId = ''
+let conversationId = ''
+let selfActorId = ''
+let baristaActorId = ''
+let latteId = ''
+let cafeLocationId = ''
+
+/** 上游替身收到的请求，按顺序记下来给断言用 */
+const upstreamCalls: Array<{ isNpc: boolean; tools: string[] }> = []
+
+function device(id: string) {
+  return { id, name: `设备-${id}`, platform: 'win32', appVersion: '0.1.0' }
+}
+
+async function api<T = any>(
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  url: string,
+  options: { token?: string; body?: unknown } = {},
+): Promise<{ status: number; json: T }> {
+  const res = await app.inject({
+    method,
+    url: `/api/v1${url}`,
+    headers: {
+      'content-type': 'application/json',
+      ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+    },
+    ...(options.body !== undefined ? { payload: JSON.stringify(options.body) } : {}),
+  })
+  return { status: res.statusCode, json: res.json() as T }
+}
+
+function sse(res: http.ServerResponse, chunks: unknown[]): void {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })
+  for (const chunk of chunks) res.write(`data: ${JSON.stringify(chunk)}\n\n`)
+  res.write('data: [DONE]\n\n')
+  res.end()
+}
+
+/**
+ * 上游替身：只认两种场景。
+ * - NPC 的请求（系统提示里有「你现在是」）先要一次 purchase_product，拿到工具结果后再说话
+ * - 主角色的请求直接给一句普通回复
+ */
+function startUpstream(): Promise<void> {
+  upstream = http.createServer((req, res) => {
+    let raw = ''
+    req.on('data', (chunk) => {
+      raw += chunk
+    })
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}') as {
+        stream?: boolean
+        messages?: Array<{ role: string; content: string | null }>
+        tools?: Array<{ function: { name: string } }>
+      }
+      const system = body.messages?.find((message) => message.role === 'system')?.content ?? ''
+      const isNpc = typeof system === 'string' && system.includes('你现在是')
+      const toolNames = (body.tools ?? []).map((tool) => tool.function.name)
+      upstreamCalls.push({ isNpc, tools: toolNames })
+
+      const hasToolResult = (body.messages ?? []).some((message) => message.role === 'tool')
+      // 只有点了东西才会下单：问一句「忙吗」不该产生交易
+      const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === 'user')
+      const asksToBuy = typeof lastUser?.content === 'string' && lastUser.content.includes('拿铁')
+      const wantsToolCall = isNpc && !hasToolResult && asksToBuy
+
+      if (body.stream) {
+        const text = wantsToolCall ? '' : isNpc ? '给你，拿铁一杯。' : '嗯，我在忙，等我一下。'
+        sse(res, [
+          {
+            id: 'chatcmpl-stream',
+            choices: [{ index: 0, delta: { content: text } }],
+            usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+          },
+        ])
+        return
+      }
+
+      const payload = wantsToolCall
+        ? {
+            id: 'chatcmpl-tool',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: null,
+                  tool_calls: [
+                    {
+                      id: 'call-1',
+                      type: 'function',
+                      function: {
+                        name: 'purchase_product',
+                        arguments: JSON.stringify({ productName: '拿铁', quantity: 1 }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
+          }
+        : {
+            id: 'chatcmpl-text',
+            choices: [
+              {
+                index: 0,
+                message: {
+                  role: 'assistant',
+                  content: isNpc ? '好的，一杯拿铁，20 金币。' : '嗯，我在忙，等我一下。',
+                },
+              },
+            ],
+            usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
+          }
+
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(payload))
+    })
+  })
+
+  return new Promise((resolve) => {
+    upstream.listen(0, '127.0.0.1', () => resolve())
+  })
+}
+
+async function setBusinessOpen(businessId: string): Promise<void> {
+  const client = new Client({ connectionString: process.env.DATABASE_URL })
+  await client.connect()
+  try {
+    await client.query('UPDATE world_businesses SET open_minute = 0, close_minute = 0 WHERE id = $1', [
+      businessId,
+    ])
+  } finally {
+    await client.end()
+  }
+}
+
+beforeAll(async () => {
+  await startUpstream()
+  const port = (upstream.address() as AddressInfo).port
+
+  const { buildApp } = await import('../src/app')
+  app = await buildApp()
+  await app.ready()
+
+  const reg = await api<{ tokens: { accessToken: string } }>('POST', '/auth/register', {
+    body: { username: 'scene_user', password: 'pass12345', displayName: '小禾', device: device('dev-scene') },
+  })
+  token = reg.json.tokens.accessToken
+
+  const created = await api<{ worldId: string; actorId: string }>('POST', '/world', {
+    token,
+    body: { name: '场景小镇' },
+  })
+  worldId = created.json.worldId
+  selfActorId = created.json.actorId
+
+  const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+  const cafe = map.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
+  baristaActorId = map.json.map.actors.find((row: any) => row.name === '林夏').id
+  latteId = cafe.products.find((row: any) => row.key === 'cafe_latte').id
+  cafeLocationId = cafe.locationId
+  await setBusinessOpen(cafe.id)
+
+  const provider = await api<{ provider: { id: string } }>('POST', '/ai/providers', {
+    token,
+    body: {
+      name: '替身上游',
+      baseUrl: `http://127.0.0.1:${port}/v1`,
+      model: 'stub-model',
+      apiKey: 'sk-stub',
+      keyLocation: 'server',
+    },
+  })
+  const providerId = provider.json.provider.id
+
+  const persona = await api<{ persona: { id: string } }>('POST', '/ai/personas', {
+    token,
+    body: { name: '小禾', systemPrompt: '你是小禾，温柔的朋友。', replyStyle: 'chatty', defaultChatMode: 'roleplay' },
+  })
+  const conv = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
+    token,
+    body: { personaId: persona.json.persona.id, providerId },
+  })
+  conversationId = conv.json.conversation.id
+
+  // 场景会话 + 接入世界 + 人挪到咖啡厅，才有「同地点」的关系
+  await api('PATCH', `/ai/conversations/${conversationId}/chat-mode`, {
+    token,
+    body: { chatMode: 'roleplay' },
+  })
+  await api('POST', `/ai/sessions/${conversationId}/world`, { token, body: { worldId } })
+  await api('POST', `/world/${worldId}/move`, { token, body: { locationId: cafeLocationId, actorId: selfActorId } })
+})
+
+afterAll(async () => {
+  await app.close()
+  const { closeDb } = await import('../src/db')
+  await closeDb()
+  await new Promise<void>((resolve) => upstream.close(() => resolve()))
+  try {
+    rmSync(dataDir, { recursive: true, force: true })
+  } catch {
+    /* 忽略 */
+  }
+})
+
+describe('@ 店员点单', () => {
+  it('NPC 用自己的身份应答、真实扣款，主角色只在有事件时才接话', async () => {
+    const before = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const balanceBefore = before.json.map.wallet.balance
+    expect(latteId).toBeTruthy()
+
+    const nonce = 'scene-order-1'
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: nonce,
+        type: 'text',
+        content: '@林夏 来一杯拿铁',
+        meta: { actorMentions: [baristaActorId] },
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '@林夏 来一杯拿铁', clientNonce: nonce },
+    })
+    expect(generated.status).toBe(200)
+
+    const messages = await api<{ messages: Array<any> }>(
+      'GET',
+      `/conversations/${conversationId}/messages?limit=30`,
+      { token },
+    )
+    const actorMessages = messages.json.messages.filter((message) => message.senderType === 'actor')
+    expect(actorMessages.length).toBeGreaterThan(0)
+    expect(actorMessages[actorMessages.length - 1].meta.actor.name).toBe('林夏')
+    expect(actorMessages[actorMessages.length - 1].meta.actor.role).toBe('咖啡师')
+
+    // 钱真的扣了，库存真的动了，流水真的有一条
+    const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    expect(after.json.map.wallet.balance).toBe(balanceBefore - 20)
+    const cafe = after.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
+    expect(cafe.products.find((row: any) => row.key === 'cafe_latte').stock).toBe(39)
+
+    const ledger = await api<{ transactions: any[] }>('GET', `/world/${worldId}/transactions`, { token })
+    expect(ledger.json.transactions[0].amount).toBe(-20)
+    expect(ledger.json.transactions[0].memo).toContain('拿铁')
+
+    // 交易产生了事件，所以主角色也接了话（不然只会看到店员一个人说）
+    const aiMessages = messages.json.messages.filter((message) => message.senderType === 'ai')
+    expect(aiMessages.length).toBeGreaterThan(0)
+
+    // NPC 那轮确实拿到了世界工具，而不是被主角色代为扮演
+    const npcCall = upstreamCalls.find((call) => call.isNpc)
+    expect(npcCall?.tools).toContain('purchase_product')
+  })
+
+  it('没有交易时主角色不重复接话，只留店员那一句', async () => {
+    const before = await api<{ messages: Array<any> }>(
+      'GET',
+      `/conversations/${conversationId}/messages?limit=50`,
+      { token },
+    )
+    const aiBefore = before.json.messages.filter((message) => message.senderType === 'ai').length
+    const actorBefore = before.json.messages.filter((message) => message.senderType === 'actor').length
+
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: 'scene-ask-1',
+        type: 'text',
+        content: '@林夏 今天人多吗',
+        meta: { actorMentions: [baristaActorId] },
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '@林夏 今天人多吗', clientNonce: 'scene-ask-1' },
+    })
+    expect(generated.status).toBe(200)
+    expect(generated.json.generation.segments).toBe(0)
+
+    const after = await api<{ messages: Array<any> }>(
+      'GET',
+      `/conversations/${conversationId}/messages?limit=50`,
+      { token },
+    )
+    expect(after.json.messages.filter((message) => message.senderType === 'actor').length).toBe(
+      actorBefore + 1,
+    )
+    // 没有世界事件，主角色不插话，省掉一次上游调用
+    expect(after.json.messages.filter((message) => message.senderType === 'ai').length).toBe(aiBefore)
+  })
+
+  it('重复提交同一轮 nonce 不会二次扣款', async () => {
+    const before = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const balanceBefore = before.json.map.wallet.balance
+
+    await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '再来说句话', clientNonce: 'scene-order-1' },
+    })
+    const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    expect(after.json.map.wallet.balance).toBe(balanceBefore)
+  })
+})
