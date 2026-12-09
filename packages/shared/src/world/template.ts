@@ -151,7 +151,8 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
           weekdays: [1, 2, 3, 4, 5, 6],
           startMinute: 8 * 60,
           endMinute: 21 * 60,
-          openings: 1,
+          // 第二个空位留给用户自己或他带来的 AI 角色
+          openings: 2,
           staffKey: 'cafe_barista',
         },
         {

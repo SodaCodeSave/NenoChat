@@ -79,10 +79,15 @@ function startUpstream(): Promise<void> {
       upstreamCalls.push({ isNpc, tools: toolNames })
 
       const hasToolResult = (body.messages ?? []).some((message) => message.role === 'tool')
-      // 只有点了东西才会下单：问一句「忙吗」不该产生交易
+      // 按用户这句话决定要不要动服务端：点单买东西、说要来上班
       const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === 'user')
-      const asksToBuy = typeof lastUser?.content === 'string' && lastUser.content.includes('拿铁')
-      const wantsToolCall = isNpc && !hasToolResult && asksToBuy
+      const userText = typeof lastUser?.content === 'string' ? lastUser.content : ''
+      const toolToCall = userText.includes('拿铁')
+        ? 'purchase_product'
+        : userText.includes('咖啡师') || userText.includes('工作')
+          ? 'apply_for_job'
+          : null
+      const wantsToolCall = isNpc && !hasToolResult && toolToCall !== null
 
       if (body.stream) {
         const text = wantsToolCall ? '' : isNpc ? '给你，拿铁一杯。' : '嗯，我在忙，等我一下。'
@@ -110,8 +115,11 @@ function startUpstream(): Promise<void> {
                       id: 'call-1',
                       type: 'function',
                       function: {
-                        name: 'purchase_product',
-                        arguments: JSON.stringify({ productName: '拿铁', quantity: 1 }),
+                        name: toolToCall ?? 'purchase_product',
+                        arguments:
+                          toolToCall === 'apply_for_job'
+                            ? JSON.stringify({ jobTitle: '咖啡师' })
+                            : JSON.stringify({ productName: '拿铁', quantity: 1 }),
                       },
                     },
                   ],
@@ -314,6 +322,28 @@ describe('@ 店员点单', () => {
     )
     // 没有世界事件，主角色不插话，省掉一次上游调用
     expect(after.json.messages.filter((message) => message.senderType === 'ai').length).toBe(aiBefore)
+  })
+
+  it('@ 店员说要来做咖啡师，雇佣关系真的落库', async () => {
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: 'scene-job-1',
+        type: 'text',
+        content: '@林夏 我想来店里做咖啡师',
+        meta: { actorMentions: [baristaActorId] },
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '@林夏 我想来店里做咖啡师', clientNonce: 'scene-job-1' },
+    })
+    expect(generated.status).toBe(200)
+
+    const schedule = await api<{ schedule: any[] }>('GET', `/world/${worldId}/schedule`, { token })
+    expect(schedule.json.schedule.some((row) => row.title === '咖啡师')).toBe(true)
+    expect(schedule.json.schedule[0].businessName).toBe('河岸咖啡')
   })
 
   it('重复提交同一轮 nonce 不会二次扣款', async () => {

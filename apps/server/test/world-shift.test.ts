@@ -125,26 +125,30 @@ describe('招聘', () => {
     const barista = jobs.json.jobs.find((job) => job.title === '咖啡师')
     expect(barista.hourlyWage).toBe(120)
     expect(barista.hired).toBe(1)
-    expect(barista.hasVacancy).toBe(false)
+    // 第二个空位留给用户或他带来的 AI 角色
+    expect(barista.hasVacancy).toBe(true)
 
     const waiter = jobs.json.jobs.find((job) => job.title === '服务员')
     expect(waiter.hasVacancy).toBe(true)
     expect(waiter.openings).toBe(2)
   })
 
-  it('招满的岗位再应聘会被拒绝，已有工作的时段冲突也会被拒绝', async () => {
+  it('空位可应聘，招满后拒绝，时段冲突也会被拒绝', async () => {
     const jobs = await api<{ jobs: any[] }>('GET', `/world/${worldId}/jobs`, { token })
     const barista = jobs.json.jobs.find((job) => job.title === '咖啡师')
+
+    const hired = await api<{ result: any }>('POST', `/world/${worldId}/jobs/${barista.id}/apply`, { token })
+    expect(hired.json.result.ok).toBe(true)
+    expect(hired.json.result.jobTitle).toBe('咖啡师')
+
+    // 两个空位都被占满（模板 NPC + 用户），再应一次就不行了
+    const again = await api<{ result: any }>('GET', `/world/${worldId}/jobs`, { token })
+    expect(again.json.jobs.find((job: any) => job.title === '咖啡师').hasVacancy).toBe(false)
     const denied = await api<{ result: any }>('POST', `/world/${worldId}/jobs/${barista.id}/apply`, { token })
     expect(denied.json.result.ok).toBe(false)
     expect(denied.json.result.reason).toContain('招满')
 
-    const waiter = jobs.json.jobs.find((job) => job.title === '服务员')
-    const hired = await api<{ result: any }>('POST', `/world/${worldId}/jobs/${waiter.id}/apply`, { token })
-    expect(hired.json.result.ok).toBe(true)
-    expect(hired.json.result.jobTitle).toBe('服务员')
-
-    // 同一个时段再应一次别的工作，直接挡掉
+    // 同一时段的另一个岗位直接挡掉
     const rows = await sql<{ id: string }>(
       `SELECT j.id FROM world_jobs j WHERE j.world_id = $1 AND j.title = '收银员'`,
       [worldId],
@@ -157,12 +161,12 @@ describe('招聘', () => {
   it('排班表按任职落库，工作单位写回人物', async () => {
     const schedule = await api<{ schedule: any[] }>('GET', `/world/${worldId}/schedule`, { token })
     expect(schedule.json.schedule.length).toBe(1)
-    expect(schedule.json.schedule[0].title).toBe('服务员')
-    expect(schedule.json.schedule[0].text).toContain('周一至周五')
+    expect(schedule.json.schedule[0].title).toBe('咖啡师')
+    expect(schedule.json.schedule[0].text).toContain('周一至周六 08:00-21:00')
 
     const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
     const self = map.json.map.actors.find((row: any) => row.isSelf)
-    expect(self.jobTitle).toBe('服务员')
+    expect(self.jobTitle).toBe('咖啡师')
     expect(self.jobBusinessName).toBe('河岸咖啡')
   })
 })
@@ -203,7 +207,7 @@ describe('到点上班与工资结算', () => {
 
     // 一次读取触发对齐：人已经不在店里，账当场结掉
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
-    expect(after.json.map.wallet.balance).toBe(balanceBefore + 50) // 时薪 100，半小时 50
+    expect(after.json.map.wallet.balance).toBe(balanceBefore + 60) // 时薪 120，半小时 60
 
     const closed = await sql<{ minutes: number; wage: number; status: string }>(
       `SELECT minutes, wage, status FROM world_shift_sessions WHERE actor_id = $1`,
@@ -211,15 +215,15 @@ describe('到点上班与工资结算', () => {
     )
     expect(closed[0]!.status).toBe('closed')
     expect(closed[0]!.minutes).toBe(30)
-    expect(closed[0]!.wage).toBe(50)
+    expect(closed[0]!.wage).toBe(60)
 
     const wage = await sql<{ amount: number; memo: string }>(
       `SELECT amount, memo FROM world_transactions WHERE actor_id = $1 AND kind = 'wage'`,
       [selfActorId],
     )
     expect(wage).toHaveLength(1)
-    expect(wage[0]!.amount).toBe(50)
-    expect(wage[0]!.memo).toContain('服务员工资 30 分钟')
+    expect(wage[0]!.amount).toBe(60)
+    expect(wage[0]!.memo).toContain('咖啡师工资 30 分钟')
   })
 
   it('再对齐一次不会重复发工资', async () => {
@@ -305,7 +309,7 @@ describe('到点上班与工资结算', () => {
       `SELECT amount FROM world_transactions WHERE actor_id = $1 AND kind = 'wage' ORDER BY created_at`,
       [selfActorId],
     )
-    expect(wages.map((row) => row.amount)).toEqual([50, 210])
+    expect(wages.map((row) => row.amount)).toEqual([60, 210])
   })
 })
 
