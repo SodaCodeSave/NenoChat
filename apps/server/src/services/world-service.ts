@@ -10,6 +10,8 @@ import {
   minuteToHm,
   isShiftActive,
   parseWeekdays,
+  pickRoutine,
+  planDefaultRoutine,
   renderOpenHours,
   renderShift,
   renderWorldAtlas,
@@ -294,6 +296,9 @@ export async function ensurePersonaActor(
   const existing = await repo.findActorByPersona(db, input.worldId, input.personaId)
   if (existing) return existing.id
 
+  // 没有家的角色不会出现在地图上，也永远不会自己走动：接进来就先给个落脚点
+  const homeLocationId = input.homeLocationId ?? (await defaultHomeLocationId(db, world.id))
+
   const ts = now()
   const actorId = ulid()
   await withTx(db, async (tx) => {
@@ -305,14 +310,15 @@ export async function ensurePersonaActor(
       name: input.name,
       user_id: null,
       persona_id: input.personaId,
-      location_id: input.homeLocationId ?? null,
-      activity: '刚搬来小镇',
+      location_id: homeLocationId,
+      activity: homeLocationId ? '刚搬来小镇' : '刚搬来小镇，还没找到落脚的地方',
       activity_kind: 'idle',
       job_business_id: null,
       job_title: '',
       created_at: ts,
       updated_at: ts,
     })
+    if (homeLocationId) await repo.setActorHome(tx, actorId, homeLocationId, ts)
     await repo.insertWallet(tx, {
       actor_id: actorId,
       world_id: input.worldId,
@@ -323,6 +329,8 @@ export async function ensurePersonaActor(
     })
     await repo.touchWorld(tx, input.worldId, ts)
   })
+  // 作息在接入时就排好：等到下一次对齐才生成，新角色会先在地图上消失一段时间
+  await ensureRoutinePlan(db, { worldId: input.worldId, actorId }).catch(() => [])
   return actorId
 }
 
@@ -596,29 +604,164 @@ export async function moveWithCompanion(
       ts,
     })
     if (together && companion) {
+      // 只是换地方，不重置他手上的事：正在逛的人被改成 idle，上下文就丢了
       await repo.updateActorState(tx, companion.id, {
         locationId: location.id,
         activity: `在${location.name}`,
-        activityKind: 'idle',
+        activityKind: companion.activity_kind || 'idle',
         ts,
       })
     }
-    const names = together && companion ? [actor.name, companion.name] : [actor.name]
+    const movedIds = together && companion ? [actor.id, companion.id] : [actor.id]
+    const movedNames = together && companion ? [actor.name, companion.name] : [actor.name]
     await recordEvent(tx, {
       worldId: world.id,
       kind: 'move',
       actorId: actor.id,
       locationId: location.id,
-      summary: `${names.join('和')}去了${location.name}`,
-      witnessActorIds: [
-        ...names.map((name) => (name === actor.name ? actor.id : companion ? companion.id : actor.id)),
-        ...(await witnessesAt(tx, world.id, location.id)),
-      ],
+      summary: `${movedNames.join('和')}去了${location.name}`,
+      witnessActorIds: [...movedIds, ...(await witnessesAt(tx, world.id, location.id))],
       ts,
     })
     await repo.touchWorld(tx, world.id, ts)
   })
   return { locationName: location.name, movedNames: together && companion ? [actor.name, companion.name] : [actor.name] }
+}
+
+/* ------------------------------ 作息 ------------------------------ */
+
+/** 镇上的住处：没有指定就先住公共场所里的第一间「家」 */
+async function defaultHomeLocationId(db: DB, worldId: string): Promise<string | null> {
+  const locations = await repo.listLocations(db, worldId)
+  return locations.find((row) => row.kind === 'home')?.id ?? null
+}
+
+/**
+ * 给一个 AI 排一份默认作息。
+ * 没有作息的人不会自己走动，地图上就永远是一颗静止的圆点；
+ * 作息是规则推出来的，不进模型，也不作工资依据。
+ */
+export async function ensureRoutinePlan(
+  db: DB,
+  input: { worldId: string; actorId: string },
+): Promise<repo.RoutineRow[]> {
+  const actor = await repo.findActor(db, input.actorId)
+  if (!actor || actor.kind !== 'ai') return []
+
+  const existing = await repo.listActorRoutines(db, actor.id)
+  if (existing.length > 0) return existing
+
+  const locations = await repo.listLocations(db, input.worldId)
+  const home =
+    (actor.home_location_id ? locations.find((row) => row.id === actor.home_location_id) : undefined) ??
+    locations.find((row) => row.kind === 'home')
+  if (!home) return []
+
+  // 能去的地方就是镇上除住处外的所有地点；先去哪儿由 actorId 决定，重算不会变
+  const spots = locations
+    .filter((row) => row.id !== home.id)
+    .map((row) => ({ id: row.id, name: row.name }))
+
+  const ts = now()
+  const plan = planDefaultRoutine({ actorId: actor.id, homeLocationId: home.id, spots })
+  await repo.setActorHome(db, actor.id, home.id, ts)
+  for (const window of plan) {
+    await repo.insertRoutine(db, {
+      id: ulid(),
+      world_id: input.worldId,
+      actor_id: actor.id,
+      location_id: window.locationId,
+      weekdays: formatWeekdays(window.weekdays),
+      start_minute: window.startMinute,
+      end_minute: window.endMinute,
+      activity: window.activity,
+      activity_kind: window.activityKind,
+      priority: window.priority,
+      active: 1,
+      created_at: ts,
+    })
+  }
+  return repo.listActorRoutines(db, actor.id)
+}
+
+/**
+ * 按作息把 AI 挪到此刻该在的地方。
+ * 三条硬规则：在岗的人不动（归排班管）、和用户待在一起的人不动（不能把陪着聊天的人抢走）、
+ * 已经在该在的地方不写事件（每次地图刷新都写一条就成了刷屏）。
+ */
+export async function reconcileActorRoutines(
+  db: DB,
+  input: { worldId: string; actorId: string },
+): Promise<{ moved: boolean; locationName: string | null }> {
+  const world = await repo.findWorld(db, input.worldId)
+  if (!world) return { moved: false, locationName: null }
+  const clock = worldClock(world.tz)
+
+  const actor = await repo.findActor(db, input.actorId)
+  if (!actor || actor.kind !== 'ai') return { moved: false, locationName: null }
+
+  // 班次生效时作息整体让位，哪怕人已经溜出去了也不再安排去处
+  const shifts = await repo.listShiftsOfActor(db, actor.id)
+  const onDuty = shifts.some((row) =>
+    isShiftActive(
+      {
+        weekdays: parseWeekdays(row.weekdays),
+        startMinute: row.start_minute,
+        endMinute: row.end_minute,
+      },
+      clock.weekday,
+      clock.minutes,
+    ),
+  )
+  if (onDuty) return { moved: false, locationName: null }
+
+  // 用户本人正和他待在同一个地方时不挪人：陪着聊天的人被作息拽走最毁沉浸
+  const userActor = await repo.findActorByUser(db, world.id, world.owner_id)
+  if (userActor && userActor.id !== actor.id && actor.location_id && userActor.location_id === actor.location_id) {
+    return { moved: false, locationName: null }
+  }
+
+  const routines = await ensureRoutinePlan(db, { worldId: world.id, actorId: actor.id })
+  if (routines.length === 0) return { moved: false, locationName: null }
+
+  const picked = pickRoutine(
+    routines.map((row) => ({
+      locationId: row.location_id,
+      weekdays: parseWeekdays(row.weekdays),
+      startMinute: row.start_minute,
+      endMinute: row.end_minute,
+      activity: row.activity,
+      activityKind: row.activity_kind,
+      priority: row.priority,
+    })),
+    clock.weekday,
+    clock.minutes,
+  )
+  if (!picked || picked.locationId === actor.location_id) return { moved: false, locationName: null }
+
+  const location = await repo.findLocation(db, picked.locationId)
+  if (!location) return { moved: false, locationName: null }
+
+  const ts = now()
+  await withTx(db, async (tx) => {
+    await repo.updateActorState(tx, actor.id, {
+      locationId: location.id,
+      activity: picked.activity || `在${location.name}`,
+      activityKind: picked.activityKind,
+      ts,
+    })
+    await recordEvent(tx, {
+      worldId: world.id,
+      kind: 'roam',
+      actorId: actor.id,
+      locationId: location.id,
+      summary: `${actor.name}来到${location.name}`,
+      witnessActorIds: [actor.id, ...(await witnessesAt(tx, world.id, location.id))],
+      ts,
+    })
+    await repo.touchWorld(tx, world.id, ts)
+  })
+  return { moved: true, locationName: location.name }
 }
 
 /* ------------------------------ 购买 ------------------------------ */
@@ -822,13 +965,22 @@ export async function purchaseProduct(
       created_at: ts,
     })
 
-    const witnessIds = await witnessesAt(tx, world.id, business.location_id)
-    for (const witnessId of witnessIds) {
-      if (witnessId === buyer.id) continue
+    // 只让店里的人记住这单：把每个在场者都写一遍，账目流水会把人的记忆全淹掉
+    const presentActors = await repo.listActorsAtLocation(tx, world.id, business.location_id)
+    const witnessIds = presentActors.map((row) => row.id)
+    const purchaseNote = `${buyer.name}在${business.name}买了${product.name}×${quantity}，花了 ${total} ${world.currency}`.slice(
+      0,
+      200,
+    )
+    for (const witness of presentActors) {
+      if (witness.id === buyer.id || witness.kind === 'user') continue
+      // 同一句话已经记过就不重复记：反复买同一样东西不该刷出十几条一样的记忆
+      const known = await memoryRepo.listActive(tx, world.owner_id, [{ scope: 'actor', scopeId: witness.id }], 5)
+      if (known.some((row) => row.content === purchaseNote)) continue
       await rememberForActor(tx, {
         ownerId: world.owner_id,
-        actorId: witnessId,
-        content: `${buyer.name}在${business.name}买了${product.name}×${quantity}，花了 ${total} ${world.currency}`,
+        actorId: witness.id,
+        content: purchaseNote,
         importance: 0.35,
       })
     }
@@ -1483,19 +1635,38 @@ export async function workSchedule(
   }))
 }
 
-/** 结束一次当班并结算工资；幂等靠 (shift_id, day_key) 唯一键与流水的幂等键 */
+/** 班次窗口长度；跨夜班次（end < start）按跨到第二天算 */
+function shiftWindowMinutes(shift: repo.ShiftRow): number {
+  return shift.end_minute > shift.start_minute
+    ? shift.end_minute - shift.start_minute
+    : 1440 - shift.start_minute + shift.end_minute
+}
+
+/**
+ * 结算方式：
+ * - window：班次窗口走完，按整班发薪。世界时间 1:1，要求人守在店里十三小时不现实，
+ *   所以只要当天来过、窗口走完，就给整班工资。
+ * - manual：自己提前下班，按累计在岗分钟折算。
+ */
+type SettleMode = 'window' | 'manual'
+
+/**
+ * 结束一次当班并结算工资；幂等靠 (shift_id, day_key) 唯一键与流水的幂等键。
+ * minutes 记的是真实在岗分钟（含暂停前累计的部分），方便事后对账。
+ */
 async function closeAndSettle(
   tx: DB,
-  input: { world: repo.WorldRow; session: repo.ShiftSessionRow; ts: number },
+  input: { world: repo.WorldRow; session: repo.ShiftSessionRow; ts: number; mode: SettleMode },
 ): Promise<number> {
-  const { world, session, ts } = input
+  const { world, session, ts, mode } = input
   const shift = await repo.findShiftById(tx, session.shift_id)
   if (!shift) return 0
 
-  const windowLen = Math.max(1, shift.end_minute - shift.start_minute)
+  const windowLen = Math.max(1, shiftWindowMinutes(shift))
   const cappedEnd = Math.min(ts, session.started_at + windowLen * 60_000)
-  const minutes = Math.max(0, Math.floor((cappedEnd - session.started_at) / 60_000))
-  const wage = wageFor(shift.hourly_wage, Math.min(minutes, windowLen))
+  const segment = Math.max(0, Math.floor((cappedEnd - session.started_at) / 60_000))
+  const minutes = Math.min(windowLen, session.accrued_minutes + segment)
+  const wage = mode === 'window' ? Math.round((shift.hourly_wage * windowLen) / 60) : wageFor(shift.hourly_wage, minutes)
 
   await repo.closeSession(tx, {
     id: session.id,
@@ -1523,7 +1694,7 @@ async function closeAndSettle(
           business_id: session.business_id,
           product_id: null,
           quantity: 1,
-          memo: `${shift.job_title}工资 ${minutes} 分钟`,
+          memo: `${shift.job_title}工资 ${minutes} 分钟${mode === 'window' ? '（整班）' : '（提前下班）'}`,
           idempotency_key: key,
           created_at: ts,
         })
@@ -1550,6 +1721,17 @@ async function closeAndSettle(
   return wage
 }
 
+/** 离开工作地点：本段时长并入累计，账先挂着——中午出去吃个饭不该把下午的工钱作废 */
+async function pauseSession(tx: DB, input: { session: repo.ShiftSessionRow; ts: number }): Promise<void> {
+  const segment = Math.max(0, Math.floor((input.ts - input.session.started_at) / 60_000))
+  await repo.pauseSession(tx, {
+    id: input.session.id,
+    endedAt: input.ts,
+    accruedMinutes: input.session.accrued_minutes + segment,
+    ts: input.ts,
+  })
+}
+
 /**
  * 把一个人的班次与现实时间对齐：到点自动到岗、离开自动暂停、班次结束自动封账。
  * 纯时间戳推导，不靠定时器，也不依赖客户端在线。
@@ -1567,26 +1749,27 @@ export async function reconcileActorShifts(
     if (!actor) return { moved: false, settledWage: 0, onShift: false }
 
     const shifts = await repo.listShiftsOfActor(tx, actor.id)
-    const openSessions = (await repo.listOpenSessions(tx, world.id)).filter(
+    const unsettled = (await repo.listUnsettledSessions(tx, world.id)).filter(
       (row) => row.actor_id === actor.id,
     )
     let moved = false
     let settledWage = 0
     const ts = now()
 
-    // 先封旧账：离开工作地点或窗口已过，就按在岗分钟结算
-    for (const session of openSessions) {
+    // 先结旧账：窗口走完（或换了天）才结钱，中途走开只暂停计时
+    for (const session of unsettled) {
       const shift =
         shifts.find((row) => row.id === session.shift_id) ??
         (await repo.findShiftById(tx, session.shift_id))
       if (!shift) continue
       const business = await repo.findBusiness(tx, session.business_id)
-      // 人不在店里就暂停计时；过了窗口或换了天，也直接封账
       const left = !business || actor.location_id !== business.location_id
       const windowOver = session.day_key !== clock.dayKey || clock.minutes >= shift.end_minute
-      if (left || windowOver) {
-        settledWage += await closeAndSettle(tx, { world, session, ts })
+      if (windowOver) {
+        settledWage += await closeAndSettle(tx, { world, session, ts, mode: 'window' })
+        continue
       }
+      if (left && session.status === 'open') await pauseSession(tx, { session, ts })
     }
 
     // 再开新账：窗口内、没记过这次当班、人在工作地点（不在就自动到岗一次）
@@ -1638,10 +1821,19 @@ export async function reconcileActorShifts(
           minutes: null,
           wage: null,
           status: 'open',
+          accrued_minutes: 0,
           created_at: ts,
           updated_at: ts,
         })
       } else if (existing.status === 'open') {
+        await repo.updateActorState(tx, actor.id, {
+          activity: `在${business.name}当${shift.job_title}`,
+          activityKind: 'working',
+          ts,
+        })
+      } else if (existing.status === 'paused') {
+        // 中途走开又回来了：接着累计，不重开第二笔账
+        await repo.reopenSession(tx, { id: existing.id, startedAt: ts, ts })
         await repo.updateActorState(tx, actor.id, {
           activity: `在${business.name}当${shift.job_title}`,
           activityKind: 'working',
@@ -1665,13 +1857,14 @@ export async function endShift(
   if (!world) return { minutes: 0, wage: 0 }
 
   return withTx(db, async (tx) => {
-    const openSessions = (await repo.listOpenSessions(tx, world.id)).filter(
+    const unsettled = (await repo.listUnsettledSessions(tx, world.id)).filter(
       (row) => row.actor_id === input.actorId,
     )
     let minutes = 0
     let wage = 0
-    for (const session of openSessions) {
-      wage += await closeAndSettle(tx, { world, session, ts: now() })
+    for (const session of unsettled) {
+      // 主动下班按实际在岗分钟结，不等窗口走完
+      wage += await closeAndSettle(tx, { world, session, ts: now(), mode: 'manual' })
       const shift = await repo.findShiftById(tx, session.shift_id)
       if (shift) {
         const updated = await repo.findSessionByShiftDay(tx, session.shift_id, session.day_key)
@@ -1777,18 +1970,20 @@ export async function runNpcCustomers(
   return sales
 }
 
-/** 把一个世界里所有排过班的人对齐一遍，返回这轮结出去的工资合计 */
+/** 把一个世界里需要更新的人都对齐一遍：先班次，再作息，返回这轮结出去的工资合计 */
 export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
   const world = await repo.findWorld(db, worldId)
   if (!world) return 0
   // 先让 NPC 顾客按现实时间跑一轮：世界在没人看着的时候也在运转
   await runNpcCustomers(db, worldId, worldClock(world.tz)).catch(() => 0)
 
-  const withShifts = new Set((await repo.listActiveShifts(db, worldId)).map((row) => row.actor_id))
-  if (withShifts.size === 0) return 0
+  const [shifts, actors] = await Promise.all([
+    repo.listActiveShifts(db, worldId),
+    repo.listActors(db, worldId),
+  ])
 
   let settled = 0
-  for (const actorId of withShifts) {
+  for (const actorId of new Set(shifts.map((row) => row.actor_id))) {
     try {
       const result = await reconcileActorShifts(db, { worldId, actorId })
       settled += result.settledWage
@@ -1796,8 +1991,24 @@ export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
       // 单个人的对齐失败不能中断整轮
     }
   }
+
+  // 班次对齐完再走作息：在岗的人会被自己的班次挡下来，不会被作息拉走
+  for (const actor of actors) {
+    if (actor.kind !== 'ai') continue
+    try {
+      await reconcileActorRoutines(db, { worldId, actorId: actor.id })
+    } catch {
+      // 一个人挪不动不影响整座镇子
+    }
+  }
   return settled
 }
+
+/** 事件保留期：只够「最近发生过什么」，再长的历史靠记忆条目，不靠事件表 */
+const EVENT_RETENTION_MS = 7 * 24 * 60 * 60_000
+/** 清理频率：事件是给上下文用的，清得再勤也不会更准 */
+const EVENT_PURGE_INTERVAL_MS = 6 * 60 * 60_000
+let lastEventPurgeAt = 0
 
 /** 定时任务入口：所有世界的班次对齐一遍，离线期间的工资也在这时结清 */
 export async function reconcileAllWorlds(db: DB): Promise<{ worlds: number; settled: number }> {
@@ -1810,6 +2021,20 @@ export async function reconcileAllWorlds(db: DB): Promise<{ worlds: number; sett
       // 单个世界失败不影响其它世界
     }
   }
+
+  // 事件表是无限增长的：一家店每十分钟一条，不清就会把库拖成历史档案馆
+  if (now() - lastEventPurgeAt >= EVENT_PURGE_INTERVAL_MS) {
+    lastEventPurgeAt = now()
+    const before = lastEventPurgeAt - EVENT_RETENTION_MS
+    for (const world of worlds) {
+      try {
+        await repo.purgeEventsBefore(db, world.id, before)
+      } catch {
+        // 清理失败不影响世界运转
+      }
+    }
+  }
+
   return { worlds: worlds.length, settled }
 }
 

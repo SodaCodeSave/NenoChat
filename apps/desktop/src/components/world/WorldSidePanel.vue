@@ -25,11 +25,45 @@ const props = defineProps<{
 const currency = computed(() => props.map.world.currency)
 const vacancies = computed(() => props.jobs.filter((row) => row.hasVacancy))
 const businesses = computed(() => props.map.businesses)
+
+/** 镇上的人：自己所在的地点排前面，其余按名字排 */
+const selfLocationId = computed(() => props.map.actors.find((row) => row.isSelf)?.locationId ?? null)
+const people = computed(() =>
+  props.map.actors
+    .filter((row) => !row.isSelf)
+    .sort(
+      (a, b) =>
+        Number(b.locationId !== null && b.locationId === selfLocationId.value) -
+          Number(a.locationId !== null && a.locationId === selfLocationId.value) ||
+        a.name.localeCompare(b.name, 'zh'),
+    ),
+)
 </script>
 
 <template>
   <div class="flex flex-col gap-2.5">
-    <!-- 工作：作息是确定的，工资按在岗分钟结算 -->
+    <!-- 镇上的人：谁也不许凭空出现，位置和活动都由服务端推导 -->
+    <section v-if="people.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+      <p class="text-[13px] font-medium text-text-strong">镇上的人</p>
+      <ul class="mt-1 flex flex-col gap-1">
+        <li
+          v-for="person in people.slice(0, 8)"
+          :key="person.id"
+          class="flex items-baseline justify-between gap-3 text-[12px]"
+        >
+          <span class="truncate text-text">
+            {{ person.name }}
+            <span class="text-muted">{{ person.role }}</span>
+          </span>
+          <span class="shrink-0 text-muted">
+            {{ person.locationName ?? '不在镇上' }}
+            <template v-if="person.activity"> · {{ person.activity }}</template>
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <!-- 工作：作息是确定的，工资按整班结算，提前下班按在岗分钟 -->
     <section v-if="schedule.length > 0 || sessions.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
       <p class="text-[13px] font-medium text-text-strong">工作</p>
       <ul v-if="schedule.length > 0" class="mt-1 flex flex-col gap-1">
@@ -44,6 +78,7 @@ const businesses = computed(() => props.map.businesses)
           <template v-if="session.status === 'closed'">
             在岗 {{ session.minutes }} 分钟，结算 {{ session.wage }}
           </template>
+          <template v-else-if="session.status === 'paused'">暂时离开，账还没结</template>
           <template v-else>当班中</template>
         </li>
       </ul>

@@ -193,7 +193,7 @@ describe('到点上班与工资结算', () => {
     expect(rows).toHaveLength(1)
   })
 
-  it('离开工作地点即暂停计时，并按在岗分钟结算工资', async () => {
+  it('离开工作地点只暂停计时，当天的工钱不作废', async () => {
     // 把开始时间往前拨 30 分钟：等价于已经干了半小时
     await sql(
       `UPDATE world_shift_sessions SET started_at = started_at - $1 WHERE actor_id = $2 AND status = 'open'`,
@@ -205,25 +205,68 @@ describe('到点上班与工资结算', () => {
     const home = before.json.map.locations.find((row: any) => row.key === 'home')
     await api('POST', `/world/${worldId}/move`, { token, body: { locationId: home.id } })
 
-    // 一次读取触发对齐：人已经不在店里，账当场结掉
+    // 人走了：只暂停，账挂着。世界时间 1:1，要求人守在店里十三小时不现实
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
-    expect(after.json.map.wallet.balance).toBe(balanceBefore + 60) // 时薪 120，半小时 60
+    expect(after.json.map.wallet.balance).toBe(balanceBefore)
 
-    const closed = await sql<{ minutes: number; wage: number; status: string }>(
-      `SELECT minutes, wage, status FROM world_shift_sessions WHERE actor_id = $1`,
+    const paused = await sql<{ status: string; accrued_minutes: number }>(
+      `SELECT status, accrued_minutes FROM world_shift_sessions WHERE actor_id = $1`,
+      [selfActorId],
+    )
+    expect(paused[0]!.status).toBe('paused')
+    expect(paused[0]!.accrued_minutes).toBeGreaterThanOrEqual(30)
+
+    const wage = await sql('SELECT id FROM world_transactions WHERE actor_id = $1 AND kind = $2', [
+      selfActorId,
+      'wage',
+    ])
+    expect(wage).toHaveLength(0)
+  })
+
+  it('回到岗位上接着累计，不重开第二笔账', async () => {
+    await api('POST', `/world/${worldId}/move`, { token, body: { locationId: cafeLocationId } })
+    await api('GET', `/world/${worldId}`, { token })
+
+    const sessions = await sql<{ status: string; accrued_minutes: number }>(
+      `SELECT status, accrued_minutes FROM world_shift_sessions WHERE actor_id = $1`,
+      [selfActorId],
+    )
+    expect(sessions).toHaveLength(1)
+    expect(sessions[0]!.status).toBe('open')
+    // 之前累计的那半小时还在，回来不会清零
+    expect(sessions[0]!.accrued_minutes).toBeGreaterThanOrEqual(30)
+  })
+
+  it('窗口走完按整班结算一次', async () => {
+    const before = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const balanceBefore = before.json.map.wallet.balance
+
+    // 班次窗口挪成已经结束：下一次对齐就该封账
+    await sql(
+      `UPDATE world_shifts SET start_minute = $1, end_minute = $2
+        WHERE actor_id = $3 AND job_title = '咖啡师' AND active = 1`,
+      [nowMinutes - 120, nowMinutes - 10, selfActorId],
+    )
+    await api('GET', `/world/${worldId}`, { token })
+
+    const closed = await sql<{ status: string; wage: number }>(
+      `SELECT status, wage FROM world_shift_sessions WHERE actor_id = $1`,
       [selfActorId],
     )
     expect(closed[0]!.status).toBe('closed')
-    expect(closed[0]!.minutes).toBe(30)
-    expect(closed[0]!.wage).toBe(60)
+    // 窗口 110 分钟，时薪 120 → 整班 220
+    expect(closed[0]!.wage).toBe(220)
+
+    const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    expect(after.json.map.wallet.balance).toBe(balanceBefore + 220)
 
     const wage = await sql<{ amount: number; memo: string }>(
       `SELECT amount, memo FROM world_transactions WHERE actor_id = $1 AND kind = 'wage'`,
       [selfActorId],
     )
     expect(wage).toHaveLength(1)
-    expect(wage[0]!.amount).toBe(60)
-    expect(wage[0]!.memo).toContain('咖啡师工资 30 分钟')
+    expect(wage[0]!.amount).toBe(220)
+    expect(wage[0]!.memo).toContain('整班')
   })
 
   it('再对齐一次不会重复发工资', async () => {
@@ -240,8 +283,7 @@ describe('到点上班与工资结算', () => {
 
   it('一份班次一天只算一次：离开后再回店里不会重新计时', async () => {
     await api('POST', `/world/${worldId}/move`, { token, body: { locationId: cafeLocationId } })
-    // 同一个班次当天已经结过账，再把窗口挪到"现在"也不该开新会话
-    await moveShiftToNow(selfActorId, 30, 120)
+    // 同一个班次当天已经结过账，再回来也不该开新会话
     await api('GET', `/world/${worldId}`, { token })
 
     const sessions = await sql<{ id: string; status: string }>(
@@ -289,27 +331,23 @@ describe('到点上班与工资结算', () => {
     // 先记下结算前的余额：任何一次读取都会触发对齐
     const balanceBefore = commuted.json.map.wallet.balance
 
-    // 模拟离线两小时：开始时间前移，窗口改成已经结束
-    await sql(`UPDATE world_shift_sessions SET started_at = started_at - $1 WHERE id = $2`, [
-      120 * 60_000,
-      open[0]!.id,
-    ])
+    // 模拟离线两小时：窗口整段过去，回来时账已经结了
     await sql(
       `UPDATE world_shifts SET start_minute = $1, end_minute = $2 WHERE id = $3`,
-      [nowMinutes - 180, nowMinutes - 1, 'shift-store-test'],
+      [nowMinutes - 180, nowMinutes - 60, 'shift-store-test'],
     )
 
-    // 读一次就把账结掉：实际在岗 120 分钟（窗口再长也按在岗算），时薪 105 → 210
     await api('GET', `/world/${worldId}`, { token })
 
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    // 窗口 120 分钟，时薪 105 → 整班 210
     expect(after.json.map.wallet.balance).toBe(balanceBefore + 210)
 
     const wages = await sql<{ amount: number }>(
       `SELECT amount FROM world_transactions WHERE actor_id = $1 AND kind = 'wage' ORDER BY created_at`,
       [selfActorId],
     )
-    expect(wages.map((row) => row.amount)).toEqual([60, 210])
+    expect(wages.map((row) => row.amount)).toEqual([220, 210])
   })
 })
 

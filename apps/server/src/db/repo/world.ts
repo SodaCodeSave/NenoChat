@@ -65,8 +65,24 @@ export interface ActorRow {
   activity_kind: string
   job_business_id: string | null
   job_title: string
+  home_location_id?: string | null
   created_at: number
   updated_at: number
+}
+
+export interface RoutineRow {
+  id: string
+  world_id: string
+  actor_id: string
+  location_id: string
+  weekdays: string
+  start_minute: number
+  end_minute: number
+  activity: string
+  activity_kind: string
+  priority: number
+  active: number
+  created_at: number
 }
 
 export interface NpcRow {
@@ -384,6 +400,14 @@ export function updateActorState(
   ).then(() => undefined)
 }
 
+export function setActorHome(db: Executor, actorId: string, locationId: string, ts: number): Promise<void> {
+  return run(db, 'UPDATE world_actors SET home_location_id = ?, updated_at = ? WHERE id = ?', [
+    locationId,
+    ts,
+    actorId,
+  ]).then(() => undefined)
+}
+
 export function updateActorJob(
   db: Executor,
   actorId: string,
@@ -396,6 +420,57 @@ export function updateActorJob(
     ts,
     actorId,
   ]).then(() => undefined)
+}
+
+/* ------------------------------ routines ------------------------------ */
+
+export function listActorRoutines(db: Executor, actorId: string): Promise<RoutineRow[]> {
+  return all<RoutineRow>(
+    db,
+    'SELECT * FROM world_routines WHERE actor_id = ? AND active = 1 ORDER BY start_minute ASC',
+    [actorId],
+  )
+}
+
+export function insertRoutine(
+  db: Executor,
+  row: {
+    id: string
+    world_id: string
+    actor_id: string
+    location_id: string
+    weekdays: string
+    start_minute: number
+    end_minute: number
+    activity: string
+    activity_kind: string
+    priority: number
+    active: number
+    created_at: number
+  },
+): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_routines
+       (id, world_id, actor_id, location_id, weekdays, start_minute, end_minute,
+        activity, activity_kind, priority, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING`,
+    [
+      row.id,
+      row.world_id,
+      row.actor_id,
+      row.location_id,
+      row.weekdays,
+      row.start_minute,
+      row.end_minute,
+      row.activity,
+      row.activity_kind,
+      row.priority,
+      row.active,
+      row.created_at,
+    ],
+  ).then(() => undefined)
 }
 
 /* -------------------------------- npcs -------------------------------- */
@@ -584,6 +659,13 @@ export function listWorldEvents(db: Executor, worldId: string, limit: number): P
   )
 }
 
+/** 清掉过期事件；见证记录由外键级联一起删，不会留下孤立行 */
+export function purgeEventsBefore(db: Executor, worldId: string, before: number): Promise<number> {
+  return run(db, 'DELETE FROM world_events WHERE world_id = ? AND created_at < ?', [worldId, before]).then(
+    (result) => result.changes,
+  )
+}
+
 /* ------------------------------- jobs ------------------------------- */
 
 export interface JobRow {
@@ -629,6 +711,8 @@ export interface ShiftSessionRow {
   minutes: number | null
   wage: number | null
   status: string
+  /** 已累计的在岗分钟：离开再回来接着算 */
+  accrued_minutes: number
   created_at: number
   updated_at: number
 }
@@ -777,6 +861,43 @@ export function listOpenSessions(db: Executor, worldId: string): Promise<ShiftSe
   return all<ShiftSessionRow>(db, "SELECT * FROM world_shift_sessions WHERE world_id = ? AND status = 'open'", [
     worldId,
   ])
+}
+
+/** 还没结账的会话：包含「暂时离开」的那种，窗口走完同样要封账 */
+export function listUnsettledSessions(db: Executor, worldId: string): Promise<ShiftSessionRow[]> {
+  return all<ShiftSessionRow>(
+    db,
+    "SELECT * FROM world_shift_sessions WHERE world_id = ? AND status <> 'closed'",
+    [worldId],
+  )
+}
+
+/** 暂时离开：本段时长并入累计，账先不结 */
+export function pauseSession(
+  db: Executor,
+  input: { id: string; endedAt: number; accruedMinutes: number; ts: number },
+): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_shift_sessions
+       SET ended_at = ?, accrued_minutes = ?, status = 'paused', updated_at = ?
+     WHERE id = ? AND status = 'open'`,
+    [input.endedAt, input.accruedMinutes, input.ts, input.id],
+  ).then(() => undefined)
+}
+
+/** 回到岗位：重新开始计这一段，累计值保留 */
+export function reopenSession(
+  db: Executor,
+  input: { id: string; startedAt: number; ts: number },
+): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_shift_sessions
+       SET started_at = ?, ended_at = NULL, status = 'open', updated_at = ?
+     WHERE id = ? AND status = 'paused'`,
+    [input.startedAt, input.ts, input.id],
+  ).then(() => undefined)
 }
 
 export function listSessionsOfActor(db: Executor, actorId: string, limit: number): Promise<ShiftSessionRow[]> {
@@ -948,11 +1069,11 @@ export async function countTransactionsOfActor(db: Executor, actorId: string): P
   return row?.total ?? 0
 }
 
-/** 某家店有没有未封账的班次 */
+/** 某家店有没有未封账的班次；「暂时离开」也算挂着，账没结就不能删店 */
 export async function countOpenSessionsOfBusiness(db: Executor, businessId: string): Promise<number> {
   const row = await one<{ total: number }>(
     db,
-    "SELECT COUNT(*)::int AS total FROM world_shift_sessions WHERE business_id = ? AND status = 'open'",
+    "SELECT COUNT(*)::int AS total FROM world_shift_sessions WHERE business_id = ? AND status <> 'closed'",
     [businessId],
   )
   return row?.total ?? 0
