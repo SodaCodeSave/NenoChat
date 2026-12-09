@@ -3,7 +3,7 @@
 - 每次改动后，都必须编写或更新相关测试，并在交付给用户前，确保所有测试和验证全部通过。
 
 ## AI 记忆系统
-- 记忆是**条目化**的（`ai_memory_items`），不是扁平 KV：每条带 `scope`（global 用户全局 / persona 角色私有 / conversation 会话内）、`kind`、`importance`、`valid_from/valid_to`、`use_count`。
+- 记忆是**条目化**的（`ai_memory_items`），不是扁平 KV：每条带 `scope`（global 用户全局 / persona 角色私有 / conversation 会话内 / actor 世界 NPC）、`kind`、`importance`、`valid_from/valid_to`、`use_count`。
 - **永远不物理删除记忆**。更新用「旧条目写 valid_to + 新条目插入」，忘记用 `status='rejected'` + valid_to；检索一律 `status='active' AND valid_to IS NULL`。
 - 检索在 `services/memory-service.ts` 的 `loadMemory`：候选少于 `MEMORY_RETRIEVAL.inlineAllBelow` 时全量注入，超过才做 trgm + 向量召回，按 `相关度 0.55 / 时间衰减 0.25 / 重要度 0.2` 打分。置顶（importance=1）是硬优先级，排序时压过一切分数。
 - prompt 里记忆分两个区：**常驻块**（profile + 近期摘要 + 高权重条目）放历史之前享受前缀缓存，**相关块**（按本轮话题检索）必须放在本次输入之后，不能挪进稳定前缀。
@@ -15,10 +15,24 @@
 ## 对话模式（日常 / 场景扮演）
 - 模式的唯一真相是 `ai_sessions.chat_mode`；`ai_personas.default_chat_mode` 只在新会话创建时复制一次，改角色不会回头改已有会话。
 - 两套平台规则**互斥**：`PLATFORM_RULES`（禁止动作描写）与 `PLATFORM_RULES_ROLEPLAY`（要求星号动作）。`composeChatPrompt` 按 `chatMode` 二选一，绝不叠加，否则模型会在「像真人聊天」和「演一段戏」之间摇摆。
-- roleplay 下整块跳过记忆、关系与日程，`【此刻】` 换成不带时间戳的一行。现实时间一旦进剧情，模型就会拿它去推「今天是周几」。
-- roleplay 会话不沉淀记忆（`compactMemoryAfterGeneration` 把水位直接推到最新，不产出摘要），也不发主动消息（`proactive-service` 在占配额之前就跳过）。
+- roleplay 下整块跳过记忆、关系与日程。**例外是接入了 World 的会话**：仍跳过 AI 现编的现实日程（`schedule-service` 在 World 会话停用，排班以 World 表为准），但必须注入 World 状态块（地点 / 活动 / 当班 / 余额）与完整时间，`【此刻】` 用 `renderTimeLine` 而不是 `ROLEPLAY_TIME_ANCHOR`。没接 World 的会话保持原样：无时间戳、不注入。
+- roleplay 会话不沉淀**主角色**记忆（`compactMemoryAfterGeneration` 把水位直接推到最新，不产出摘要）。**actor 作用域（NPC）的记忆必须沉淀**，两路分开走，不能一刀切跳过；否则 NPC 永远记不住刚才发生了什么。
+- roleplay 会话默认不发主动消息（`proactive-service` 在占配额之前就跳过）。**接了 World 的会话恢复主动消息**，但只发世界事件类（上班、交易、营业变动），不发闲聊。
 - 分段器跳过落在 `*动作*` 内部的切点（`splitter.ts` 的 `splitsAction`），流式下未闭合的星号同样保护；否则斜体标记会被切成两半，渲染成半截星号。
 - 模式只能按会话切换，**群聊不支持**：多角色剧情编排会把 `group-ai-rules.ts` 整个推翻重写。
+
+## Neno City（World）
+- 定位是**观察层 + 状态供给层**，不是第二个入口。聊天永远是主界面；场景会话可选接入 World（`ai_sessions.world_id` + `actor_id` 可空），不接的会话行为与改造前逐字一致。
+- 时间与现实 **1:1**，服务端 UTC 是权威，World 存 IANA 时区（`worlds.tz`），换算走 `Intl.DateTimeFormat`。世界时间不落库、按时间戳推导，只有班次与结算落记录。
+- 客观状态（价格 / 余额 / 库存 / 营业 / 成交）只由服务端决定。模型只能读工具返回，**禁止**用文本编造交易结果。
+- 经济写入一律走 `world-service` 的原子事务，`world_transactions.idempotency_key` 唯一约束兜底幂等；同一次购买重放返回同一笔交易，不得二次扣款。
+- 排班以 World 表为准，`schedule-service` 的 LLM 现编日程在 World 会话停用——现编作息不能当工资依据。
+- 工时按**在岗区间累计**，离开工作地点暂停计时，不做惩罚性扣款。
+- World Action 走 `services/world-tools.ts` 的独立 toolset，在 `runToolLoop` 与连接器工具集合并；**不受连接器开关影响**（连接器可插拔，World 是核心功能）。上下文是 `worldId / conversationId / actorId`，不是 `ownerId`。
+- NPC 是独立实体（`world_npcs`），不复用 `ai_personas`，避免污染角色选择器与记忆作用域。NPC 只能用自己的人设说话，模型走 World 级默认服务商。
+- 跨会话传播靠 `world_events` + `world_event_witnesses`，**不要**拿 messages 表当传播介质。远处 NPC 没有 witness 记录就不知道发生过什么。
+- 主角色不因为"主聊天对象"就获得全 World 信息；一轮里被 @ 的 NPC 先应答，参与者数量有硬上限，不允许 NPC 之间无限对话。
+
 
 ## 服务端数据库（PostgreSQL）
 - 服务端主库是 PostgreSQL（pg 驱动 + Pool），连接串走 `DATABASE_URL`；repo/service 层全部异步，事务用 `withTx(db, async (tx) => ...)`，**闭包内查询必须传 tx**，传外层 Pool 会脱离事务导致并发数据错乱。
