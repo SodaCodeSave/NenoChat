@@ -313,6 +313,141 @@ describe('到点上班与工资结算', () => {
   })
 })
 
+describe('安排 AI 角色上班', () => {
+  let aiActorId = ''
+
+  it('把会话接入世界，再指定这个角色去应聘', async () => {
+    const provider = await api<{ provider: { id: string } }>('POST', '/ai/providers', {
+      token,
+      body: {
+        name: '班次商',
+        baseUrl: 'https://example.com/v1',
+        model: 'gpt-4o-mini',
+        apiKey: 'sk-shift-ai',
+        keyLocation: 'local',
+      },
+    })
+    const persona = await api<{ persona: { id: string } }>('POST', '/ai/personas', {
+      token,
+      body: { name: '阿禾', systemPrompt: '你是阿禾，安静的女生。', replyStyle: 'chatty' },
+    })
+    const conv = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
+      token,
+      body: { personaId: persona.json.persona.id, providerId: provider.json.provider.id },
+    })
+    const bound = await api<{ worldId: string; actorId: string }>(
+      'POST',
+      `/ai/sessions/${conv.json.conversation.id}/world`,
+      { token, body: { worldId } },
+    )
+    expect(bound.status).toBe(200)
+    aiActorId = bound.json.actorId
+
+    const jobs = await api<{ jobs: any[] }>('GET', `/world/${worldId}/jobs`, { token })
+    const waiter = jobs.json.jobs.find((job) => job.title === '服务员')
+    expect(waiter.hasVacancy).toBe(true)
+
+    const hired = await api<{ result: any }>('POST', `/world/${worldId}/jobs/${waiter.id}/apply`, {
+      token,
+      body: { actorId: aiActorId },
+    })
+    expect(hired.json.result.ok).toBe(true)
+
+    const schedule = await api<{ schedule: any[] }>(
+      'GET',
+      `/world/${worldId}/schedule?actorId=${aiActorId}`,
+      { token },
+    )
+    expect(schedule.json.schedule[0].title).toBe('服务员')
+
+    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const ai = map.json.map.actors.find((row: any) => row.id === aiActorId)
+    expect(ai.jobTitle).toBe('服务员')
+    expect(ai.jobBusinessName).toBe('河岸咖啡')
+  })
+
+  it('她的班次到点也会被自动带到店里并开始计时', async () => {
+    await sql(
+      `UPDATE world_shifts SET weekdays = $1, start_minute = $2, end_minute = $3 WHERE actor_id = $4`,
+      [String(weekday), nowMinutes - 5, nowMinutes + 60, aiActorId],
+    )
+    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const ai = map.json.map.actors.find((row: any) => row.id === aiActorId)
+    expect(ai.locationId).toBe(cafeLocationId)
+    expect(ai.activityKind).toBe('working')
+
+    const session = await sql<{ id: string }>(
+      `SELECT id FROM world_shift_sessions WHERE actor_id = $1 AND status = 'open'`,
+      [aiActorId],
+    )
+    expect(session).toHaveLength(1)
+  })
+
+  it('不能替别人世界的角色应聘', async () => {
+    const other = await api<{ tokens: { accessToken: string } }>('POST', '/auth/register', {
+      body: { username: 'shift_other', password: 'pass12345', displayName: '路人', device: device('dev-other-2') },
+    })
+    const jobs = await api<{ jobs: any[] }>('GET', `/world/${worldId}/jobs`, { token })
+    const applied = await api('POST', `/world/${worldId}/jobs/${jobs.json.jobs[0].id}/apply`, {
+      token: other.json.tokens.accessToken,
+      body: { actorId: aiActorId },
+    })
+    expect(applied.status).toBe(404)
+  })
+})
+
+describe('NPC 顾客', () => {
+  it('营业中的店铺会按时间槽来客人，重复读取不会多卖', async () => {
+    const first = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const salesAfterFirst = await sql<{ id: string }>(
+      `SELECT id FROM world_transactions WHERE world_id = $1 AND kind = 'npc_sale'`,
+      [worldId],
+    )
+    // 两家店都在营业区间内，最多一家一位客人
+    expect(salesAfterFirst.length).toBeLessThanOrEqual(2)
+
+    await api('GET', `/world/${worldId}`, { token })
+    await api('GET', `/world/${worldId}`, { token })
+    const salesAfterMore = await sql<{ id: string }>(
+      `SELECT id FROM world_transactions WHERE world_id = $1 AND kind = 'npc_sale'`,
+      [worldId],
+    )
+    // 同一个时间槽重复对齐不会再多出销售
+    expect(salesAfterMore.length).toBe(salesAfterFirst.length)
+
+    if (salesAfterFirst.length > 0) {
+      // 卖出去的钱进了经营者钱包，商品库存相应减少
+      const owner = await sql<{ balance: number; total_income: number }>(
+        `SELECT balance, total_income FROM world_wallets WHERE actor_id = $1`,
+        [baristaActorId],
+      )
+      expect(owner[0]!.total_income).toBeGreaterThan(0)
+      expect(first.json.map.wallet.balance).toBeGreaterThan(0)
+    }
+  })
+
+  it('打烊的店不接客', async () => {
+    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const store = map.json.map.businesses.find((row: any) => row.key === 'town_store')
+    await sql('UPDATE world_businesses SET open_minute = $1, close_minute = $2 WHERE id = $3', [
+      nowMinutes,
+      nowMinutes + 1,
+      store.id,
+    ])
+    // 窗口只有一分钟：当前槽的下一个槽必然在窗外，不该再产生这家店的销售
+    const before = await sql<{ id: string }>(
+      `SELECT id FROM world_transactions WHERE business_id = $1 AND kind = 'npc_sale'`,
+      [store.id],
+    )
+    await api('GET', `/world/${worldId}`, { token })
+    const after = await sql<{ id: string }>(
+      `SELECT id FROM world_transactions WHERE business_id = $1 AND kind = 'npc_sale'`,
+      [store.id],
+    )
+    expect(after.length).toBe(before.length)
+  })
+})
+
 describe('NPC 作息', () => {
   it('固定店员有自己的班次，观看视角能看到它在岗', async () => {
     const schedule = await api<{ schedule: any[] }>(

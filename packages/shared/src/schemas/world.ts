@@ -40,6 +40,12 @@ export const MoveSchema = z
   })
 export type MoveInput = z.infer<typeof MoveSchema>
 
+/** 应聘：不传 actorId 就是用户自己，传了表示安排某个角色去上班 */
+export const ApplyJobSchema = z.object({
+  actorId: z.string().min(1).optional(),
+})
+export type ApplyJobInput = z.infer<typeof ApplyJobSchema>
+
 export const WorldQuerySchema = z.object({
   actorId: z.string().min(1).optional(),
 })

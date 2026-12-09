@@ -31,6 +31,7 @@
 - 排班在 `world_shifts`，当班记录在 `world_shift_sessions`（`UNIQUE(shift_id, day_key)`）。到点由 `reconcileActorShifts` 自动带人到岗并开计时，离开或窗口结束就封账，工资走 `world_transactions` 的 `wage` 流水，幂等键 `wage:{shiftId}:{dayKey}`。读路径（地图、上下文）与每分钟的 `world-scheduler` 都会触发对齐；**不要**改成逐 tick 模拟。
 - World Action 走 `services/world-tools.ts` 的独立 toolset，在 `runToolLoop` 与连接器工具集合并；**不受连接器开关影响**（连接器可插拔，World 是核心功能）。上下文是 `worldId / conversationId / actorId`，不是 `ownerId`。
 - NPC 是独立实体（`world_npcs`），不复用 `ai_personas`，避免污染角色选择器与记忆作用域。NPC 只能用自己的人设说话，模型走 World 级默认服务商。
+- NPC 顾客是**规则**，不是模型：`runNpcCustomers` 每个 10 分钟槽最多卖一件，幂等键 `npc-sale:{businessId}:{dayKey}:{slot}`。不要给它加 LLM 调用——世界在没人看着的时候也要能跑。
 - 跨会话传播靠 `world_events` + `world_event_witnesses`，**不要**拿 messages 表当传播介质。远处 NPC 没有 witness 记录就不知道发生过什么。
 - 主角色不因为"主聊天对象"就获得全 World 信息；一轮里被 @ 的 NPC 先应答，参与者数量有硬上限，不允许 NPC 之间无限对话。
 

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import {
+  ApplyJobSchema,
   BindWorldSchema,
   CreateWorldSchema,
   MentionQuerySchema,
@@ -121,9 +122,17 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
       const userId = await requireUserId(request)
       const { worldId, jobId } = request.params as { worldId: string; jobId: string }
       const world = await worldService.getWorld(db, userId, worldId)
-      const actorId = (await repo.findActorByUser(db, world.id, userId))?.id
+      const input = parse(ApplyJobSchema, request.body ?? {})
+      // 不指定 actorId 就是用户自己去；指定了必须是这个人的角色
+      const actorId = input.actorId ?? (await repo.findActorByUser(db, world.id, userId))?.id
       if (!actorId) throw err.validation('你在这个世界还没有身份')
-      return { result: await worldService.hireActor(db, { worldId: world.id, ownerId: userId, actorId, jobId }) }
+      const actor = await repo.findActor(db, actorId)
+      if (!actor || actor.world_id !== world.id || actor.owner_id !== userId) {
+        throw err.notFound('这个人物不在你的世界里')
+      }
+      return {
+        result: await worldService.hireActor(db, { worldId: world.id, ownerId: userId, actorId, jobId }),
+      }
     },
   )
 

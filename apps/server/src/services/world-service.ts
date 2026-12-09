@@ -23,6 +23,7 @@ import {
   type WorldTransactionView,
   type WorldWalletView,
 } from '@nenochat/shared'
+import { createHash } from 'node:crypto'
 import type { DB } from '../db'
 import { all, run } from '../db'
 import { withTx } from '../db/tx'
@@ -1447,8 +1448,108 @@ export async function endShift(
   })
 }
 
+/** 每个时间槽最多一位 NPC 顾客进店，槽宽决定客流密度 */
+const NPC_SALE_SLOT_MINUTES = 10
+
+/** 稳定哈希：同一时间槽、同一家店，每次对齐都必须选到同一个结果 */
+function slotSeed(...parts: string[]): number {
+  const digest = createHash('sha1').update(parts.join('|')).digest()
+  return digest.readUInt32BE(0)
+}
+
+/**
+ * NPC 顾客：按规则跑，不调用模型。
+ * 现实时间每过一个时间槽，营业中的店铺可能来一位客人，买一件现货，钱进经营者钱包。
+ * 幂等键把「这个槽已经发生过」钉死，重复对齐不会多卖。
+ */
+export async function runNpcCustomers(
+  db: DB,
+  worldId: string,
+  clock: { dayKey: string; minutes: number },
+): Promise<number> {
+  const [world, businesses] = await Promise.all([repo.findWorld(db, worldId), repo.listBusinesses(db, worldId)])
+  if (!world) return 0
+
+  const slot = Math.floor(clock.minutes / NPC_SALE_SLOT_MINUTES)
+  let sales = 0
+
+  for (const business of businesses) {
+    if (!isOpenAt(business.open_minute, business.close_minute, clock.minutes)) continue
+    if (!business.owner_actor_id) continue
+
+    const key = `npc-sale:${business.id}:${clock.dayKey}:${slot}`
+    if (await repo.findTransactionByKey(db, key)) continue
+
+    // 不是每个槽都有人来：大约三分之二的槽有客人
+    const seed = slotSeed(business.id, clock.dayKey, String(slot))
+    if (seed % 3 === 0) continue
+
+    const products = (await repo.listProducts(db, business.id)).filter(
+      (row) => row.on_sale === 1 && (row.stock === null || row.stock > 0),
+    )
+    if (products.length === 0) continue
+    const product = products[seed % products.length]!
+
+    const ts = now()
+    const sold = await withTx(db, async (tx) => {
+      if (await repo.findTransactionByKey(tx, key)) return false
+
+      if (product.stock !== null) {
+        const taken = await repo.takeStock(tx, product.id, 1)
+        if (taken === 0) return false
+      }
+
+      const wallet = await repo.lockWallet(tx, business.owner_actor_id!)
+      if (!wallet) return false
+      const balanceAfter = wallet.balance + product.price
+      await repo.updateWallet(tx, business.owner_actor_id!, {
+        balance: balanceAfter,
+        income: product.price,
+        expense: 0,
+        ts,
+      })
+      await repo.insertTransaction(tx, {
+        id: ulid(),
+        world_id: world.id,
+        actor_id: business.owner_actor_id!,
+        kind: 'npc_sale',
+        amount: product.price,
+        balance_after: balanceAfter,
+        business_id: business.id,
+        product_id: product.id,
+        quantity: 1,
+        memo: `客人买了${product.name}`,
+        idempotency_key: key,
+        created_at: ts,
+      })
+
+      const witnessIds = await witnessesAt(tx, world.id, business.location_id)
+      await recordEvent(tx, {
+        worldId: world.id,
+        kind: 'npc_sale',
+        actorId: business.owner_actor_id,
+        locationId: business.location_id,
+        businessId: business.id,
+        summary: `一位客人在${business.name}买了${product.name}`,
+        payload: { productId: product.id, price: product.price },
+        witnessActorIds: witnessIds,
+        ts,
+      })
+      return true
+    })
+    if (sold) sales += 1
+  }
+
+  return sales
+}
+
 /** 把一个世界里所有排过班的人对齐一遍，返回这轮结出去的工资合计 */
 export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
+  const world = await repo.findWorld(db, worldId)
+  if (!world) return 0
+  // 先让 NPC 顾客按现实时间跑一轮：世界在没人看着的时候也在运转
+  await runNpcCustomers(db, worldId, worldClock(world.tz)).catch(() => 0)
+
   const withShifts = new Set((await repo.listActiveShifts(db, worldId)).map((row) => row.actor_id))
   if (withShifts.size === 0) return 0
 
