@@ -15,6 +15,12 @@ export interface UserSettingsRow {
   chat_bg_accent: string | null
   /** NenoWorld（Beta）总开关：0 表示用户彻底关掉了这个功能 */
   neno_world_enabled: number
+  /** 以下五项是开着 NenoWorld 时的行为细分开关 */
+  world_routines_enabled: number
+  world_full_shift_wage: number
+  world_event_cleanup: number
+  world_npc_customers: number
+  world_gossip: number
   updated_at: number
 }
 
@@ -44,6 +50,58 @@ export function mapUserSettings(row: UserSettingsRow): UserSettings {
     chatBgUrl: row.chat_bg_url,
     chatBgAccent: row.chat_bg_accent,
     nenoWorldEnabled: row.neno_world_enabled !== 0,
+    worldRoutinesEnabled: row.world_routines_enabled !== 0,
+    worldFullShiftWage: row.world_full_shift_wage !== 0,
+    worldEventCleanup: row.world_event_cleanup !== 0,
+    worldNpcCustomers: row.world_npc_customers !== 0,
+    worldGossip: row.world_gossip !== 0,
+  }
+}
+
+/** 世界行为开关：世界服务按这份配置决定「开着的时候怎么做」 */
+export interface WorldBehavior {
+  /** AI 按作息自主走动 */
+  routines: boolean
+  /** 离开工作地点只暂停、窗口走完按整班发薪 */
+  fullShiftWage: boolean
+  /** 事件表按保留期自动清理 */
+  eventCleanup: boolean
+  /** 规则驱动的 NPC 顾客 */
+  npcCustomers: boolean
+  /** 对话落成可被听见的事件，并在相遇时转述 */
+  gossip: boolean
+}
+
+export const DEFAULT_WORLD_BEHAVIOR: WorldBehavior = {
+  routines: true,
+  fullShiftWage: true,
+  eventCleanup: true,
+  npcCustomers: true,
+  gossip: true,
+}
+
+/** 读世界行为开关；没建档就按默认（全开）处理，别把功能误关 */
+export async function readWorldBehavior(db: DB, userId: string): Promise<WorldBehavior> {
+  const row = await one<{
+    world_routines_enabled: number
+    world_full_shift_wage: number
+    world_event_cleanup: number
+    world_npc_customers: number
+    world_gossip: number
+  }>(
+    db,
+    `SELECT world_routines_enabled, world_full_shift_wage, world_event_cleanup,
+            world_npc_customers, world_gossip
+       FROM user_settings WHERE user_id = ?`,
+    [userId],
+  )
+  if (!row) return DEFAULT_WORLD_BEHAVIOR
+  return {
+    routines: row.world_routines_enabled !== 0,
+    fullShiftWage: row.world_full_shift_wage !== 0,
+    eventCleanup: row.world_event_cleanup !== 0,
+    npcCustomers: row.world_npc_customers !== 0,
+    gossip: row.world_gossip !== 0,
   }
 }
 
@@ -102,7 +160,9 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
     db,
     `UPDATE user_settings
      SET theme = ?, accent = ?, font_scale = ?, density = ?, send_key = ?, locale = ?,
-         reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, neno_world_enabled = ?, updated_at = ?
+         reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, neno_world_enabled = ?,
+         world_routines_enabled = ?, world_full_shift_wage = ?, world_event_cleanup = ?,
+         world_npc_customers = ?, world_gossip = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
@@ -117,6 +177,27 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
       patch.chatBgUrl === undefined ? current.chat_bg_url : patch.chatBgUrl,
       patch.chatBgAccent === undefined ? current.chat_bg_accent : patch.chatBgAccent,
       patch.nenoWorldEnabled === undefined ? current.neno_world_enabled : patch.nenoWorldEnabled ? 1 : 0,
+      patch.worldRoutinesEnabled === undefined
+        ? current.world_routines_enabled
+        : patch.worldRoutinesEnabled
+          ? 1
+          : 0,
+      patch.worldFullShiftWage === undefined
+        ? current.world_full_shift_wage
+        : patch.worldFullShiftWage
+          ? 1
+          : 0,
+      patch.worldEventCleanup === undefined
+        ? current.world_event_cleanup
+        : patch.worldEventCleanup
+          ? 1
+          : 0,
+      patch.worldNpcCustomers === undefined
+        ? current.world_npc_customers
+        : patch.worldNpcCustomers
+          ? 1
+          : 0,
+      patch.worldGossip === undefined ? current.world_gossip : patch.worldGossip ? 1 : 0,
       now(),
       userId,
     ],

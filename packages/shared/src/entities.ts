@@ -839,6 +839,16 @@ export interface UserSettings {
   chatBgAccent: string | null
   /** NenoWorld（Beta）总开关：关掉后聊天不再注入世界状态，导航与页面入口也会隐藏 */
   nenoWorldEnabled: boolean
+  /** AI 按作息自主走动；关掉后只在排班与用户带领下移动 */
+  worldRoutinesEnabled: boolean
+  /** 整班结算：离开工作地点只暂停计时、窗口走完按整班发薪；关掉则离开即按在岗分钟封账 */
+  worldFullShiftWage: boolean
+  /** 事件表按保留期自动清理；关掉后永久保留 */
+  worldEventCleanup: boolean
+  /** 规则驱动的 NPC 顾客；关掉后店里只有真人成交 */
+  worldNpcCustomers: boolean
+  /** 情报传播：对话落成可被听见的事件，并在相遇时转述 */
+  worldGossip: boolean
 }
 
 export interface NotificationSettings {

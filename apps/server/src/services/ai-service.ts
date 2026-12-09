@@ -1922,6 +1922,10 @@ async function runGenerationOnServer(
   // 本轮 NPC 是否已经回过话：回了就不再让主角色重复回答同一句
   let sceneReplied = false
   let sceneProducedEvent = false
+  /** 这轮真的开过口的 NPC：对话事件要把他们记成当事人 */
+  const sceneSpoken: Array<{ id: string; name: string }> = []
+  /** 生成结束后把「这里刚聊过什么」落成世界事件；没接世界时为空 */
+  let recordTalk: (() => Promise<void>) | null = null
 
   if (nenoWorldOn && worldId && worldActorId && !input.systemNote) {
     try {
@@ -2019,6 +2023,7 @@ async function runGenerationOnServer(
         })
         sceneReplied = scene.replied > 0
         sceneProducedEvent = scene.producedEvent || sceneProducedEvent
+        sceneSpoken.push(...scene.spoken)
       }
 
       worldContext = await worldService.buildWorldContext(db, {
@@ -2043,9 +2048,24 @@ async function runGenerationOnServer(
         },
       })
 
+      // 这一轮说了什么要留在世界里：同一地点的其他角色才「听得见」，后续相遇时还能转述
+      recordTalk = () =>
+        worldService.recordWorldTalk(db, {
+          ownerId: input.userId,
+          worldId,
+          anchorActorId: userActorId,
+          speakers: [
+            { id: userActorId, name: userName },
+            { id: worldActorId, name: persona.name },
+            ...sceneSpoken,
+          ],
+          topic: input.content,
+        })
+
       // 有 NPC 真实回应、但这轮没有任何世界事件时，主角色不重复接话：
       // 她不是被 @ 的人，插一句只会把店员的回复淹掉，还白烧一次调用
       if (sceneReplied && !sceneProducedEvent) {
+        void recordTalk().catch(() => undefined)
         const skipped = await aiRepo.createGeneration(db, {
           conversationId: input.conversationId,
           userId: input.userId,
@@ -2414,6 +2434,7 @@ async function runGenerationOnServer(
                 provider,
                 userName: owner?.display_name ?? '用户',
               })
+              void recordTalk?.().catch(() => undefined)
             }
           } catch (e) {
             // 单段落库失败：生成标记失败但保留已送达的分段 id，不让错误覆盖前面的消息
@@ -2596,6 +2617,7 @@ async function runGenerationOnServer(
       provider,
       userName: owner?.display_name ?? '用户',
     })
+    void recordTalk?.().catch(() => undefined)
   } catch (e) {
     const message = e instanceof Error ? e.message : '上游失败'
     await aiRepo.finishGeneration(db, generationId, { status: 'error', error: message })
@@ -3965,6 +3987,8 @@ function buildNpcSystemPrompt(input: {
 interface SceneParticipantResult {
   replied: number
   producedEvent: boolean
+  /** 这轮真的开口了的 NPC：世界里的对话事件要把他们也记成当事人 */
+  spoken: Array<{ id: string; name: string }>
 }
 
 /**
@@ -3986,7 +4010,7 @@ async function runSceneParticipants(input: {
   apiKeys: ApiKeyCandidate[]
   generationKey: string
 }): Promise<SceneParticipantResult> {
-  const result: SceneParticipantResult = { replied: 0, producedEvent: false }
+  const result: SceneParticipantResult = { replied: 0, producedEvent: false, spoken: [] }
   const history = await loadRecentMessages(input.db, input.conversationId, 6)
 
   const nearby = await worldService.listMentionCandidates(input.db, {
@@ -4086,6 +4110,7 @@ async function runSceneParticipants(input: {
       content: `${input.userName}对你说「${input.content.slice(0, 40)}」`,
       importance: 0.45,
     })
+    result.spoken.push({ id: actorId, name: npc.name })
     result.replied += 1
   }
 

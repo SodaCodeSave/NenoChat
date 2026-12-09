@@ -77,4 +77,42 @@ describe('设置页的 NenoWorld 开关', () => {
 
     expect(ui.nenoWorldIntroSeen).toBe(false)
   })
+
+  it('行为开关默认全开，每个都能单独切', async () => {
+    mount()
+    await nextTick()
+    const ui = useUiStore()
+
+    for (const key of ['routines', 'fullShiftWage', 'gossip', 'npcCustomers', 'eventCleanup']) {
+      const el = host.querySelector(`#world-${key}-toggle`) as HTMLElement
+      expect(el, `${key} 开关没渲染`).toBeTruthy()
+      expect(el.getAttribute('data-state')).toBe('checked')
+    }
+    expect(host.textContent).toContain('让居民自己过日子')
+    expect(host.textContent).toContain('居民会互相传话')
+
+    const gossip = host.querySelector('#world-gossip-toggle') as HTMLElement
+    gossip.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(ui.worldBehavior.gossip).toBe(false)
+    // 只动这一项，别的开关不受影响
+    expect(ui.worldBehavior.routines).toBe(true)
+    expect(JSON.parse(localStorage.getItem('nenochat.worldBehavior')!).gossip).toBe(false)
+    expect(update).toHaveBeenCalledWith({ worldGossip: false })
+  })
+
+  it('总开关关掉后，行为开关全部禁用但值不变', async () => {
+    mount()
+    await nextTick()
+    const ui = useUiStore()
+
+    ui.setNenoWorldEnabled(false)
+    await nextTick()
+
+    const routines = host.querySelector('#world-routines-toggle') as HTMLElement
+    expect(routines.hasAttribute('disabled')).toBe(true)
+    expect(routines.getAttribute('data-state')).toBe('checked')
+  })
 })

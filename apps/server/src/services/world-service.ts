@@ -40,6 +40,7 @@ import { all, run } from '../db'
 import { withTx } from '../db/tx'
 import * as repo from '../db/repo/world'
 import * as memoryRepo from '../db/repo/memory'
+import { DEFAULT_WORLD_BEHAVIOR, readWorldBehavior, type WorldBehavior } from '../db/repo/settings'
 import { err } from '../util/errors'
 import { now } from '../util/clock'
 
@@ -522,6 +523,8 @@ async function recordEvent(
     summary: string
     payload?: unknown
     witnessActorIds?: string[]
+    /** 只是听见、不在事件中心的人：写 heard 通道，与亲历区分开 */
+    heardActorIds?: string[]
     ts?: number
   },
 ): Promise<string> {
@@ -538,6 +541,9 @@ async function recordEvent(
     created_at: input.ts ?? now(),
   })
   await repo.addWitnesses(tx, eventId, input.witnessActorIds ?? [])
+  if (input.heardActorIds && input.heardActorIds.length > 0) {
+    await repo.addWitnesses(tx, eventId, input.heardActorIds, 'heard')
+  }
   return eventId
 }
 
@@ -546,6 +552,102 @@ async function witnessesAt(db: DB, worldId: string, locationId: string | null): 
   if (!locationId) return []
   const actors = await repo.listActorsAtLocation(db, worldId, locationId)
   return actors.map((actor) => actor.id)
+}
+
+/* ------------------------------ 情报传播 ------------------------------ */
+
+/** 传闻的保鲜期：一天之内的事还能被提起，再久就没人说了 */
+const TALK_WINDOW_MS = 24 * 60 * 60_000
+/** 一次上下文里最多带两条传闻，多了会把世界状态挤掉 */
+const TALK_CONTEXT_LIMIT = 2
+/** 每次转述扫的近处事件条数 */
+const TALK_SPREAD_LIMIT = 5
+
+/**
+ * 把一轮对话落成事件：当事人按亲历记账，同一地点的其他人按「听见」记账。
+ * 只存一句摘要，不存原文——传闻本来就该是转述，而且私聊不该被整段复述出去。
+ */
+export async function recordWorldTalk(
+  db: DB,
+  input: {
+    ownerId: string
+    worldId: string
+    /** 对话发生在谁的脚下（通常传用户 Actor） */
+    anchorActorId: string
+    speakers: Array<{ id: string; name: string }>
+    /** 这轮大概在聊什么，取用户那句话的开头即可 */
+    topic: string
+  },
+): Promise<void> {
+  const topic = input.topic.replace(/\s+/g, ' ').trim().slice(0, 60)
+  if (!topic) return
+
+  const behavior = await readWorldBehavior(db, input.ownerId).catch(() => DEFAULT_WORLD_BEHAVIOR)
+  if (!behavior.gossip) return
+
+  const anchor = await repo.findActor(db, input.anchorActorId)
+  // 没有地点就没有「这里发生过什么」，传闻无从落地
+  if (!anchor?.location_id) return
+  const locationId = anchor.location_id
+  const location = await repo.findLocation(db, locationId)
+  if (!location) return
+
+  const speakers = input.speakers.filter((row) => !!row.id)
+  if (speakers.length === 0) return
+  const names = speakers.map((row) => row.name).filter(Boolean)
+  const summary = `${names.join('、') || '有人'}在${location.name}聊到「${topic}」`
+
+  await withTx(db, async (tx) => {
+    const ids = new Set(speakers.map((row) => row.id))
+    const room = await witnessesAt(tx, input.worldId, locationId)
+    await recordEvent(tx, {
+      worldId: input.worldId,
+      kind: 'talk',
+      actorId: speakers[0]!.id,
+      locationId,
+      summary,
+      payload: { topic },
+      witnessActorIds: [...ids],
+      heardActorIds: room.filter((id) => !ids.has(id)),
+    })
+  })
+}
+
+/**
+ * 转述：同一个屋檐下，已经知道的人会把刚发生的事说给不知道的人。
+ * 只有真的碰上才会传——空无一人的街道不会自己流传闲话；街上没人提，传闻一天后就淡了。
+ */
+async function spreadGossip(db: DB, worldId: string): Promise<number> {
+  const since = now() - TALK_WINDOW_MS
+  const locations = await repo.listLocations(db, worldId)
+  let told = 0
+
+  for (const location of locations) {
+    const actors = await repo.listActorsAtLocation(db, worldId, location.id)
+    // 一个人待在原地不叫转述
+    if (actors.length < 2) continue
+    const events = await repo.listLocationTalkEvents(db, worldId, location.id, since, TALK_SPREAD_LIMIT)
+    if (events.length === 0) continue
+
+    for (const event of events) {
+      const witnesses = await repo.listEventWitnesses(db, event.id)
+      const known = new Set(witnesses.map((row) => row.actor_id))
+      const knowers = actors.filter((row) => known.has(row.id))
+      // 没有知情者在场，谁也说不出这件事
+      if (knowers.length === 0) continue
+      const ignorant = actors.filter((row) => !known.has(row.id))
+      if (ignorant.length === 0) continue
+      await repo.addWitnesses(
+        db,
+        event.id,
+        ignorant.map((row) => row.id),
+        'told',
+        knowers[0]!.id,
+      )
+      told += ignorant.length
+    }
+  }
+  return told
 }
 
 /* ------------------------------ 移动 ------------------------------ */
@@ -1143,16 +1245,19 @@ export async function buildWorldContext(
 ): Promise<WorldContextBundle> {
   const world = await getWorld(db, input.ownerId, input.worldId)
   // 读上下文前先对齐：到点自动到岗、离开即暂停计时，模型看到的是对齐后的事实
-  const shiftState = await reconcileActorShifts(db, { worldId: world.id, actorId: input.actorId }).catch(
-    () => null,
-  )
+  const behavior = await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)
+  const shiftState = await reconcileActorShifts(db, {
+    worldId: world.id,
+    actorId: input.actorId,
+    behavior,
+  }).catch(() => null)
   const clock = worldClock(world.tz)
 
   const actor = await repo.findActor(db, input.actorId)
   if (!actor) throw err.notFound('人物不存在')
 
   const location = actor.location_id ? await repo.findLocation(db, actor.location_id) : undefined
-  const [wallet, inventory, presentActors, npcs, business, events, userActor] = await Promise.all([
+  const [wallet, inventory, presentActors, npcs, business, events, userActor, talkEvents] = await Promise.all([
     repo.findWallet(db, actor.id),
     repo.listInventory(db, actor.id),
     location ? repo.listActorsAtLocation(db, world.id, location.id) : Promise.resolve([]),
@@ -1160,7 +1265,17 @@ export async function buildWorldContext(
     location ? repo.findBusinessAtLocation(db, world.id, location.id) : Promise.resolve(undefined),
     repo.listWitnessedEvents(db, actor.id, 5),
     repo.findActorByUser(db, world.id, input.ownerId),
+    // 脚下这块地方最近发生过什么：站在这里就听得见，不必先有 witness 记录
+    location && behavior.gossip
+      ? repo.listLocationTalkEvents(db, world.id, location.id, now() - TALK_WINDOW_MS, TALK_SPREAD_LIMIT)
+      : Promise.resolve([]),
   ])
+  // 自己已经亲历或听过的事件不再当传闻说一遍
+  const witnessedIds = new Set(events.map((event) => event.id))
+  const heard = talkEvents
+    .filter((event) => !witnessedIds.has(event.id))
+    .slice(0, TALK_CONTEXT_LIMIT)
+    .map((event) => ({ text: event.summary }))
   const memories = actor.kind === 'user' ? [] : await actorMemories(db, input.ownerId, actor.id, 3)
   // 脚下是店铺时把价目一起带上，和 business 各自取一次，省掉一次额外等锁
   const businessProducts = business ? await repo.listProducts(db, business.id) : []
@@ -1246,7 +1361,7 @@ export async function buildWorldContext(
     currency: world.currency,
     self: selfState,
     around:
-      location || present.length > 0 || events.length > 0
+      location || present.length > 0 || events.length > 0 || heard.length > 0
         ? {
             presentActors: present,
             place: business
@@ -1265,6 +1380,7 @@ export async function buildWorldContext(
                     .map((row) => ({ name: row.name, price: row.price, stock: row.stock }))
                 : undefined,
             recentEvents: events.map((event) => event.summary),
+            heard,
             memories,
           }
         : undefined,
@@ -1738,11 +1854,14 @@ async function pauseSession(tx: DB, input: { session: repo.ShiftSessionRow; ts: 
  */
 export async function reconcileActorShifts(
   db: DB,
-  input: { worldId: string; actorId: string },
+  input: { worldId: string; actorId: string; behavior?: WorldBehavior },
 ): Promise<{ moved: boolean; settledWage: number; onShift: boolean }> {
   const world = await repo.findWorld(db, input.worldId)
   if (!world) return { moved: false, settledWage: 0, onShift: false }
   const clock = worldClock(world.tz)
+  // 批量对齐时由调用方传入，避免每个 actor 都查一次用户设置
+  const behavior =
+    input.behavior ?? (await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR))
 
   return withTx(db, async (tx) => {
     const actor = await repo.findActor(tx, input.actorId)
@@ -1769,7 +1888,12 @@ export async function reconcileActorShifts(
         settledWage += await closeAndSettle(tx, { world, session, ts, mode: 'window' })
         continue
       }
-      if (left && session.status === 'open') await pauseSession(tx, { session, ts })
+      if (left && session.status === 'open') {
+        // 整班结算开着：走开只暂停计时，窗口走完照发整班
+        // 关掉：离开当场按在岗分钟封账，回到店里也不重开当天的账
+        if (behavior.fullShiftWage) await pauseSession(tx, { session, ts })
+        else settledWage += await closeAndSettle(tx, { world, session, ts, mode: 'manual' })
+      }
     }
 
     // 再开新账：窗口内、没记过这次当班、人在工作地点（不在就自动到岗一次）
@@ -1970,12 +2094,26 @@ export async function runNpcCustomers(
   return sales
 }
 
+/**
+ * 世界的行为开关：镇子归用户所有，行为偏好也跟着账号走。
+ * 查不到世界或世界没有主人时按默认（全开）处理，不做静默禁用。
+ */
+export async function loadWorldBehavior(db: DB, worldId: string): Promise<WorldBehavior> {
+  const world = await repo.findWorld(db, worldId)
+  if (!world) return DEFAULT_WORLD_BEHAVIOR
+  return readWorldBehavior(db, world.owner_id)
+}
+
 /** 把一个世界里需要更新的人都对齐一遍：先班次，再作息，返回这轮结出去的工资合计 */
 export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
   const world = await repo.findWorld(db, worldId)
   if (!world) return 0
+  const behavior = await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)
+
   // 先让 NPC 顾客按现实时间跑一轮：世界在没人看着的时候也在运转
-  await runNpcCustomers(db, worldId, worldClock(world.tz)).catch(() => 0)
+  if (behavior.npcCustomers) {
+    await runNpcCustomers(db, worldId, worldClock(world.tz)).catch(() => 0)
+  }
 
   const [shifts, actors] = await Promise.all([
     repo.listActiveShifts(db, worldId),
@@ -1985,7 +2123,7 @@ export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
   let settled = 0
   for (const actorId of new Set(shifts.map((row) => row.actor_id))) {
     try {
-      const result = await reconcileActorShifts(db, { worldId, actorId })
+      const result = await reconcileActorShifts(db, { worldId, actorId, behavior })
       settled += result.settledWage
     } catch {
       // 单个人的对齐失败不能中断整轮
@@ -1993,14 +2131,22 @@ export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
   }
 
   // 班次对齐完再走作息：在岗的人会被自己的班次挡下来，不会被作息拉走
-  for (const actor of actors) {
-    if (actor.kind !== 'ai') continue
-    try {
-      await reconcileActorRoutines(db, { worldId, actorId: actor.id })
-    } catch {
-      // 一个人挪不动不影响整座镇子
+  if (behavior.routines) {
+    for (const actor of actors) {
+      if (actor.kind !== 'ai') continue
+      try {
+        await reconcileActorRoutines(db, { worldId, actorId: actor.id })
+      } catch {
+        // 一个人挪不动不影响整座镇子
+      }
     }
   }
+
+  // 人群就位后再传话：有人刚走动过，转述才可能发生在同一个屋檐下
+  if (behavior.gossip) {
+    await spreadGossip(db, worldId).catch(() => 0)
+  }
+
   return settled
 }
 
@@ -2012,7 +2158,7 @@ let lastEventPurgeAt = 0
 
 /** 定时任务入口：所有世界的班次对齐一遍，离线期间的工资也在这时结清 */
 export async function reconcileAllWorlds(db: DB): Promise<{ worlds: number; settled: number }> {
-  const worlds = await all<{ id: string }>(db, 'SELECT id FROM worlds')
+  const worlds = await all<{ id: string; owner_id: string }>(db, 'SELECT id, owner_id FROM worlds')
   let settled = 0
   for (const world of worlds) {
     try {
@@ -2026,7 +2172,15 @@ export async function reconcileAllWorlds(db: DB): Promise<{ worlds: number; sett
   if (now() - lastEventPurgeAt >= EVENT_PURGE_INTERVAL_MS) {
     lastEventPurgeAt = now()
     const before = lastEventPurgeAt - EVENT_RETENTION_MS
+    // 开关跟账号走：同一个人可能有好几个世界，按 owner 缓存一次
+    const behaviorOf = new Map<string, boolean>()
     for (const world of worlds) {
+      let cleanup = behaviorOf.get(world.owner_id)
+      if (cleanup === undefined) {
+        cleanup = (await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)).eventCleanup
+        behaviorOf.set(world.owner_id, cleanup)
+      }
+      if (!cleanup) continue
       try {
         await repo.purgeEventsBefore(db, world.id, before)
       } catch {

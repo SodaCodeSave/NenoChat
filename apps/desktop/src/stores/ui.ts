@@ -35,8 +35,54 @@ const ACCENT_FOLLOW_BG_KEY = 'nenochat.accentFollowBg'
 const AVATAR_POSITION_KEY = 'nenochat.avatarPosition'
 /** NenoWorld（Beta）总开关的本地镜像；真值在服务端 user_settings */
 const NENO_WORLD_KEY = 'nenochat.nenoWorldEnabled'
+/** 世界行为细分开关的本地镜像；真值同样在服务端 */
+const WORLD_BEHAVIOR_KEY = 'nenochat.worldBehavior'
 /** 引导弹窗是否看过；纯本地，换设备会再看一次 */
 const NENO_WORLD_INTRO_KEY = 'nenochat.nenoWorldIntroSeen'
+
+/** 世界行为开关：世界服务按这份配置决定「开着的时候怎么做」 */
+export interface WorldBehaviorFlags {
+  /** AI 按作息自主走动 */
+  routines: boolean
+  /** 离开工作地点只暂停、窗口走完按整班发薪 */
+  fullShiftWage: boolean
+  /** 事件表按保留期自动清理 */
+  eventCleanup: boolean
+  /** 规则驱动的 NPC 顾客 */
+  npcCustomers: boolean
+  /** 对话落成可被听见的事件，并在相遇时转述 */
+  gossip: boolean
+}
+
+export type WorldBehaviorKey = keyof WorldBehaviorFlags
+
+const WORLD_BEHAVIOR_DEFAULT: WorldBehaviorFlags = {
+  routines: true,
+  fullShiftWage: true,
+  eventCleanup: true,
+  npcCustomers: true,
+  gossip: true,
+}
+
+/** 行为开关 → 服务端字段名 */
+const WORLD_BEHAVIOR_PATCH: Record<WorldBehaviorKey, string> = {
+  routines: 'worldRoutinesEnabled',
+  fullShiftWage: 'worldFullShiftWage',
+  eventCleanup: 'worldEventCleanup',
+  npcCustomers: 'worldNpcCustomers',
+  gossip: 'worldGossip',
+}
+
+function readMirroredWorldBehavior(): WorldBehaviorFlags {
+  try {
+    const raw = localStorage.getItem(WORLD_BEHAVIOR_KEY)
+    if (!raw) return { ...WORLD_BEHAVIOR_DEFAULT }
+    return { ...WORLD_BEHAVIOR_DEFAULT, ...(JSON.parse(raw) as Partial<WorldBehaviorFlags>) }
+  } catch {
+    // 镜像坏了按默认处理，别因为一行坏数据把手动关掉的功能又打开
+    return { ...WORLD_BEHAVIOR_DEFAULT }
+  }
+}
 
 /** 随背景(custom)与手动(manual)两档的派生变量都写进 <html> 内联 style */
 const DERIVED_SUFFIXES = ['custom', 'manual'] as const
@@ -233,6 +279,8 @@ export const useUiStore = defineStore('ui', () => {
    * localStorage 只做镜像：首屏不闪、离线也能按上次的状态渲染导航。
    */
   const nenoWorldEnabled = ref(localStorage.getItem(NENO_WORLD_KEY) !== 'false')
+  /** 世界行为细分开关的本地镜像 */
+  const worldBehavior = ref<WorldBehaviorFlags>(readMirroredWorldBehavior())
   /** 第一次进 NenoWorld 页面要弹的引导有没有看过 */
   const nenoWorldIntroSeen = ref(localStorage.getItem(NENO_WORLD_INTRO_KEY) === 'true')
 
@@ -352,6 +400,20 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(NENO_WORLD_KEY, String(next))
   }
 
+  /** 只改本地镜像：服务端下发时用 */
+  function mirrorWorldBehavior(next: WorldBehaviorFlags): void {
+    worldBehavior.value = next
+    localStorage.setItem(WORLD_BEHAVIOR_KEY, JSON.stringify(next))
+  }
+
+  /** 切一个世界行为开关：先本地生效，再异步写服务端 */
+  function setWorldBehavior(key: WorldBehaviorKey, next: boolean): void {
+    mirrorWorldBehavior({ ...worldBehavior.value, [key]: next })
+    void settingsApi
+      .update({ [WORLD_BEHAVIOR_PATCH[key]]: next } as Partial<UserSettings>)
+      .catch(() => undefined)
+  }
+
   /**
    * 开/关 NenoWorld。关掉是「彻底关」：导航入口隐藏、相关路由回首页，
    * 聊天里也不再注入世界状态（服务端读同一个开关）。
@@ -463,6 +525,13 @@ export const useUiStore = defineStore('ui', () => {
     setReduceMotion(settings.reduceMotion)
     // 老服务端可能没有这个字段：缺省按「开着」处理，别把功能误关
     mirrorNenoWorldEnabled(settings.nenoWorldEnabled !== false)
+    mirrorWorldBehavior({
+      routines: settings.worldRoutinesEnabled !== false,
+      fullShiftWage: settings.worldFullShiftWage !== false,
+      eventCleanup: settings.worldEventCleanup !== false,
+      npcCustomers: settings.worldNpcCustomers !== false,
+      gossip: settings.worldGossip !== false,
+    })
     localStorage.setItem(THEME_KEY, settings.theme)
     localStorage.setItem(ACCENT_KEY, settings.accent)
     applyTheme()
@@ -500,6 +569,7 @@ export const useUiStore = defineStore('ui', () => {
     chatBgAccent,
     accentFollowBg,
     nenoWorldEnabled,
+    worldBehavior,
     nenoWorldIntroSeen,
     navSection,
     mobileTab,
@@ -536,6 +606,7 @@ export const useUiStore = defineStore('ui', () => {
     setChatBackground,
     setAccentFollowBg,
     setNenoWorldEnabled,
+    setWorldBehavior,
     markNenoWorldIntroSeen,
     resetNenoWorldIntro,
     applyServerBackground,

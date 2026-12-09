@@ -153,6 +153,55 @@ describe('renderWorldContext', () => {
     expect(text).toContain('你记得：小禾点过一杯拿铁；周叔昨天来借过零钱')
   })
 
+  it('听说的传闻单独成段，与亲历事件分开', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 400,
+      self: { actorName: '林夏', locationName: '河岸咖啡', activity: '在吧台擦杯子', balance: 120, todayIncome: 40 },
+      around: {
+        presentActors: [],
+        recentEvents: ['小禾买了一杯美式'],
+        heard: [{ text: '小禾和阿禾在河岸咖啡聊到「明天集市」' }],
+      },
+    })
+    expect(text).toContain('· 小禾买了一杯美式')
+    expect(text).toContain('你听说的：')
+    expect(text).toContain('· 听说：小禾和阿禾在河岸咖啡聊到「明天集市」')
+    // 亲历在前、传闻在后：模型能分清哪个是自己看见的
+    expect(text.indexOf('小禾买了一杯美式')).toBeLessThan(text.indexOf('你听说的'))
+  })
+
+  it('带转述人时标明是谁说的', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 400,
+      self: { actorName: '林夏', locationName: '河岸咖啡', activity: '在吧台擦杯子', balance: 120, todayIncome: 40 },
+      around: {
+        presentActors: [],
+        recentEvents: [],
+        heard: [{ text: '有人见过周叔搬货', from: '阿杯' }],
+      },
+    })
+    expect(text).toContain('· 听说：有人见过周叔搬货（阿杯说的）')
+  })
+
+  it('预算不够时先砍传闻，再砍亲历事件', () => {
+    const { text, dropped } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 45,
+      self: { actorName: '林夏', locationName: '河岸咖啡', activity: '在吧台擦杯子', balance: 120, todayIncome: 40 },
+      around: {
+        presentActors: [],
+        recentEvents: ['小禾买了一杯美式'],
+        heard: [{ text: '一段很长很长很长很长很长很长很长很长很长很长的传闻内容' }],
+      },
+    })
+    expect(dropped).toBeGreaterThan(0)
+    // 传闻最不可靠，先被砍；事件还能留下
+    expect(text).not.toContain('你听说的')
+    expect(text).toContain('· 小禾买了一杯美式')
+  })
+
   it('没有地点也说清楚，不留空行', () => {
     const { text } = renderWorldContext({
       clock: clock(),

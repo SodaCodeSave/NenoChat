@@ -628,15 +628,44 @@ export async function addWitnesses(
   eventId: string,
   actorIds: string[],
   channel = 'present',
+  viaActorId: string | null = null,
 ): Promise<void> {
   for (const actorId of new Set(actorIds)) {
     if (!actorId) continue
     await run(
       db,
-      'INSERT INTO world_event_witnesses (event_id, actor_id, channel) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
-      [eventId, actorId, channel],
+      `INSERT INTO world_event_witnesses (event_id, actor_id, channel, via_actor_id)
+       VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+      [eventId, actorId, channel, viaActorId],
     )
   }
+}
+
+/** 某条事件都有谁感知到、以什么方式（亲历 / 听见 / 听人转述） */
+export function listEventWitnesses(
+  db: Executor,
+  eventId: string,
+): Promise<Array<{ actor_id: string; channel: string; via_actor_id: string | null }>> {
+  return all(db, 'SELECT actor_id, channel, via_actor_id FROM world_event_witnesses WHERE event_id = ?', [
+    eventId,
+  ])
+}
+
+/** 某个地点最近的对话事件：谁站在这里都能知道，不需要先有 witness 记录 */
+export function listLocationTalkEvents(
+  db: Executor,
+  worldId: string,
+  locationId: string,
+  sinceTs: number,
+  limit: number,
+): Promise<EventRow[]> {
+  return all<EventRow>(
+    db,
+    `SELECT * FROM world_events
+      WHERE world_id = ? AND location_id = ? AND kind = 'talk' AND created_at >= ?
+      ORDER BY created_at DESC, id DESC LIMIT ?`,
+    [worldId, locationId, sinceTs, limit],
+  )
 }
 
 /** 某个 Actor 感知到的最近事件，按时间倒序 */

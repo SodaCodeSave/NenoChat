@@ -25,6 +25,35 @@ async function toggle(next: boolean): Promise<void> {
     pending.value = false
   }
 }
+
+/** 行为细分开关：总开关关掉时一起禁用，但不改它们的值，重新打开还是原样 */
+const behaviorRows = [
+  {
+    key: 'routines',
+    label: '让居民自己过日子',
+    description: '角色按作息自己走动：清晨散步、白天在店里或街上、夜里回家。关掉后只在排班与你的带领下移动',
+  },
+  {
+    key: 'fullShiftWage',
+    label: '干满一班就发整班工资',
+    description: '离开工作地点只是暂停计时，不用在店里干等；关掉后离开当场按在岗分钟结账',
+  },
+  {
+    key: 'gossip',
+    label: '居民会互相传话',
+    description: '同一地点发生的事会被在场的人听见，遇到别人时转述出去。关掉后对话不留痕、也不传播',
+  },
+  {
+    key: 'npcCustomers',
+    label: '店里有路人光顾',
+    description: '规则驱动的顾客会进店买东西，店主不在也能有流水；关掉后只有真人成交',
+  },
+  {
+    key: 'eventCleanup',
+    label: '只保留最近七天的事',
+    description: '镇上的事件七天自动清理，避免越攒越多；关掉后永久保留，库会一直涨',
+  },
+] as const
 </script>
 
 <template>
@@ -49,6 +78,21 @@ async function toggle(next: boolean): Promise<void> {
           :model-value="ui.nenoWorldEnabled"
           :disabled="pending"
           @update:model-value="toggle"
+        />
+      </SettingRow>
+
+      <SettingRow
+        v-for="row in behaviorRows"
+        :key="row.key"
+        :label="row.label"
+        :description="row.description"
+        :for-id="`world-${row.key}-toggle`"
+      >
+        <Switch
+          :id="`world-${row.key}-toggle`"
+          :model-value="ui.worldBehavior[row.key]"
+          :disabled="!ui.nenoWorldEnabled"
+          @update:model-value="(next: boolean) => ui.setWorldBehavior(row.key, next)"
         />
       </SettingRow>
 

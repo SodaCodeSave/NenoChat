@@ -50,6 +50,11 @@ export interface WorldAroundState {
   products?: Array<{ name: string; price: number; stock: number | null }>
   /** 最近的事件，按时间倒序，已经是客观描述 */
   recentEvents: string[]
+  /**
+   * 在这个地点听说的传闻（不是自己亲历的）。
+   * 单独一栏是为了让模型分清「我看见的」和「别人说的」——混进事件里会被当成目击。
+   */
+  heard?: Array<{ text: string; from?: string }>
   /** 自己记得的事（actor 作用域记忆），越靠前越重要 */
   memories?: string[]
 }
@@ -130,7 +135,7 @@ function aroundLines(around: WorldAroundState, currency: string): string[] {
 
 /**
  * 按 token 预算渲染世界状态块。
- * 裁剪顺序固定：先砍远处事件、再砍在场人物，绝不砍自身状态——
+ * 裁剪顺序固定：先砍传闻、再砍远处事件、最后砍在场人物，绝不砍自身状态——
  * 角色连自己在哪、在干什么都不知道时，注入这块就没意义了。
  */
 export function renderWorldContext(input: WorldContextInput): WorldContextRender {
@@ -141,19 +146,35 @@ export function renderWorldContext(input: WorldContextInput): WorldContextRender
 
   if (input.around) {
     const fixed = aroundLines(input.around, input.currency ?? '')
+    const heard = [...(input.around.heard ?? [])]
     const events = [...input.around.recentEvents]
 
-    // 事件从最旧的开始砍，留下的都是刚发生的
-    while (events.length > 0 && budgetOf([...base, ...fixed, ...events.map((e) => `· ${e}`)]) > input.budgetTokens) {
+    const body = (): string[] => {
+      const lines = [...fixed]
+      // 事件按时间倒序，越靠前越新
+      if (events.length > 0) lines.push(...events.map((event) => `· ${event}`))
+      if (heard.length > 0) {
+        lines.push('你听说的：')
+        lines.push(
+          ...heard.map((row) => `· 听说：${row.text}${row.from ? `（${row.from}说的）` : ''}`),
+        )
+      }
+      return lines
+    }
+
+    // 传闻最不可靠，超预算先砍它，再从最旧的事件开始砍，留下的都是刚发生的
+    while (heard.length > 0 && budgetOf([...base, ...body()]) > input.budgetTokens) {
+      heard.pop()
+      dropped += 1
+    }
+    while (events.length > 0 && budgetOf([...base, ...body()]) > input.budgetTokens) {
       events.pop()
       dropped += 1
     }
 
-    const lines = [...fixed]
-    if (events.length > 0) lines.push(...events.map((event) => `· ${event}`))
+    let kept = body()
 
     // 事件砍完还超预算，就从在场人物里去掉最后几个（排在前面的更近）
-    let kept = lines
     while (kept.length > 0 && budgetOf([...base, ...kept]) > input.budgetTokens && input.around.presentActors.length > 0) {
       const trimmed = kept.map((line) => (line.startsWith('在场的人：') ? null : line)).filter((line): line is string => !!line)
       if (trimmed.length === kept.length) break
