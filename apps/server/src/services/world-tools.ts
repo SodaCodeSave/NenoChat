@@ -37,6 +37,11 @@ export interface WorldToolset {
 }
 
 const LABELS: Record<string, string> = {
+  search_available_jobs: '看招聘',
+  apply_for_job: '应聘',
+  get_work_schedule: '看排班',
+  start_work_shift: '上班',
+  end_work_shift: '下班',
   get_world_status: '查看世界',
   get_actor_status: '查看状态',
   get_actor_wallet: '查看钱包',
@@ -159,6 +164,63 @@ const TOOL_DEFS: ChatToolDef[] = [
   {
     type: 'function',
     function: {
+      name: 'search_available_jobs',
+      description: '查看镇上正在招人的岗位、薪资、工作时段与是否还有空位。',
+      parameters: {
+        type: 'object',
+        properties: { keyword: { type: 'string', description: '岗位或店铺关键词，可省略' } },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'apply_for_job',
+      description:
+        '为某人应聘一个岗位。只有用户明确说要去做这份工作才调用；录用结果以返回为准，不要自己宣布。',
+      parameters: {
+        type: 'object',
+        properties: {
+          jobTitle: { type: 'string', description: '岗位名，如「咖啡师」' },
+          businessName: { type: 'string', description: '店铺名，可省略' },
+          actorName: { type: 'string', description: '替谁应聘；省略表示用户自己' },
+        },
+        required: ['jobTitle'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_work_schedule',
+      description: '查看某人已有的班次安排。不传 actorName 时查看用户自己的。',
+      parameters: {
+        type: 'object',
+        properties: { actorName: { type: 'string', description: '人物名字' } },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'start_work_shift',
+      description: '让用户现在去上班。只有用户明确说要去上班/上班时调用。',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'end_work_shift',
+      description: '让用户下班，按在岗时长结算工资。',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'move_to_location',
       description: '把用户移动到镇上某个地点。只有用户明确要过去时才调用。',
       parameters: {
@@ -184,6 +246,12 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
     if (!name) return null
     const actors = await repo.listActors(db, worldId)
     return actors.find((actor) => actor.name === name) ?? actors.find((actor) => actor.name.includes(name)) ?? null
+  }
+
+  /** 按名字找在场的人，用于「替某个角色应聘」 */
+  const targetActorIdByName = async (raw: unknown): Promise<string | null> => {
+    const actor = await resolveActorByName(str(raw))
+    return actor?.id ?? null
   }
 
   const targetActorId = async (raw: unknown): Promise<string | null> => {
@@ -343,6 +411,83 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
               `${new Date(row.createdAt).toISOString().slice(0, 16).replace('T', ' ')} ${row.memo || row.kind} ${row.amount > 0 ? '+' : ''}${row.amount}（余额 ${row.balanceAfter}）`,
           )
           .join('\n')
+      }
+
+      case 'search_available_jobs': {
+        const keyword = str(args.keyword)
+        const jobs = await world.listJobViews(db, worldId)
+        const matched = keyword
+          ? jobs.filter(
+              (job) =>
+                job.title.includes(keyword) ||
+                job.businessName.includes(keyword) ||
+                job.description.includes(keyword),
+            )
+          : jobs
+        if (matched.length === 0) return '现在没有在招的岗位'
+        return matched
+          .map(
+            (job) =>
+              `${job.businessName}·${job.title}（时薪 ${job.hourlyWage}，${job.shiftText}，${job.hasVacancy ? `还招 ${job.openings - job.hired} 人` : '已招满'}）`,
+          )
+          .join('\n')
+      }
+
+      case 'apply_for_job': {
+        const jobTitle = str(args.jobTitle)
+        if (!jobTitle) return '想应聘哪个岗位？'
+        const targetActorId = str(args.actorName)
+          ? await targetActorIdByName(args.actorName)
+          : options.userActorId
+        if (!targetActorId) return '用户在这个世界还没有身份'
+
+        const jobs = await world.listJobViews(db, worldId)
+        const businessName = str(args.businessName)
+        const job =
+          jobs.find(
+            (row) =>
+              row.title === jobTitle &&
+              (!businessName || row.businessName.includes(businessName)) &&
+              row.hasVacancy,
+          ) ?? jobs.find((row) => row.title.includes(jobTitle) && row.hasVacancy)
+        if (!job) return `没有在招的${jobTitle}，可以先看看有哪些岗位在招`
+
+        const hired = await world.hireActor(db, {
+          worldId,
+          ownerId,
+          actorId: targetActorId,
+          jobId: job.id,
+        })
+        if (!hired.ok) return `应聘失败：${hired.reason ?? '岗位已满'}`
+        executed.push({ name: 'apply_for_job', detail: `${hired.businessName}·${hired.jobTitle}` })
+        return `应聘成功：${hired.businessName}的${hired.jobTitle}，上班时间 ${hired.shiftText}`
+      }
+
+      case 'get_work_schedule': {
+        const actorName = str(args.actorName)
+        const targetId = actorName ? await targetActorIdByName(actorName) : options.userActorId
+        if (!targetId) return '用户在这个世界还没有身份'
+        const schedule = await world.workSchedule(db, worldId, targetId)
+        if (schedule.length === 0) return '还没有工作'
+        return schedule.map((row) => `${row.businessName}·${row.title}：${row.text}，时薪 ${row.hourlyWage}`).join('\n')
+      }
+
+      case 'start_work_shift': {
+        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const result = await world.reconcileActorShifts(db, { worldId, actorId: options.userActorId })
+        if (!result.onShift) return '现在不在上班时间，去了也没人给你算工时'
+        const actor = await repo.findActor(db, options.userActorId)
+        const location = actor?.location_id ? await repo.findLocation(db, actor.location_id) : undefined
+        executed.push({ name: 'start_work_shift', detail: location?.name ?? '上班' })
+        return `已经到${location?.name ?? '店里'}上班，开始算工时`
+      }
+
+      case 'end_work_shift': {
+        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const done = await world.endShift(db, { worldId, actorId: options.userActorId })
+        if (done.minutes <= 0) return '现在没有正在进行的班，不用下班'
+        executed.push({ name: 'end_work_shift', detail: `${done.minutes} 分钟，${done.wage} ${worldRow.currency}` })
+        return `下班了：这次在岗 ${done.minutes} 分钟，拿到 ${done.wage} ${worldRow.currency}`
       }
 
       case 'move_to_location': {

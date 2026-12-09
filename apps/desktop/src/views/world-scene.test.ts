@@ -6,6 +6,7 @@ import displaySource from '@/composables/message-display.ts?raw'
 import routerSource from '@/app/router.ts?raw'
 import conversationSource from '@/views/ConversationView.vue?raw'
 import settingsSource from '@/views/ConversationSettingsView.vue?raw'
+import mapSource from '@/views/WorldMapView.vue?raw'
 
 const lf = (text: string): string => text.replace(/\r\n/g, '\n')
 
@@ -51,6 +52,14 @@ describe('场景 @ 人物', () => {
     expect(source).toContain('async function attachWorld(): Promise<void> {')
     expect(source).toContain('async function detachWorld(): Promise<void> {')
     expect(source).toContain('接入城市')
+  })
+
+  it('地图页展示排班、当班记录与在招岗位', () => {
+    const source = lf(mapSource)
+    expect(source).toContain('world.loadSchedule(worldId.value')
+    expect(source).toContain('world.loadJobs(worldId.value')
+    expect(source).toContain('在招的岗位')
+    expect(source).toContain('在岗 {{ session.minutes }} 分钟，结算 {{ session.wage }}')
   })
 
   it('城市是独立路由，不挤占聊天入口', () => {

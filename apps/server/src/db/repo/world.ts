@@ -579,3 +579,206 @@ export function listWorldEvents(db: Executor, worldId: string, limit: number): P
     [worldId, limit],
   )
 }
+
+/* ------------------------------- jobs ------------------------------- */
+
+export interface JobRow {
+  id: string
+  world_id: string
+  business_id: string
+  job_key: string
+  title: string
+  description: string
+  hourly_wage: number
+  weekdays: string
+  start_minute: number
+  end_minute: number
+  openings: number
+  active: number
+  created_at: number
+}
+
+export interface ShiftRow {
+  id: string
+  world_id: string
+  actor_id: string
+  business_id: string
+  job_id: string | null
+  job_title: string
+  weekdays: string
+  start_minute: number
+  end_minute: number
+  hourly_wage: number
+  active: number
+  created_at: number
+}
+
+export interface ShiftSessionRow {
+  id: string
+  world_id: string
+  shift_id: string
+  actor_id: string
+  business_id: string
+  day_key: string
+  started_at: number
+  ended_at: number | null
+  minutes: number | null
+  wage: number | null
+  status: string
+  created_at: number
+  updated_at: number
+}
+
+export function insertJob(db: Executor, row: JobRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_jobs
+       (id, world_id, business_id, job_key, title, description, hourly_wage, weekdays,
+        start_minute, end_minute, openings, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(world_id, business_id, job_key) DO NOTHING`,
+    [
+      row.id,
+      row.world_id,
+      row.business_id,
+      row.job_key,
+      row.title,
+      row.description,
+      row.hourly_wage,
+      row.weekdays,
+      row.start_minute,
+      row.end_minute,
+      row.openings,
+      row.active,
+      row.created_at,
+    ],
+  ).then(() => undefined)
+}
+
+export function listJobs(db: Executor, worldId: string): Promise<JobRow[]> {
+  return all<JobRow>(db, 'SELECT * FROM world_jobs WHERE world_id = ? AND active = 1 ORDER BY hourly_wage DESC', [
+    worldId,
+  ])
+}
+
+export function findJob(db: Executor, jobId: string): Promise<JobRow | undefined> {
+  return one<JobRow>(db, 'SELECT * FROM world_jobs WHERE id = ?', [jobId])
+}
+
+/** 某个岗位已经排了几个人 */
+export async function countHired(db: Executor, businessId: string, title: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    db,
+    'SELECT COUNT(*)::int AS total FROM world_shifts WHERE business_id = ? AND job_title = ? AND active = 1',
+    [businessId, title],
+  )
+  return row?.total ?? 0
+}
+
+export function insertShift(db: Executor, row: ShiftRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_shifts
+       (id, world_id, actor_id, business_id, job_id, job_title, weekdays,
+        start_minute, end_minute, hourly_wage, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING`,
+    [
+      row.id,
+      row.world_id,
+      row.actor_id,
+      row.business_id,
+      row.job_id,
+      row.job_title,
+      row.weekdays,
+      row.start_minute,
+      row.end_minute,
+      row.hourly_wage,
+      row.active,
+      row.created_at,
+    ],
+  ).then(() => undefined)
+}
+
+export function listShiftsOfActor(db: Executor, actorId: string): Promise<ShiftRow[]> {
+  return all<ShiftRow>(db, 'SELECT * FROM world_shifts WHERE actor_id = ? AND active = 1 ORDER BY start_minute', [
+    actorId,
+  ])
+}
+
+export function listActiveShifts(db: Executor, worldId: string): Promise<ShiftRow[]> {
+  return all<ShiftRow>(db, 'SELECT * FROM world_shifts WHERE world_id = ? AND active = 1', [worldId])
+}
+
+export function findShiftById(db: Executor, shiftId: string): Promise<ShiftRow | undefined> {
+  return one<ShiftRow>(db, 'SELECT * FROM world_shifts WHERE id = ?', [shiftId])
+}
+
+export function deactivateShift(db: Executor, shiftId: string): Promise<void> {
+  return run(db, 'UPDATE world_shifts SET active = 0 WHERE id = ?', [shiftId]).then(() => undefined)
+}
+
+export function findSessionByShiftDay(
+  db: Executor,
+  shiftId: string,
+  dayKey: string,
+): Promise<ShiftSessionRow | undefined> {
+  return one<ShiftSessionRow>(
+    db,
+    'SELECT * FROM world_shift_sessions WHERE shift_id = ? AND day_key = ?',
+    [shiftId, dayKey],
+  )
+}
+
+export function insertSession(db: Executor, row: ShiftSessionRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_shift_sessions
+       (id, world_id, shift_id, actor_id, business_id, day_key, started_at, ended_at, minutes, wage,
+        status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(shift_id, day_key) DO NOTHING`,
+    [
+      row.id,
+      row.world_id,
+      row.shift_id,
+      row.actor_id,
+      row.business_id,
+      row.day_key,
+      row.started_at,
+      row.ended_at,
+      row.minutes,
+      row.wage,
+      row.status,
+      row.created_at,
+      row.updated_at,
+    ],
+  ).then(() => undefined)
+}
+
+export function closeSession(
+  db: Executor,
+  input: { id: string; endedAt: number; minutes: number; wage: number; ts: number },
+): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_shift_sessions
+       SET ended_at = ?, minutes = ?, wage = ?, status = 'closed', updated_at = ?
+     WHERE id = ? AND status = 'open'`,
+    [input.endedAt, input.minutes, input.wage, input.ts, input.id],
+  ).then(() => undefined)
+}
+
+export function listOpenSessions(db: Executor, worldId: string): Promise<ShiftSessionRow[]> {
+  return all<ShiftSessionRow>(db, "SELECT * FROM world_shift_sessions WHERE world_id = ? AND status = 'open'", [
+    worldId,
+  ])
+}
+
+export function listSessionsOfActor(db: Executor, actorId: string, limit: number): Promise<ShiftSessionRow[]> {
+  return all<ShiftSessionRow>(
+    db,
+    'SELECT * FROM world_shift_sessions WHERE actor_id = ? ORDER BY started_at DESC LIMIT ?',
+    [actorId, limit],
+  )
+}

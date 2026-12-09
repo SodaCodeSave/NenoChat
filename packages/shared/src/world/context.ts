@@ -19,6 +19,8 @@ export interface WorldSelfState {
   /** 当班已持续分钟 / 距离下班分钟，可为空 */
   shiftElapsedMinutes?: number
   shiftRemainMinutes?: number
+  /** 今天要上的班，如「09:00-13:00 咖啡师（河岸咖啡）」，没班时为空 */
+  todayShift?: string
   balance: number
   todayIncome: number
   /** 身上物品的一句话摘要，如「拿铁 ×2、矿泉水 ×1」 */
@@ -86,6 +88,7 @@ function selfLines(self: WorldSelfState): string[] {
     const shift = shiftLine(self)
     lines.push(shift ? `${job}，${shift}` : job)
   }
+  if (self.todayShift) lines.push(`今天的班次：${self.todayShift}`)
 
   lines.push(`钱包余额 ${self.balance}，今天收入 ${self.todayIncome}`)
   if (self.inventorySummary) lines.push(`身上带着：${self.inventorySummary}`)

@@ -38,6 +38,7 @@ import { startMomentsScheduler } from './services/moment-ai-service'
 import { startGroupAiScheduler } from './services/group-ai-service'
 import { startAttachmentReclaimer } from './services/attachment-gc'
 import { startHousekeepingCron } from './services/housekeeping'
+import { startWorldScheduler } from './services/world-scheduler'
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -186,7 +187,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   const stopAttachmentGc = await startAttachmentReclaimer(getDb())
   // 过期变更日志 / 令牌 / 群决策与卡死生成的例行清理
   const stopHousekeeping = await startHousekeepingCron(getDb())
+  // 世界时钟：到点到岗、班次封账与工资结算
+  const stopWorld = startWorldScheduler(app, getDb())
   app.addHook('onClose', async () => {
+    stopWorld()
     stopProactive()
     stopMoments()
     stopGroupAi()

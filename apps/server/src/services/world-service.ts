@@ -1,10 +1,18 @@
 import {
   DEFAULT_WORLD_TEMPLATE_ID,
+  clampToWindow,
   findWorldTemplate,
+  formatWeekdays,
   isOpenAt,
+  minuteToHm,
+  isShiftActive,
+  parseWeekdays,
   renderOpenHours,
+  renderShift,
   renderWorldContext,
+  shiftProgress,
   ulid,
+  wageFor,
   worldClock,
   type WorldBusinessView,
   type WorldContextInput,
@@ -16,7 +24,7 @@ import {
   type WorldWalletView,
 } from '@nenochat/shared'
 import type { DB } from '../db'
-import { run } from '../db'
+import { all, run } from '../db'
 import { withTx } from '../db/tx'
 import * as repo from '../db/repo/world'
 import * as memoryRepo from '../db/repo/memory'
@@ -109,7 +117,27 @@ export async function createWorld(
         })
       }
 
+      // 岗位先落库：价格与薪资同属数据，不能由模型现编
+      for (const job of business.jobs) {
+        await repo.insertJob(tx, {
+          id: ulid(),
+          world_id: worldId,
+          business_id: businessId,
+          job_key: job.key,
+          title: job.title,
+          description: job.description,
+          hourly_wage: job.hourlyWage,
+          weekdays: formatWeekdays(job.weekdays),
+          start_minute: job.startMinute,
+          end_minute: job.endMinute,
+          openings: job.openings,
+          active: 1,
+          created_at: ts,
+        })
+      }
+
       // 店员 NPC：人设与运行态分开落表，位置就在自己的店里
+      const actorIdOfStaff = new Map<string, string>()
       let firstStaffActorId: string | null = null
       for (const npc of business.staff) {
         const actorId = ulid()
@@ -145,6 +173,27 @@ export async function createWorld(
           total_income: 0,
           total_expense: 0,
           updated_at: ts,
+        })
+        actorIdOfStaff.set(npc.key, actorId)
+      }
+
+      // 模板里的固定员工按岗位排班，世界一建起来作息就是确定的那一份
+      for (const job of business.jobs) {
+        const staffActorId = job.staffKey ? actorIdOfStaff.get(job.staffKey) : undefined
+        if (!staffActorId) continue
+        await repo.insertShift(tx, {
+          id: ulid(),
+          world_id: worldId,
+          actor_id: staffActorId,
+          business_id: businessId,
+          job_id: null,
+          job_title: job.title,
+          weekdays: formatWeekdays(job.weekdays),
+          start_minute: job.startMinute,
+          end_minute: job.endMinute,
+          hourly_wage: job.hourlyWage,
+          active: 1,
+          created_at: ts,
         })
       }
 
@@ -354,6 +403,8 @@ export async function getMapView(
   input: { ownerId: string; worldId: string; viewerActorId?: string | null },
 ): Promise<WorldMapView> {
   const world = await getWorld(db, input.ownerId, input.worldId)
+  // 先对齐班次：到点该到岗的到岗、该下班的封账，地图读到的是对齐后的状态
+  await reconcileWorld(db, world.id).catch(() => 0)
   const clock = worldClock(world.tz)
 
   const [locations, businesses, products, actors, npcs, selfActor, events] = await Promise.all([
@@ -810,6 +861,10 @@ export async function buildWorldContext(
   input: { ownerId: string; worldId: string; actorId: string; budgetTokens: number },
 ): Promise<WorldContextBundle> {
   const world = await getWorld(db, input.ownerId, input.worldId)
+  // 读上下文前先对齐：到点自动到岗、离开即暂停计时，模型看到的是对齐后的事实
+  const shiftState = await reconcileActorShifts(db, { worldId: world.id, actorId: input.actorId }).catch(
+    () => null,
+  )
   const clock = worldClock(world.tz)
 
   const actor = await repo.findActor(db, input.actorId)
@@ -831,8 +886,31 @@ export async function buildWorldContext(
   const todayIncome = await repo.sumIncomeSince(db, actor.id, sinceDayStart)
 
   const npcOf = new Map(npcs.map((row) => [row.actor_id, row]))
-  const businessName = business ? business.name : null
-  const onShift = !!business && actor.job_business_id === business.id && actor.activity_kind === 'working'
+
+  // 当班状态由排班与打卡会话共同决定，不由模型猜
+  const shifts = await repo.listShiftsOfActor(db, actor.id)
+  const activeShift =
+    shifts.find((row) =>
+      isShiftActive(
+        {
+          weekdays: parseWeekdays(row.weekdays),
+          startMinute: row.start_minute,
+          endMinute: row.end_minute,
+        },
+        clock.weekday,
+        clock.minutes,
+      ),
+    ) ?? null
+  const openSession = activeShift
+    ? await repo.findSessionByShiftDay(db, activeShift.id, clock.dayKey)
+    : undefined
+  const workingNow = !!activeShift && openSession?.status === 'open'
+
+  const shiftBusinessName = activeShift
+    ? (await repo.findBusiness(db, activeShift.business_id))?.name
+    : undefined
+  const businessName = shiftBusinessName ?? (business ? business.name : null)
+  const onShift = workingNow
 
   const present: WorldPresentActor[] = presentActors
     .filter((row) => row.id !== actor.id)
@@ -848,9 +926,18 @@ export async function buildWorldContext(
     locationName: location?.name ?? '',
     locationDesc: location?.description || undefined,
     activity: actor.activity,
-    jobTitle: actor.job_title || undefined,
+    jobTitle: activeShift?.job_title || actor.job_title || undefined,
     jobBusinessName: businessName ?? undefined,
     onShift,
+    shiftElapsedMinutes:
+      workingNow && openSession
+        ? Math.max(0, Math.floor((now() - openSession.started_at) / 60_000))
+        : undefined,
+    shiftRemainMinutes: activeShift ? Math.max(0, activeShift.end_minute - clock.minutes) : undefined,
+    todayShift: shifts
+      .filter((row) => parseWeekdays(row.weekdays).includes(clock.weekday))
+      .map((row) => `${minuteToHm(row.start_minute)}-${minuteToHm(row.end_minute)} ${row.job_title}`)
+      .join('、') || undefined,
     balance: wallet?.balance ?? 0,
     todayIncome,
     inventorySummary:
@@ -999,3 +1086,394 @@ export async function loadNpcContext(db: DB, worldId: string, actorId: string): 
 }
 
 export { DEFAULT_BALANCE }
+
+/* ------------------------------ 就业与排班 ------------------------------ */
+
+export interface JobView {
+  id: string
+  title: string
+  description: string
+  businessId: string
+  businessName: string
+  locationId: string
+  hourlyWage: number
+  shiftText: string
+  openings: number
+  hired: number
+  hasVacancy: boolean
+}
+
+export async function listJobViews(db: DB, worldId: string): Promise<JobView[]> {
+  const [jobs, businesses, locations, shifts] = await Promise.all([
+    repo.listJobs(db, worldId),
+    repo.listBusinesses(db, worldId),
+    repo.listLocations(db, worldId),
+    repo.listActiveShifts(db, worldId),
+  ])
+  const businessOf = new Map(businesses.map((row) => [row.id, row]))
+  const locationOf = new Map(locations.map((row) => [row.id, row]))
+  void locationOf
+
+  return jobs.map((job) => {
+    const business = businessOf.get(job.business_id)
+    const hired = shifts.filter(
+      (row) => row.business_id === job.business_id && row.job_title === job.title,
+    ).length
+    return {
+      id: job.id,
+      title: job.title,
+      description: job.description,
+      businessId: job.business_id,
+      businessName: business?.name ?? '某家店',
+      locationId: business?.location_id ?? '',
+      hourlyWage: job.hourly_wage,
+      shiftText: renderShift({
+        weekdays: parseWeekdays(job.weekdays),
+        startMinute: job.start_minute,
+        endMinute: job.end_minute,
+      }),
+      openings: job.openings,
+      hired,
+      hasVacancy: hired < job.openings,
+    }
+  })
+}
+
+/**
+ * 应聘：岗位还有空位就录用，并把岗位上的排班落到这个人身上。
+ * 雇主是 NPC，但雇佣关系必须由服务端落库，不能靠聊天承诺。
+ */
+export async function hireActor(
+  db: DB,
+  input: { worldId: string; ownerId: string; actorId: string; jobId: string },
+): Promise<{ ok: boolean; reason?: string; jobTitle?: string; businessName?: string; shiftText?: string }> {
+  const world = await getWorld(db, input.ownerId, input.worldId)
+
+  return withTx(db, async (tx) => {
+    const job = await repo.findJob(tx, input.jobId)
+    if (!job || job.world_id !== world.id || job.active !== 1) {
+      return { ok: false, reason: '这个岗位已经不招人了' }
+    }
+    const actor = await repo.findActor(tx, input.actorId)
+    if (!actor || actor.world_id !== world.id) return { ok: false, reason: '人物不存在' }
+
+    const hired = await repo.countHired(tx, job.business_id, job.title)
+    if (hired >= job.openings) return { ok: false, reason: `${job.title}这个岗位已经招满了` }
+
+    const existing = await repo.listShiftsOfActor(tx, actor.id)
+    if (
+      existing.some(
+        (row) =>
+          row.business_id === job.business_id &&
+          row.weekdays === job.weekdays &&
+          row.start_minute === job.start_minute,
+      )
+    ) {
+      return { ok: false, reason: '他已经在做这份工作了' }
+    }
+    // 同一个人不能在两个店里同时上班
+    const clash = existing.find(
+      (row) =>
+        row.weekdays.split(',').some((day) => job.weekdays.split(',').includes(day)) &&
+        row.start_minute < job.end_minute &&
+        job.start_minute < row.end_minute,
+    )
+    if (clash) return { ok: false, reason: `这个时段已经有班了（${clash.job_title}）` }
+
+    const business = await repo.findBusiness(tx, job.business_id)
+    const ts = now()
+    await repo.insertShift(tx, {
+      id: ulid(),
+      world_id: world.id,
+      actor_id: actor.id,
+      business_id: job.business_id,
+      job_id: job.id,
+      job_title: job.title,
+      weekdays: job.weekdays,
+      start_minute: job.start_minute,
+      end_minute: job.end_minute,
+      hourly_wage: job.hourly_wage,
+      active: 1,
+      created_at: ts,
+    })
+    await repo.updateActorJob(tx, actor.id, { businessId: job.business_id, title: job.title }, ts)
+
+    const witnessIds = business ? await witnessesAt(tx, world.id, business.location_id) : []
+    await recordEvent(tx, {
+      worldId: world.id,
+      kind: 'hire',
+      actorId: actor.id,
+      locationId: business?.location_id ?? null,
+      businessId: job.business_id,
+      summary: `${actor.name}开始在${business?.name ?? '店里'}做${job.title}`,
+      witnessActorIds: [...witnessIds, actor.id],
+      ts,
+    })
+    await repo.touchWorld(tx, world.id, ts)
+
+    return {
+      ok: true,
+      jobTitle: job.title,
+      businessName: business?.name ?? '',
+      shiftText: renderShift({
+        weekdays: parseWeekdays(job.weekdays),
+        startMinute: job.start_minute,
+        endMinute: job.end_minute,
+      }),
+    }
+  })
+}
+
+/** 某个人的排班表，给聊天与界面用 */
+export async function workSchedule(
+  db: DB,
+  worldId: string,
+  actorId: string,
+): Promise<Array<{ shiftId: string; title: string; businessName: string; text: string; hourlyWage: number }>> {
+  const [shifts, businesses] = await Promise.all([
+    repo.listShiftsOfActor(db, actorId),
+    repo.listBusinesses(db, worldId),
+  ])
+  const nameOf = new Map(businesses.map((row) => [row.id, row.name]))
+  return shifts.map((row) => ({
+    shiftId: row.id,
+    title: row.job_title,
+    businessName: nameOf.get(row.business_id) ?? '',
+    text: renderShift({
+      weekdays: parseWeekdays(row.weekdays),
+      startMinute: row.start_minute,
+      endMinute: row.end_minute,
+    }),
+    hourlyWage: row.hourly_wage,
+  }))
+}
+
+/** 结束一次当班并结算工资；幂等靠 (shift_id, day_key) 唯一键与流水的幂等键 */
+async function closeAndSettle(
+  tx: DB,
+  input: { world: repo.WorldRow; session: repo.ShiftSessionRow; ts: number },
+): Promise<number> {
+  const { world, session, ts } = input
+  const shift = await repo.findShiftById(tx, session.shift_id)
+  if (!shift) return 0
+
+  const windowLen = Math.max(1, shift.end_minute - shift.start_minute)
+  const cappedEnd = Math.min(ts, session.started_at + windowLen * 60_000)
+  const minutes = Math.max(0, Math.floor((cappedEnd - session.started_at) / 60_000))
+  const wage = wageFor(shift.hourly_wage, Math.min(minutes, windowLen))
+
+  await repo.closeSession(tx, {
+    id: session.id,
+    endedAt: cappedEnd,
+    minutes,
+    wage,
+    ts,
+  })
+
+  if (wage > 0) {
+    const key = `wage:${session.shift_id}:${session.day_key}`
+    const previous = await repo.findTransactionByKey(tx, key)
+    if (!previous) {
+      const wallet = await repo.lockWallet(tx, session.actor_id)
+      if (wallet) {
+        const balanceAfter = wallet.balance + wage
+        await repo.updateWallet(tx, session.actor_id, { balance: balanceAfter, income: wage, expense: 0, ts })
+        await repo.insertTransaction(tx, {
+          id: ulid(),
+          world_id: world.id,
+          actor_id: session.actor_id,
+          kind: 'wage',
+          amount: wage,
+          balance_after: balanceAfter,
+          business_id: session.business_id,
+          product_id: null,
+          quantity: 1,
+          memo: `${shift.job_title}工资 ${minutes} 分钟`,
+          idempotency_key: key,
+          created_at: ts,
+        })
+      }
+      const actor = await repo.findActor(tx, session.actor_id)
+      const business = await repo.findBusiness(tx, session.business_id)
+      await recordEvent(tx, {
+        worldId: world.id,
+        kind: 'wage',
+        actorId: session.actor_id,
+        locationId: business?.location_id ?? null,
+        businessId: session.business_id,
+        summary: `${actor?.name ?? '有人'}下班，${shift.job_title} ${minutes} 分钟，结算 ${wage} ${world.currency}`,
+        witnessActorIds: [session.actor_id, ...(await witnessesAt(tx, world.id, business?.location_id ?? null))],
+        ts,
+      })
+    }
+  }
+
+  const actor = await repo.findActor(tx, session.actor_id)
+  if (actor && actor.activity_kind === 'working') {
+    await repo.updateActorState(tx, session.actor_id, { activity: '刚下班', activityKind: 'idle', ts })
+  }
+  return wage
+}
+
+/**
+ * 把一个人的班次与现实时间对齐：到点自动到岗、离开自动暂停、班次结束自动封账。
+ * 纯时间戳推导，不靠定时器，也不依赖客户端在线。
+ */
+export async function reconcileActorShifts(
+  db: DB,
+  input: { worldId: string; actorId: string },
+): Promise<{ moved: boolean; settledWage: number; onShift: boolean }> {
+  const world = await repo.findWorld(db, input.worldId)
+  if (!world) return { moved: false, settledWage: 0, onShift: false }
+  const clock = worldClock(world.tz)
+
+  return withTx(db, async (tx) => {
+    const actor = await repo.findActor(tx, input.actorId)
+    if (!actor) return { moved: false, settledWage: 0, onShift: false }
+
+    const shifts = await repo.listShiftsOfActor(tx, actor.id)
+    const openSessions = (await repo.listOpenSessions(tx, world.id)).filter(
+      (row) => row.actor_id === actor.id,
+    )
+    let moved = false
+    let settledWage = 0
+    const ts = now()
+
+    // 先封旧账：离开工作地点或窗口已过，就按在岗分钟结算
+    for (const session of openSessions) {
+      const shift =
+        shifts.find((row) => row.id === session.shift_id) ??
+        (await repo.findShiftById(tx, session.shift_id))
+      if (!shift) continue
+      const business = await repo.findBusiness(tx, session.business_id)
+      // 人不在店里就暂停计时；过了窗口或换了天，也直接封账
+      const left = !business || actor.location_id !== business.location_id
+      const windowOver = session.day_key !== clock.dayKey || clock.minutes >= shift.end_minute
+      if (left || windowOver) {
+        settledWage += await closeAndSettle(tx, { world, session, ts })
+      }
+    }
+
+    // 再开新账：窗口内、没记过这次当班、人在工作地点（不在就自动到岗一次）
+    let onShift = false
+    for (const shift of shifts) {
+      const window = {
+        weekdays: parseWeekdays(shift.weekdays),
+        startMinute: shift.start_minute,
+        endMinute: shift.end_minute,
+      }
+      if (!isShiftActive(window, clock.weekday, clock.minutes)) continue
+      const business = await repo.findBusiness(tx, shift.business_id)
+      if (!business) continue
+
+      const existing = await repo.findSessionByShiftDay(tx, shift.id, clock.dayKey)
+      if (actor.location_id !== business.location_id) {
+        // 已经在这个班次上打过卡又走开的人，不再被强行拖回店里
+        if (existing) continue
+        await repo.updateActorState(tx, actor.id, {
+          locationId: business.location_id,
+          activity: `在${business.name}当${shift.job_title}`,
+          activityKind: 'working',
+          ts,
+        })
+        actor.location_id = business.location_id
+        moved = true
+        await recordEvent(tx, {
+          worldId: world.id,
+          kind: 'commute',
+          actorId: actor.id,
+          locationId: business.location_id,
+          businessId: business.id,
+          summary: `${actor.name}到${business.name}上班`,
+          witnessActorIds: [actor.id, ...(await witnessesAt(tx, world.id, business.location_id))],
+          ts,
+        })
+      }
+
+      if (!existing) {
+        await repo.insertSession(tx, {
+          id: ulid(),
+          world_id: world.id,
+          shift_id: shift.id,
+          actor_id: actor.id,
+          business_id: shift.business_id,
+          day_key: clock.dayKey,
+          started_at: ts,
+          ended_at: null,
+          minutes: null,
+          wage: null,
+          status: 'open',
+          created_at: ts,
+          updated_at: ts,
+        })
+      } else if (existing.status === 'open') {
+        await repo.updateActorState(tx, actor.id, {
+          activity: `在${business.name}当${shift.job_title}`,
+          activityKind: 'working',
+          ts,
+        })
+      }
+      onShift = true
+    }
+
+    if (moved || settledWage > 0) await repo.touchWorld(tx, world.id, ts)
+    return { moved, settledWage, onShift }
+  })
+}
+
+/** 主动下班：把人从班次里摘出来并结算，人还留在原地 */
+export async function endShift(
+  db: DB,
+  input: { worldId: string; actorId: string },
+): Promise<{ minutes: number; wage: number }> {
+  const world = await repo.findWorld(db, input.worldId)
+  if (!world) return { minutes: 0, wage: 0 }
+
+  return withTx(db, async (tx) => {
+    const openSessions = (await repo.listOpenSessions(tx, world.id)).filter(
+      (row) => row.actor_id === input.actorId,
+    )
+    let minutes = 0
+    let wage = 0
+    for (const session of openSessions) {
+      wage += await closeAndSettle(tx, { world, session, ts: now() })
+      const shift = await repo.findShiftById(tx, session.shift_id)
+      if (shift) {
+        const updated = await repo.findSessionByShiftDay(tx, session.shift_id, session.day_key)
+        minutes += updated?.minutes ?? 0
+      }
+    }
+    return { minutes, wage }
+  })
+}
+
+/** 把一个世界里所有排过班的人对齐一遍，返回这轮结出去的工资合计 */
+export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
+  const withShifts = new Set((await repo.listActiveShifts(db, worldId)).map((row) => row.actor_id))
+  if (withShifts.size === 0) return 0
+
+  let settled = 0
+  for (const actorId of withShifts) {
+    try {
+      const result = await reconcileActorShifts(db, { worldId, actorId })
+      settled += result.settledWage
+    } catch {
+      // 单个人的对齐失败不能中断整轮
+    }
+  }
+  return settled
+}
+
+/** 定时任务入口：所有世界的班次对齐一遍，离线期间的工资也在这时结清 */
+export async function reconcileAllWorlds(db: DB): Promise<{ worlds: number; settled: number }> {
+  const worlds = await all<{ id: string }>(db, 'SELECT id FROM worlds')
+  let settled = 0
+  for (const world of worlds) {
+    try {
+      settled += await reconcileWorld(db, world.id)
+    } catch {
+      // 单个世界失败不影响其它世界
+    }
+  }
+  return { worlds: worlds.length, settled }
+}

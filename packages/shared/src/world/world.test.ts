@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { isOpenAt, isValidTimeZone, minuteToHm, renderOpenHours, worldClock } from './time'
 import { renderWorldContext } from './context'
+import {
+  clampToWindow,
+  formatWeekdays,
+  isShiftActive,
+  isValidShiftWindow,
+  parseWeekdays,
+  renderShift,
+  shiftProgress,
+  wageFor,
+} from './shift'
 import type { WorldClock } from './time'
 
 const SHANGHAI = 'Asia/Shanghai'
@@ -156,5 +166,53 @@ describe('renderWorldContext', () => {
     })
     expect(text).toContain('你不在任何固定的地方')
     expect(text).not.toContain('\n\n')
+  })
+})
+
+describe('排班窗口', () => {
+  const window = { weekdays: [1, 2, 3, 4, 5], startMinute: 9 * 60, endMinute: 13 * 60 }
+
+  it('只有排到的日子和时段才算在班', () => {
+    expect(isShiftActive(window, 1, 9 * 60)).toBe(true)
+    expect(isShiftActive(window, 1, 8 * 60 + 59)).toBe(false)
+    expect(isShiftActive(window, 1, 13 * 60)).toBe(false)
+    // 周六没排班
+    expect(isShiftActive(window, 6, 10 * 60)).toBe(false)
+  })
+
+  it('当班进度按分钟算', () => {
+    expect(shiftProgress(window, 1, 10 * 60)).toEqual({ elapsed: 60, remain: 180 })
+    expect(shiftProgress(window, 1, 15 * 60)).toBeNull()
+  })
+
+  it('封账时把超时部分裁掉', () => {
+    expect(clampToWindow(window, 8 * 60)).toBe(9 * 60)
+    expect(clampToWindow(window, 11 * 60)).toBe(11 * 60)
+    expect(clampToWindow(window, 20 * 60)).toBe(13 * 60)
+  })
+
+  it('工资按在岗分钟折算，不按整小时', () => {
+    expect(wageFor(120, 60)).toBe(120)
+    expect(wageFor(120, 30)).toBe(60)
+    expect(wageFor(120, 45)).toBe(90)
+    expect(wageFor(120, 0)).toBe(0)
+    // 四舍五入，不出现小数余额
+    expect(wageFor(110, 25)).toBe(46)
+  })
+
+  it('渲染成一句人能读的作息', () => {
+    expect(renderShift(window)).toBe('周一至周五 09:00-13:00')
+    expect(renderShift({ weekdays: [1, 3, 5], startMinute: 0, endMinute: 1440 })).toBe(
+      '周一、周三、周五 00:00-00:00',
+    )
+  })
+
+  it('星期序列可往返解析，非法值直接丢', () => {
+    expect(parseWeekdays('1,2,3,4,5')).toEqual([1, 2, 3, 4, 5])
+    expect(parseWeekdays('3,1,9,x,')).toEqual([1, 3])
+    expect(formatWeekdays([5, 1, 1, 3])).toBe('1,3,5')
+    expect(isValidShiftWindow(window)).toBe(true)
+    expect(isValidShiftWindow({ weekdays: [], startMinute: 0, endMinute: 60 })).toBe(false)
+    expect(isValidShiftWindow({ weekdays: [1], startMinute: 60, endMinute: 60 })).toBe(false)
   })
 })

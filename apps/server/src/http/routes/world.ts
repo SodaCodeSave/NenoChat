@@ -105,6 +105,54 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     return { transactions: await worldService.listTransactions(db, actorId, 30) }
   })
 
+  /** 招聘板：岗位、薪资、时段与还招几个人 */
+  app.get('/world/:worldId/jobs', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const world = await worldService.getWorld(db, userId, worldId)
+    return { jobs: await worldService.listJobViews(db, world.id) }
+  })
+
+  /** 应聘：录用规则在服务端，不在聊天文本里 */
+  app.post(
+    '/world/:worldId/jobs/:jobId/apply',
+    { preHandler: rateLimit({ max: 10, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const { worldId, jobId } = request.params as { worldId: string; jobId: string }
+      const world = await worldService.getWorld(db, userId, worldId)
+      const actorId = (await repo.findActorByUser(db, world.id, userId))?.id
+      if (!actorId) throw err.validation('你在这个世界还没有身份')
+      return { result: await worldService.hireActor(db, { worldId: world.id, ownerId: userId, actorId, jobId }) }
+    },
+  )
+
+  /** 某个人的排班表与最近的当班记录 */
+  app.get('/world/:worldId/schedule', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const query = parse(WorldQuerySchema, request.query)
+    const world = await worldService.getWorld(db, userId, worldId)
+    const actorId = query.actorId ?? (await repo.findActorByUser(db, world.id, userId))?.id
+    if (!actorId) return { schedule: [], sessions: [] }
+    const [schedule, sessions] = await Promise.all([
+      worldService.workSchedule(db, world.id, actorId),
+      repo.listSessionsOfActor(db, actorId, 10),
+    ])
+    return {
+      schedule,
+      sessions: sessions.map((row) => ({
+        id: row.id,
+        dayKey: row.day_key,
+        startedAt: row.started_at,
+        endedAt: row.ended_at,
+        minutes: row.minutes,
+        wage: row.wage,
+        status: row.status,
+      })),
+    }
+  })
+
   /** 界面上的直接购买；聊天里的购买走 world-tools，两条路都落到同一个事务 */
   app.post(
     '/world/:worldId/purchase',

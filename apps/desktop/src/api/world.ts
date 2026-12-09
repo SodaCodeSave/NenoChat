@@ -17,6 +17,30 @@ export interface WorldMentionCandidate {
   present: boolean
 }
 
+export interface WorldJobView {
+  id: string
+  title: string
+  description: string
+  businessId: string
+  businessName: string
+  locationId: string
+  hourlyWage: number
+  shiftText: string
+  openings: number
+  hired: number
+  hasVacancy: boolean
+}
+
+export interface WorldShiftSessionView {
+  id: string
+  dayKey: string
+  startedAt: number
+  endedAt: number | null
+  minutes: number | null
+  wage: number | null
+  status: string
+}
+
 export interface PurchaseOutcome {
   ok: boolean
   reason?: string
@@ -50,6 +74,12 @@ export const worldApi = {
     worldId: string,
     body: { productId?: string; productName?: string; businessId?: string; quantity: number; clientNonce: string },
   ) => http.post<{ result: PurchaseOutcome }>(p(`/world/${worldId}/purchase`), body),
+  jobs: (worldId: string) => http.get<{ jobs: WorldJobView[] }>(p(`/world/${worldId}/jobs`)),
+  schedule: (worldId: string, actorId?: string) =>
+    http.get<{ schedule: Array<{ shiftId: string; title: string; businessName: string; text: string; hourlyWage: number }>; sessions: WorldShiftSessionView[] }>(
+      p(`/world/${worldId}/schedule`),
+      { query: actorId ? { actorId } : undefined },
+    ),
   move: (worldId: string, body: { locationId?: string; locationName?: string; actorId?: string }) =>
     http.post<{ locationName: string }>(p(`/world/${worldId}/move`), body),
 

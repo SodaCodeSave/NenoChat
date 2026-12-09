@@ -27,7 +27,8 @@
 - 客观状态（价格 / 余额 / 库存 / 营业 / 成交）只由服务端决定。模型只能读工具返回，**禁止**用文本编造交易结果。
 - 经济写入一律走 `world-service` 的原子事务，`world_transactions.idempotency_key` 唯一约束兜底幂等；同一次购买重放返回同一笔交易，不得二次扣款。
 - 排班以 World 表为准，`schedule-service` 的 LLM 现编日程在 World 会话停用——现编作息不能当工资依据。
-- 工时按**在岗区间累计**，离开工作地点暂停计时，不做惩罚性扣款。
+- 工时按**在岗区间累计**，离开工作地点暂停计时，不做惩罚性扣款；一份班次一天只算一次，防止进出刷工资。
+- 排班在 `world_shifts`，当班记录在 `world_shift_sessions`（`UNIQUE(shift_id, day_key)`）。到点由 `reconcileActorShifts` 自动带人到岗并开计时，离开或窗口结束就封账，工资走 `world_transactions` 的 `wage` 流水，幂等键 `wage:{shiftId}:{dayKey}`。读路径（地图、上下文）与每分钟的 `world-scheduler` 都会触发对齐；**不要**改成逐 tick 模拟。
 - World Action 走 `services/world-tools.ts` 的独立 toolset，在 `runToolLoop` 与连接器工具集合并；**不受连接器开关影响**（连接器可插拔，World 是核心功能）。上下文是 `worldId / conversationId / actorId`，不是 `ownerId`。
 - NPC 是独立实体（`world_npcs`），不复用 `ai_personas`，避免污染角色选择器与记忆作用域。NPC 只能用自己的人设说话，模型走 World 级默认服务商。
 - 跨会话传播靠 `world_events` + `world_event_witnesses`，**不要**拿 messages 表当传播介质。远处 NPC 没有 witness 记录就不知道发生过什么。

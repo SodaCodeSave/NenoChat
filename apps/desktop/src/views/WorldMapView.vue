@@ -57,12 +57,20 @@ const dots = computed(() => {
 
 const selfActor = computed(() => map.value?.actors.find((row) => row.isSelf) ?? null)
 const businesses = computed(() => map.value?.businesses ?? [])
+const mySchedule = computed(() => world.schedule[worldId.value] ?? [])
+const mySessions = computed(() => world.sessions[worldId.value] ?? [])
+const jobs = computed(() => world.jobs[worldId.value] ?? [])
 
 onMounted(async () => {
   loading.value = true
   try {
     await world.loadMap(worldId.value)
-    await Promise.all([world.loadInventory(worldId.value), world.loadTransactions(worldId.value)])
+    await Promise.all([
+      world.loadInventory(worldId.value),
+      world.loadTransactions(worldId.value),
+      world.loadJobs(worldId.value),
+      world.loadSchedule(worldId.value, map.value?.selfActorId ?? undefined),
+    ])
   } finally {
     loading.value = false
   }
@@ -176,6 +184,44 @@ onMounted(async () => {
               {{ selfActor.jobBusinessName }}·{{ selfActor.jobTitle }}
             </span>
           </div>
+        </section>
+
+        <!-- 排班与工资：作息是确定的，工资按在岗分钟结算 -->
+        <section v-if="mySchedule.length > 0 || mySessions.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+          <p class="text-[13px] font-medium text-text-strong">工作</p>
+          <ul v-if="mySchedule.length > 0" class="mt-1 flex flex-col gap-1">
+            <li v-for="shift in mySchedule" :key="shift.shiftId" class="text-[12px] text-text">
+              {{ shift.businessName }}·{{ shift.title }}
+              <span class="text-muted">{{ shift.text }}，时薪 {{ shift.hourlyWage }}</span>
+            </li>
+          </ul>
+          <ul v-if="mySessions.length > 0" class="mt-1.5 flex flex-col gap-1">
+            <li v-for="session in mySessions.slice(0, 4)" :key="session.id" class="text-[12px] text-muted">
+              {{ session.dayKey }}
+              <template v-if="session.status === 'closed'">
+                在岗 {{ session.minutes }} 分钟，结算 {{ session.wage }}
+              </template>
+              <template v-else>当班中</template>
+            </li>
+          </ul>
+        </section>
+
+        <!-- 招聘板：聊天里说「我想找份工作」就走这条路 -->
+        <section v-if="jobs.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+          <p class="text-[13px] font-medium text-text-strong">在招的岗位</p>
+          <ul class="mt-1 flex flex-col gap-1">
+            <li
+              v-for="job in jobs.filter((row) => row.hasVacancy)"
+              :key="job.id"
+              class="flex items-baseline justify-between gap-3 text-[12px]"
+            >
+              <span class="text-text">{{ job.businessName }}·{{ job.title }}</span>
+              <span class="text-muted">时薪 {{ job.hourlyWage }} · {{ job.shiftText }}</span>
+            </li>
+          </ul>
+          <p v-if="jobs.every((row) => !row.hasVacancy)" class="mt-1 text-[12px] text-muted">
+            目前没有空岗位
+          </p>
         </section>
 
         <!-- 店铺与商品：价格与库存都来自数据库 -->

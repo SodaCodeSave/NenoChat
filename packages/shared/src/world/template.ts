@@ -34,6 +34,20 @@ export interface WorldTemplateProduct {
   stock: number | null
 }
 
+export interface WorldTemplateJob {
+  key: string
+  title: string
+  description: string
+  hourlyWage: number
+  /** 0=周日 … 6=周六 */
+  weekdays: number[]
+  startMinute: number
+  endMinute: number
+  openings: number
+  /** 模板里的固定 NPC 占着这个岗位时，建房就给他排班 */
+  staffKey?: string
+}
+
 export interface WorldTemplateBusiness {
   key: string
   name: string
@@ -45,6 +59,7 @@ export interface WorldTemplateBusiness {
   closeMinute: number
   staff: WorldTemplateNpc[]
   products: WorldTemplateProduct[]
+  jobs: WorldTemplateJob[]
 }
 
 export interface WorldTemplate {
@@ -127,6 +142,29 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
         { key: 'cafe_latte', name: '拿铁', kind: 'drink', price: 20, stock: 40 },
         { key: 'cafe_cake', name: '起司蛋糕', kind: 'food', price: 25, stock: 12 },
       ],
+      jobs: [
+        {
+          key: 'cafe_barista',
+          title: '咖啡师',
+          description: '看管吧台，出品咖啡与蛋糕',
+          hourlyWage: 120,
+          weekdays: [1, 2, 3, 4, 5, 6],
+          startMinute: 8 * 60,
+          endMinute: 21 * 60,
+          openings: 1,
+          staffKey: 'cafe_barista',
+        },
+        {
+          key: 'cafe_waiter',
+          title: '服务员',
+          description: '招呼客人、端单、收拾桌子',
+          hourlyWage: 100,
+          weekdays: [1, 2, 3, 4, 5],
+          startMinute: 9 * 60,
+          endMinute: 13 * 60,
+          openings: 2,
+        },
+      ],
     },
     {
       key: 'town_store',
@@ -149,6 +187,29 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
         { key: 'store_water', name: '矿泉水', kind: 'goods', price: 5, stock: null },
         { key: 'store_bread', name: '面包', kind: 'food', price: 8, stock: 30 },
         { key: 'store_snack', name: '零食', kind: 'food', price: 10, stock: 25 },
+      ],
+      jobs: [
+        {
+          key: 'store_clerk',
+          title: '店员',
+          description: '收银、理货、看店',
+          hourlyWage: 110,
+          weekdays: [0, 1, 2, 3, 4, 5, 6],
+          startMinute: 0,
+          endMinute: 24 * 60,
+          openings: 1,
+          staffKey: 'store_clerk',
+        },
+        {
+          key: 'store_day_shift',
+          title: '收银员',
+          description: '白班收银，忙的时候还要补货',
+          hourlyWage: 105,
+          weekdays: [1, 2, 3, 4, 5],
+          startMinute: 8 * 60,
+          endMinute: 16 * 60,
+          openings: 1,
+        },
       ],
     },
   ],

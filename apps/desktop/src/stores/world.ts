@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { WorldInventoryItemView, WorldMapView, WorldSummary, WorldTransactionView } from '@nenochat/shared'
-import { worldApi, type WorldMentionCandidate, type PurchaseOutcome } from '@/api/world'
+import {
+  worldApi,
+  type WorldJobView,
+  type WorldMentionCandidate,
+  type WorldShiftSessionView,
+  type PurchaseOutcome,
+} from '@/api/world'
 
 /**
  * World 观察层的数据面。
@@ -13,6 +19,11 @@ export const useWorldStore = defineStore('world', () => {
   const inventory = ref<Record<string, WorldInventoryItemView[]>>({})
   const transactions = ref<Record<string, WorldTransactionView[]>>({})
   const candidates = ref<Record<string, WorldMentionCandidate[]>>({})
+  const jobs = ref<Record<string, WorldJobView[]>>({})
+  const schedule = ref<
+    Record<string, Array<{ shiftId: string; title: string; businessName: string; text: string; hourlyWage: number }>>
+  >({})
+  const sessions = ref<Record<string, WorldShiftSessionView[]>>({})
   /** 会话 → 接入的 worldId；null 表示明确查过且没接 */
   const sessionWorld = ref<Record<string, string | null>>({})
   const loading = ref(false)
@@ -73,6 +84,25 @@ export const useWorldStore = defineStore('world', () => {
   }
 
   /** @ 候选：只在世界会话里拉，失败静默 */
+  async function loadJobs(worldId: string): Promise<void> {
+    try {
+      const result = await worldApi.jobs(worldId)
+      jobs.value[worldId] = result.jobs
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  async function loadSchedule(worldId: string, actorId?: string): Promise<void> {
+    try {
+      const result = await worldApi.schedule(worldId, actorId)
+      schedule.value[worldId] = result.schedule
+      sessions.value[worldId] = result.sessions
+    } catch {
+      /* 忽略 */
+    }
+  }
+
   async function loadCandidates(worldId: string, keyword?: string): Promise<WorldMentionCandidate[]> {
     try {
       const result = await worldApi.mentions(worldId, keyword)
@@ -155,6 +185,11 @@ export const useWorldStore = defineStore('world', () => {
     loadInventory,
     loadTransactions,
     loadCandidates,
+    loadJobs,
+    loadSchedule,
+    jobs,
+    schedule,
+    sessions,
     loadSessionWorld,
     bindSession,
     unbindSession,
