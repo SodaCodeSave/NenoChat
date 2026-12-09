@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isOpenAt, isValidTimeZone, minuteToHm, renderOpenHours, worldClock } from './time'
 import { renderWorldContext } from './context'
+import { buildProactivePrompt } from '../ai/prompt'
 import {
   clampToWindow,
   formatWeekdays,
@@ -214,5 +215,35 @@ describe('排班窗口', () => {
     expect(isValidShiftWindow(window)).toBe(true)
     expect(isValidShiftWindow({ weekdays: [], startMinute: 0, endMinute: 60 })).toBe(false)
     expect(isValidShiftWindow({ weekdays: [1], startMinute: 60, endMinute: 60 })).toBe(false)
+  })
+})
+
+describe('主动消息里的世界状态', () => {
+  it('接了世界就用世界时间，并把场景块一起交给模型', () => {
+    const messages = buildProactivePrompt({
+      persona: {
+        id: 'p1',
+        ownerId: 'u1',
+        name: '小禾',
+        interests: [],
+        inContacts: true,
+        replyStyle: 'chatty' as never,
+        proactive: { enabled: true, minIdleHours: 1, maxPerDay: 3 },
+        proactiveMode: 'global',
+        createdAt: 0,
+        updatedAt: 0,
+      },
+      memoryDigest: '',
+      idleHours: 3,
+      localTime: '2026-12-09 17:30',
+      tzOffsetMinutes: 480,
+      worldContext: '【世界状态】2026-12-09 周三 17:30\n你在河岸咖啡，在吧台做咖啡',
+    })
+
+    const tail = messages[messages.length - 1]!
+    const text = typeof tail.content === 'string' ? tail.content : ''
+    expect(text).toContain('你在河岸咖啡，在吧台做咖啡')
+    // 本地时间行被世界时间取代，不会出现两份互相矛盾的时间
+    expect(text).not.toContain('当前时间')
   })
 })

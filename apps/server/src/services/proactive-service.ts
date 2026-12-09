@@ -22,6 +22,7 @@ import { appendAiSegment, callUpstream, withProviderKey, isModelEnabled } from '
 import { enabledConnectorOfType, fetchHeweather } from './connector-service'
 import { markTopicUsed, pickTopicsForPersona } from './rss-service'
 import * as scheduleService from './schedule-service'
+import * as worldService from './world-service'
 import {
   decideProactiveFire,
   formatLocalTime,
@@ -327,6 +328,20 @@ async function fireOnServer(
     topics = await pickTopicsForPersona(db, persona.id)
   } catch { /* 素材池不可用不影响主动消息本身 */ }
 
+  // 接了世界就带上她此刻的位置与活动：主动消息从正在发生的事出发，而不是凭空找话
+  const worldContext =
+    session?.world_id && session.actor_id
+      ? await worldService
+          .buildWorldContext(db, {
+            ownerId: candidate.owner_id,
+            worldId: session.world_id,
+            actorId: session.actor_id,
+            budgetTokens: 500,
+          })
+          .then((bundle) => bundle.text)
+          .catch(() => null)
+      : null
+
   const messages = buildProactivePrompt({
     persona: mapped,
     memoryDigest: await buildMemoryDigest(db, candidate.conversation_id),
@@ -340,6 +355,7 @@ async function fireOnServer(
     weather: weatherContext,
     topics,
     contextLimits: settings.contextLimits,
+    worldContext,
   })
 
   let reply: string

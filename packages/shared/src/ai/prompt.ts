@@ -1105,6 +1105,11 @@ export function buildProactivePrompt(input: {
   tzOffsetMinutes?: number
   /** 上下文限制：主动消息也要跟着用户的窗口设置走 */
   contextLimits?: Partial<AiContextLimits> | null
+  /**
+   * World 状态块：接入了世界的会话才有。
+   * 有它时用世界时间替掉本地时间行，主动消息才会从「她此刻在哪、在做什么」出发。
+   */
+  worldContext?: string | null
 }): ChatMessage[] {
   const budget = deriveContextBudget(input.contextLimits)
   const topics = (input.topics ?? []).filter((item) => item.title.trim() || item.summary.trim())
@@ -1126,7 +1131,9 @@ export function buildProactivePrompt(input: {
   const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
   const relationshipBlock =
     input.relationshipEnabled !== false ? renderRelationshipBlock(input.persona) : ''
-  const nowLines: string[] = [renderLocalTimeLine(input.localTime, input.tzOffsetMinutes)]
+  const worldBlock = input.worldContext?.trim() ?? ''
+  // 接了世界就用世界时间，本地时间会让「她几点在上班」对不上
+  const nowLines: string[] = worldBlock ? [] : [renderLocalTimeLine(input.localTime, input.tzOffsetMinutes)]
   if (input.schedule && input.schedule.items.length > 0) {
     nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
@@ -1162,10 +1169,11 @@ export function buildProactivePrompt(input: {
     {
       role: 'user',
       content: [
+        worldBlock,
         input.schedule && input.schedule.items.length > 0
           ? renderScheduleBlock(input.schedule)
           : '',
-        renderNowBlock(nowLines),
+        nowLines.length > 0 ? renderNowBlock(nowLines) : '',
         input.weather?.trim() ? input.weather.trim() : '',
         topics.length > 0 ? renderTopicCandidates(topics) : '',
         input.memoryDigest ? `你记得的事：\n${input.memoryDigest}` : '你还没有关于对方的记忆。',

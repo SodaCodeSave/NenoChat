@@ -141,6 +141,16 @@ async function attachWorld(): Promise<void> {
   }
 }
 
+/** 切换到另一个已存在的世界：同一角色在新世界里有独立的身份与钱包 */
+async function switchWorld(target: string): Promise<void> {
+  if (target === worldId.value) return
+  const ok = await world.bindSession(conversationId.value, target)
+  notice.value = ok ? '已换到另一个世界' : '切换失败'
+  if (!ok) return
+  await world.loadCandidates(target)
+  router.push(`/world/${target}`)
+}
+
 async function detachWorld(): Promise<void> {
   const ok = await world.unbindSession(conversationId.value)
   notice.value = ok ? '已脱离城市，回到纯聊天' : '操作失败'
@@ -194,7 +204,14 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // AI 会话才需要世界：先把已有世界拉出来，方便切换
+  if (isAiConversation.value) {
+    await world.loadWorlds()
+    await world.loadSessionWorld(conversationId.value)
+  }
+})
 watch(conversationId, () => {
   activePanel.value = null
   void load()
@@ -465,6 +482,23 @@ function backToChat(): void {
                   <Button v-if="worldId" size="sm" @click="detachWorld">脱离</Button>
                   <Button v-else size="sm" @click="attachWorld">接入城市</Button>
                 </div>
+              </div>
+              <!-- 有多个世界时才需要这一行：一个 World 一套身份与钱包 -->
+              <div v-if="world.worlds.length > 1" class="mt-2 flex flex-wrap gap-1.5">
+                <button
+                  v-for="item in world.worlds"
+                  :key="item.id"
+                  type="button"
+                  class="rounded-md px-2 py-1 text-[12px] transition-colors"
+                  :class="
+                    item.id === worldId
+                      ? 'bg-accent text-accent-text'
+                      : 'bg-surface-3 text-muted hover:bg-surface-3/70'
+                  "
+                  @click="switchWorld(item.id)"
+                >
+                  {{ item.name }}
+                </button>
               </div>
             </section>
 
