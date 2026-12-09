@@ -16,12 +16,15 @@ const props = defineProps<{
   /** AI 会话当前的对话模式：日常闲聊 / 场景扮演 */
   chatMode?: ChatMode
   backable?: boolean
+  /** 会话已接入 World：头部出现城市入口 */
+  worldEnabled?: boolean
 }>()
 
 const emit = defineEmits<{
   (e: 'toggle-members'): void
   (e: 'toggle-mode'): void
   (e: 'open-settings'): void
+  (e: 'open-world'): void
   (e: 'back'): void
 }>()
 
@@ -104,6 +107,13 @@ const subtitle = computed(() => {
         :size="17"
         :active="showMembers"
         @click="emit('toggle-members')"
+      />
+      <IconButton
+        v-if="worldEnabled"
+        icon="globe"
+        label="城市"
+        :size="17"
+        @click="emit('open-world')"
       />
       <IconButton icon="settings" label="会话设置" :size="17" @click="emit('open-settings')" />
     </div>

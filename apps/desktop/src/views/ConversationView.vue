@@ -26,6 +26,7 @@ import { useMessagesStore } from '@/stores/messages'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { useTypingStore } from '@/stores/typing'
 import { useUiStore } from '@/stores/ui'
+import { useWorldStore } from '@/stores/world'
 
 /** 单次转发条数上限，与服务端 ForwardMessagesSchema 一致 */
 const FORWARD_MAX = 50
@@ -43,12 +44,34 @@ const debug = useDebugStore()
 const typing = useTypingStore()
 const notifications = useSystemNotificationsStore()
 const ui = useUiStore()
+const world = useWorldStore()
 
 const conversationId = computed(() => String(route.params.conversationId ?? ''))
 
 const conversation = computed(() => conversations.byId.get(conversationId.value) ?? null)
 const isGroup = computed(() => conversation.value?.type === 'group')
 const isAi = computed(() => conversation.value?.type === 'ai')
+
+/** 当前会话接入的 World；为空表示这条会话不接世界 */
+const worldId = computed(() => (isAi.value ? (world.sessionWorld[conversationId.value] ?? null) : null))
+/** @ 候选：只取在场的人，不在场的人提出去也不会应答 */
+const worldActors = computed(() => (worldId.value ? world.candidateListOf(worldId.value) : []))
+
+async function openWorld(): Promise<void> {
+  if (!worldId.value) return
+  await router.push(`/world/${worldId.value}`)
+}
+
+/** AI 会话挂上世界后：拉绑定状态与 @ 候选，失败静默 */
+watch(
+  [conversationId, isAi],
+  async () => {
+    if (!isAi.value) return
+    const bound = await world.loadSessionWorld(conversationId.value)
+    if (bound) await world.loadCandidates(bound)
+  },
+  { immediate: true },
+)
 
 /** AI 会话当前的对话模式：头部那行状态文字兼切换入口 */
 const chatMode = computed(() => ai.chatModeOf(conversationId.value))
@@ -344,6 +367,7 @@ async function handleSend(
   content: string,
   mentions?: { userIds: string[]; mentionAll: boolean },
   attachments?: AttachmentRef[],
+  actorMentions?: string[],
 ): Promise<void> {
   const id = conversationId.value
   const fail = (e: unknown, fallback: string): void => {
@@ -379,7 +403,9 @@ async function handleSend(
       // 此时绝不能把正文回填到输入框，否则用户会以为没发出去而再发一遍，AI 就回两遍
       let sent = false
       try {
-        await ai.sendTurn(id, content, target, attachments ?? [], undefined, () => {
+        // @ 到的世界人物随消息 meta 一起落库，服务端据此让对应 NPC 先应答
+        const extraMeta = actorMentions && actorMentions.length > 0 ? { actorMentions } : undefined
+        await ai.sendTurn(id, content, target, attachments ?? [], extraMeta, () => {
           sent = true
           // 输入框的「发送中」只覆盖用户消息发出，不含 AI 生成
           messageInput.value?.finishSend()
@@ -582,8 +608,10 @@ onBeforeUnmount(() => {
           :show-members="membersPanelActive"
           :chat-mode="chatMode"
           :backable="ui.isMobile"
+          :world-enabled="!!worldId"
           @toggle-members="toggleMembers"
           @toggle-mode="toggleChatMode"
+          @open-world="openWorld"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
         />
@@ -634,6 +662,7 @@ onBeforeUnmount(() => {
           :plain="agentGuide"
           :ai-mode="isAi && !agentGuide"
           :mention-all-enabled="isGroup"
+          :world-actors="worldActors"
           @send="handleSend"
           @typing="typing.notifyTyping(conversationId)"
           @attachment="handleAttachment"

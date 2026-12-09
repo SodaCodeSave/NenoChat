@@ -14,6 +14,7 @@ import { useAiStore } from '@/stores/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useMembersStore } from '@/stores/members'
 import { useUiStore } from '@/stores/ui'
+import { useWorldStore } from '@/stores/world'
 
 interface MemberWithUser extends Member {
   user: PublicUser | null
@@ -31,6 +32,7 @@ const conversations = useConversationsStore()
 const members = useMembersStore()
 const ai = useAiStore()
 const ui = useUiStore()
+const world = useWorldStore()
 
 const conversationId = computed(() => String(route.params.conversationId ?? ''))
 const detail = ref<Detail | null>(null)
@@ -115,6 +117,34 @@ function openPersonaSettings(): void {
 
 /** 对话模式：只影响这一个会话，角色那边的默认值不动 */
 const isRoleplayMode = computed(() => ai.chatModeOf(conversationId.value) === ChatMode.Roleplay)
+
+/** 这条会话接入的 World；为空表示没接，保持纯聊天 */
+const worldId = computed(() => world.sessionWorld[conversationId.value] ?? null)
+const worldName = computed(() => (worldId.value ? (world.worldOf(worldId.value)?.name ?? '已接入的世界') : ''))
+
+async function attachWorld(): Promise<void> {
+  try {
+    await world.loadWorlds(true)
+    // 没有世界就先建一个：模板城市是唯一入口，不让用户对着空列表发呆
+    let target: string | null = world.worlds[0]?.id ?? null
+    if (!target) target = await world.createWorld()
+    if (!target) {
+      error.value = '创建世界失败'
+      return
+    }
+    const ok = await world.bindSession(conversationId.value, target)
+    notice.value = ok ? '已接入城市，她会有自己的作息与位置' : '接入失败'
+    if (!ok) return
+    router.push(`/world/${target}`)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '接入失败'
+  }
+}
+
+async function detachWorld(): Promise<void> {
+  const ok = await world.unbindSession(conversationId.value)
+  notice.value = ok ? '已脱离城市，回到纯聊天' : '操作失败'
+}
 
 async function toggleChatMode(): Promise<void> {
   const next = isRoleplayMode.value ? ChatMode.Daily : ChatMode.Roleplay
@@ -413,6 +443,28 @@ function backToChat(): void {
                 <Button size="sm" @click="toggleChatMode">
                   {{ isRoleplayMode ? '切回日常' : '进入扮演' }}
                 </Button>
+              </div>
+            </section>
+
+            <section v-if="persona" class="rounded-xl bg-surface-2 p-4">
+              <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                  <p class="text-[13px] font-medium text-text-strong">城市</p>
+                  <p class="mt-1 text-[12px] leading-relaxed text-muted">
+                    {{
+                      worldId
+                        ? `已接入「${worldName}」：她有自己的位置、活动和钱包，地图只用来观察。`
+                        : '接入后角色会有真实的位置、工作与钱包，买东西和上班都在聊天里说。'
+                    }}
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                  <Button v-if="worldId" size="sm" @click="router.push(`/world/${worldId}`)">
+                    查看城市
+                  </Button>
+                  <Button v-if="worldId" size="sm" @click="detachWorld">脱离</Button>
+                  <Button v-else size="sm" @click="attachWorld">接入城市</Button>
+                </div>
               </div>
             </section>
 

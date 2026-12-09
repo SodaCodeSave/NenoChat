@@ -459,6 +459,12 @@ onMounted(() => {
           :class="ownSide ? 'justify-end' : ''"
         >
           <span class="text-[13.5px] font-medium text-text-strong">{{ senderName }}</span>
+          <!-- 世界人物带身份标记：同样是名字，读者要知道这是店员还是 AI 角色 -->
+          <span
+            v-if="message.senderType === 'actor' && message.meta?.actor?.role && !isSimple"
+            class="rounded bg-surface-3 px-1 text-[10px] text-muted"
+            >{{ message.meta?.actor?.role }}</span
+          >
           <span v-if="isOwn && !isSimple" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
           <span v-if="!isSimple" class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
           <span v-if="message.editedAt && !deleted && !isSimple" class="text-[11px] text-muted">（已编辑）</span>

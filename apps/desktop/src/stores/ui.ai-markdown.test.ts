@@ -32,8 +32,9 @@ describe('AI 消息 Markdown 开关', () => {
 
   it('正文用净化后的 HTML 渲染，关闭时回退原逐字分支', () => {
     expect(messageItemSource).toContain('v-html="renderedMarkdown"')
-    // CRLF 源码里 <p 与 v-else 分处两行，按各自片段断言
-    expect(messageItemSource).toContain('<p\r\n                v-else')
+    // 换行符按运行时决定（Windows 检出是 CRLF），断言前统一成 LF 再匹配
+    const normalized = messageItemSource.replace(/\r\n/g, '\n')
+    expect(normalized).toContain('<p\n                v-else')
     expect(messageItemSource).toContain('v-if="charStream"')
   })
 

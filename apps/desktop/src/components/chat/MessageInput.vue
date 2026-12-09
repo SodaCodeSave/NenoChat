@@ -5,6 +5,7 @@ import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import type { AttachmentRef, Message, Sticker } from '@nenochat/shared'
 import { connectorApi } from '@/api/connectors'
+import type { WorldMentionCandidate } from '@/api/world'
 import { uploadFile } from '@/api/files'
 import { resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
@@ -27,6 +28,8 @@ const props = defineProps<{
   mentionAllEnabled?: boolean
   /** 纯输入模式：隐藏表情、附件、语音与发送快捷键提示，只留输入框与发送 */
   plain?: boolean
+  /** World 里可 @ 的人物；非空时 AI 会话也能用 @ */
+  worldActors?: WorldMentionCandidate[]
 }>()
 
 /** 发送时从正文解析出的提及信息 */
@@ -36,7 +39,13 @@ export interface MentionSummary {
 }
 
 const emit = defineEmits<{
-  (e: 'send', content: string, mentions?: MentionSummary, attachments?: AttachmentRef[]): void
+  (
+    e: 'send',
+    content: string,
+    mentions?: MentionSummary,
+    attachments?: AttachmentRef[],
+    actorMentions?: string[],
+  ): void
   (e: 'typing'): void
   (e: 'cancel-reply'): void
   (e: 'cancel-edit'): void
@@ -107,6 +116,9 @@ interface MentionCandidate {
   name: string
   avatarUrl?: string | null
   seed?: string
+  /** World 人物：有值时这条候选是场景里的人，不是群成员 */
+  actorId?: string
+  role?: string
 }
 
 const mentionOpen = ref(false)
@@ -128,8 +140,24 @@ const memberCandidates = computed<MentionCandidate[]>(() =>
     })),
 )
 
+/**
+ * AI 会话里的 @ 只针对世界人物，而且是「在场」的人：
+ * 不在同一个地点的人提出去了也不会应答，先从候选里挡掉。
+ */
+const worldCandidates = computed<MentionCandidate[]>(() =>
+  (props.worldActors ?? [])
+    .filter((actor) => actor.present)
+    .map((actor) => ({ userId: null, actorId: actor.actorId, name: actor.name, role: actor.role, seed: actor.actorId })),
+)
+
 const mentionCandidates = computed<MentionCandidate[]>(() => {
   const query = mentionQuery.value.toLowerCase()
+  if (props.aiMode) {
+    return worldCandidates.value.filter(
+      (candidate) =>
+        candidate.name.toLowerCase().includes(query) || (candidate.role ?? '').toLowerCase().includes(query),
+    )
+  }
   const matched = memberCandidates.value.filter((m) => m.name.toLowerCase().includes(query))
   if (props.mentionAllEnabled && '全体成员'.toLowerCase().includes(query)) {
     return [{ userId: null, name: '全体成员', avatarUrl: null, seed: 'all' }, ...matched]
@@ -140,7 +168,12 @@ const mentionCandidates = computed<MentionCandidate[]>(() => {
 /** 根据光标位置判断是否正在输入 @ 提及，是则打开候选弹窗 */
 function updateMention(): void {
   const el = textarea.value
-  if (!el || props.disabled || props.aiMode) {
+  if (!el || props.disabled) {
+    closeMention()
+    return
+  }
+  // AI 会话没有世界人物时 @ 无事可做
+  if (props.aiMode && worldCandidates.value.length === 0) {
     closeMention()
     return
   }
@@ -210,6 +243,7 @@ function insertMention(_userId: string, displayName: string): void {
 
 /** 从正文解析 @ 提及：按显示名匹配成员，@全体成员 触发全体提醒 */
 function collectMentions(): MentionSummary | null {
+  if (props.aiMode) return null
   const list = members.of(props.conversationId)
   const userIds = new Set<string>()
   let mentionAll = false
@@ -226,6 +260,19 @@ function collectMentions(): MentionSummary | null {
   return { userIds: [...userIds], mentionAll }
 }
 
+/** 从正文解析 @ 到的世界人物：按名字匹配，命中才算 */
+function collectActorMentions(): string[] {
+  if (!props.aiMode) return []
+  const actors = props.worldActors ?? []
+  const ids = new Set<string>()
+  for (const match of text.value.matchAll(/(?:^|\s)@([^\s@]+)/g)) {
+    const name = match[1]!
+    const hit = actors.find((actor) => actor.name === name || actor.name.startsWith(name))
+    if (hit) ids.add(hit.actorId)
+  }
+  return [...ids]
+}
+
 function beginSend(): void {
   sending.value = true
   sendError.value = null
@@ -237,7 +284,14 @@ function beginSend(): void {
 function dispatchSend(): void {
   const attachments = props.aiMode ? [...pendingAttachments.value] : undefined
   failedMentions.value = collectMentions()
-  emit('send', text.value.trim(), failedMentions.value ?? undefined, attachments)
+  const actorMentions = collectActorMentions()
+  emit(
+    'send',
+    text.value.trim(),
+    failedMentions.value ?? undefined,
+    attachments,
+    actorMentions.length > 0 ? actorMentions : undefined,
+  )
   text.value = ''
   if (props.aiMode) pendingAttachments.value = []
   closeMention()
