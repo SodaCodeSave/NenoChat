@@ -1856,3 +1856,39 @@ describe('表情消息的历史注记', () => {
     expect(JSON.stringify(messages)).toContain('不要用括号描写动作')
   })
 })
+
+describe('城镇概览注入', () => {
+  it('概览作为稳定块插在世界状态之前', () => {
+    const { messages, parts } = composeChatPrompt({
+      persona: persona({ systemPrompt: '你是林夏，河岸咖啡的咖啡师。' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '去河岸咖啡坐坐？',
+      userName: '小禾',
+      now: 1_700_000_000_000,
+      worldAtlas: '【你住的镇子】河岸小镇\n地方：河岸咖啡（店铺）\n人：林夏（河岸咖啡·咖啡师）',
+      worldContext: '【世界状态】2026-12-09 周三 17:30\n你在公寓，没什么特别的事',
+      worldClockLabel: '2026-12-09 周三 17:30',
+    })
+
+    const joined = joinedOf(messages)
+    expect(joined).toContain('【你住的镇子】河岸小镇')
+    // 概览比状态稳定，必须排在前面，缓存才会命中
+    expect(joined.indexOf('【你住的镇子】')).toBeLessThan(joined.indexOf('【世界状态】'))
+    expect(parts.some((part) => part.label === '城镇概览')).toBe(true)
+  })
+
+  it('没接世界时不注入概览，也不出现世界时间行', () => {
+    const { messages } = composeChatPrompt({
+      persona: persona({ systemPrompt: '你是林夏。' }),
+      memory: EMPTY_MEMORY,
+      recent: [],
+      userInput: '在吗',
+      userName: '小禾',
+      now: 1_700_000_000_000,
+    })
+    const joined = joinedOf(messages)
+    expect(joined).not.toContain('【你住的镇子】')
+    expect(joined).not.toContain('【世界状态】')
+  })
+})

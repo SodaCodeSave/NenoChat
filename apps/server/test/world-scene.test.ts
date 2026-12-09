@@ -25,8 +25,8 @@ let baristaActorId = ''
 let latteId = ''
 let cafeLocationId = ''
 
-/** 上游替身收到的请求，按顺序记下来给断言用 */
-const upstreamCalls: Array<{ isNpc: boolean; tools: string[] }> = []
+/** 上游替身收到的请求，按顺序记下来给断言用；system 是所有块拼起来的全文 */
+const upstreamCalls: Array<{ isNpc: boolean; tools: string[]; system: string }> = []
 
 function device(id: string) {
   return { id, name: `设备-${id}`, platform: 'win32', appVersion: '0.1.0' }
@@ -73,10 +73,13 @@ function startUpstream(): Promise<void> {
         messages?: Array<{ role: string; content: string | null }>
         tools?: Array<{ function: { name: string } }>
       }
-      const system = body.messages?.find((message) => message.role === 'system')?.content ?? ''
-      const isNpc = typeof system === 'string' && system.includes('你现在是')
+      const system = (body.messages ?? [])
+        .filter((message) => message.role === 'system')
+        .map((message) => (typeof message.content === 'string' ? message.content : ''))
+        .join('\n')
+      const isNpc = system.includes('你现在是')
       const toolNames = (body.tools ?? []).map((tool) => tool.function.name)
-      upstreamCalls.push({ isNpc, tools: toolNames })
+      upstreamCalls.push({ isNpc, tools: toolNames, system })
 
       const hasToolResult = (body.messages ?? []).some((message) => message.role === 'tool')
       // 按用户这句话决定要不要动服务端：点单买东西、说要来上班
@@ -88,9 +91,43 @@ function startUpstream(): Promise<void> {
           ? 'apply_for_job'
           : null
       const wantsToolCall = isNpc && !hasToolResult && toolToCall !== null
+      // 主角色这边：用户说要去某个地方就得真的调用移动
+      const wantsMove = !isNpc && !hasToolResult && userText.includes('去河岸咖啡')
 
       if (body.stream) {
-        const text = wantsToolCall ? '' : isNpc ? '给你，拿铁一杯。' : '嗯，我在忙，等我一下。'
+        // 流式也要能回工具调用：主角色的移动请求走的就是这条分支
+        if (wantsToolCall || wantsMove) {
+          const callName = wantsMove ? 'move_to_location' : (toolToCall ?? 'purchase_product')
+          const callArgs = wantsMove
+            ? { locationName: '河岸咖啡' }
+            : toolToCall === 'apply_for_job'
+              ? { jobTitle: '咖啡师' }
+              : { productName: '拿铁', quantity: 1 }
+          sse(res, [
+            {
+              id: 'chatcmpl-stream',
+              choices: [
+                {
+                  index: 0,
+                  delta: {
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: 'call-1',
+                        type: 'function',
+                        function: { name: callName, arguments: JSON.stringify(callArgs) },
+                      },
+                    ],
+                  },
+                },
+              ],
+              usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+            },
+          ])
+          return
+        }
+
+        const text = isNpc ? '给你，拿铁一杯。' : '嗯，我在忙，等我一下。'
         sse(res, [
           {
             id: 'chatcmpl-stream',
@@ -101,7 +138,7 @@ function startUpstream(): Promise<void> {
         return
       }
 
-      const payload = wantsToolCall
+      const payload = wantsToolCall || wantsMove
         ? {
             id: 'chatcmpl-tool',
             choices: [
@@ -115,9 +152,10 @@ function startUpstream(): Promise<void> {
                       id: 'call-1',
                       type: 'function',
                       function: {
-                        name: toolToCall ?? 'purchase_product',
-                        arguments:
-                          toolToCall === 'apply_for_job'
+                        name: wantsMove ? 'move_to_location' : (toolToCall ?? 'purchase_product'),
+                        arguments: wantsMove
+                          ? JSON.stringify({ locationName: '河岸咖啡' })
+                          : toolToCall === 'apply_for_job'
                             ? JSON.stringify({ jobTitle: '咖啡师' })
                             : JSON.stringify({ productName: '拿铁', quantity: 1 }),
                       },
@@ -345,6 +383,83 @@ describe('@ 店员点单', () => {
     const schedule = await api<{ schedule: any[] }>('GET', `/world/${worldId}/schedule`, { token })
     expect(schedule.json.schedule.some((row) => row.title === '咖啡师')).toBe(true)
     expect(schedule.json.schedule[0].businessName).toBe('河岸咖啡')
+  })
+
+  it('主角色的上下文里有镇上的地方和人，不用现编', async () => {
+    upstreamCalls.length = 0
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: 'scene-atlas-1',
+        type: 'text',
+        content: '河岸咖啡今天人多吗',
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '河岸咖啡今天人多吗', clientNonce: 'scene-atlas-1' },
+    })
+    expect(generated.status).toBe(200)
+
+    const primary = upstreamCalls.find((call) => !call.isNpc)
+    expect(primary).toBeTruthy()
+    // 地名与真人名都在常驻块里：这是「她知道河岸咖啡是什么」的唯一来源
+    expect(primary!.system).toContain('【你住的镇子】')
+    expect(primary!.system).toContain('河岸咖啡')
+    expect(primary!.system).toContain('林夏')
+    expect(primary!.system).toContain('周叔')
+    expect(primary!.system).toContain('不要另编地名或人名')
+  })
+
+  it('说「我们去河岸咖啡」会真的移动，站在一起的角色一起过去', async () => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    let companionId = ''
+    let homeId = ''
+    try {
+      const session = await client.query('SELECT actor_id FROM ai_sessions WHERE conversation_id = $1', [
+        conversationId,
+      ])
+      companionId = String(session.rows[0].actor_id)
+      const home = await client.query(
+        "SELECT id FROM world_locations WHERE world_id = $1 AND kind = 'home' LIMIT 1",
+        [worldId],
+      )
+      homeId = String(home.rows[0].id)
+
+      // 让两人都在公寓、都没有班次，才谈得上「一起过去」
+      await client.query('UPDATE world_shifts SET active = 0 WHERE actor_id = ANY($1::text[])', [
+        [selfActorId, companionId],
+      ])
+      await client.query(
+        "UPDATE world_actors SET location_id = $1, activity_kind = 'idle' WHERE id = ANY($2::text[])",
+        [homeId, [selfActorId, companionId]],
+      )
+    } finally {
+      await client.end()
+    }
+
+    await api('POST', '/messages', {
+      token,
+      body: {
+        conversationId,
+        clientNonce: 'scene-move-1',
+        type: 'text',
+        content: '我们去河岸咖啡吧',
+      },
+    })
+    const generated = await api('POST', '/ai/generations', {
+      token,
+      body: { conversationId, content: '我们去河岸咖啡吧', clientNonce: 'scene-move-1' },
+    })
+    expect(generated.status).toBe(200)
+
+    const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const self = after.json.map.actors.find((row: any) => row.isSelf)
+    const companion = after.json.map.actors.find((row: any) => row.id === companionId)
+    expect(self.locationId).toBe(cafeLocationId)
+    expect(companion.locationId).toBe(cafeLocationId)
   })
 
   it('重复提交同一轮 nonce 不会二次扣款', async () => {

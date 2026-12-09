@@ -113,6 +113,11 @@ export interface BuildContextInput {
    * 只有接入了 World 的会话才传；非空时扮演模式改用真实时间渲染【此刻】。
    */
   worldContext?: string | null
+  /**
+   * 城镇概览（地方 / 店铺 / 居民）。
+   * 世界内不随时间变，放在世界状态之前吃前缀缓存；缺省表示不注入。
+   */
+  worldAtlas?: string | null
   /** World 本地时间行，如「2026-12-09 周三 17:30」；用于避免在 roleplay 下推算出错 */
   worldClockLabel?: string | null
   /**
@@ -917,6 +922,13 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     parts.push({ label: '网页正文', source: 'connectorFetch', tokens: estimateTokens(fetchBlock) })
   }
 
+  // 城镇概览比状态稳定得多：这轮和下轮字节基本一致，放在状态之前吃缓存
+  const atlasBlock = input.worldAtlas?.trim() ? truncateByToken(input.worldAtlas.trim(), budget.worldAtlas) : ''
+  if (atlasBlock) {
+    messages.push({ role: 'system', content: atlasBlock })
+    parts.push({ label: '城镇概览', source: 'worldAtlas', tokens: estimateTokens(atlasBlock) })
+  }
+
   // World 状态块只给接入了 World 的会话。位置与活动每轮都可能变，
   // 和【此刻】一起放在末尾，不破坏前面的稳定前缀。
   const worldBlock = input.worldContext?.trim() ? truncateByToken(input.worldContext.trim(), budget.schedule) : ''
@@ -1110,6 +1122,8 @@ export function buildProactivePrompt(input: {
    * 有它时用世界时间替掉本地时间行，主动消息才会从「她此刻在哪、在做什么」出发。
    */
   worldContext?: string | null
+  /** 城镇概览：和聊天同源，让她开口时也知道镇上有什么 */
+  worldAtlas?: string | null
 }): ChatMessage[] {
   const budget = deriveContextBudget(input.contextLimits)
   const topics = (input.topics ?? []).filter((item) => item.title.trim() || item.summary.trim())
@@ -1169,6 +1183,7 @@ export function buildProactivePrompt(input: {
     {
       role: 'user',
       content: [
+        input.worldAtlas?.trim() ?? '',
         worldBlock,
         input.schedule && input.schedule.items.length > 0
           ? renderScheduleBlock(input.schedule)

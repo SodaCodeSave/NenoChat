@@ -192,7 +192,12 @@ describe('聊天购物', () => {
   })
 
   it('库存不够时拒绝，且不扣钱', async () => {
-    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    // 先把咖啡厅设成全天营业：否则 21 点后跑测试，失败原因会变成 closed 而不是 sold_out
+    const map0 = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const cafeId = map0.json.map.businesses.find((row: any) => row.key === 'riverside_cafe').id
+    await setBusinessHours(cafeId, 0, 0)
+
+    const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token})
     const cafe = map.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
     const cake = cafe.products.find((row: any) => row.key === 'cafe_cake')
     const cakeStockBefore = cake.stock

@@ -222,7 +222,10 @@ const TOOL_DEFS: ChatToolDef[] = [
     type: 'function',
     function: {
       name: 'move_to_location',
-      description: '把用户移动到镇上某个地点。只有用户明确要过去时才调用。',
+      description:
+        '把用户（以及和他一起的人）移动到镇上某个地点。用户表示要前往某处时必须调用——' +
+        '「去」「过去」「走吧」「一起去」都算；移动结果以返回为准，不要只用文字假装到了。' +
+        '只是问到某地、聊到某地时不要调用。',
       parameters: {
         type: 'object',
         properties: { locationName: { type: 'string', description: '地点名' } },
@@ -499,14 +502,18 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
           locations.find((row) => row.name === wanted) ??
           locations.find((row) => row.name.includes(wanted) || row.loc_key === wanted)
         if (!location) return `镇上没有叫「${wanted}」的地方`
-        const moved = await world.moveActor(db, {
+        // 会话里的角色如果本来就跟用户待在一起，一起过去；正在上班的人留下
+        const moved = await world.moveWithCompanion(db, {
           worldId,
           ownerId,
           actorId: options.userActorId,
           locationId: location.id,
+          companionId: options.actorId,
         })
         executed.push({ name: 'move_to_location', detail: moved.locationName })
-        return `已经到${moved.locationName}`
+        return moved.movedNames.length > 1
+          ? `你们一起到了${moved.locationName}`
+          : `已经到${moved.locationName}`
       }
 
       default:

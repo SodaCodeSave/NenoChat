@@ -1911,6 +1911,9 @@ async function runGenerationOnServer(
   const worldId = session?.world_id ?? null
   const worldActorId = session?.actor_id ?? null
   let worldContext: worldService.WorldContextBundle | null = null
+  // 城镇概览：地方、店铺、居民。不做这块，角色只知道脚下这一格，
+  // 用户提「河岸咖啡」时她连这个名字都没见过，只能现编。
+  let worldAtlas: string | null = null
   let worldToolset: WorldToolset | null = null
   // 本轮 NPC 是否已经回过话：回了就不再让主角色重复回答同一句
   let sceneReplied = false
@@ -1958,6 +1961,10 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         budgetTokens: 700,
       })
+      worldAtlas = await worldService
+        .buildWorldAtlas(db, { ownerId: input.userId, worldId })
+        .then((bundle) => bundle.text)
+        .catch(() => null)
       worldToolset = buildWorldToolset({
         db,
         ownerId: input.userId,
@@ -2162,6 +2169,7 @@ async function runGenerationOnServer(
     connectorContext: connector.context,
     connectorFetchContext: connector.fetchContext,
     worldContext: worldContext?.text ?? null,
+    worldAtlas,
     worldClockLabel: worldContext?.clockLabel ?? null,
     relationshipEnabled: settings.relationshipEnabled,
     // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话
@@ -3850,6 +3858,8 @@ function actorMentionsOf(meta: string | MessageMeta | null | undefined): string[
 function buildNpcSystemPrompt(input: {
   npc: worldService.NpcContext
   worldText: string
+  /** 城镇概览：地名与人名以它为准，NPC 也不许自己编 */
+  atlasText?: string | null
   userName: string
 }): string {
   return [
@@ -3860,6 +3870,7 @@ function buildNpcSystemPrompt(input: {
     `对方是${input.userName}，镇上的住客。`,
     '你只知道自己在场时看到、听到的事；别处发生的事你不知道，也不要编造。',
     '价格、库存、余额一律以工具返回的结果为准，不要凭印象报数；交易没成功就不能说成功。',
+    input.atlasText,
     input.worldText,
   ]
     .filter(Boolean)
@@ -3926,7 +3937,18 @@ async function runSceneParticipants(input: {
     })
 
     const messages: ChatMessage[] = [
-      { role: 'system', content: buildNpcSystemPrompt({ npc, worldText: context.text, userName: input.userName }) },
+      {
+        role: 'system',
+        content: buildNpcSystemPrompt({
+          npc,
+          worldText: context.text,
+          atlasText: await worldService
+            .buildWorldAtlas(input.db, { ownerId: input.ownerId, worldId: input.worldId })
+            .then((bundle) => bundle.text)
+            .catch(() => null),
+          userName: input.userName,
+        }),
+      },
       ...history.map((row) => ({
         role: row.senderType === 'user' ? ('user' as const) : ('assistant' as const),
         content: row.content,

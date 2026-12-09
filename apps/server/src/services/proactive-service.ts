@@ -342,6 +342,14 @@ async function fireOnServer(
           .catch(() => null)
       : null
 
+  const worldAtlas =
+    session?.world_id
+      ? await worldService
+          .buildWorldAtlas(db, { ownerId: candidate.owner_id, worldId: session.world_id })
+          .then((bundle) => bundle.text)
+          .catch(() => null)
+      : null
+
   const messages = buildProactivePrompt({
     persona: mapped,
     memoryDigest: await buildMemoryDigest(db, candidate.conversation_id),
@@ -356,6 +364,7 @@ async function fireOnServer(
     topics,
     contextLimits: settings.contextLimits,
     worldContext,
+    worldAtlas,
   })
 
   let reply: string

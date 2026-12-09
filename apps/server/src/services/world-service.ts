@@ -9,11 +9,15 @@ import {
   parseWeekdays,
   renderOpenHours,
   renderShift,
+  renderWorldAtlas,
   renderWorldContext,
   shiftProgress,
   ulid,
   wageFor,
   worldClock,
+  type WorldAtlasPerson,
+  type WorldAtlasPlace,
+  type WorldAtlasShop,
   type WorldBusinessView,
   type WorldContextInput,
   type WorldInventoryItemView,
@@ -537,12 +541,41 @@ export async function moveActor(
   db: DB,
   input: { worldId: string; ownerId: string; actorId: string; locationId: string; activity?: string },
 ): Promise<{ locationName: string }> {
+  return moveWithCompanion(db, input).then((result) => ({ locationName: result.locationName }))
+}
+
+/**
+ * 带同伴的移动：用户说「我们去河岸咖啡」时，站在他旁边的人一起过去。
+ * 正在上班的人不会被带走——她得留在岗位上。
+ */
+export async function moveWithCompanion(
+  db: DB,
+  input: {
+    worldId: string
+    ownerId: string
+    actorId: string
+    locationId: string
+    companionId?: string | null
+    activity?: string
+  },
+): Promise<{ locationName: string; movedNames: string[] }> {
   const world = await getWorld(db, input.ownerId, input.worldId)
   const location = await repo.findLocation(db, input.locationId)
   if (!location || location.world_id !== world.id) throw err.notFound('地点不存在')
 
   const actor = await repo.findActor(db, input.actorId)
   if (!actor || actor.world_id !== world.id) throw err.notFound('人物不存在')
+
+  // 同伴只有本来就跟他在同一个地方、而且没在上班时才一起走
+  const companion =
+    input.companionId && input.companionId !== actor.id
+      ? await repo.findActor(db, input.companionId)
+      : undefined
+  const together =
+    !!companion &&
+    companion.world_id === world.id &&
+    companion.location_id === actor.location_id &&
+    companion.activity_kind !== 'working'
 
   const ts = now()
   await withTx(db, async (tx) => {
@@ -552,18 +585,30 @@ export async function moveActor(
       activityKind: 'idle',
       ts,
     })
+    if (together && companion) {
+      await repo.updateActorState(tx, companion.id, {
+        locationId: location.id,
+        activity: `在${location.name}`,
+        activityKind: 'idle',
+        ts,
+      })
+    }
+    const names = together && companion ? [actor.name, companion.name] : [actor.name]
     await recordEvent(tx, {
       worldId: world.id,
       kind: 'move',
       actorId: actor.id,
       locationId: location.id,
-      summary: `${actor.name}去了${location.name}`,
-      witnessActorIds: [actor.id, ...(await witnessesAt(tx, world.id, location.id))],
+      summary: `${names.join('和')}去了${location.name}`,
+      witnessActorIds: [
+        ...names.map((name) => (name === actor.name ? actor.id : companion ? companion.id : actor.id)),
+        ...(await witnessesAt(tx, world.id, location.id)),
+      ],
       ts,
     })
     await repo.touchWorld(tx, world.id, ts)
   })
-  return { locationName: location.name }
+  return { locationName: location.name, movedNames: together && companion ? [actor.name, companion.name] : [actor.name] }
 }
 
 /* ------------------------------ 购买 ------------------------------ */
@@ -918,7 +963,15 @@ export async function buildWorldContext(
     .slice(0, 6)
     .map((row) => ({
       name: row.name,
-      role: npcOf.get(row.id)?.title || (row.kind === 'ai' ? 'AI 角色' : row.kind === 'user' ? '镇上的住客' : '居民'),
+      role:
+        npcOf.get(row.id)?.title ||
+        (row.user_id === input.ownerId
+          ? '和你聊天的人'
+          : row.kind === 'ai'
+            ? 'AI 角色'
+            : row.kind === 'user'
+              ? '镇上的住客'
+              : '居民'),
       doing: row.activity || undefined,
     }))
 
@@ -1016,6 +1069,64 @@ export async function actorMemories(
 ): Promise<string[]> {
   const rows = await memoryRepo.listActive(db, ownerId, [{ scope: 'actor', scopeId: actorId }], limit)
   return rows.map((row) => row.content)
+}
+
+/* ------------------------------ 城镇概览 ------------------------------ */
+
+/**
+ * 城镇概览：镇上有什么地方、哪家店卖什么、谁在那儿做事。
+ * 只放世界内不随时间变的事实——位置与在场的人归「世界状态」，那块每轮都变。
+ */
+export async function buildWorldAtlas(
+  db: DB,
+  input: { ownerId: string; worldId: string; budgetTokens?: number },
+): Promise<{ text: string; dropped: number }> {
+  const world = await getWorld(db, input.ownerId, input.worldId)
+  const [locations, businesses, products, npcs, actors] = await Promise.all([
+    repo.listLocations(db, world.id),
+    repo.listBusinesses(db, world.id),
+    repo.listWorldProducts(db, world.id),
+    repo.listNpcs(db, world.id),
+    repo.listActors(db, world.id),
+  ])
+
+  const actorName = new Map(actors.map((row) => [row.id, row.name]))
+  const businessName = new Map(businesses.map((row) => [row.id, row.name]))
+
+  const shops: WorldAtlasShop[] = businesses.map((business) => ({
+    name: business.name,
+    hours:
+      business.open_minute === business.close_minute
+        ? '全天营业'
+        : renderOpenHours(business.open_minute, business.close_minute),
+    sells: products
+      .filter((row) => row.business_id === business.id && row.on_sale === 1)
+      .map((row) => row.name)
+      .slice(0, 8),
+    keeper: business.owner_actor_id ? actorName.get(business.owner_actor_id) : undefined,
+  }))
+
+  const people: WorldAtlasPerson[] = npcs
+    .map((npc) => ({
+      name: actorName.get(npc.actor_id) ?? '',
+      title: npc.title || '居民',
+      where: npc.business_id ? businessName.get(npc.business_id) : undefined,
+    }))
+    .filter((row) => row.name.length > 0)
+
+  const places: WorldAtlasPlace[] = locations.map((location) => ({
+    name: location.name,
+    kind: location.kind,
+    description: location.description || undefined,
+  }))
+
+  return renderWorldAtlas({
+    worldName: world.name,
+    places,
+    shops,
+    people,
+    budgetTokens: input.budgetTokens ?? 420,
+  })
 }
 
 /* -------------------------- @ 候选与 NPC 上下文 -------------------------- */

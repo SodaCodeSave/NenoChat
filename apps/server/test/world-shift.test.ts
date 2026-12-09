@@ -383,6 +383,64 @@ describe('安排 AI 角色上班', () => {
     expect(session).toHaveLength(1)
   })
 
+  it('站在一起的人一起走，正在上班的人留在店里', async () => {
+    const { getDb } = await import('../src/db')
+    const worldService = await import('../src/services/world-service')
+    const db = getDb()
+
+    const home = await sql<{ id: string }>(
+      `SELECT id FROM world_locations WHERE world_id = $1 AND kind = 'home' LIMIT 1`,
+      [worldId],
+    )
+    const owner = await sql<{ owner_id: string }>(
+      'SELECT owner_id FROM world_actors WHERE id = $1',
+      [selfActorId],
+    )
+    const ownerId = owner[0]!.owner_id
+
+    // 两人都在公寓：说「我们去咖啡」时一起过去
+    await sql(`UPDATE world_actors SET location_id = $1, activity_kind = 'idle' WHERE id = ANY($2::text[])`, [
+      home[0]!.id,
+      [selfActorId, aiActorId],
+    ])
+    const together = await worldService.moveWithCompanion(db, {
+      worldId,
+      ownerId,
+      actorId: selfActorId,
+      companionId: aiActorId,
+      locationId: cafeLocationId,
+    })
+    expect(together.movedNames).toHaveLength(2)
+
+    const after = await sql<{ location_id: string }>(
+      'SELECT location_id FROM world_actors WHERE id = ANY($1::text[])',
+      [[selfActorId, aiActorId]],
+    )
+    expect(after.every((row) => row.location_id === cafeLocationId)).toBe(true)
+
+    // 她正在上班：不能被带走，用户自己过去
+    await sql(`UPDATE world_actors SET location_id = $1 WHERE id = ANY($2::text[])`, [
+      home[0]!.id,
+      [selfActorId, aiActorId],
+    ])
+    await sql(`UPDATE world_actors SET activity_kind = 'working' WHERE id = $1`, [aiActorId])
+
+    const alone = await worldService.moveWithCompanion(db, {
+      worldId,
+      ownerId,
+      actorId: selfActorId,
+      companionId: aiActorId,
+      locationId: cafeLocationId,
+    })
+    expect(alone.movedNames).toHaveLength(1)
+
+    const aiLocation = await sql<{ location_id: string }>(
+      'SELECT location_id FROM world_actors WHERE id = $1',
+      [aiActorId],
+    )
+    expect(aiLocation[0]!.location_id).toBe(home[0]!.id)
+  })
+
   it('不能替别人世界的角色应聘', async () => {
     const other = await api<{ tokens: { accessToken: string } }>('POST', '/auth/register', {
       body: { username: 'shift_other', password: 'pass12345', displayName: '路人', device: device('dev-other-2') },
@@ -416,12 +474,18 @@ describe('NPC 顾客', () => {
     expect(salesAfterMore.length).toBe(salesAfterFirst.length)
 
     if (salesAfterFirst.length > 0) {
-      // 卖出去的钱进了经营者钱包，商品库存相应减少
-      const owner = await sql<{ balance: number; total_income: number }>(
-        `SELECT balance, total_income FROM world_wallets WHERE actor_id = $1`,
-        [baristaActorId],
+      // 卖出去的钱进了那家店经营者的钱包。哪家店先来客人取决于当前时间槽，
+      // 所以按流水里的 actor 反查，别写死咖啡厅
+      const sales = await sql<{ actor_id: string }>(
+        `SELECT actor_id FROM world_transactions WHERE world_id = $1 AND kind = 'npc_sale'`,
+        [worldId],
       )
-      expect(owner[0]!.total_income).toBeGreaterThan(0)
+      const owners = await sql<{ total_income: number }>(
+        `SELECT total_income FROM world_wallets WHERE actor_id = ANY($1::text[])`,
+        [sales.map((row) => row.actor_id)],
+      )
+      expect(owners.length).toBe(sales.length)
+      expect(owners.every((row) => row.total_income > 0)).toBe(true)
       expect(first.json.map.wallet.balance).toBeGreaterThan(0)
     }
   })
