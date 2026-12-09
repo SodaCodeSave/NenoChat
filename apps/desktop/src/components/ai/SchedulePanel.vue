@@ -10,7 +10,7 @@ import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import { useAiStore } from '@/stores/ai'
 
-const props = defineProps<{ conversationId: string; mobile?: boolean }>()
+const props = defineProps<{ conversationId: string; mobile?: boolean; embedded?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 const ai = useAiStore()
@@ -177,15 +177,21 @@ onBeforeUnmount(() => window.clearInterval(timer))
 <template>
   <aside
     class="flex flex-col bg-surface-2"
-    :class="props.mobile ? 'w-full' : 'w-[280px] shrink-0 border-l border-line'"
+    :class="props.mobile || props.embedded ? 'w-full' : 'w-[280px] shrink-0 border-l border-line'"
   >
     <header
-      class="flex items-center gap-1.5 border-b border-line px-3 py-3"
-      :class="props.mobile ? 'pt-[calc(0.75rem+var(--safe-top))]' : ''"
+      class="flex items-center gap-1.5 border-b border-line"
+      :class="
+        props.embedded
+          ? 'px-0 pt-0 pb-2'
+          : props.mobile
+            ? 'px-3 py-3 pt-[calc(0.75rem+var(--safe-top))]'
+            : 'px-3 py-3'
+      "
     >
-      <Icon name="calendar" :size="15" class="text-accent" />
+      <Icon v-if="!props.embedded" name="calendar" :size="15" class="text-accent" />
       <div class="min-w-0 flex-1">
-        <h2 class="text-[13px] font-medium text-text">今日日程</h2>
+        <h2 v-if="!props.embedded" class="text-[13px] font-medium text-text">今日日程</h2>
         <p class="text-[11px] text-muted">
           {{ dayKey }}
           <span v-if="sourceLabel"> · {{ sourceLabel }}</span>
@@ -203,10 +209,13 @@ onBeforeUnmount(() => window.clearInterval(timer))
         :size="14"
         @click="editing ? cancelEdit() : startEdit()"
       />
-      <IconButton icon="close" label="关闭" :size="14" @click="emit('close')" />
+      <IconButton v-if="!props.embedded" icon="close" label="关闭" :size="14" @click="emit('close')" />
     </header>
 
-    <div class="scroll-area flex-1 px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]">
+    <div
+      class="scroll-area flex-1"
+      :class="props.embedded ? '' : 'px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]'"
+    >
       <p v-if="loading" class="text-[12px] text-muted">读取日程中…</p>
       <p v-else-if="error" class="rounded-lg bg-danger/10 px-2 py-1.5 text-[12px] text-danger">
         {{ error }}

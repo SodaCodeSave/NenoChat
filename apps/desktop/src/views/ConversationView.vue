@@ -12,8 +12,6 @@ import MessageSelectionBar from '@/components/chat/MessageSelectionBar.vue'
 import ForwardDialog from '@/components/chat/ForwardDialog.vue'
 import ChatScreenshotSheet from '@/components/chat/ChatScreenshotSheet.vue'
 import DebugInfoBar from '@/components/chat/DebugInfoBar.vue'
-import MemoryPanel from '@/components/ai/MemoryPanel.vue'
-import SchedulePanel from '@/components/ai/SchedulePanel.vue'
 import NenoGuide from '@/components/ai/NenoGuide.vue'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/icons'
@@ -84,19 +82,11 @@ const composerPlaceholder = computed(() => {
 const replyTo = ref<Message | null>(null)
 const editing = ref<Message | null>(null)
 const showMembers = ref(true)
-const showMemory = ref(false)
-const showSchedule = ref(false)
-/** 手机端用抽屉承载成员、记忆与日程面板 */
+/** 手机端用抽屉承载成员面板 */
 const mobileMembersOpen = ref(false)
-const mobileMemoryOpen = ref(false)
-const mobileScheduleOpen = ref(false)
 
 const membersPanelActive = computed(() =>
   ui.isMobile ? mobileMembersOpen.value : showMembers.value,
-)
-const memoryPanelActive = computed(() => (ui.isMobile ? mobileMemoryOpen.value : showMemory.value))
-const schedulePanelActive = computed(() =>
-  ui.isMobile ? mobileScheduleOpen.value : showSchedule.value,
 )
 const aiError = ref<string | null>(null)
 
@@ -347,31 +337,6 @@ function toggleMembers(): void {
   showMembers.value = !showMembers.value
 }
 
-function toggleMemory(): void {
-  if (ui.isMobile) {
-    const next = !mobileMemoryOpen.value
-    mobileMemoryOpen.value = next
-    if (next) mobileScheduleOpen.value = false
-    return
-  }
-  const next = !showMemory.value
-  showMemory.value = next
-  if (next) showSchedule.value = false
-}
-
-/** 日程与记忆共用右侧信息栏，同时只开一个 */
-function toggleSchedule(): void {
-  if (ui.isMobile) {
-    const next = !mobileScheduleOpen.value
-    mobileScheduleOpen.value = next
-    if (next) mobileMemoryOpen.value = false
-    return
-  }
-  const next = !showSchedule.value
-  showSchedule.value = next
-  if (next) showMemory.value = false
-}
-
 /** AI 一轮生成可能跑十几秒，期间的重复提交直接丢掉，避免同一条被发两次 */
 const turnBusy = ref(false)
 
@@ -614,13 +579,10 @@ onBeforeUnmount(() => {
           :conversation="conversation"
           :typing-names="typingNames"
           :member-count="members.of(conversationId).length"
-          :show-members="isAi ? memoryPanelActive : membersPanelActive"
-          :schedule-active="schedulePanelActive"
+          :show-members="membersPanelActive"
           :chat-mode="chatMode"
           :backable="ui.isMobile"
           @toggle-members="toggleMembers"
-          @open-memory="toggleMemory"
-          @toggle-schedule="toggleSchedule"
           @toggle-mode="toggleChatMode"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
@@ -713,19 +675,7 @@ onBeforeUnmount(() => {
       @mention="(userId: string, name: string) => messageInput?.insertMention(userId, name)"
     />
 
-    <MemoryPanel
-      v-if="isAi && showMemory && !ui.isMobile"
-      :conversation-id="conversationId"
-      @close="showMemory = false"
-    />
-
-    <SchedulePanel
-      v-if="isAi && showSchedule && !ui.isMobile"
-      :conversation-id="conversationId"
-      @close="showSchedule = false"
-    />
-
-    <!-- 手机端抽屉：成员 / 记忆，替代常驻侧栏 -->
+    <!-- 手机端抽屉：成员，替代常驻侧栏 -->
     <Teleport to="body">
       <div
         v-if="ui.isMobile && mobileMembersOpen"
@@ -742,31 +692,6 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <div
-        v-if="ui.isMobile && isAi && mobileMemoryOpen"
-        class="animate-fade-in fixed inset-0 z-40 flex justify-end bg-[var(--scrim)]"
-        @click.self="mobileMemoryOpen = false"
-      >
-        <MemoryPanel
-          mobile
-          class="animate-sheet-side h-full w-[88vw] max-w-[360px] shadow-xl"
-          :conversation-id="conversationId"
-          @close="mobileMemoryOpen = false"
-        />
-      </div>
-
-      <div
-        v-if="ui.isMobile && isAi && mobileScheduleOpen"
-        class="animate-fade-in fixed inset-0 z-40 flex justify-end bg-[var(--scrim)]"
-        @click.self="mobileScheduleOpen = false"
-      >
-        <SchedulePanel
-          mobile
-          class="animate-sheet-side h-full w-[88vw] max-w-[360px] shadow-xl"
-          :conversation-id="conversationId"
-          @close="mobileScheduleOpen = false"
-        />
-      </div>
     </Teleport>
 
     <MessageContextMenu

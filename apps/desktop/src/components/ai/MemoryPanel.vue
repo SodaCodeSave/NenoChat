@@ -5,7 +5,7 @@ import IconButton from '@/components/ui/IconButton.vue'
 import { aiApi, type MemoryPanelResponse } from '@/api/ai'
 import { MEMORY_KIND_LABELS, type AiMemoryItem } from '@nenochat/shared'
 
-const props = defineProps<{ conversationId: string; mobile?: boolean }>()
+const props = defineProps<{ conversationId: string; mobile?: boolean; embedded?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void }>()
 
 const data = ref<MemoryPanelResponse | null>(null)
@@ -85,20 +85,29 @@ onMounted(() => {
 <template>
   <aside
     class="flex flex-col bg-surface-2"
-    :class="props.mobile ? 'w-full' : 'w-[280px] shrink-0 border-l border-line'"
+    :class="props.mobile || props.embedded ? 'w-full' : 'w-[280px] shrink-0 border-l border-line'"
   >
     <header
-      class="flex items-center gap-1.5 border-b border-line px-3 py-3"
-      :class="props.mobile ? 'pt-[calc(0.75rem+var(--safe-top))]' : ''"
+      class="flex items-center gap-1.5 border-b border-line"
+      :class="
+        props.embedded
+          ? 'px-0 pt-0 pb-2'
+          : props.mobile
+            ? 'px-3 py-3 pt-[calc(0.75rem+var(--safe-top))]'
+            : 'px-3 py-3'
+      "
     >
-      <Icon name="memory" :size="15" class="text-mention" />
-      <h2 class="text-[13px] font-medium text-text">AI 记忆</h2>
+      <Icon v-if="!props.embedded" name="memory" :size="15" class="text-mention" />
+      <h2 v-if="!props.embedded" class="text-[13px] font-medium text-text">AI 记忆</h2>
       <span class="ml-auto" />
       <IconButton icon="refresh" label="刷新" :size="14" @click="load" />
-      <IconButton icon="close" label="关闭" :size="14" @click="emit('close')" />
+      <IconButton v-if="!props.embedded" icon="close" label="关闭" :size="14" @click="emit('close')" />
     </header>
 
-    <div class="scroll-area flex-1 px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]">
+    <div
+      class="scroll-area flex-1"
+      :class="props.embedded ? '' : 'px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]'"
+    >
       <p v-if="loading" class="text-[12px] text-muted">读取中…</p>
       <p v-else-if="error" class="text-[12px] text-danger">{{ error }}</p>
 

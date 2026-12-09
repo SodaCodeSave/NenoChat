@@ -13,8 +13,6 @@ const props = defineProps<{
   typingNames?: string[]
   memberCount?: number
   showMembers?: boolean
-  /** 右侧日程面板是否展开 */
-  scheduleActive?: boolean
   /** AI 会话当前的对话模式：日常闲聊 / 场景扮演 */
   chatMode?: ChatMode
   backable?: boolean
@@ -22,8 +20,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'toggle-members'): void
-  (e: 'open-memory'): void
-  (e: 'toggle-schedule'): void
   (e: 'toggle-mode'): void
   (e: 'open-settings'): void
   (e: 'back'): void
@@ -94,22 +90,6 @@ const subtitle = computed(() => {
     </div>
 
     <div class="flex items-center gap-0.5">
-      <IconButton
-        v-if="isAi"
-        icon="memory"
-        label="记忆"
-        :size="17"
-        :active="showMembers"
-        @click="emit('open-memory')"
-      />
-      <IconButton
-        v-if="isAi"
-        icon="calendar"
-        label="今日日程"
-        :size="17"
-        :active="scheduleActive"
-        @click="emit('toggle-schedule')"
-      />
       <IconButton
         v-if="!ui.isMobile"
         icon="search"

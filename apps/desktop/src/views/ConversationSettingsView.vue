@@ -7,6 +7,8 @@ import Avatar from '@/components/ui/Avatar.vue'
 import AvatarUploader from '@/components/settings/AvatarUploader.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Icon from '@/components/ui/Icon.vue'
+import MemoryPanel from '@/components/ai/MemoryPanel.vue'
+import SchedulePanel from '@/components/ai/SchedulePanel.vue'
 import { conversationApi, userApi } from '@/api/endpoints'
 import { useAiStore } from '@/stores/ai'
 import { useConversationsStore } from '@/stores/conversations'
@@ -93,6 +95,14 @@ const pageTitle = computed(() => {
 /** 会话里只做跳转：角色设定统一在独立的角色设置页里改，改完全局生效 */
 const persona = computed<AiPersona | null>(() => ai.personaOf(conversationId.value) ?? null)
 
+type PanelKey = 'memory' | 'schedule'
+/** 记忆与日程共用展开位，桌面折叠区块与手机抽屉互斥 */
+const activePanel = ref<PanelKey | null>(null)
+
+function togglePanel(key: PanelKey): void {
+  activePanel.value = activePanel.value === key ? null : key
+}
+
 function openPersonaSettings(): void {
   const target = persona.value
   if (!target) return
@@ -155,7 +165,10 @@ async function load(): Promise<void> {
 }
 
 onMounted(load)
-watch(conversationId, load)
+watch(conversationId, () => {
+  activePanel.value = null
+  void load()
+})
 
 async function saveInfo(): Promise<void> {
   if (saving.value) return
@@ -401,6 +414,69 @@ function backToChat(): void {
                   {{ isRoleplayMode ? '切回日常' : '进入扮演' }}
                 </Button>
               </div>
+            </section>
+
+            <template v-if="!ui.isMobile">
+              <section v-if="persona" class="overflow-hidden rounded-xl bg-surface-2">
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
+                  @click="togglePanel('memory')"
+                >
+                  <Icon name="memory" :size="16" class="text-mention" />
+                  <span class="min-w-0 flex-1 text-[13px] font-medium text-text-strong">AI 记忆</span>
+                  <Icon
+                    name="chevronDown"
+                    :size="15"
+                    class="shrink-0 text-muted transition-transform"
+                    :class="activePanel === 'memory' ? 'rotate-180' : ''"
+                  />
+                </button>
+                <div v-if="activePanel === 'memory'" class="border-t border-line px-4 pb-4 pt-3">
+                  <MemoryPanel :conversation-id="conversationId" embedded />
+                </div>
+              </section>
+
+              <section v-if="persona" class="overflow-hidden rounded-xl bg-surface-2">
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
+                  @click="togglePanel('schedule')"
+                >
+                  <Icon name="calendar" :size="16" class="text-accent" />
+                  <span class="min-w-0 flex-1 text-[13px] font-medium text-text-strong">今日日程</span>
+                  <Icon
+                    name="chevronDown"
+                    :size="15"
+                    class="shrink-0 text-muted transition-transform"
+                    :class="activePanel === 'schedule' ? 'rotate-180' : ''"
+                  />
+                </button>
+                <div v-if="activePanel === 'schedule'" class="border-t border-line px-4 pb-4 pt-3">
+                  <SchedulePanel :conversation-id="conversationId" embedded />
+                </div>
+              </section>
+            </template>
+
+            <section v-else-if="persona" class="overflow-hidden rounded-xl bg-surface-2">
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 px-4 py-3 text-left active:bg-surface-3"
+                @click="togglePanel('memory')"
+              >
+                <Icon name="memory" :size="16" class="text-mention" />
+                <span class="min-w-0 flex-1 text-[13px] font-medium text-text-strong">AI 记忆</span>
+                <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
+              </button>
+              <button
+                type="button"
+                class="flex w-full items-center gap-2.5 border-t border-line px-4 py-3 text-left active:bg-surface-3"
+                @click="togglePanel('schedule')"
+              >
+                <Icon name="calendar" :size="16" class="text-accent" />
+                <span class="min-w-0 flex-1 text-[13px] font-medium text-text-strong">今日日程</span>
+                <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
+              </button>
             </section>
           </template>
 
@@ -695,4 +771,29 @@ function backToChat(): void {
       </div>
     </div>
   </div>
+
+  <Teleport to="body">
+    <div
+      v-if="ui.isMobile && activePanel"
+      class="animate-fade-in fixed inset-0 z-40 flex items-end bg-[var(--scrim)]"
+      @click.self="activePanel = null"
+    >
+      <div
+        class="animate-sheet-up flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface-2 shadow-xl"
+      >
+        <MemoryPanel
+          v-if="activePanel === 'memory'"
+          mobile
+          :conversation-id="conversationId"
+          @close="activePanel = null"
+        />
+        <SchedulePanel
+          v-else
+          mobile
+          :conversation-id="conversationId"
+          @close="activePanel = null"
+        />
+      </div>
+    </div>
+  </Teleport>
 </template>
