@@ -165,6 +165,10 @@ export interface ReplyPreview {
 
 export interface MessageMeta {
   mentions?: string[]
+  /** @ 到的 World 人物（actor id）；同名 NPC 靠 id 而不是名字区分 */
+  actorMentions?: string[]
+  /** 这条消息由哪个 World 人物发出（senderType='actor' 时必填） */
+  actor?: { id: string; name: string; role?: string }
   mentionAll?: boolean
   attachments?: AttachmentRef[]
   stickerId?: string

@@ -1203,6 +1203,10 @@ export interface SessionRow {
   memory_enabled: number
   /** daily / roleplay，决定这一轮怎么拼提示词 */
   chat_mode: string
+  /** 接入的 World；为空表示这条会话不接世界，行为与普通会话一致 */
+  world_id: string | null
+  /** 这条会话在世界里的角色 Actor */
+  actor_id: string | null
   last_compacted_seq: number
   messages_since_compact: number
   token_estimate: number

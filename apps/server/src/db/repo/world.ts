@@ -1,0 +1,581 @@
+import type { Executor } from '../index'
+import { all, one, run } from '../index'
+
+/** World 持久层的纯 SQL 层：只负责读写，校验与事务编排放在 world-service */
+
+export interface WorldRow {
+  id: string
+  owner_id: string
+  name: string
+  template_id: string
+  tz: string
+  currency: string
+  created_at: number
+  updated_at: number
+}
+
+export interface LocationRow {
+  id: string
+  world_id: string
+  loc_key: string
+  name: string
+  kind: string
+  description: string
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface BusinessRow {
+  id: string
+  world_id: string
+  location_id: string
+  biz_key: string
+  name: string
+  kind: string
+  description: string
+  open_minute: number
+  close_minute: number
+  owner_actor_id: string | null
+}
+
+export interface ProductRow {
+  id: string
+  world_id: string
+  business_id: string
+  prod_key: string
+  name: string
+  kind: string
+  price: number
+  stock: number | null
+  on_sale: number
+}
+
+export interface ActorRow {
+  id: string
+  world_id: string
+  owner_id: string
+  kind: string
+  name: string
+  user_id: string | null
+  persona_id: string | null
+  location_id: string | null
+  activity: string
+  activity_kind: string
+  job_business_id: string | null
+  job_title: string
+  created_at: number
+  updated_at: number
+}
+
+export interface NpcRow {
+  actor_id: string
+  world_id: string
+  title: string
+  speech_style: string
+  bio: string
+  business_id: string | null
+}
+
+export interface WalletRow {
+  actor_id: string
+  world_id: string
+  balance: number
+  total_income: number
+  total_expense: number
+  updated_at: number
+}
+
+export interface TransactionRow {
+  id: string
+  world_id: string
+  actor_id: string
+  kind: string
+  amount: number
+  balance_after: number
+  business_id: string | null
+  product_id: string | null
+  quantity: number
+  memo: string
+  idempotency_key: string
+  created_at: number
+}
+
+export interface InventoryRow {
+  actor_id: string
+  item_key: string
+  name: string
+  kind: string
+  quantity: number
+  updated_at: number
+}
+
+export interface EventRow {
+  id: string
+  world_id: string
+  kind: string
+  actor_id: string | null
+  location_id: string | null
+  business_id: string | null
+  summary: string
+  payload: string | null
+  created_at: number
+}
+
+/* ------------------------------- worlds ------------------------------- */
+
+export function listWorlds(db: Executor, ownerId: string): Promise<WorldRow[]> {
+  return all<WorldRow>(db, 'SELECT * FROM worlds WHERE owner_id = ? ORDER BY created_at DESC', [ownerId])
+}
+
+export function findWorld(db: Executor, worldId: string): Promise<WorldRow | undefined> {
+  return one<WorldRow>(db, 'SELECT * FROM worlds WHERE id = ?', [worldId])
+}
+
+export function insertWorld(db: Executor, row: WorldRow): Promise<WorldRow | undefined> {
+  return one<WorldRow>(
+    db,
+    `INSERT INTO worlds (id, owner_id, name, template_id, tz, currency, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+    [row.id, row.owner_id, row.name, row.template_id, row.tz, row.currency, row.created_at, row.updated_at],
+  )
+}
+
+export function touchWorld(db: Executor, worldId: string, ts: number): Promise<void> {
+  return run(db, 'UPDATE worlds SET updated_at = ? WHERE id = ?', [ts, worldId]).then(() => undefined)
+}
+
+/* ------------------------------ locations ------------------------------ */
+
+export function listLocations(db: Executor, worldId: string): Promise<LocationRow[]> {
+  return all<LocationRow>(db, 'SELECT * FROM world_locations WHERE world_id = ? ORDER BY x ASC, y ASC', [worldId])
+}
+
+export function findLocation(db: Executor, locationId: string): Promise<LocationRow | undefined> {
+  return one<LocationRow>(db, 'SELECT * FROM world_locations WHERE id = ?', [locationId])
+}
+
+export function findLocationByKey(
+  db: Executor,
+  worldId: string,
+  locKey: string,
+): Promise<LocationRow | undefined> {
+  return one<LocationRow>(db, 'SELECT * FROM world_locations WHERE world_id = ? AND loc_key = ?', [
+    worldId,
+    locKey,
+  ])
+}
+
+export function insertLocation(db: Executor, row: LocationRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_locations (id, world_id, loc_key, name, kind, description, x, y, w, h)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(world_id, loc_key) DO NOTHING`,
+    [row.id, row.world_id, row.loc_key, row.name, row.kind, row.description, row.x, row.y, row.w, row.h],
+  ).then(() => undefined)
+}
+
+/* ----------------------------- businesses ----------------------------- */
+
+export function listBusinesses(db: Executor, worldId: string): Promise<BusinessRow[]> {
+  return all<BusinessRow>(db, 'SELECT * FROM world_businesses WHERE world_id = ? ORDER BY biz_key ASC', [worldId])
+}
+
+export function findBusiness(db: Executor, businessId: string): Promise<BusinessRow | undefined> {
+  return one<BusinessRow>(db, 'SELECT * FROM world_businesses WHERE id = ?', [businessId])
+}
+
+export function findBusinessAtLocation(
+  db: Executor,
+  worldId: string,
+  locationId: string,
+): Promise<BusinessRow | undefined> {
+  return one<BusinessRow>(db, 'SELECT * FROM world_businesses WHERE world_id = ? AND location_id = ? LIMIT 1', [
+    worldId,
+    locationId,
+  ])
+}
+
+export function findBusinessByName(db: Executor, worldId: string, name: string): Promise<BusinessRow | undefined> {
+  return one<BusinessRow>(
+    db,
+    'SELECT * FROM world_businesses WHERE world_id = ? AND name ILIKE ? ORDER BY biz_key ASC LIMIT 1',
+    [worldId, `%${name}%`],
+  )
+}
+
+export function insertBusiness(db: Executor, row: BusinessRow): Promise<void> {  return run(
+    db,
+    `INSERT INTO world_businesses
+       (id, world_id, location_id, biz_key, name, kind, description, open_minute, close_minute, owner_actor_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(world_id, biz_key) DO NOTHING`,
+    [
+      row.id,
+      row.world_id,
+      row.location_id,
+      row.biz_key,
+      row.name,
+      row.kind,
+      row.description,
+      row.open_minute,
+      row.close_minute,
+      row.owner_actor_id,
+    ],
+  ).then(() => undefined)
+}
+
+/** 商店经营者：顾客付款进他的钱包 */
+export function setBusinessOwner(db: Executor, businessId: string, actorId: string): Promise<void> {
+  return run(db, 'UPDATE world_businesses SET owner_actor_id = ? WHERE id = ?', [actorId, businessId]).then(
+    () => undefined,
+  )
+}
+
+/* ------------------------------ products ------------------------------ */
+
+export function listProducts(db: Executor, businessId: string): Promise<ProductRow[]> {
+  return all<ProductRow>(db, 'SELECT * FROM world_products WHERE business_id = ? ORDER BY price ASC', [businessId])
+}
+
+export function listWorldProducts(db: Executor, worldId: string): Promise<ProductRow[]> {
+  return all<ProductRow>(db, 'SELECT * FROM world_products WHERE world_id = ? ORDER BY business_id, price ASC', [
+    worldId,
+  ])
+}
+
+export function findProduct(db: Executor, productId: string): Promise<ProductRow | undefined> {
+  return one<ProductRow>(db, 'SELECT * FROM world_products WHERE id = ?', [productId])
+}
+
+export function findProductByKey(
+  db: Executor,
+  businessId: string,
+  prodKey: string,
+): Promise<ProductRow | undefined> {
+  return one<ProductRow>(db, 'SELECT * FROM world_products WHERE business_id = ? AND prod_key = ?', [
+    businessId,
+    prodKey,
+  ])
+}
+
+export function findProductByName(
+  db: Executor,
+  businessId: string,
+  name: string,
+): Promise<ProductRow | undefined> {
+  return one<ProductRow>(
+    db,
+    'SELECT * FROM world_products WHERE business_id = ? AND name ILIKE ? ORDER BY price ASC LIMIT 1',
+    [businessId, `%${name}%`],
+  )
+}
+
+export function insertProduct(db: Executor, row: ProductRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_products (id, world_id, business_id, prod_key, name, kind, price, stock, on_sale)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(business_id, prod_key) DO NOTHING`,
+    [row.id, row.world_id, row.business_id, row.prod_key, row.name, row.kind, row.price, row.stock, row.on_sale],
+  ).then(() => undefined)
+}
+
+/** 扣库存：返回受影响行数，0 表示库存不足（并发下单时以此为准） */
+export async function takeStock(db: Executor, productId: string, quantity: number): Promise<number> {
+  const result = await run(
+    db,
+    'UPDATE world_products SET stock = stock - ? WHERE id = ? AND stock IS NOT NULL AND stock >= ?',
+    [quantity, productId, quantity],
+  )
+  return result.changes
+}
+
+/* ------------------------------- actors ------------------------------- */
+
+export function listActors(db: Executor, worldId: string): Promise<ActorRow[]> {
+  return all<ActorRow>(db, 'SELECT * FROM world_actors WHERE world_id = ? ORDER BY created_at ASC', [worldId])
+}
+
+export function findActor(db: Executor, actorId: string): Promise<ActorRow | undefined> {
+  return one<ActorRow>(db, 'SELECT * FROM world_actors WHERE id = ?', [actorId])
+}
+
+export function findActorByUser(
+  db: Executor,
+  worldId: string,
+  userId: string,
+): Promise<ActorRow | undefined> {
+  return one<ActorRow>(db, 'SELECT * FROM world_actors WHERE world_id = ? AND user_id = ?', [worldId, userId])
+}
+
+export function findActorByPersona(
+  db: Executor,
+  worldId: string,
+  personaId: string,
+): Promise<ActorRow | undefined> {
+  return one<ActorRow>(db, 'SELECT * FROM world_actors WHERE world_id = ? AND persona_id = ?', [
+    worldId,
+    personaId,
+  ])
+}
+
+export function listActorsAtLocation(db: Executor, worldId: string, locationId: string): Promise<ActorRow[]> {
+  return all<ActorRow>(
+    db,
+    'SELECT * FROM world_actors WHERE world_id = ? AND location_id = ? AND activity_kind <> ?',
+    [worldId, locationId, 'gone'],
+  )
+}
+
+export function insertActor(db: Executor, row: ActorRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_actors
+       (id, world_id, owner_id, kind, name, user_id, persona_id, location_id, activity, activity_kind,
+        job_business_id, job_title, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING`,
+    [
+      row.id,
+      row.world_id,
+      row.owner_id,
+      row.kind,
+      row.name,
+      row.user_id,
+      row.persona_id,
+      row.location_id,
+      row.activity,
+      row.activity_kind,
+      row.job_business_id,
+      row.job_title,
+      row.created_at,
+      row.updated_at,
+    ],
+  ).then(() => undefined)
+}
+
+export function updateActorState(
+  db: Executor,
+  actorId: string,
+  patch: { locationId?: string | null; activity?: string; activityKind?: string; ts: number },
+): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_actors SET
+       location_id = COALESCE(?, location_id),
+       activity = COALESCE(?, activity),
+       activity_kind = COALESCE(?, activity_kind),
+       updated_at = ?
+     WHERE id = ?`,
+    [
+      patch.locationId === undefined ? null : patch.locationId,
+      patch.activity ?? null,
+      patch.activityKind ?? null,
+      patch.ts,
+      actorId,
+    ],
+  ).then(() => undefined)
+}
+
+export function updateActorJob(
+  db: Executor,
+  actorId: string,
+  job: { businessId: string | null; title: string },
+  ts: number,
+): Promise<void> {
+  return run(db, 'UPDATE world_actors SET job_business_id = ?, job_title = ?, updated_at = ? WHERE id = ?', [
+    job.businessId,
+    job.title,
+    ts,
+    actorId,
+  ]).then(() => undefined)
+}
+
+/* -------------------------------- npcs -------------------------------- */
+
+export function findNpc(db: Executor, actorId: string): Promise<NpcRow | undefined> {
+  return one<NpcRow>(db, 'SELECT * FROM world_npcs WHERE actor_id = ?', [actorId])
+}
+
+export function listNpcs(db: Executor, worldId: string): Promise<NpcRow[]> {
+  return all<NpcRow>(db, 'SELECT * FROM world_npcs WHERE world_id = ?', [worldId])
+}
+
+export function insertNpc(db: Executor, row: NpcRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_npcs (actor_id, world_id, title, speech_style, bio, business_id)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(actor_id) DO NOTHING`,
+    [row.actor_id, row.world_id, row.title, row.speech_style, row.bio, row.business_id],
+  ).then(() => undefined)
+}
+
+/* ------------------------------- wallets ------------------------------- */
+
+export function findWallet(db: Executor, actorId: string): Promise<WalletRow | undefined> {
+  return one<WalletRow>(db, 'SELECT * FROM world_wallets WHERE actor_id = ?', [actorId])
+}
+
+export function insertWallet(db: Executor, row: WalletRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_wallets (actor_id, world_id, balance, total_income, total_expense, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(actor_id) DO NOTHING`,
+    [row.actor_id, row.world_id, row.balance, row.total_income, row.total_expense, row.updated_at],
+  ).then(() => undefined)
+}
+
+/** 行锁读钱包：并发扣款必须排队，否则两个人同时买会一起通过余额校验 */
+export function lockWallet(db: Executor, actorId: string): Promise<WalletRow | undefined> {
+  return one<WalletRow>(db, 'SELECT * FROM world_wallets WHERE actor_id = ? FOR UPDATE', [actorId])
+}
+
+export function updateWallet(
+  db: Executor,
+  actorId: string,
+  input: { balance: number; income: number; expense: number; ts: number },
+): Promise<void> {
+  return run(
+    db,
+    `UPDATE world_wallets SET balance = ?, total_income = total_income + ?, total_expense = total_expense + ?,
+       updated_at = ? WHERE actor_id = ?`,
+    [input.balance, input.income, input.expense, input.ts, actorId],
+  ).then(() => undefined)
+}
+
+/* ----------------------------- transactions ----------------------------- */
+
+export function findTransactionByKey(db: Executor, key: string): Promise<TransactionRow | undefined> {
+  return one<TransactionRow>(db, 'SELECT * FROM world_transactions WHERE idempotency_key = ?', [key])
+}
+
+export function insertTransaction(db: Executor, row: TransactionRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_transactions
+       (id, world_id, actor_id, kind, amount, balance_after, business_id, product_id, quantity, memo,
+        idempotency_key, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      row.id,
+      row.world_id,
+      row.actor_id,
+      row.kind,
+      row.amount,
+      row.balance_after,
+      row.business_id,
+      row.product_id,
+      row.quantity,
+      row.memo,
+      row.idempotency_key,
+      row.created_at,
+    ],
+  ).then(() => undefined)
+}
+
+export function listTransactions(db: Executor, actorId: string, limit: number): Promise<TransactionRow[]> {
+  return all<TransactionRow>(
+    db,
+    'SELECT * FROM world_transactions WHERE actor_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+    [actorId, limit],
+  )
+}
+
+/** 当天收入合计：正数流水之和，支出不计入 */
+export async function sumIncomeSince(db: Executor, actorId: string, sinceTs: number): Promise<number> {
+  const row = await one<{ total: number | null }>(
+    db,
+    'SELECT SUM(amount) AS total FROM world_transactions WHERE actor_id = ? AND created_at >= ? AND amount > 0',
+    [actorId, sinceTs],
+  )
+  return row?.total ?? 0
+}
+
+/* ------------------------------ inventory ------------------------------ */
+
+export function listInventory(db: Executor, actorId: string): Promise<InventoryRow[]> {
+  return all<InventoryRow>(
+    db,
+    'SELECT * FROM world_inventory WHERE actor_id = ? AND quantity > 0 ORDER BY updated_at DESC',
+    [actorId],
+  )
+}
+
+export function addInventoryItem(
+  db: Executor,
+  input: { actorId: string; itemKey: string; name: string; kind: string; quantity: number; ts: number },
+): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_inventory (actor_id, item_key, name, kind, quantity, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(actor_id, item_key) DO UPDATE SET
+       quantity = world_inventory.quantity + excluded.quantity,
+       name = excluded.name,
+       kind = excluded.kind,
+       updated_at = excluded.updated_at`,
+    [input.actorId, input.itemKey, input.name, input.kind, input.quantity, input.ts],
+  ).then(() => undefined)
+}
+
+/* ------------------------------- events ------------------------------- */
+
+export function insertEvent(db: Executor, row: EventRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_events (id, world_id, kind, actor_id, location_id, business_id, summary, payload, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      row.id,
+      row.world_id,
+      row.kind,
+      row.actor_id,
+      row.location_id,
+      row.business_id,
+      row.summary,
+      row.payload,
+      row.created_at,
+    ],
+  ).then(() => undefined)
+}
+
+export async function addWitnesses(
+  db: Executor,
+  eventId: string,
+  actorIds: string[],
+  channel = 'present',
+): Promise<void> {
+  for (const actorId of new Set(actorIds)) {
+    if (!actorId) continue
+    await run(
+      db,
+      'INSERT INTO world_event_witnesses (event_id, actor_id, channel) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      [eventId, actorId, channel],
+    )
+  }
+}
+
+/** 某个 Actor 感知到的最近事件，按时间倒序 */
+export function listWitnessedEvents(db: Executor, actorId: string, limit: number): Promise<EventRow[]> {
+  return all<EventRow>(
+    db,
+    `SELECT e.* FROM world_events e
+       JOIN world_event_witnesses w ON w.event_id = e.id
+     WHERE w.actor_id = ?
+     ORDER BY e.created_at DESC, e.id DESC LIMIT ?`,
+    [actorId, limit],
+  )
+}
+
+export function listWorldEvents(db: Executor, worldId: string, limit: number): Promise<EventRow[]> {
+  return all<EventRow>(
+    db,
+    'SELECT * FROM world_events WHERE world_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+    [worldId, limit],
+  )
+}

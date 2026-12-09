@@ -29,6 +29,7 @@ import { connectorRoutes } from './http/routes/connectors'
 import { mcpServerRoutes } from './http/routes/mcp-servers'
 import { skillRoutes } from './http/routes/skills'
 import { adminRoutes } from './http/routes/admin'
+import { worldRoutes } from './http/routes/world'
 import { registerWs } from './ws/server'
 import { initConnectorRuntime } from './connectors/bootstrap'
 import { startProactiveScheduler } from './services/proactive-service'
@@ -164,6 +165,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(connectorRoutes)
       await scope.register(mcpServerRoutes)
       await scope.register(skillRoutes)
+      await scope.register(worldRoutes)
       await scope.register(adminRoutes)
     },
     { prefix: API_PREFIX },

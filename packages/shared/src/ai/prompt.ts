@@ -109,6 +109,13 @@ export interface BuildContextInput {
   /** 用户消息里链接的网页正文摘要，独立预算，与 connectorContext 同一注入通道 */
   connectorFetchContext?: string | null
   /**
+   * World 状态块（地点 / 活动 / 当班 / 钱包 / 在场的人）。
+   * 只有接入了 World 的会话才传；非空时扮演模式改用真实时间渲染【此刻】。
+   */
+  worldContext?: string | null
+  /** World 本地时间行，如「2026-12-09 周三 17:30」；用于避免在 roleplay 下推算出错 */
+  worldClockLabel?: string | null
+  /**
    * 对话模式，缺省 daily。
    * roleplay 换用扮演规则与剧情时间基准，并整块跳过记忆、关系与日程：
    * 现实记忆一旦进剧情就是穿帮，日程会硬塞一个「此刻在做某事」的设定。
@@ -910,10 +917,25 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     parts.push({ label: '网页正文', source: 'connectorFetch', tokens: estimateTokens(fetchBlock) })
   }
 
+  // World 状态块只给接入了 World 的会话。位置与活动每轮都可能变，
+  // 和【此刻】一起放在末尾，不破坏前面的稳定前缀。
+  const worldBlock = input.worldContext?.trim() ? truncateByToken(input.worldContext.trim(), budget.schedule) : ''
+  if (worldBlock) {
+    messages.push({ role: 'system', content: worldBlock })
+    parts.push({ label: '世界状态', source: 'world', tokens: estimateTokens(worldBlock) })
+  }
+
   // 变量块（时间 + 此刻活动）是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
   // 它之前的所有字节都保持稳定，上游前缀缓存才能命中。
-  const nowLines = roleplay ? [ROLEPLAY_TIME_ANCHOR] : [renderTimeLine(now, tzOffset)]
-  if (!roleplay && input.schedule && input.schedule.items.length > 0) {
+  // 接了 World 的扮演会话给真实 World 时间：AI 必须知道自己正在上班，
+  // 而不是像没接 World 时那样只有一个不带时间戳的「此刻」。
+  const worldBound = worldBlock.length > 0
+  const nowLines = worldBound
+    ? [`现在是 ${input.worldClockLabel ?? formatLocalTime(now, tzOffset)}`]
+    : roleplay
+      ? [ROLEPLAY_TIME_ANCHOR]
+      : [renderTimeLine(now, tzOffset)]
+  if (!roleplay && !worldBound && input.schedule && input.schedule.items.length > 0) {
     nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
   const nowBlock = renderNowBlock(nowLines)

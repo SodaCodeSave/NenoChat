@@ -5,6 +5,16 @@ import { MessageType } from '../enums'
 export const MessageMetaSchema = z
   .object({
     mentions: z.array(z.string()).max(50).optional(),
+    /** @ 到的 World 人物（actor id）。与 mentions（用户 id）分开，同名 NPC 靠 id 区分 */
+    actorMentions: z.array(z.string()).max(10).optional(),
+    /** 这条消息是哪个 World 人物发的（senderType='actor' 时必填） */
+    actor: z
+      .object({
+        id: z.string().min(1),
+        name: z.string().max(64),
+        role: z.string().max(64).optional(),
+      })
+      .optional(),
     mentionAll: z.boolean().optional(),
     attachments: z
       .array(
@@ -31,7 +41,7 @@ export const MessageMetaSchema = z
       .object({
         id: z.string().min(1),
         senderId: z.string().nullable().optional(),
-        senderType: z.enum(['user', 'ai', 'system']).optional(),
+        senderType: z.enum(['user', 'ai', 'actor', 'system']).optional(),
         senderName: z.string().max(64),
         preview: z.string().max(200),
         type: z.enum(['text', 'image', 'file', 'sticker', 'voice', 'system']).optional(),

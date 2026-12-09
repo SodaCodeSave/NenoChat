@@ -16,6 +16,7 @@ import {
   extractNenoActions,
   extractStickerMarker,
   prepareStickerOptions,
+  PLATFORM_RULES_ROLEPLAY,
   stickerIdOfNumber,
   stickerValidNumbers,
   packProviderMessages,
@@ -91,6 +92,8 @@ import { AppError, UpstreamStatusError, err } from '../util/errors'
 import { decryptSecret, encryptSecret, maskSecret } from '../util/crypto'
 import { appendSystemMessage } from './message-service'
 import * as voiceService from './voice-service'
+import * as worldService from './world-service'
+import { buildWorldToolset, type WorldToolset } from './world-tools'
 import {
   emitAiConnectorStatus,
   emitAiToolStatus,
@@ -1899,6 +1902,97 @@ async function runGenerationOnServer(
       ? quotedRow.content.trim().slice(0, 400)
       : null
 
+  /* ------------------- World：世界状态与 @ 到的人物 ------------------- */
+
+  /*
+   * 会话接了 World 才有这一段。@ 到的 NPC 必须先应答，主角色随后才生成——
+   * 因为主角色是在历史里读到 NPC 说了什么、交易成没成，而不是被"告知"一个结论。
+   */
+  const worldId = session?.world_id ?? null
+  const worldActorId = session?.actor_id ?? null
+  let worldContext: worldService.WorldContextBundle | null = null
+  let worldToolset: WorldToolset | null = null
+  // 本轮 NPC 是否已经回过话：回了就不再让主角色重复回答同一句
+  let sceneReplied = false
+  let sceneProducedEvent = false
+
+  if (worldId && worldActorId && !input.systemNote) {
+    try {
+      const ownerRow = await one<{ display_name: string }>(
+        db,
+        'SELECT display_name FROM users WHERE id = ?',
+        [input.userId],
+      )
+      const userName = ownerRow?.display_name ?? '用户'
+      const userActorId = await worldService.ensureUserActor(db, {
+        worldId,
+        ownerId: input.userId,
+        userId: input.userId,
+        name: userName,
+      })
+
+      const mentioned = actorMentionsOf(userRow?.meta)
+      if (mentioned.length > 0) {
+        const scene = await runSceneParticipants({
+          db,
+          conversationId: input.conversationId,
+          ownerId: input.userId,
+          userName,
+          worldId,
+          primaryActorId: worldActorId,
+          userActorId,
+          mentionActorIds: mentioned,
+          content: input.content,
+          provider,
+          model: requestedModel,
+          apiKeys,
+          generationKey: `${input.conversationId}:${input.clientNonce}`,
+        })
+        sceneReplied = scene.replied > 0
+        sceneProducedEvent = scene.producedEvent
+      }
+
+      worldContext = await worldService.buildWorldContext(db, {
+        ownerId: input.userId,
+        worldId,
+        actorId: worldActorId,
+        budgetTokens: 700,
+      })
+      worldToolset = buildWorldToolset({
+        db,
+        ownerId: input.userId,
+        worldId,
+        actorId: worldActorId,
+        userActorId,
+        generationKey: `${input.conversationId}:${input.clientNonce}`,
+        onToolStatus: (tool, phase) => {
+          void emitAiToolStatus(db, { conversationId: input.conversationId, tool, phase }).catch(() => {})
+        },
+      })
+
+      // 有 NPC 真实回应、但这轮没有任何世界事件时，主角色不重复接话：
+      // 她不是被 @ 的人，插一句只会把店员的回复淹掉，还白烧一次调用
+      if (sceneReplied && !sceneProducedEvent) {
+        const skipped = await aiRepo.createGeneration(db, {
+          conversationId: input.conversationId,
+          userId: input.userId,
+          userMessageId: null,
+          providerId: provider.id,
+          personaId: persona.id,
+          runLocation: 'server',
+          model: requestedModel,
+          clientNonce: input.clientNonce,
+        })
+        await aiRepo.finishGeneration(db, skipped, { status: 'done', messageIds: [] })
+        return { generationId: skipped, segments: 0 }
+      }
+    } catch {
+      // 世界状态取不到时降级为普通会话：聊天本身不能被世界拖垮
+      worldContext = null
+      worldToolset = null
+    }
+  }
+
   // 识图配置要先于图片上下文解析，其余上下文彼此无依赖
   const vision = await resolveVisionModel(db, provider, settings)
 
@@ -2067,6 +2161,8 @@ async function runGenerationOnServer(
     scheduleNowMinutes: minutesOfDay(Date.now(), tzOffset),
     connectorContext: connector.context,
     connectorFetchContext: connector.fetchContext,
+    worldContext: worldContext?.text ?? null,
+    worldClockLabel: worldContext?.clockLabel ?? null,
     relationshipEnabled: settings.relationshipEnabled,
     // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话
     chatMode: aiRepo.toChatMode(session?.chat_mode),
@@ -2077,8 +2173,10 @@ async function runGenerationOnServer(
   /* ----------------- MCP 工具、连接器工具与技能目录（function calling） ----------------- */
 
   const genTools: ChatToolDef[] = [...mcpToolset.tools, ...connectorTools.tools]
+  if (worldToolset) genTools.push(...worldToolset.tools)
   if (enabledSkills.length > 0) genTools.push(skillService.READ_SKILL_TOOL_DEF)
   const connectorToolNames = new Set(connectorTools.tools.map((tool) => tool.function.name))
+  const worldToolNames = new Set(worldToolset?.tools.map((tool) => tool.function.name) ?? [])
 
   // 内置 read_skill、连接器工具与 MCP 工具统一走这一个执行入口
   const executeTool = async (name: string, argsJson: string): Promise<string> => {
@@ -2093,6 +2191,7 @@ async function runGenerationOnServer(
       return content ?? `没有找到名为「${wanted.trim() || '（空）'}」的技能，可用技能以系统提示词目录为准`
     }
     if (connectorToolNames.has(name)) return connectorTools.call(name, argsJson)
+    if (worldToolNames.has(name) && worldToolset) return worldToolset.call(name, argsJson)
     return mcpToolset.call(name, argsJson)
   }
   const onToolStatus = (tool: string, phase: 'start' | 'done'): void => {
@@ -2100,9 +2199,11 @@ async function runGenerationOnServer(
     const label =
       tool === skillService.READ_SKILL_TOOL_DEF.function.name
         ? '读取技能'
-        : connectorToolNames.has(tool)
-          ? connectorTools.labelOf(tool)
-          : mcpToolset.labelOf(tool)
+        : worldToolNames.has(tool) && worldToolset
+          ? worldToolset.labelOf(tool)
+          : connectorToolNames.has(tool)
+            ? connectorTools.labelOf(tool)
+            : mcpToolset.labelOf(tool)
     void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase }).catch(() => {})
   }
 
@@ -3724,4 +3825,163 @@ export async function listGroupDecisions(
 ): Promise<AiGroupDecision[]> {
   await assertConversationMember(db, userId, conversationId)
   return debugRepo.listDecisions(db, conversationId, Math.min(Math.max(limit, 1), 500))
+}
+
+/* ---------------------- World：场景多人对话调度 ---------------------- */
+
+/** 消息 meta 里 @ 到的 World 人物（actor id），与用户提及分开存 */
+function actorMentionsOf(meta: string | MessageMeta | null | undefined): string[] {
+  let parsed: unknown = meta
+  if (typeof meta === 'string') {
+    try {
+      parsed = JSON.parse(meta)
+    } catch {
+      return []
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return []
+  const raw = (parsed as { actorMentions?: unknown }).actorMentions
+  if (!Array.isArray(raw)) return []
+  // 一轮里最多两个 NPC 应答：再多就是烧钱，也会把主对话刷没
+  return [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))].slice(0, 2)
+}
+
+/** NPC 的人设提示词：用自己的身份说话，不借主角色的嘴 */
+function buildNpcSystemPrompt(input: {
+  npc: worldService.NpcContext
+  worldText: string
+  userName: string
+}): string {
+  return [
+    PLATFORM_RULES_ROLEPLAY,
+    `你现在是${input.npc.name}，${input.npc.locationName || '镇上'}的${input.npc.title || '居民'}。`,
+    input.npc.bio ? `关于你：${input.npc.bio}` : '',
+    input.npc.speechStyle ? `说话风格：${input.npc.speechStyle}` : '',
+    `对方是${input.userName}，镇上的住客。`,
+    '你只知道自己在场时看到、听到的事；别处发生的事你不知道，也不要编造。',
+    '价格、库存、余额一律以工具返回的结果为准，不要凭印象报数；交易没成功就不能说成功。',
+    input.worldText,
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
+interface SceneParticipantResult {
+  replied: number
+  producedEvent: boolean
+}
+
+/**
+ * 把用户这条消息交给被 @ 的 NPC：各用自己的上下文与工具跑一轮，
+ * 回复以 senderType='actor' 落进同一条会话，主角色随后在历史里读到。
+ */
+async function runSceneParticipants(input: {
+  db: DB
+  conversationId: string
+  ownerId: string
+  userName: string
+  worldId: string
+  primaryActorId: string
+  userActorId: string
+  mentionActorIds: string[]
+  content: string
+  provider: aiRepo.ProviderRow
+  model: string
+  apiKeys: ApiKeyCandidate[]
+  generationKey: string
+}): Promise<SceneParticipantResult> {
+  const result: SceneParticipantResult = { replied: 0, producedEvent: false }
+  const history = await loadRecentMessages(input.db, input.conversationId, 6)
+
+  const nearby = await worldService.listMentionCandidates(input.db, {
+    ownerId: input.ownerId,
+    worldId: input.worldId,
+    actorId: input.userActorId,
+  })
+  const presentIds = new Set(nearby.filter((row) => row.present).map((row) => row.actorId))
+  const missing: string[] = []
+
+  for (const actorId of input.mentionActorIds) {
+    const npc = await worldService.loadNpcContext(input.db, input.worldId, actorId)
+    if (!npc) continue
+    // 不在同一个地点就听不到：不能因为被 @ 就凭空出现在对话里
+    if (!presentIds.has(actorId)) {
+      missing.push(npc.name)
+      continue
+    }
+
+    const context = await worldService.buildWorldContext(input.db, {
+      ownerId: input.ownerId,
+      worldId: input.worldId,
+      actorId,
+      budgetTokens: 500,
+    })
+    const toolset = buildWorldToolset({
+      db: input.db,
+      ownerId: input.ownerId,
+      worldId: input.worldId,
+      actorId,
+      userActorId: input.userActorId,
+      generationKey: `${input.generationKey}:npc:${actorId}`,
+    })
+
+    const messages: ChatMessage[] = [
+      { role: 'system', content: buildNpcSystemPrompt({ npc, worldText: context.text, userName: input.userName }) },
+      ...history.map((row) => ({
+        role: row.senderType === 'user' ? ('user' as const) : ('assistant' as const),
+        content: row.content,
+      })),
+      { role: 'user', content: input.content },
+    ]
+
+    let reply = ''
+    try {
+      const upstream = await runToolLoop({
+        db: input.db,
+        apiKeys: input.apiKeys,
+        baseUrl: input.provider.base_url,
+        model: input.model,
+        temperature: 0.7,
+        maxTokens: Math.min(input.provider.max_tokens, 600),
+        messages,
+        tools: toolset.tools,
+        executeTool: (name, argsJson) => toolset.call(name, argsJson),
+        record: {
+          db: input.db,
+          ownerId: input.ownerId,
+          conversationId: input.conversationId,
+          providerId: input.provider.id,
+          kind: 'chat',
+        },
+      })
+      reply = upstream.content.trim()
+    } catch {
+      // NPC 这轮失败不能拖垮主对话：安静跳过，主角色照常回复
+      continue
+    }
+
+    if (toolset.actions().length > 0) result.producedEvent = true
+    if (!reply) continue
+
+    await appendSystemMessage(input.db, {
+      conversationId: input.conversationId,
+      senderType: 'actor',
+      type: 'text',
+      content: reply,
+      meta: { actor: { id: actorId, name: npc.name, role: npc.title } },
+    })
+    result.replied += 1
+  }
+
+  // 被点到但不在场的人留一句系统提示，用户才知道为什么没人应
+  if (missing.length > 0) {
+    await appendSystemMessage(input.db, {
+      conversationId: input.conversationId,
+      senderType: 'system',
+      type: 'text',
+      content: `${missing.join('、')}不在这里，听不到你说话。`,
+    })
+  }
+
+  return result
 }

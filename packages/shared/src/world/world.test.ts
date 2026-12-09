@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest'
+import { isOpenAt, isValidTimeZone, minuteToHm, renderOpenHours, worldClock } from './time'
+import { renderWorldContext } from './context'
+import type { WorldClock } from './time'
+
+const SHANGHAI = 'Asia/Shanghai'
+const NEW_YORK = 'America/New_York'
+
+describe('worldClock', () => {
+  it('按 World 时区换算日期与钟点', () => {
+    // 2026-12-09T09:30:00Z = 上海 17:30
+    const ts = Date.UTC(2026, 11, 9, 9, 30)
+    const clock = worldClock(SHANGHAI, ts)
+    expect(clock.dayKey).toBe('2026-12-09')
+    expect(clock.hhmm).toBe('17:30')
+    expect(clock.minutes).toBe(17 * 60 + 30)
+    expect(clock.weekdayName).toBe('周三')
+    expect(clock.label).toBe('2026-12-09 周三 17:30')
+  })
+
+  it('跨时区同刻不同日', () => {
+    const ts = Date.UTC(2026, 11, 9, 2, 0)
+    expect(worldClock(SHANGHAI, ts).dayKey).toBe('2026-12-09')
+    // 纽约比上海晚 13 小时，同一刻还在 12-08
+    expect(worldClock(NEW_YORK, ts).dayKey).toBe('2026-12-08')
+  })
+
+  it('零点归一到 00 点而不是 24 点', () => {
+    const ts = Date.UTC(2026, 11, 8, 16, 0)
+    const clock = worldClock(SHANGHAI, ts)
+    expect(clock.minutes).toBe(0)
+    expect(clock.hhmm).toBe('00:00')
+  })
+
+  it('非法时区退回 UTC 而不是抛错', () => {
+    const ts = Date.UTC(2026, 11, 9, 9, 30)
+    expect(() => worldClock('Mars/Olympus', ts)).not.toThrow()
+    expect(worldClock('Mars/Olympus', ts).hhmm).toBe('09:30')
+    expect(isValidTimeZone('Mars/Olympus')).toBe(false)
+    expect(isValidTimeZone(SHANGHAI)).toBe(true)
+  })
+})
+
+describe('营业时间', () => {
+  it('普通区间左闭右开', () => {
+    expect(isOpenAt(480, 1320, 479)).toBe(false)
+    expect(isOpenAt(480, 1320, 480)).toBe(true)
+    expect(isOpenAt(480, 1320, 1319)).toBe(true)
+    expect(isOpenAt(480, 1320, 1320)).toBe(false)
+  })
+
+  it('跨夜区间', () => {
+    expect(isOpenAt(1320, 120, 1400)).toBe(true)
+    expect(isOpenAt(1320, 120, 60)).toBe(true)
+    expect(isOpenAt(1320, 120, 600)).toBe(false)
+  })
+
+  it('开闭相同视为不打烊', () => {
+    expect(isOpenAt(0, 0, 321)).toBe(true)
+  })
+
+  it('渲染营业时间', () => {
+    expect(renderOpenHours(480, 1320)).toBe('08:00-22:00')
+    expect(minuteToHm(0)).toBe('00:00')
+    expect(minuteToHm(1440)).toBe('00:00')
+    expect(minuteToHm(-30)).toBe('23:30')
+  })
+})
+
+function clock(): WorldClock {
+  return worldClock(SHANGHAI, Date.UTC(2026, 11, 9, 9, 30))
+}
+
+describe('renderWorldContext', () => {
+  it('包含自身状态与在场人物', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 600,
+      self: {
+        actorName: '小禾',
+        locationName: '河岸咖啡',
+        activity: '在吧台做咖啡',
+        jobTitle: '咖啡师',
+        jobBusinessName: '河岸咖啡',
+        onShift: true,
+        shiftElapsedMinutes: 120,
+        shiftRemainMinutes: 40,
+        balance: 300,
+        todayIncome: 0,
+      },
+      around: {
+        presentActors: [{ name: '林夏', role: '河岸咖啡的咖啡师', doing: '正在擦吧台' }],
+        place: { name: '河岸咖啡', open: true, hours: '07:00-21:00' },
+        recentEvents: ['林夏卖出拿铁 ×1'],
+      },
+    })
+
+    expect(text.startsWith('【世界状态】2026-12-09 周三 17:30')).toBe(true)
+    expect(text).toContain('你在河岸咖啡')
+    expect(text).toContain('河岸咖啡的咖啡师')
+    expect(text).toContain('已当班 120 分钟，还有 40 分钟下班')
+    expect(text).toContain('正在营业')
+    expect(text).toContain('在场的人：林夏')
+    expect(text).toContain('· 林夏卖出拿铁 ×1')
+  })
+
+  it('预算不足时先砍事件再砍在场人物，自身状态永不裁', () => {
+    const { text, dropped } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 50,
+      self: {
+        actorName: '小禾',
+        locationName: '河岸咖啡',
+        activity: '在吧台做咖啡',
+        balance: 300,
+        todayIncome: 0,
+      },
+      around: {
+        presentActors: [{ name: '林夏', role: '店员' }],
+        place: { name: '河岸咖啡', open: true, hours: '07:00-21:00' },
+        recentEvents: ['事件一二三四五六七八九十一二三四五六七八九十'],
+      },
+    })
+
+    expect(dropped).toBeGreaterThan(0)
+    expect(text).toContain('你在河岸咖啡')
+    expect(text).toContain('钱包余额 300')
+    expect(text).not.toContain('· 事件一二三')
+  })
+
+  it('没有地点也说清楚，不留空行', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 200,
+      self: {
+        actorName: '小禾',
+        locationName: '',
+        activity: '',
+        balance: 0,
+        todayIncome: 0,
+      },
+    })
+    expect(text).toContain('你不在任何固定的地方')
+    expect(text).not.toContain('\n\n')
+  })
+})

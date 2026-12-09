@@ -1,0 +1,229 @@
+import type { FastifyInstance } from 'fastify'
+import {
+  BindWorldSchema,
+  CreateWorldSchema,
+  MentionQuerySchema,
+  MoveSchema,
+  PurchaseSchema,
+  WorldQuerySchema,
+  listWorldTemplates,
+} from '@nenochat/shared'
+import { getDb, one } from '../../db'
+import { parse } from '../plugins/validate'
+import { requireUserId } from '../plugins/auth'
+import { rateLimit } from '../plugins/rate-limit'
+import * as aiRepo from '../../db/repo/ai'
+import * as repo from '../../db/repo/world'
+import * as worldService from '../../services/world-service'
+import { err } from '../../util/errors'
+
+/**
+ * World 的读写接口。
+ * 地图与钱包是只读观察面；真正的状态变更（购买、移动）都经 world-service 的事务。
+ */
+export async function worldRoutes(app: FastifyInstance): Promise<void> {
+  const db = getDb()
+
+  /** 已注册的世界模板 */
+  app.get('/world/templates', async () => {
+    return { templates: listWorldTemplates() }
+  })
+
+  app.get('/world', async (request) => {
+    const userId = await requireUserId(request)
+    const worlds = await worldService.listWorlds(db, userId)
+    return {
+      worlds: worlds.map((row) => ({
+        id: row.id,
+        ownerId: row.owner_id,
+        name: row.name,
+        templateId: row.template_id,
+        tz: row.tz,
+        currency: row.currency,
+        createdAt: row.created_at,
+      })),
+    }
+  })
+
+  app.post('/world', { preHandler: rateLimit({ max: 10, windowMs: 60_000 }) }, async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(CreateWorldSchema, request.body)
+    const user = await one<{ display_name: string }>(db, 'SELECT display_name FROM users WHERE id = ?', [userId])
+    const created = await worldService.createWorld(db, {
+      ownerId: userId,
+      name: input.name,
+      templateId: input.templateId,
+      userName: user?.display_name ?? '你',
+    })
+    return { worldId: created.worldId, actorId: created.actorId }
+  })
+
+  app.get('/world/:worldId', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    return { map: await worldService.getMapView(db, { ownerId: userId, worldId }) }
+  })
+
+  /** @ 候选：同地点的人排前面，并标出是否在场 */
+  app.get('/world/:worldId/mentions', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const query = parse(MentionQuerySchema, request.query)
+    const world = await worldService.getWorld(db, userId, worldId)
+    const selfActor = await repo.findActorByUser(db, world.id, userId)
+    const actorId = query.actorId ?? selfActor?.id
+    if (!actorId) return { candidates: [] }
+
+    const candidates = await worldService.listMentionCandidates(db, { ownerId: userId, worldId, actorId })
+    const keyword = query.keyword?.toLowerCase()
+    return {
+      candidates: keyword
+        ? candidates.filter(
+            (row) => row.name.toLowerCase().includes(keyword) || row.role.toLowerCase().includes(keyword),
+          )
+        : candidates,
+    }
+  })
+
+  app.get('/world/:worldId/inventory', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const query = parse(WorldQuerySchema, request.query)
+    const world = await worldService.getWorld(db, userId, worldId)
+    const actorId = query.actorId ?? (await repo.findActorByUser(db, world.id, userId))?.id
+    if (!actorId) return { items: [] }
+    return { items: await worldService.listInventory(db, actorId) }
+  })
+
+  app.get('/world/:worldId/transactions', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const query = parse(WorldQuerySchema, request.query)
+    const world = await worldService.getWorld(db, userId, worldId)
+    const actorId = query.actorId ?? (await repo.findActorByUser(db, world.id, userId))?.id
+    if (!actorId) return { transactions: [] }
+    return { transactions: await worldService.listTransactions(db, actorId, 30) }
+  })
+
+  /** 界面上的直接购买；聊天里的购买走 world-tools，两条路都落到同一个事务 */
+  app.post(
+    '/world/:worldId/purchase',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const { worldId } = request.params as { worldId: string }
+      const input = parse(PurchaseSchema, request.body)
+      const world = await worldService.getWorld(db, userId, worldId)
+      const buyer = await repo.findActorByUser(db, world.id, userId)
+      if (!buyer) throw err.validation('你在这个世界还没有身份')
+
+      const result = await worldService.purchaseProduct(db, {
+        worldId: world.id,
+        buyerActorId: buyer.id,
+        businessId: input.businessId,
+        productId: input.productId,
+        productName: input.productName,
+        quantity: input.quantity,
+        idempotencyKey: `ui:${world.id}:${buyer.id}:${input.clientNonce}`,
+      })
+      return { result }
+    },
+  )
+
+  app.post('/world/:worldId/move', { preHandler: rateLimit({ max: 30, windowMs: 60_000 }) }, async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(MoveSchema, request.body)
+    const world = await worldService.getWorld(db, userId, worldId)
+    const targetActorId = input.actorId ?? (await repo.findActorByUser(db, world.id, userId))?.id
+    if (!targetActorId) throw err.validation('你在这个世界还没有身份')
+
+    let locationId = input.locationId
+    if (!locationId) {
+      const locations = await repo.listLocations(db, world.id)
+      const wanted = input.locationName ?? ''
+      const found =
+        locations.find((row) => row.name === wanted) ??
+        locations.find((row) => row.name.includes(wanted) || row.loc_key === wanted)
+      if (!found) throw err.notFound('地点不存在')
+      locationId = found.id
+    }
+
+    const moved = await worldService.moveActor(db, {
+      worldId: world.id,
+      ownerId: userId,
+      actorId: targetActorId,
+      locationId,
+    })
+    return { locationName: moved.locationName }
+  })
+
+  /** 把会话接入（或切到）一个 World */
+  app.post('/ai/sessions/:conversationId/world', async (request) => {
+    const userId = await requireUserId(request)
+    const { conversationId } = request.params as { conversationId: string }
+    const input = parse(BindWorldSchema, request.body)
+
+    const conversation = await one<{ ai_owner_user_id: string | null; ai_persona_id: string | null }>(
+      db,
+      'SELECT ai_owner_user_id, ai_persona_id FROM conversations WHERE id = ?',
+      [conversationId],
+    )
+    if (!conversation || conversation.ai_owner_user_id !== userId) throw err.notFound('会话不存在')
+    const session = await aiRepo.findSession(db, conversationId)
+    const personaId = session?.persona_id ?? conversation.ai_persona_id
+    if (!personaId) throw err.validation('这个会话没有 AI 角色')
+    const persona = await aiRepo.findPersona(db, personaId)
+
+    const bound = await worldService.bindConversationWorld(db, {
+      conversationId,
+      ownerId: userId,
+      worldId: input.worldId,
+      personaId,
+      personaName: persona?.name ?? '角色',
+    })
+    return { worldId: bound.worldId, actorId: bound.actorId }
+  })
+
+  app.delete('/ai/sessions/:conversationId/world', async (request) => {
+    const userId = await requireUserId(request)
+    const { conversationId } = request.params as { conversationId: string }
+    const conversation = await one<{ ai_owner_user_id: string | null }>(
+      db,
+      'SELECT ai_owner_user_id FROM conversations WHERE id = ?',
+      [conversationId],
+    )
+    if (!conversation || conversation.ai_owner_user_id !== userId) throw err.notFound('会话不存在')
+    await worldService.unbindConversationWorld(db, conversationId)
+    return { ok: true }
+  })
+
+  /** 会话当前接入的 World（没有就是 null，客户端据此显示「接入城市」入口） */
+  app.get('/ai/sessions/:conversationId/world', async (request) => {
+    const userId = await requireUserId(request)
+    const { conversationId } = request.params as { conversationId: string }
+    const conversation = await one<{ ai_owner_user_id: string | null }>(
+      db,
+      'SELECT ai_owner_user_id FROM conversations WHERE id = ?',
+      [conversationId],
+    )
+    if (!conversation || conversation.ai_owner_user_id !== userId) throw err.notFound('会话不存在')
+    const session = await aiRepo.findSession(db, conversationId)
+    if (!session?.world_id) return { world: null, actorId: null }
+    const world = await repo.findWorld(db, session.world_id)
+    return {
+      world: world
+        ? {
+            id: world.id,
+            ownerId: world.owner_id,
+            name: world.name,
+            templateId: world.template_id,
+            tz: world.tz,
+            currency: world.currency,
+            createdAt: world.created_at,
+          }
+        : null,
+      actorId: session.actor_id,
+    }
+  })
+}

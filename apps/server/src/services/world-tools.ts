@@ -1,0 +1,378 @@
+import { createHash } from 'node:crypto'
+import {
+  isOpenAt,
+  renderOpenHours,
+  worldClock,
+  type ChatToolDef,
+} from '@nenochat/shared'
+import type { DB } from '../db'
+import * as repo from '../db/repo/world'
+import * as world from './world-service'
+
+/**
+ * 世界交互工具：供聊天模型按用户自然语言调用。
+ * 独立于连接器体系——连接器是用户可开关的插件，World 是核心功能，
+ * 关掉所有连接器也不能让世界失灵。
+ */
+
+export interface WorldToolsetOptions {
+  db: DB
+  ownerId: string
+  worldId: string
+  /** 当前会话的 AI Actor（主角色） */
+  actorId: string
+  /** 用户在这个世界里的 Actor；购买扣的是他的钱 */
+  userActorId: string | null
+  /** 本轮生成的幂等前缀，保证工具重放不会二次扣款 */
+  generationKey: string
+  onToolStatus?: (tool: string, phase: 'start' | 'done') => void
+}
+
+export interface WorldToolset {
+  tools: ChatToolDef[]
+  call: (name: string, argsJson: string) => Promise<string>
+  labelOf: (name: string) => string
+  /** 本轮执行过的写操作（购买等），供消息 meta 展示 */
+  actions: () => Array<{ name: string; detail: string }>
+}
+
+const LABELS: Record<string, string> = {
+  get_world_status: '查看世界',
+  get_actor_status: '查看状态',
+  get_actor_wallet: '查看钱包',
+  get_nearby_businesses: '看看附近',
+  get_business_info: '查看店铺',
+  purchase_product: '购买',
+  get_inventory: '查看背包',
+  get_transaction_history: '查看消费记录',
+  move_to_location: '移动',
+}
+
+function num(value: unknown): number | undefined {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function str(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function parseArgs(argsJson: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(argsJson || '{}') as unknown
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+const TOOL_DEFS: ChatToolDef[] = [
+  {
+    type: 'function',
+    function: {
+      name: 'get_world_status',
+      description: '查看当前世界的时间、你在哪、在做什么，以及所在店铺是否营业。',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_actor_status',
+      description: '查看某个人的位置、当前活动与职业。不传 actorName 时查看你自己。',
+      parameters: {
+        type: 'object',
+        properties: { actorName: { type: 'string', description: '人物名字' } },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_actor_wallet',
+      description: '查看钱包余额、今日收入与累计收支。不传 actorName 时查看你自己的钱包。',
+      parameters: {
+        type: 'object',
+        properties: { actorName: { type: 'string', description: '人物名字' } },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_nearby_businesses',
+      description: '列出这个镇上的店铺、营业状态与所在位置。',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_business_info',
+      description: '查询一家店铺的营业时间、商品与真实售价、剩余库存。买之前先查这里。',
+      parameters: {
+        type: 'object',
+        properties: { businessName: { type: 'string', description: '店铺名，可省略表示当前所在店铺' } },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'purchase_product',
+      description:
+        '为用户购买商品并真实扣款。只有用户明确说要买时才调用，价格与库存以返回结果为准，不要自己编。',
+      parameters: {
+        type: 'object',
+        properties: {
+          productName: { type: 'string', description: '商品名' },
+          quantity: { type: 'number', description: '数量，默认 1' },
+          businessName: { type: 'string', description: '店铺名，可省略表示当前所在店铺' },
+        },
+        required: ['productName'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_inventory',
+      description: '查看用户身上带着的东西。',
+      parameters: { type: 'object', properties: {}, required: [] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_transaction_history',
+      description: '查看用户最近的收支流水。',
+      parameters: {
+        type: 'object',
+        properties: { limit: { type: 'number', description: '条数，默认 10' } },
+        required: [],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'move_to_location',
+      description: '把用户移动到镇上某个地点。只有用户明确要过去时才调用。',
+      parameters: {
+        type: 'object',
+        properties: { locationName: { type: 'string', description: '地点名' } },
+        required: ['locationName'],
+      },
+    },
+  },
+]
+
+/** 同一轮里同样的购买请求只会成交一次 */
+function purchaseKey(prefix: string, args: Record<string, unknown>): string {
+  const digest = createHash('sha1').update(JSON.stringify(args)).digest('hex').slice(0, 16)
+  return `purchase:${prefix}:${digest}`
+}
+
+export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
+  const { db, ownerId, worldId } = options
+  const executed: Array<{ name: string; detail: string }> = []
+
+  const resolveActorByName = async (name: string) => {
+    if (!name) return null
+    const actors = await repo.listActors(db, worldId)
+    return actors.find((actor) => actor.name === name) ?? actors.find((actor) => actor.name.includes(name)) ?? null
+  }
+
+  const targetActorId = async (raw: unknown): Promise<string | null> => {
+    const name = str(raw)
+    if (!name) return options.userActorId ?? options.actorId
+    const actor = await resolveActorByName(name)
+    return actor?.id ?? null
+  }
+
+  const call = async (name: string, argsJson: string): Promise<string> => {
+    const args = parseArgs(argsJson)
+    options.onToolStatus?.(LABELS[name] ?? name, 'start')
+    try {
+      return await dispatch(name, args)
+    } catch (e) {
+      return `操作失败：${e instanceof Error ? e.message : '未知错误'}`
+    } finally {
+      options.onToolStatus?.(LABELS[name] ?? name, 'done')
+    }
+  }
+
+  const dispatch = async (name: string, args: Record<string, unknown>): Promise<string> => {
+    const worldRow = await repo.findWorld(db, worldId)
+    if (!worldRow) return '这个世界不存在了'
+
+    switch (name) {
+      case 'get_world_status': {
+        const context = await world.buildWorldContext(db, {
+          ownerId,
+          worldId,
+          actorId: options.actorId,
+          budgetTokens: 1200,
+        })
+        return context.text
+      }
+
+      case 'get_actor_status': {
+        const actorId = await targetActorId(args.actorName)
+        if (!actorId) return '没有找到这个人'
+        const actor = await repo.findActor(db, actorId)
+        if (!actor) return '没有找到这个人'
+        const location = actor.location_id ? await repo.findLocation(db, actor.location_id) : undefined
+        const parts = [
+          `${actor.name}：${location ? `在${location.name}` : '不在任何地点'}`,
+          actor.activity ? `当前：${actor.activity}` : '',
+          actor.job_title ? `职业：${actor.job_title}` : '',
+        ].filter(Boolean)
+        return parts.join('，')
+      }
+
+      case 'get_actor_wallet': {
+        const actorId = await targetActorId(args.actorName)
+        if (!actorId) return '没有找到这个人'
+        const clock = worldClock(worldRow.tz)
+        const wallet = await world.walletView(db, actorId, clock.minutes)
+        if (!wallet) return '这个人还没有钱包'
+        return `余额 ${wallet.balance} ${worldRow.currency}，今天收入 ${wallet.todayIncome}，累计收入 ${wallet.totalIncome}，累计支出 ${wallet.totalExpense}`
+      }
+
+      case 'get_nearby_businesses': {
+        const clock = worldClock(worldRow.tz)
+        const [businesses, locations] = await Promise.all([
+          repo.listBusinesses(db, worldId),
+          repo.listLocations(db, worldId),
+        ])
+        const where = new Map(locations.map((row) => [row.id, row.name]))
+        return businesses
+          .map((row) => {
+            const open = isOpenAt(row.open_minute, row.close_minute, clock.minutes)
+            return `${row.name}（${where.get(row.location_id) ?? '某处'}，${open ? '营业中' : '未营业'}，${renderOpenHours(row.open_minute, row.close_minute)}）`
+          })
+          .join('\n')
+      }
+
+      case 'get_business_info': {
+        const actor = await repo.findActor(db, options.actorId)
+        const wanted = str(args.businessName)
+        let business = wanted ? await repo.findBusinessByName(db, worldId, wanted) : undefined
+        if (!business && actor?.location_id) {
+          business = await repo.findBusinessAtLocation(db, worldId, actor.location_id)
+        }
+        if (!business) return '没有找到这家店'
+        const clock = worldClock(worldRow.tz)
+        const open = isOpenAt(business.open_minute, business.close_minute, clock.minutes)
+        const products = await repo.listProducts(db, business.id)
+        const lines = products.map((product) => {
+          const stock =
+            product.stock === null ? '不限量' : product.stock > 0 ? `剩 ${product.stock}` : '已售完'
+          return `- ${product.name} ${product.price} ${worldRow.currency}（${stock}${product.on_sale === 1 ? '' : '，已下架'}）`
+        })
+        return [
+          `${business.name}，${open ? '正在营业' : '当前没营业'}，营业时间 ${renderOpenHours(business.open_minute, business.close_minute)}`,
+          ...lines,
+        ].join('\n')
+      }
+
+      case 'purchase_product': {
+        if (!options.userActorId) return '用户在这个世界还没有身份，无法购买'
+        const productName = str(args.productName)
+        if (!productName) return '要买什么？'
+        const quantity = Math.max(1, Math.min(20, Math.floor(num(args.quantity) ?? 1)))
+
+        const actor = await repo.findActor(db, options.actorId)
+        const wantedBusiness = str(args.businessName)
+        let business = wantedBusiness ? await repo.findBusinessByName(db, worldId, wantedBusiness) : undefined
+        if (!business && actor?.location_id) {
+          business = await repo.findBusinessAtLocation(db, worldId, actor.location_id)
+        }
+
+        const result = await world.purchaseProduct(db, {
+          worldId,
+          buyerActorId: options.userActorId,
+          businessId: business?.id,
+          productName,
+          quantity,
+          idempotencyKey: purchaseKey(options.generationKey, {
+            productName,
+            quantity,
+            businessId: business?.id ?? '',
+          }),
+        })
+
+        if (!result.ok) {
+          const reasonText: Record<string, string> = {
+            not_found: result.detail ?? '没有这个商品',
+            closed: result.detail ?? '店铺没有营业',
+            not_on_sale: result.detail ?? '商品已下架',
+            sold_out: result.detail ?? '卖完了',
+            insufficient_funds: result.detail ?? '余额不足',
+          }
+          return `购买失败：${reasonText[result.reason ?? 'not_found']}`
+        }
+
+        const amount = result.total ?? 0
+        executed.push({
+          name: 'purchase_product',
+          detail: `${result.businessName ?? ''}·${result.productName ?? ''}×${result.quantity ?? quantity}，${amount} ${worldRow.currency}`,
+        })
+        const suffix = result.replayed ? '（这笔已经买过，没有重复扣款）' : ''
+        return `购买成功：${result.productName}×${result.quantity}，共 ${amount} ${worldRow.currency}，余额 ${result.balanceAfter}${suffix}`
+      }
+
+      case 'get_inventory': {
+        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const items = await world.listInventory(db, options.userActorId)
+        if (items.length === 0) return '身上什么都没带'
+        return items.map((item) => `${item.name}×${item.quantity}`).join('、')
+      }
+
+      case 'get_transaction_history': {
+        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const rows = await world.listTransactions(db, options.userActorId, Math.floor(num(args.limit) ?? 10))
+        if (rows.length === 0) return '还没有任何收支'
+        return rows
+          .map(
+            (row) =>
+              `${new Date(row.createdAt).toISOString().slice(0, 16).replace('T', ' ')} ${row.memo || row.kind} ${row.amount > 0 ? '+' : ''}${row.amount}（余额 ${row.balanceAfter}）`,
+          )
+          .join('\n')
+      }
+
+      case 'move_to_location': {
+        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const wanted = str(args.locationName)
+        if (!wanted) return '要去哪？'
+        const locations = await repo.listLocations(db, worldId)
+        const location =
+          locations.find((row) => row.name === wanted) ??
+          locations.find((row) => row.name.includes(wanted) || row.loc_key === wanted)
+        if (!location) return `镇上没有叫「${wanted}」的地方`
+        const moved = await world.moveActor(db, {
+          worldId,
+          ownerId,
+          actorId: options.userActorId,
+          locationId: location.id,
+        })
+        executed.push({ name: 'move_to_location', detail: moved.locationName })
+        return `已经到${moved.locationName}`
+      }
+
+      default:
+        return `没有名为「${name}」的世界工具`
+    }
+  }
+
+  return {
+    tools: TOOL_DEFS,
+    call,
+    labelOf: (name) => LABELS[name] ?? name,
+    actions: () => [...executed],
+  }
+}

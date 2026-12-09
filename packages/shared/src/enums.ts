@@ -17,10 +17,11 @@ export const MessageType = {
 } as const
 export type MessageType = (typeof MessageType)[keyof typeof MessageType]
 
-/** 发送者类型 */
+/** 发送者类型；actor 是 World 里的 NPC / 其他人物，不是账号 */
 export const SenderType = {
   User: 'user',
   Ai: 'ai',
+  Actor: 'actor',
   System: 'system',
 } as const
 export type SenderType = (typeof SenderType)[keyof typeof SenderType]
