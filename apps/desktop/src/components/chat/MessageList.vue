@@ -633,6 +633,7 @@ defineExpose({ scrollToBottom })
           v-else-if="row.message.id === STREAMING_MESSAGE_ID && streaming?.pending"
           :live-connector="ai.connectorLive[props.conversationId] ?? null"
           :live-tool="ai.toolLive[props.conversationId] ?? null"
+          :variant="ui.thinkingAnimationStyle"
         />
 
         <MessageItem

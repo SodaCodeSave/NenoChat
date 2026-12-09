@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import source from './SettingOptionPreview.vue?raw'
 
 describe('SettingOptionPreview', () => {
-  it('八种样式项各有独立预览分支', () => {
+  it('九种样式项各有独立预览分支', () => {
     for (const kind of [
       'theme',
       'accent',
@@ -12,6 +12,7 @@ describe('SettingOptionPreview', () => {
       'messageStyle',
       'inputStyle',
       'linkDisplay',
+      'thinkingAnimation',
     ]) {
       expect(source, kind).toContain(`kind === '${kind}'`)
     }

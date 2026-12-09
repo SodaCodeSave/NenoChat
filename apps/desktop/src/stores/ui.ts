@@ -19,6 +19,7 @@ const LINK_DISPLAY_KEY = 'nenochat.linkDisplay'
 const SEND_KEY_KEY = 'nenochat.sendKey'
 const REDUCE_MOTION_KEY = 'nenochat.reduceMotion'
 const THINKING_ANIMATION_KEY = 'nenochat.showThinkingAnimation'
+const THINKING_ANIMATION_STYLE_KEY = 'nenochat.thinkingAnimationStyle'
 const CONVERSATION_LIST_KEY = 'nenochat.conversationListCollapsed'
 const NAV_LABELS_KEY = 'nenochat.showNavLabels'
 const NAV_VISIBILITY_KEY = 'nenochat.visibleNav'
@@ -99,8 +100,16 @@ export type LinkDisplay = 'card' | 'logo'
 export type AvatarPosition = 'top' | 'bottom'
 /** 字体预设：sans 系统无衬线，serif 衬线（宋体系），kai 楷体，custom 用户自填 font-family */
 export type FontPreset = 'sans' | 'serif' | 'kai' | 'custom'
+/** AI 思考动画样式：波浪条、脉冲圆点、粒子汇聚、矩阵扫描 */
+export type ThinkingAnimationStyle = 'wave' | 'dots' | 'particles' | 'matrix'
 
 const FONT_PRESETS: readonly FontPreset[] = ['sans', 'serif', 'kai', 'custom']
+const THINKING_ANIMATION_STYLES: readonly ThinkingAnimationStyle[] = [
+  'wave',
+  'dots',
+  'particles',
+  'matrix',
+]
 
 function readFontPreset(raw: string | null): FontPreset {
   return FONT_PRESETS.includes(raw as FontPreset) ? (raw as FontPreset) : 'sans'
@@ -160,8 +169,16 @@ export const useUiStore = defineStore('ui', () => {
   const density = ref<'cozy' | 'compact'>('cozy')
   const fontScale = ref(1)
   const reduceMotion = ref(localStorage.getItem(REDUCE_MOTION_KEY) === 'true')
-  /** 思考阶段是否显示呼吸光环动画，关闭后出字前不显示任何占位 */
+  /** 思考阶段是否显示动画，关闭后出字前不显示任何占位 */
   const showThinkingAnimation = ref(localStorage.getItem(THINKING_ANIMATION_KEY) !== 'false')
+  /** 思考动画的样式，纯本地偏好 */
+  const thinkingAnimationStyle = ref<ThinkingAnimationStyle>(
+    readEnum(
+      localStorage.getItem(THINKING_ANIMATION_STYLE_KEY),
+      THINKING_ANIMATION_STYLES,
+      'wave',
+    ),
+  )
   const sendKey = ref<'enter' | 'ctrl+enter'>(
     localStorage.getItem(SEND_KEY_KEY) === 'ctrl+enter' ? 'ctrl+enter' : 'enter',
   )
@@ -311,6 +328,11 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(THINKING_ANIMATION_KEY, String(next))
   }
 
+  function setThinkingAnimationStyle(next: ThinkingAnimationStyle): void {
+    thinkingAnimationStyle.value = next
+    localStorage.setItem(THINKING_ANIMATION_STYLE_KEY, next)
+  }
+
   function setShowNavLabels(next: boolean): void {
     showNavLabels.value = next
     localStorage.setItem(NAV_LABELS_KEY, String(next))
@@ -419,6 +441,7 @@ export const useUiStore = defineStore('ui', () => {
     fontScale,
     reduceMotion,
     showThinkingAnimation,
+    thinkingAnimationStyle,
     sendKey,
     messageStyle,
     inputStyle,
@@ -457,6 +480,7 @@ export const useUiStore = defineStore('ui', () => {
     setSendKey,
     setReduceMotion,
     setShowThinkingAnimation,
+    setThinkingAnimationStyle,
     setConversationListCollapsed,
     toggleConversationList,
     setShowNavLabels,

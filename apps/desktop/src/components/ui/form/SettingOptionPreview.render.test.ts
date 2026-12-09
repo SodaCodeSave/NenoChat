@@ -14,6 +14,10 @@ const cases: { kind: SettingPreviewKind; value: string | boolean }[] = [
   { kind: 'messageStyle', value: 'qq' },
   { kind: 'inputStyle', value: 'capsule' },
   { kind: 'linkDisplay', value: 'card' },
+  { kind: 'thinkingAnimation', value: 'wave' },
+  { kind: 'thinkingAnimation', value: 'dots' },
+  { kind: 'thinkingAnimation', value: 'particles' },
+  { kind: 'thinkingAnimation', value: 'matrix' },
 ]
 
 async function render(kind: SettingPreviewKind, value: string | boolean): Promise<string> {
@@ -68,5 +72,17 @@ describe('SettingOptionPreview 真实渲染', () => {
     const logo = await render('linkDisplay', 'logo')
     expect(logo).not.toContain('y="19"')
     expect(logo).toContain('fill="var(--accent)" opacity="0.75"')
+  })
+
+  it('四套思考动画缩略图各不相同', async () => {
+    const wave = await render('thinkingAnimation', 'wave')
+    const dots = await render('thinkingAnimation', 'dots')
+    const particles = await render('thinkingAnimation', 'particles')
+    const matrix = await render('thinkingAnimation', 'matrix')
+    expect(new Set([wave, dots, particles, matrix]).size).toBe(4)
+    expect(wave).toContain('height="13" rx="1"')
+    expect(dots).toContain('<circle')
+    expect(particles).toContain('cx="24" cy="9"')
+    expect(matrix).toContain('rx="0.5"')
   })
 })

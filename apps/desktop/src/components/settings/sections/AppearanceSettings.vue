@@ -15,6 +15,7 @@ import {
   type InputStyle,
   type LinkDisplay,
   type MessageStyle,
+  type ThinkingAnimationStyle,
 } from '@/stores/ui'
 import { uploadFile } from '@/api/files'
 import { settingsApi } from '@/api/endpoints'
@@ -461,12 +462,31 @@ async function removeBackground(): Promise<void> {
     </SettingsCard>
 
     <SettingsCard id="motion" title="动效" icon="sparkles">
-      <SettingRow label="AI 思考动画" description="开启后 AI 思考时显示呼吸光环；关闭则出字前不显示任何占位">
+      <SettingRow label="AI 思考动画" description="开启后 AI 思考时显示动画；关闭则出字前不显示任何占位">
         <Switch
           :model-value="ui.showThinkingAnimation"
           aria-label="AI 思考动画"
           @update:model-value="ui.setShowThinkingAnimation"
         />
+      </SettingRow>
+
+      <SettingRow label="动画样式" description="选择 AI 思考时的动画样式，切换后立即生效" stacked>
+        <Segmented
+          :model-value="ui.thinkingAnimationStyle"
+          full
+          :options="[
+            { value: 'wave', label: '波浪条' },
+            { value: 'dots', label: '脉冲圆点' },
+            { value: 'particles', label: '粒子汇聚' },
+            { value: 'matrix', label: '矩阵扫描' },
+          ]"
+          aria-label="动画样式"
+          @update:model-value="ui.setThinkingAnimationStyle($event as ThinkingAnimationStyle)"
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="thinkingAnimation" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
 
       <SettingRow label="减少动效" description="关闭过渡与动画，适合容易眩晕或低性能设备">

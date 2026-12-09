@@ -8,6 +8,7 @@ export type SettingPreviewKind =
   | 'messageStyle'
   | 'inputStyle'
   | 'linkDisplay'
+  | 'thinkingAnimation'
 
 withDefaults(
   defineProps<{
@@ -195,6 +196,42 @@ const fonts: Record<string, string> = {
         <rect x="4" y="12" width="7" height="7" rx="1.5" fill="var(--accent)" />
         <circle cx="7.5" cy="15.5" r="2" fill="var(--surface)" opacity="0.9" />
         <rect x="14" y="14" width="28" height="3" rx="1.5" fill="var(--accent)" opacity="0.75" />
+      </template>
+    </template>
+
+    <template v-else-if="kind === 'thinkingAnimation'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--border)" />
+      <template v-if="value === 'wave'">
+        <rect x="17" y="13" width="2" height="5" rx="1" fill="var(--accent)" />
+        <rect x="20.5" y="11" width="2" height="9" rx="1" fill="var(--accent)" />
+        <rect x="24" y="9" width="2" height="13" rx="1" fill="var(--accent)" />
+        <rect x="27.5" y="11" width="2" height="9" rx="1" fill="var(--accent)" />
+        <rect x="31" y="13" width="2" height="5" rx="1" fill="var(--accent)" />
+      </template>
+      <template v-else-if="value === 'dots'">
+        <circle cx="19" cy="15" r="2.5" fill="var(--accent)" />
+        <circle cx="24" cy="15" r="2.5" fill="var(--accent)" opacity="0.7" />
+        <circle cx="29" cy="15" r="2.5" fill="var(--accent)" opacity="0.4" />
+      </template>
+      <template v-else-if="value === 'particles'">
+        <circle cx="24" cy="15" r="2" fill="var(--accent)" />
+        <circle cx="19" cy="11" r="1.6" fill="var(--accent)" opacity="0.55" />
+        <circle cx="29" cy="11" r="1.6" fill="var(--accent)" opacity="0.55" />
+        <circle cx="18" cy="18" r="1.6" fill="var(--accent)" opacity="0.4" />
+        <circle cx="30" cy="18" r="1.6" fill="var(--accent)" opacity="0.4" />
+        <circle cx="24" cy="9" r="1.6" fill="var(--accent)" opacity="0.7" />
+        <circle cx="24" cy="21" r="1.6" fill="var(--accent)" opacity="0.3" />
+      </template>
+      <template v-else>
+        <rect x="19" y="10" width="3" height="3" rx="0.5" fill="var(--accent)" />
+        <rect x="23" y="10" width="3" height="3" rx="0.5" fill="var(--accent)" opacity="0.5" />
+        <rect x="27" y="10" width="3" height="3" rx="0.5" fill="var(--accent)" opacity="0.25" />
+        <rect x="19" y="14" width="3" height="3" rx="0.5" fill="var(--accent)" opacity="0.5" />
+        <rect x="23" y="14" width="3" height="3" rx="0.5" fill="var(--accent)" />
+        <rect x="27" y="14" width="3" height="3" rx="0.5" fill="var(--accent)" opacity="0.5" />
+        <rect x="19" y="18" width="3" height="3" rx="0.5" fill="var(--accent)" opacity="0.25" />
+        <rect x="23" y="18" width="3" height="3" rx="0.5" fill="var(--accent)" opacity="0.5" />
+        <rect x="27" y="18" width="3" height="3" rx="0.5" fill="var(--accent)" />
       </template>
     </template>
   </svg>

@@ -801,6 +801,70 @@ a {
   }
 }
 
+.thinking-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: neno-think-dot 1s ease-in-out infinite;
+}
+
+@keyframes neno-think-dot {
+  0%,
+  100% {
+    transform: scale(0.6);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 1;
+  }
+}
+
+.thinking-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: neno-think-particle 1.5s ease-in-out infinite;
+}
+
+@keyframes neno-think-particle {
+  0%,
+  100% {
+    transform: translate(var(--tx), var(--ty));
+    opacity: 0.2;
+  }
+  45% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+}
+
+.thinking-matrix-cell {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: neno-think-matrix 1.6s ease-in-out infinite;
+}
+
+@keyframes neno-think-matrix {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  20% {
+    opacity: 1;
+  }
+}
+
 /* ---------------------------- 流式出字 ---------------------------- */
 
 @keyframes neno-char-in {
