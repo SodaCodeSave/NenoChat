@@ -83,13 +83,14 @@ describe('设置页的 NenoWorld 开关', () => {
     await nextTick()
     const ui = useUiStore()
 
-    for (const key of ['routines', 'fullShiftWage', 'gossip', 'npcCustomers', 'eventCleanup']) {
+    for (const key of ['routines', 'needs', 'fullShiftWage', 'gossip', 'npcCustomers', 'eventCleanup']) {
       const el = host.querySelector(`#world-${key}-toggle`) as HTMLElement
       expect(el, `${key} 开关没渲染`).toBeTruthy()
       expect(el.getAttribute('data-state')).toBe('checked')
     }
     expect(host.textContent).toContain('让居民自己过日子')
     expect(host.textContent).toContain('居民会互相传话')
+    expect(host.textContent).toContain('居民会饿也会困')
 
     const gossip = host.querySelector('#world-gossip-toggle') as HTMLElement
     gossip.dispatchEvent(new MouseEvent('click', { bubbles: true }))

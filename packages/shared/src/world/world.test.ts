@@ -115,8 +115,61 @@ describe('renderWorldContext', () => {
     expect(text).toContain('· 林夏卖出拿铁 ×1')
   })
 
-  it('预算不足时先砍事件再砍在场人物，自身状态永不裁', () => {
-    const { text, dropped } = renderWorldContext({
+  it('身体状态按十成渲染，饿了会给出提示', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 600,
+      self: {
+        actorName: '小禾',
+        locationName: '中央大街',
+        activity: '在街上走走',
+        balance: 12,
+        todayIncome: 0,
+        needs: { hunger: 24, energy: 80 },
+      },
+    })
+
+    expect(text).toContain('你的身体：2 成饱，8 成精神')
+    expect(text).toContain('该吃点东西')
+    expect(text).not.toContain('该回去睡')
+  })
+
+  it('状态好的时候不给出多余提示', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 600,
+      self: {
+        actorName: '小禾',
+        locationName: '中央大街',
+        activity: '在街上走走',
+        balance: 12,
+        todayIncome: 0,
+        needs: { hunger: 85, energy: 90 },
+      },
+    })
+
+    expect(text).toContain('你的身体：9 成饱，9 成精神')
+    expect(text).not.toContain('该吃点东西')
+    expect(text).not.toContain('该回去睡')
+  })
+
+  it('不参与模拟的角色没有身体状态这一行', () => {
+    const { text } = renderWorldContext({
+      clock: clock(),
+      budgetTokens: 600,
+      self: {
+        actorName: '你',
+        locationName: '中央大街',
+        activity: '在街上走走',
+        balance: 300,
+        todayIncome: 0,
+      },
+    })
+
+    expect(text).not.toContain('你的身体')
+  })
+
+  it('预算不足时先砍事件再砍在场人物，自身状态永不裁', () => {    const { text, dropped } = renderWorldContext({
       clock: clock(),
       budgetTokens: 50,
       self: {

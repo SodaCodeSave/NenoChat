@@ -21,6 +21,7 @@ export interface UserSettingsRow {
   world_event_cleanup: number
   world_npc_customers: number
   world_gossip: number
+  world_needs_enabled: number
   updated_at: number
 }
 
@@ -55,6 +56,7 @@ export function mapUserSettings(row: UserSettingsRow): UserSettings {
     worldEventCleanup: row.world_event_cleanup !== 0,
     worldNpcCustomers: row.world_npc_customers !== 0,
     worldGossip: row.world_gossip !== 0,
+    worldNeedsEnabled: row.world_needs_enabled !== 0,
   }
 }
 
@@ -70,6 +72,8 @@ export interface WorldBehavior {
   npcCustomers: boolean
   /** 对话落成可被听见的事件，并在相遇时转述 */
   gossip: boolean
+  /** AI 会饿会困，会自己找吃的回家睡 */
+  needs: boolean
 }
 
 export const DEFAULT_WORLD_BEHAVIOR: WorldBehavior = {
@@ -78,6 +82,7 @@ export const DEFAULT_WORLD_BEHAVIOR: WorldBehavior = {
   eventCleanup: true,
   npcCustomers: true,
   gossip: true,
+  needs: true,
 }
 
 /** 读世界行为开关；没建档就按默认（全开）处理，别把功能误关 */
@@ -88,10 +93,11 @@ export async function readWorldBehavior(db: DB, userId: string): Promise<WorldBe
     world_event_cleanup: number
     world_npc_customers: number
     world_gossip: number
+    world_needs_enabled: number
   }>(
     db,
     `SELECT world_routines_enabled, world_full_shift_wage, world_event_cleanup,
-            world_npc_customers, world_gossip
+            world_npc_customers, world_gossip, world_needs_enabled
        FROM user_settings WHERE user_id = ?`,
     [userId],
   )
@@ -102,6 +108,7 @@ export async function readWorldBehavior(db: DB, userId: string): Promise<WorldBe
     eventCleanup: row.world_event_cleanup !== 0,
     npcCustomers: row.world_npc_customers !== 0,
     gossip: row.world_gossip !== 0,
+    needs: row.world_needs_enabled !== 0,
   }
 }
 
@@ -162,7 +169,7 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
      SET theme = ?, accent = ?, font_scale = ?, density = ?, send_key = ?, locale = ?,
          reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, neno_world_enabled = ?,
          world_routines_enabled = ?, world_full_shift_wage = ?, world_event_cleanup = ?,
-         world_npc_customers = ?, world_gossip = ?, updated_at = ?
+         world_npc_customers = ?, world_gossip = ?, world_needs_enabled = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
@@ -198,6 +205,7 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
           ? 1
           : 0,
       patch.worldGossip === undefined ? current.world_gossip : patch.worldGossip ? 1 : 0,
+      patch.worldNeedsEnabled === undefined ? current.world_needs_enabled : patch.worldNeedsEnabled ? 1 : 0,
       now(),
       userId,
     ],

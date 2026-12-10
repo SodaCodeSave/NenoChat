@@ -1,13 +1,18 @@
 import {
   DEFAULT_WORLD_TEMPLATE_ID,
+  clampNeed,
   clampToWindow,
+  decideNeedAction,
   findWorldTemplate,
   formatWeekdays,
+  initialNeedState,
   detectMoveTarget,
   detectPurchaseIntent,
   isOpenAt,
   layoutIssues,
   minuteToHm,
+  NEED_THRESHOLD,
+  pickMealProduct,
   isShiftActive,
   parseWeekdays,
   pickRoutine,
@@ -17,6 +22,7 @@ import {
   renderWorldAtlas,
   renderWorldContext,
   shiftProgress,
+  tickNeeds,
   ulid,
   validateWorldDefinition,
   wageFor,
@@ -29,6 +35,7 @@ import {
   type WorldDefinition,
   type WorldInventoryItemView,
   type WorldMapView,
+  type NeedState,
   type WorldPresentActor,
   type WorldProductView,
   type WorldTransactionView,
@@ -328,6 +335,8 @@ export async function ensurePersonaActor(
       total_expense: 0,
       updated_at: ts,
     })
+    // 刚搬来的人不该一落地就饿，起点给饱一点
+    await saveNeedState(tx, actorId, initialNeedState(ts))
     await repo.touchWorld(tx, input.worldId, ts)
   })
   // 作息在接入时就排好：等到下一次对齐才生成，新角色会先在地图上消失一段时间
@@ -866,6 +875,363 @@ export async function reconcileActorRoutines(
   return { moved: true, locationName: location.name }
 }
 
+/* ------------------------------ 需求 ------------------------------ */
+
+/** 两行需求合并成一个状态；缺行按初始值补，结算点取最早的共同起点 */
+function needStateOf(rows: repo.NeedRow[], ts: number): NeedState {
+  const of = new Map(rows.map((row) => [row.need_key, row]))
+  const seed = initialNeedState(ts)
+  const hunger = of.get('hunger')
+  const energy = of.get('energy')
+  return {
+    hunger: hunger?.value ?? seed.hunger,
+    energy: energy?.value ?? seed.energy,
+    settledAt: Math.min(hunger?.settled_at ?? ts, energy?.settled_at ?? ts),
+  }
+}
+
+async function saveNeedState(db: DB, actorId: string, state: NeedState): Promise<void> {
+  await repo.upsertNeed(db, { actorId, needKey: 'hunger', value: state.hunger, settledAt: state.settledAt })
+  await repo.upsertNeed(db, { actorId, needKey: 'energy', value: state.energy, settledAt: state.settledAt })
+}
+
+/** 地图坐标上的曼哈顿距离，用方框中心算 */
+function shopDistance(from: repo.LocationRow | undefined, to: repo.LocationRow): number {
+  if (!from) return 0
+  return (
+    Math.abs(from.x + from.w / 2 - (to.x + to.w / 2)) + Math.abs(from.y + from.h / 2 - (to.y + to.h / 2))
+  )
+}
+
+export interface NeedRunResult {
+  action: 'eat' | 'sleep' | 'starve' | 'none'
+  hunger: number
+  energy: number
+  detail?: string
+}
+
+/**
+ * 需求推进：饿了找吃的、困了回家睡。
+ *
+ * 全规则，不调模型——世界在没人看着的时候也要有人饿、有人吃饭。
+ * 当前值一律按时间戳重新推导，所以离线八小时回来，人该有多饿就有多饿。
+ */
+export async function runActorNeeds(
+  db: DB,
+  input: { worldId: string; actorId: string },
+): Promise<NeedRunResult> {
+  const idle: NeedRunResult = { action: 'none', hunger: 0, energy: 0 }
+  const world = await repo.findWorld(db, input.worldId)
+  if (!world) return idle
+
+  const actor = await repo.findActor(db, input.actorId)
+  // 只有 AI 参与需求模拟：规则 NPC 与用户不掺，免得凭空冒出「你饿了」
+  if (!actor || actor.world_id !== world.id || actor.kind !== 'ai') return idle
+
+  const ts = now()
+  const sleeping = actor.activity_kind === 'sleeping'
+  const current = tickNeeds({ state: needStateOf(await repo.listNeeds(db, actor.id), ts), now: ts, sleeping })
+  await saveNeedState(db, actor.id, current)
+
+  const action = decideNeedAction(current, sleeping)
+  // 睡够了必须主动醒来：留着 'sleeping' 会让作息以为他还在睡，人就永远不动了
+  if (action === 'none' && sleeping) {
+    await repo.updateActorState(db, actor.id, { activity: '刚醒', activityKind: 'idle', ts })
+    return { action: 'none', hunger: current.hunger, energy: current.energy, detail: '睡醒了' }
+  }
+  if (action === 'none') return { action: 'none', hunger: current.hunger, energy: current.energy }
+
+  const clock = worldClock(world.tz)
+  const shifts = await repo.listShiftsOfActor(db, actor.id)
+  const onDuty = shifts.some((row) =>
+    isShiftActive(
+      {
+        weekdays: parseWeekdays(row.weekdays),
+        startMinute: row.start_minute,
+        endMinute: row.end_minute,
+      },
+      clock.weekday,
+      clock.minutes,
+    ),
+  )
+
+  if (action === 'sleep') {
+    // 当班的人不能就地躺下，也不能被需求拽走——班次优先于作息与需求
+    if (onDuty) return { action: 'none', hunger: current.hunger, energy: current.energy, detail: '在上班' }
+    const homeId = actor.home_location_id ?? (await defaultHomeLocationId(db, world.id))
+    if (!homeId) return { action: 'none', hunger: current.hunger, energy: current.energy }
+    if (actor.activity_kind !== 'sleeping' || actor.location_id !== homeId) {
+      await withTx(db, async (tx) => {
+        await repo.updateActorState(tx, actor.id, {
+          locationId: homeId,
+          activity: '回家睡觉',
+          activityKind: 'sleeping',
+          ts,
+        })
+        await recordEvent(tx, {
+          worldId: world.id,
+          kind: 'sleep',
+          actorId: actor.id,
+          locationId: homeId,
+          businessId: null,
+          summary: `${actor.name}撑不住，回家睡了`,
+          witnessActorIds: [actor.id, ...(await witnessesAt(tx, world.id, homeId))],
+          ts,
+        })
+      })
+    }
+    return { action: 'sleep', hunger: current.hunger, energy: current.energy }
+  }
+
+  // ---------- 吃饭 ----------
+  const [products, businesses, locations] = await Promise.all([
+    repo.listWorldProducts(db, world.id),
+    repo.listBusinesses(db, world.id),
+    repo.listLocations(db, world.id),
+  ])
+  const locationOf = new Map(locations.map((row) => [row.id, row]))
+  const here = actor.location_id ? locationOf.get(actor.location_id) : undefined
+  const wallet = await repo.findWallet(db, actor.id)
+  const balance = wallet?.balance ?? 0
+
+  // 营业中、且还有 kind='food' 现货的店；本店排最前，其余按距离
+  const shops = businesses
+    .filter((row) => isOpenAt(row.open_minute, row.close_minute, clock.minutes))
+    .map((business) => {
+      const meal = pickMealProduct(
+        products
+          .filter((product) => product.business_id === business.id)
+          .map((product) => ({
+            id: product.id,
+            name: product.name,
+            kind: product.kind,
+            price: product.price,
+            stock: product.stock,
+            onSale: product.on_sale === 1,
+          })),
+      )
+      const location = locationOf.get(business.location_id)
+      return meal && location
+        ? {
+            business,
+            meal,
+            location,
+            atHere: location.id === actor.location_id,
+            distance: shopDistance(here, location),
+          }
+        : null
+    })
+    .filter((row): row is NonNullable<typeof row> => !!row)
+    .sort((a, b) => (a.atHere === b.atHere ? a.distance - b.distance : a.atHere ? -1 : 1))
+
+  const meal = shops.find((row) => (!onDuty || row.atHere) && row.meal.price <= balance)
+  if (!meal) {
+    // 有店卖但买不起：记一次「饿了没钱」，让他自己开口跟人要。
+    // 当班时走不开也不写——上班的人喊着没钱吃饭只会显得世界错乱。
+    const broke = shops.length > 0 && !onDuty && balance < Math.min(...shops.map((row) => row.meal.price))
+    if (broke && actor.activity_kind !== 'hungry') {
+      await withTx(db, async (tx) => {
+        await repo.updateActorState(tx, actor.id, {
+          activity: '饿着肚子，身上没钱',
+          activityKind: 'hungry',
+          ts,
+        })
+        await recordEvent(tx, {
+          worldId: world.id,
+          kind: 'need',
+          actorId: actor.id,
+          locationId: actor.location_id,
+          businessId: null,
+          summary: `${actor.name}饿了，身上只有 ${balance} ${world.currency}`,
+          witnessActorIds: [actor.id, ...(await witnessesAt(tx, world.id, actor.location_id))],
+          ts,
+        })
+      })
+    }
+    return {
+      action: broke ? 'starve' : 'none',
+      hunger: current.hunger,
+      energy: current.energy,
+      detail: broke ? '没钱吃饭' : '没有开着的店卖吃的',
+    }
+  }
+
+  // 一分钟一个幂等槽：同一分钟内重复对齐只成交一次，不会连吃两顿
+  const bought = await purchaseProduct(db, {
+    worldId: world.id,
+    buyerActorId: actor.id,
+    businessId: meal.business.id,
+    productId: meal.meal.id,
+    quantity: 1,
+    idempotencyKey: `auto-meal:${actor.id}:${Math.floor(ts / 60_000)}`,
+  })
+  if (!bought.ok) {
+    return { action: 'none', hunger: current.hunger, energy: current.energy, detail: bought.detail }
+  }
+  // 同一分钟里第二次对齐会读到原交易：这顿已经记过账，不能把饱腹再加一遍
+  if (bought.replayed) {
+    return { action: 'none', hunger: current.hunger, energy: current.energy, detail: bought.detail }
+  }
+
+  const fed: NeedState = {
+    hunger: clampNeed(current.hunger + NEED_THRESHOLD.meal),
+    energy: current.energy,
+    settledAt: ts,
+  }
+  await saveNeedState(db, actor.id, fed)
+  await repo.updateActorState(db, actor.id, {
+    locationId: meal.location.id,
+    activity: `在${meal.business.name}吃${meal.meal.name}`,
+    activityKind: 'eating',
+    ts,
+  })
+  return {
+    action: 'eat',
+    hunger: fed.hunger,
+    energy: fed.energy,
+    detail: `${meal.business.name}的${meal.meal.name}，${bought.total} ${world.currency}`,
+  }
+}
+
+/* ------------------------------ 转账 ------------------------------ */
+
+export type TransferFailure = 'not_found' | 'not_nearby' | 'insufficient_funds' | 'invalid_amount'
+
+export interface TransferResult {
+  ok: boolean
+  reason?: TransferFailure
+  detail?: string
+  toName?: string
+  amount?: number
+  balanceAfter?: number
+  replayed?: boolean
+}
+
+/** 一次转账的上限：钱是这个世界里稀缺的东西，别让它被一句话抹平 */
+export const TRANSFER_MAX = 10_000
+
+/**
+ * 把钱给身边的人。
+ * 只允许同地点——隔着半座镇子递钱，故事和账目都对不上。
+ */
+export async function transferToActor(
+  db: DB,
+  input: {
+    worldId: string
+    ownerId: string
+    fromActorId: string
+    toActorId: string
+    amount: number
+    memo?: string
+    idempotencyKey: string
+  },
+): Promise<TransferResult> {
+  const world = await getWorld(db, input.ownerId, input.worldId)
+  const amount = Math.floor(input.amount)
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, reason: 'invalid_amount', detail: '金额要是正整数' }
+  }
+  if (amount > TRANSFER_MAX) {
+    return { ok: false, reason: 'invalid_amount', detail: `一次最多 ${TRANSFER_MAX} ${world.currency}` }
+  }
+  if (input.fromActorId === input.toActorId) {
+    return { ok: false, reason: 'invalid_amount', detail: '不能给自己' }
+  }
+
+  const ts = now()
+  return withTx(db, async (tx) => {
+    const from = await repo.findActor(tx, input.fromActorId)
+    const to = await repo.findActor(tx, input.toActorId)
+    if (!from || !to || from.world_id !== world.id || to.world_id !== world.id) {
+      return { ok: false, reason: 'not_found', detail: '没有找到这个人' } satisfies TransferResult
+    }
+    if (!from.location_id || from.location_id !== to.location_id) {
+      return { ok: false, reason: 'not_nearby', detail: `${to.name}不在你身边` } satisfies TransferResult
+    }
+
+    const outKey = `${input.idempotencyKey}:out`
+    const previous = await repo.findTransactionByKey(tx, outKey)
+    if (previous) {
+      const wallet = await repo.findWallet(tx, from.id)
+      return {
+        ok: true,
+        replayed: true,
+        toName: to.name,
+        amount,
+        balanceAfter: wallet?.balance ?? previous.balance_after,
+      } satisfies TransferResult
+    }
+
+    const fromWallet = await repo.lockWallet(tx, from.id)
+    if (!fromWallet) return { ok: false, reason: 'not_found', detail: '你还没有钱包' } satisfies TransferResult
+    if (fromWallet.balance < amount) {
+      return {
+        ok: false,
+        reason: 'insufficient_funds',
+        detail: `余额 ${fromWallet.balance} 不够 ${amount}`,
+      } satisfies TransferResult
+    }
+
+    const memo = input.memo?.trim() || ''
+    const fromAfter = fromWallet.balance - amount
+    await repo.updateWallet(tx, from.id, { balance: fromAfter, income: 0, expense: amount, ts })
+    await repo.insertTransaction(tx, {
+      id: ulid(),
+      world_id: world.id,
+      actor_id: from.id,
+      kind: 'transfer_out',
+      amount: -amount,
+      balance_after: fromAfter,
+      business_id: null,
+      product_id: null,
+      quantity: 1,
+      memo: memo || `给了${to.name}`,
+      idempotency_key: outKey,
+      created_at: ts,
+    })
+
+    const toWallet = await repo.lockWallet(tx, to.id)
+    if (toWallet) {
+      const toAfter = toWallet.balance + amount
+      await repo.updateWallet(tx, to.id, { balance: toAfter, income: amount, expense: 0, ts })
+      await repo.insertTransaction(tx, {
+        id: ulid(),
+        world_id: world.id,
+        actor_id: to.id,
+        kind: 'transfer_in',
+        amount,
+        balance_after: toAfter,
+        business_id: null,
+        product_id: null,
+        quantity: 1,
+        memo: memo || `从${from.name}那里拿的`,
+        idempotency_key: `${input.idempotencyKey}:in`,
+        created_at: ts,
+      })
+    }
+
+    await recordEvent(tx, {
+      worldId: world.id,
+      kind: 'transfer',
+      actorId: from.id,
+      locationId: from.location_id,
+      businessId: null,
+      summary: `${from.name}给了${to.name} ${amount} ${world.currency}`,
+      witnessActorIds: [from.id, to.id, ...(await witnessesAt(tx, world.id, from.location_id))],
+      ts,
+    })
+    await repo.touchWorld(tx, world.id, ts)
+
+    return { ok: true, toName: to.name, amount, balanceAfter: fromAfter } satisfies TransferResult
+  })
+}
+
+/** 转账幂等键：同一轮生成里重复调工具只算一次 */
+export function giveMoneyIdempotencyKey(prefix: string, args: { targetId: string; amount: number }): string {
+  const digest = createHash('sha1').update(JSON.stringify(args)).digest('hex').slice(0, 16)
+  return `give:${prefix}:${digest}`
+}
+
 /* ------------------------------ 购买 ------------------------------ */
 
 export type PurchaseFailure =
@@ -1280,10 +1646,31 @@ export async function buildWorldContext(
   // 脚下是店铺时把价目一起带上，和 business 各自取一次，省掉一次额外等锁
   const businessProducts = business ? await repo.listProducts(db, business.id) : []
 
-  const sinceDayStart = now() - clock.minutes * 60_000
+  const currentTs = now()
+  const sinceDayStart = currentTs - clock.minutes * 60_000
   const todayIncome = await repo.sumIncomeSince(db, actor.id, sinceDayStart)
 
   const npcOf = new Map(npcs.map((row) => [row.actor_id, row]))
+
+  // 身体状态是推导值，读出来就能用；写回交给 reconcileWorld，读路径不改库
+  const actorNeeds =
+    actor.kind === 'ai'
+      ? tickNeeds({
+          state: needStateOf(await repo.listNeeds(db, actor.id), currentTs),
+          now: currentTs,
+          sleeping: actor.activity_kind === 'sleeping',
+        })
+      : null
+
+  // 身边的人也饿不饿：饿了会写在他们的状态里，模型才会注意到「她没什么力气」
+  const presentIds = presentActors.filter((row) => row.id !== actor.id).slice(0, 6).map((row) => row.id)
+  const presentNeeds = new Map<string, number>()
+  if (presentIds.length > 0) {
+    for (const row of await repo.listNeedsOfActors(db, presentIds)) {
+      if (row.need_key !== 'hunger') continue
+      presentNeeds.set(row.actor_id, row.value)
+    }
+  }
 
   // 当班状态由排班与打卡会话共同决定，不由模型猜
   const shifts = await repo.listShiftsOfActor(db, actor.id)
@@ -1313,19 +1700,25 @@ export async function buildWorldContext(
   const present: WorldPresentActor[] = presentActors
     .filter((row) => row.id !== actor.id)
     .slice(0, 6)
-    .map((row) => ({
-      name: row.name,
-      role:
-        npcOf.get(row.id)?.title ||
-        (row.user_id === input.ownerId
-          ? '和你聊天的人'
-          : row.kind === 'ai'
-            ? 'AI 角色'
-            : row.kind === 'user'
-              ? '镇上的住客'
-              : '居民'),
-      doing: row.activity || undefined,
-    }))
+    .map((row) => {
+      const hunger = presentNeeds.get(row.id)
+      // 饿到该吃饭的程度就写进状态：角色看得见别人脸色，才有照顾对方的余地
+      const hungry = hunger !== undefined && hunger <= NEED_THRESHOLD.hungry
+      const doing = [row.activity, hungry ? '看着有点饿' : ''].filter(Boolean).join('，')
+      return {
+        name: row.name,
+        role:
+          npcOf.get(row.id)?.title ||
+          (row.user_id === input.ownerId
+            ? '和你聊天的人'
+            : row.kind === 'ai'
+              ? 'AI 角色'
+              : row.kind === 'user'
+                ? '镇上的住客'
+                : '居民'),
+        doing: doing || undefined,
+      }
+    })
 
   const selfState: WorldContextInput['self'] = {
     actorName: actor.name,
@@ -1353,6 +1746,7 @@ export async function buildWorldContext(
             .map((row) => `${row.name}×${row.quantity}`)
             .join('、')
         : undefined,
+    needs: actorNeeds ? { hunger: actorNeeds.hunger, energy: actorNeeds.energy } : undefined,
   }
 
   const { text } = renderWorldContext({
@@ -2130,14 +2524,22 @@ export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
     }
   }
 
-  // 班次对齐完再走作息：在岗的人会被自己的班次挡下来，不会被作息拉走
-  if (behavior.routines) {
-    for (const actor of actors) {
-      if (actor.kind !== 'ai') continue
+  // 班次对齐完再走作息：在岗的人会被自己的班次挡下来，不会被作息拉走；
+  // 需求排在作息之后，否则刚买的饭会被作息立刻拽回原处
+  for (const actor of actors) {
+    if (actor.kind !== 'ai') continue
+    if (behavior.routines) {
       try {
         await reconcileActorRoutines(db, { worldId, actorId: actor.id })
       } catch {
         // 一个人挪不动不影响整座镇子
+      }
+    }
+    if (behavior.needs) {
+      try {
+        await runActorNeeds(db, { worldId, actorId: actor.id })
+      } catch {
+        // 一个人饿了不影响整座镇子
       }
     }
   }

@@ -20,5 +20,6 @@ export const UserSettingsPatchSchema = z.object({
   worldEventCleanup: z.boolean().optional(),
   worldNpcCustomers: z.boolean().optional(),
   worldGossip: z.boolean().optional(),
+  worldNeedsEnabled: z.boolean().optional(),
 })
 export type UserSettingsPatch = z.infer<typeof UserSettingsPatchSchema>

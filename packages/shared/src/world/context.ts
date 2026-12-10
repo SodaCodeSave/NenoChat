@@ -1,4 +1,5 @@
 import { worldClock, isOpenAt, renderOpenHours, type WorldClock } from './time'
+import { clampNeed, NEED_THRESHOLD } from './needs'
 
 /**
  * World Context：世界状态进提示词的那一块。
@@ -25,6 +26,11 @@ export interface WorldSelfState {
   todayIncome: number
   /** 身上物品的一句话摘要，如「拿铁 ×2、矿泉水 ×1」 */
   inventorySummary?: string
+  /**
+   * 身体状态（0-100）。只有参与模拟的角色才有，用户不带这块。
+   * 角色得先知道自己饿了，才可能在对话里提这件事。
+   */
+  needs?: { hunger: number; energy: number }
 }
 
 export interface WorldPresentActor {
@@ -87,6 +93,15 @@ function shiftLine(self: WorldSelfState): string | null {
   return parts.length > 0 ? parts.join('，') : '当班中'
 }
 
+function needLine(needs: { hunger: number; energy: number }): string {
+  const fullness = Math.round(clampNeed(needs.hunger) / 10)
+  const spirit = Math.round(clampNeed(needs.energy) / 10)
+  const hints: string[] = []
+  if (needs.hunger <= NEED_THRESHOLD.hungry) hints.push('该吃点东西')
+  if (needs.energy <= NEED_THRESHOLD.sleepy) hints.push('该回去睡')
+  return `你的身体：${fullness} 成饱，${spirit} 成精神${hints.length > 0 ? `（${hints.join('，')}）` : ''}`
+}
+
 function selfLines(self: WorldSelfState): string[] {
   const where = self.locationName
     ? `你在${self.locationName}${self.locationDesc ? `（${self.locationDesc}）` : ''}`
@@ -103,6 +118,7 @@ function selfLines(self: WorldSelfState): string[] {
   if (self.todayShift) lines.push(`今天的班次：${self.todayShift}`)
 
   lines.push(`钱包余额 ${self.balance}，今天收入 ${self.todayIncome}`)
+  if (self.needs) lines.push(needLine(self.needs))
   if (self.inventorySummary) lines.push(`身上带着：${self.inventorySummary}`)
   return lines
 }

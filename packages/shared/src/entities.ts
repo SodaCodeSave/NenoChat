@@ -849,6 +849,8 @@ export interface UserSettings {
   worldNpcCustomers: boolean
   /** 情报传播：对话落成可被听见的事件，并在相遇时转述 */
   worldGossip: boolean
+  /** AI 的需求模拟：会饿会困，会自己买饭吃、回家睡 */
+  worldNeedsEnabled: boolean
 }
 
 export interface NotificationSettings {

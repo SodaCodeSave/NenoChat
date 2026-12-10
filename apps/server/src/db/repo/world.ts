@@ -1147,3 +1147,37 @@ export async function countShiftsOfJob(db: Executor, businessId: string, title: 
   )
   return row?.total ?? 0
 }
+
+/* ------------------------------- needs ------------------------------- */
+
+export interface NeedRow {
+  actor_id: string
+  need_key: string
+  value: number
+  settled_at: number
+}
+
+export function listNeeds(db: Executor, actorId: string): Promise<NeedRow[]> {
+  return all<NeedRow>(db, 'SELECT * FROM world_needs WHERE actor_id = ?', [actorId])
+}
+
+/** 一次取多个人的需求，地图与上下文里按批读，避免 N+1 */
+export function listNeedsOfActors(db: Executor, actorIds: string[]): Promise<NeedRow[]> {
+  if (actorIds.length === 0) return Promise.resolve([])
+  return all<NeedRow>(db, 'SELECT * FROM world_needs WHERE actor_id = ANY(?::text[])', [actorIds])
+}
+
+export function upsertNeed(
+  db: Executor,
+  input: { actorId: string; needKey: string; value: number; settledAt: number },
+): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_needs (actor_id, need_key, value, settled_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(actor_id, need_key) DO UPDATE SET
+       value = excluded.value,
+       settled_at = excluded.settled_at`,
+    [input.actorId, input.needKey, input.value, input.settledAt],
+  ).then(() => undefined)
+}

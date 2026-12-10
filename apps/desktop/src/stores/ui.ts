@@ -52,6 +52,8 @@ export interface WorldBehaviorFlags {
   npcCustomers: boolean
   /** 对话落成可被听见的事件，并在相遇时转述 */
   gossip: boolean
+  /** AI 会饿会困，会自己找吃的、回家睡 */
+  needs: boolean
 }
 
 export type WorldBehaviorKey = keyof WorldBehaviorFlags
@@ -62,6 +64,7 @@ const WORLD_BEHAVIOR_DEFAULT: WorldBehaviorFlags = {
   eventCleanup: true,
   npcCustomers: true,
   gossip: true,
+  needs: true,
 }
 
 /** 行为开关 → 服务端字段名 */
@@ -71,6 +74,7 @@ const WORLD_BEHAVIOR_PATCH: Record<WorldBehaviorKey, string> = {
   eventCleanup: 'worldEventCleanup',
   npcCustomers: 'worldNpcCustomers',
   gossip: 'worldGossip',
+  needs: 'worldNeedsEnabled',
 }
 
 function readMirroredWorldBehavior(): WorldBehaviorFlags {
@@ -531,6 +535,7 @@ export const useUiStore = defineStore('ui', () => {
       eventCleanup: settings.worldEventCleanup !== false,
       npcCustomers: settings.worldNpcCustomers !== false,
       gossip: settings.worldGossip !== false,
+      needs: settings.worldNeedsEnabled !== false,
     })
     localStorage.setItem(THEME_KEY, settings.theme)
     localStorage.setItem(ACCENT_KEY, settings.accent)

@@ -50,6 +50,7 @@ const LABELS: Record<string, string> = {
   get_inventory: '查看背包',
   get_transaction_history: '查看消费记录',
   move_to_location: '移动',
+  give_money: '给钱',
 }
 
 function num(value: unknown): number | undefined {
@@ -233,6 +234,24 @@ const TOOL_DEFS: ChatToolDef[] = [
         type: 'object',
         properties: { locationName: { type: 'string', description: '地点名' } },
         required: ['locationName'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'give_money',
+      description:
+        '把用户自己的钱给身边某个人。用户说「给她点钱」「借他 50」「这顿我请」时调用；' +
+        '对方开口要钱时也要调用，不要只答应不动手。只能给和用户站在同一个地方的人。',
+      parameters: {
+        type: 'object',
+        properties: {
+          actorName: { type: 'string', description: '收钱的人，如「林夏」' },
+          amount: { type: 'number', description: '金额，正整数' },
+          memo: { type: 'string', description: '备注，如「先垫上」「饭钱」，可省略' },
+        },
+        required: ['actorName', 'amount'],
       },
     },
   },
@@ -519,9 +538,29 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
           : `已经到${moved.locationName}`
       }
 
+      case 'give_money': {
+        if (!options.userActorId) return '用户在这个世界还没有身份，没法给钱'
+        const targetId = await targetActorIdByName(args.actorName)
+        if (!targetId) return '没有找到这个人'
+        const amount = Math.floor(num(args.amount) ?? 0)
+
+        const result = await world.transferToActor(db, {
+          worldId,
+          ownerId,
+          fromActorId: options.userActorId,
+          toActorId: targetId,
+          amount,
+          memo: str(args.memo),
+          idempotencyKey: world.giveMoneyIdempotencyKey(options.generationKey, { targetId, amount }),
+        })
+        if (!result.ok) return `没给成：${result.detail ?? '转账失败'}`
+        executed.push({ name: 'give_money', detail: `${result.toName} ${amount} ${worldRow.currency}` })
+        const suffix = result.replayed ? '（这笔之前已经给过，没有重复扣钱）' : ''
+        return `给了 ${result.toName} ${amount} ${worldRow.currency}，你的余额 ${result.balanceAfter}${suffix}`
+      }
+
       default:
-        return `没有名为「${name}」的世界工具`
-    }
+        return `没有名为「${name}」的世界工具`    }
   }
 
   return {
