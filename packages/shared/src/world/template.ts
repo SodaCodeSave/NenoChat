@@ -30,7 +30,7 @@ export interface WorldTemplateProduct {
   name: string
   kind: 'drink' | 'food' | 'goods'
   price: number
-  /** null 表示不限量 */
+  /** 每天补到这个量；null 表示不限量 */
   stock: number | null
 }
 
@@ -57,6 +57,8 @@ export interface WorldTemplateBusiness {
   /** 当天分钟数，close < open 表示跨夜 */
   openMinute: number
   closeMinute: number
+  /** 每天的房租，从店铺营收里扣；压得太高，店就开不下去 */
+  rent: number
   staff: WorldTemplateNpc[]
   products: WorldTemplateProduct[]
   jobs: WorldTemplateJob[]
@@ -128,6 +130,7 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
       description: '镇上唯一一家咖啡馆，下午总是坐满人',
       openMinute: 7 * 60,
       closeMinute: 21 * 60,
+      rent: 300,
       staff: [
         {
           key: 'cafe_barista',
@@ -138,16 +141,16 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
         },
       ],
       products: [
-        { key: 'cafe_americano', name: '美式咖啡', kind: 'drink', price: 15, stock: null },
-        { key: 'cafe_latte', name: '拿铁', kind: 'drink', price: 20, stock: 40 },
-        { key: 'cafe_cake', name: '起司蛋糕', kind: 'food', price: 25, stock: 12 },
+        { key: 'cafe_americano', name: '美式咖啡', kind: 'drink', price: 18, stock: null },
+        { key: 'cafe_latte', name: '拿铁', kind: 'drink', price: 22, stock: 40 },
+        { key: 'cafe_cake', name: '起司蛋糕', kind: 'food', price: 30, stock: 12 },
       ],
       jobs: [
         {
           key: 'cafe_barista',
           title: '咖啡师',
           description: '看管吧台，出品咖啡与蛋糕',
-          hourlyWage: 120,
+          hourlyWage: 11,
           weekdays: [1, 2, 3, 4, 5, 6],
           startMinute: 8 * 60,
           endMinute: 21 * 60,
@@ -159,7 +162,7 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
           key: 'cafe_waiter',
           title: '服务员',
           description: '招呼客人、端单、收拾桌子',
-          hourlyWage: 100,
+          hourlyWage: 9,
           weekdays: [1, 2, 3, 4, 5],
           startMinute: 9 * 60,
           endMinute: 13 * 60,
@@ -175,6 +178,7 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
       description: '货架整齐，收银台边上永远堆着打折的零食',
       openMinute: 0,
       closeMinute: 0,
+      rent: 150,
       staff: [
         {
           key: 'store_clerk',
@@ -185,16 +189,16 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
         },
       ],
       products: [
-        { key: 'store_water', name: '矿泉水', kind: 'goods', price: 5, stock: null },
-        { key: 'store_bread', name: '面包', kind: 'food', price: 8, stock: 30 },
-        { key: 'store_snack', name: '零食', kind: 'food', price: 10, stock: 25 },
+        { key: 'store_water', name: '矿泉水', kind: 'goods', price: 6, stock: null },
+        { key: 'store_bread', name: '面包', kind: 'food', price: 12, stock: 30 },
+        { key: 'store_snack', name: '零食', kind: 'food', price: 15, stock: 25 },
       ],
       jobs: [
         {
           key: 'store_clerk',
           title: '店员',
           description: '收银、理货、看店',
-          hourlyWage: 110,
+          hourlyWage: 10,
           weekdays: [0, 1, 2, 3, 4, 5, 6],
           startMinute: 0,
           endMinute: 24 * 60,
@@ -205,7 +209,7 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
           key: 'store_day_shift',
           title: '收银员',
           description: '白班收银，忙的时候还要补货',
-          hourlyWage: 105,
+          hourlyWage: 9,
           weekdays: [1, 2, 3, 4, 5],
           startMinute: 8 * 60,
           endMinute: 16 * 60,

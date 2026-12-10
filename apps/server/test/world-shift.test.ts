@@ -105,6 +105,9 @@ beforeAll(async () => {
   weekday = WEEKDAY_INDEX[map.json.map.clock.weekdayName as string] ?? 0
   const [hh, mm] = (map.json.map.clock.hhmm as string).split(':').map(Number)
   nowMinutes = hh! * 60 + mm!
+
+  // 工资改由店铺营收出：先把池子喂饱，这些用例测的是结算本身，不是欠薪
+  await sql('UPDATE world_businesses SET balance = 5000 WHERE world_id = $1', [worldId])
 })
 
 afterAll(async () => {
@@ -123,7 +126,7 @@ describe('招聘', () => {
     const jobs = await api<{ jobs: any[] }>('GET', `/world/${worldId}/jobs`, { token })
     expect(jobs.status).toBe(200)
     const barista = jobs.json.jobs.find((job) => job.title === '咖啡师')
-    expect(barista.hourlyWage).toBe(120)
+    expect(barista.hourlyWage).toBe(11)
     expect(barista.hired).toBe(1)
     // 第二个空位留给用户或他带来的 AI 角色
     expect(barista.hasVacancy).toBe(true)
@@ -254,18 +257,18 @@ describe('到点上班与工资结算', () => {
       [selfActorId],
     )
     expect(closed[0]!.status).toBe('closed')
-    // 窗口 110 分钟，时薪 120 → 整班 220
-    expect(closed[0]!.wage).toBe(220)
+    // 窗口 110 分钟，咖啡师时薪 11 → 整班 20
+    expect(closed[0]!.wage).toBe(20)
 
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
-    expect(after.json.map.wallet.balance).toBe(balanceBefore + 220)
+    expect(after.json.map.wallet.balance).toBe(balanceBefore + 20)
 
     const wage = await sql<{ amount: number; memo: string }>(
       `SELECT amount, memo FROM world_transactions WHERE actor_id = $1 AND kind = 'wage'`,
       [selfActorId],
     )
     expect(wage).toHaveLength(1)
-    expect(wage[0]!.amount).toBe(220)
+    expect(wage[0]!.amount).toBe(20)
     expect(wage[0]!.memo).toContain('整班')
   })
 
@@ -347,7 +350,7 @@ describe('到点上班与工资结算', () => {
       `SELECT amount FROM world_transactions WHERE actor_id = $1 AND kind = 'wage' ORDER BY created_at`,
       [selfActorId],
     )
-    expect(wages.map((row) => row.amount)).toEqual([220, 210])
+    expect(wages.map((row) => row.amount)).toEqual([20, 210])
   })
 })
 
@@ -558,7 +561,7 @@ describe('NPC 作息', () => {
       { token },
     )
     expect(schedule.json.schedule[0].title).toBe('咖啡师')
-    expect(schedule.json.schedule[0].hourlyWage).toBe(120)
+    expect(schedule.json.schedule[0].hourlyWage).toBe(11)
 
     // 把她的班次也挪到「现在」，她的位置就应该在店里且状态是工作
     await sql(

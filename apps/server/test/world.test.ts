@@ -119,7 +119,7 @@ describe('World 创世', () => {
 
     const cafe = view.businesses.find((row: any) => row.key === 'riverside_cafe')
     expect(cafe.products.map((row: any) => row.name)).toEqual(['美式咖啡', '拿铁', '起司蛋糕'])
-    expect(cafe.products.find((row: any) => row.key === 'cafe_latte').price).toBe(20)
+    expect(cafe.products.find((row: any) => row.key === 'cafe_latte').price).toBe(22)
 
     expect(view.actors.map((row: any) => row.kind).sort()).toEqual(['npc', 'npc', 'user'])
     expect(view.selfActorId).toBe(selfActorId)
@@ -152,21 +152,21 @@ describe('聊天购物', () => {
     })
     expect(bought.status).toBe(200)
     expect(bought.json.result.ok).toBe(true)
-    expect(bought.json.result.total).toBe(10)
-    expect(bought.json.result.balanceAfter).toBe(startBalance - 10)
+    expect(bought.json.result.total).toBe(12)
+    expect(bought.json.result.balanceAfter).toBe(startBalance - 12)
 
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
-    expect(after.json.map.wallet.balance).toBe(startBalance - 10)
+    expect(after.json.map.wallet.balance).toBe(startBalance - 12)
 
     const inventory = await api<{ items: any[] }>('GET', `/world/${worldId}/inventory`, { token })
     const water = inventory.json.items.find((item) => item.key === 'store_water')
     expect(water.quantity).toBe(2)
 
     const ledger = await api<{ transactions: any[] }>('GET', `/world/${worldId}/transactions`, { token })
-    expect(ledger.json.transactions[0].amount).toBe(-10)
+    expect(ledger.json.transactions[0].amount).toBe(-12)
     expect(ledger.json.transactions[0].memo).toContain('矿泉水')
 
-    // 商店收入进经营者（店员）钱包
+    // 商店收入进营收池，事件里能看到这单
     const mapAfter = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
     expect(mapAfter.json.map.recentEvents[0].summary).toContain('矿泉水')
   })

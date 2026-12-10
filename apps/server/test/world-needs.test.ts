@@ -223,8 +223,8 @@ describe('饿了会自己买饭', () => {
     expect(actor.activityKind).toBe('eating')
     expect(actor.activity).toContain('吃')
 
-    // 便利店最便宜的食物是面包 8
-    expect(await balanceOf(aiActorId)).toBe(42)
+    // 便利店最便宜的食物是面包 12
+    expect(await balanceOf(aiActorId)).toBe(38)
     expect(await needValue(aiActorId, 'hunger')).toBeGreaterThan(55)
 
     const bought = await sql<{ kind: string; amount: number }>(
@@ -232,7 +232,7 @@ describe('饿了会自己买饭', () => {
       [aiActorId],
     )
     expect(bought[0]!.kind).toBe('purchase')
-    expect(bought[0]!.amount).toBe(-8)
+    expect(bought[0]!.amount).toBe(-12)
   })
 
   it('同一分钟里再对齐一次不会连吃两顿', async () => {
@@ -285,8 +285,8 @@ describe('没钱时', () => {
 
     const actor = await actorOf(brotherActorId)
     expect(actor.activityKind).toBe('eating')
-    // 给了 20，面包 8，剩下 12
-    expect(await balanceOf(brotherActorId)).toBe(12)
+    // 给了 20，面包 12，剩下 8
+    expect(await balanceOf(brotherActorId)).toBe(8)
   })
 })
 

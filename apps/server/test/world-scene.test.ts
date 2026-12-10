@@ -312,13 +312,13 @@ describe('@ 店员点单', () => {
 
     // 钱真的扣了，库存真的动了，流水真的有一条
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
-    expect(after.json.map.wallet.balance).toBe(balanceBefore - 20)
+    expect(after.json.map.wallet.balance).toBe(balanceBefore - 22)
     const cafe = after.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
     // NPC 顾客同槽也可能买走一杯，所以只断言「确实少了一」以上
     expect(cafe.products.find((row: any) => row.key === 'cafe_latte').stock).toBeLessThan(40)
 
     const ledger = await api<{ transactions: any[] }>('GET', `/world/${worldId}/transactions`, { token })
-    expect(ledger.json.transactions[0].amount).toBe(-20)
+    expect(ledger.json.transactions[0].amount).toBe(-22)
     expect(ledger.json.transactions[0].memo).toContain('拿铁')
 
     // 交易产生了事件，所以主角色也接了话（不然只会看到店员一个人说）
@@ -555,9 +555,9 @@ describe('@ 店员点单', () => {
     })
     expect(generated.status).toBe(200)
 
-    // 钱、货、流水三样都得对上真实价目（矿泉水 5）
+    // 钱、货、流水三样都得对上真实价目（矿泉水 6）
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
-    expect(after.json.map.wallet.balance).toBe(balanceBefore - 5)
+    expect(after.json.map.wallet.balance).toBe(balanceBefore - 6)
 
     const inventoryAfter = await api<{ items: any[] }>('GET', `/world/${worldId}/inventory`, { token })
     expect(inventoryAfter.json.items.find((row: any) => row.name === '矿泉水')?.quantity).toBe(
@@ -565,7 +565,7 @@ describe('@ 店员点单', () => {
     )
 
     const ledger = await api<{ transactions: any[] }>('GET', `/world/${worldId}/transactions`, { token })
-    expect(ledger.json.transactions[0].amount).toBe(-5)
+    expect(ledger.json.transactions[0].amount).toBe(-6)
     expect(ledger.json.transactions[0].memo).toContain('矿泉水')
 
     // 用户看得到「买了什么、花了多少」，而不是只有一句寒暄
@@ -577,14 +577,14 @@ describe('@ 店员点单', () => {
     expect(
       messages.json.messages.some(
         (message: any) =>
-          message.senderType === 'system' && message.content.includes('矿泉水') && message.content.includes('5'),
+          message.senderType === 'system' && message.content.includes('矿泉水') && message.content.includes('6'),
       ),
     ).toBe(true)
 
     // 店员这一轮的上下文里直接有真实价目，用不着靠记忆报价
     const npcCall = upstreamCalls.find((call) => call.isNpc)
     expect(npcCall?.system).toContain('店里的价目')
-    expect(npcCall?.system).toContain('矿泉水 5')
+    expect(npcCall?.system).toContain('矿泉水 6')
   })
 
   /*

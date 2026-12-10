@@ -38,6 +38,9 @@ export interface BusinessRow {
   open_minute: number
   close_minute: number
   owner_actor_id: string | null
+  /** 营收池：顾客付款进这里，工资与房租从这里扣 */
+  balance: number
+  rent: number
 }
 
 export interface ProductRow {
@@ -48,7 +51,11 @@ export interface ProductRow {
   name: string
   kind: string
   price: number
+  /** 进价；每卖出一件按「售价 − 进价」计毛利 */
+  cost: number
   stock: number | null
+  /** 每天补到这个量；null 表示不限量 */
+  restock_to: number | null
   on_sale: number
 }
 
@@ -229,8 +236,9 @@ export function findBusinessByName(db: Executor, worldId: string, name: string):
 export function insertBusiness(db: Executor, row: BusinessRow): Promise<void> {  return run(
     db,
     `INSERT INTO world_businesses
-       (id, world_id, location_id, biz_key, name, kind, description, open_minute, close_minute, owner_actor_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (id, world_id, location_id, biz_key, name, kind, description, open_minute, close_minute,
+        owner_actor_id, balance, rent)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(world_id, biz_key) DO NOTHING`,
     [
       row.id,
@@ -243,11 +251,22 @@ export function insertBusiness(db: Executor, row: BusinessRow): Promise<void> { 
       row.open_minute,
       row.close_minute,
       row.owner_actor_id,
+      row.balance,
+      row.rent,
     ],
   ).then(() => undefined)
 }
 
-/** 商店经营者：顾客付款进他的钱包 */
+/** 店铺营收池：顾客付款进这里，工资与房租从这里扣 */
+export function lockBusiness(db: Executor, businessId: string): Promise<BusinessRow | undefined> {
+  return one<BusinessRow>(db, 'SELECT * FROM world_businesses WHERE id = ? FOR UPDATE', [businessId])
+}
+
+export function updateBusinessBalance(db: Executor, businessId: string, balance: number): Promise<void> {
+  return run(db, 'UPDATE world_businesses SET balance = ? WHERE id = ?', [balance, businessId]).then(() => undefined)
+}
+
+/** 商店经营者：只作为身份与归属，钱不进他的个人钱包 */
 export function setBusinessOwner(db: Executor, businessId: string, actorId: string): Promise<void> {
   return run(db, 'UPDATE world_businesses SET owner_actor_id = ? WHERE id = ?', [actorId, businessId]).then(
     () => undefined,
@@ -296,10 +315,23 @@ export function findProductByName(
 export function insertProduct(db: Executor, row: ProductRow): Promise<void> {
   return run(
     db,
-    `INSERT INTO world_products (id, world_id, business_id, prod_key, name, kind, price, stock, on_sale)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO world_products (id, world_id, business_id, prod_key, name, kind, price, cost, stock,
+                                 restock_to, on_sale)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(business_id, prod_key) DO NOTHING`,
-    [row.id, row.world_id, row.business_id, row.prod_key, row.name, row.kind, row.price, row.stock, row.on_sale],
+    [
+      row.id,
+      row.world_id,
+      row.business_id,
+      row.prod_key,
+      row.name,
+      row.kind,
+      row.price,
+      row.cost,
+      row.stock,
+      row.restock_to,
+      row.on_sale,
+    ],
   ).then(() => undefined)
 }
 
@@ -311,6 +343,11 @@ export async function takeStock(db: Executor, productId: string, quantity: numbe
     [quantity, productId, quantity],
   )
   return result.changes
+}
+
+/** 补货：把库存填到指定数量，不能超过上限 */
+export function setProductStock(db: Executor, productId: string, stock: number): Promise<void> {
+  return run(db, 'UPDATE world_products SET stock = ? WHERE id = ?', [stock, productId]).then(() => undefined)
 }
 
 /* ------------------------------- actors ------------------------------- */
@@ -1012,15 +1049,19 @@ export interface ProductPatch {
   name: string
   kind: string
   price: number
+  /** 进价；每卖出一件按「售价 − 进价」计毛利 */
+  cost: number
   stock: number | null
+  /** 每天补到这个量；null 表示不限量 */
+  restock_to: number | null
   on_sale: number
 }
 
 export function updateProduct(db: Executor, productId: string, patch: ProductPatch): Promise<void> {
   return run(
     db,
-    'UPDATE world_products SET name = ?, kind = ?, price = ?, stock = ?, on_sale = ? WHERE id = ?',
-    [patch.name, patch.kind, patch.price, patch.stock, patch.on_sale, productId],
+    'UPDATE world_products SET name = ?, kind = ?, price = ?, cost = ?, stock = ?, restock_to = ?, on_sale = ? WHERE id = ?',
+    [patch.name, patch.kind, patch.price, patch.cost, patch.stock, patch.restock_to, patch.on_sale, productId],
   ).then(() => undefined)
 }
 
@@ -1180,4 +1221,53 @@ export function upsertNeed(
        settled_at = excluded.settled_at`,
     [input.actorId, input.needKey, input.value, input.settledAt],
   ).then(() => undefined)
+}
+
+/* --------------------------- business ledger --------------------------- */
+
+export interface BusinessLedgerRow {
+  id: string
+  world_id: string
+  business_id: string
+  kind: string
+  amount: number
+  balance_after: number
+  memo: string
+  idempotency_key: string
+  created_at: number
+}
+
+export function findBusinessLedgerByKey(
+  db: Executor,
+  key: string,
+): Promise<BusinessLedgerRow | undefined> {
+  return one<BusinessLedgerRow>(db, 'SELECT * FROM world_business_ledger WHERE idempotency_key = ?', [key])
+}
+
+export function insertBusinessLedger(db: Executor, row: BusinessLedgerRow): Promise<void> {
+  return run(
+    db,
+    `INSERT INTO world_business_ledger
+       (id, world_id, business_id, kind, amount, balance_after, memo, idempotency_key, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      row.id,
+      row.world_id,
+      row.business_id,
+      row.kind,
+      row.amount,
+      row.balance_after,
+      row.memo,
+      row.idempotency_key,
+      row.created_at,
+    ],
+  ).then(() => undefined)
+}
+
+export function listBusinessLedger(db: Executor, businessId: string, limit: number): Promise<BusinessLedgerRow[]> {
+  return all<BusinessLedgerRow>(
+    db,
+    'SELECT * FROM world_business_ledger WHERE business_id = ? ORDER BY created_at DESC LIMIT ?',
+    [businessId, limit],
+  )
 }

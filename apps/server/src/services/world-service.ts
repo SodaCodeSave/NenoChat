@@ -1,6 +1,11 @@
 import {
   DEFAULT_WORLD_TEMPLATE_ID,
+  NPC_SALE_SLOT_MINUTES,
+  businessMinutes,
   clampNeed,
+  costOf,
+  defaultRentFor,
+  estimateBusinessDay,
   clampToWindow,
   decideNeedAction,
   findWorldTemplate,
@@ -121,6 +126,8 @@ export async function createWorld(
         open_minute: business.openMinute,
         close_minute: business.closeMinute,
         owner_actor_id: null,
+        balance: 0,
+        rent: business.rent,
       })
 
       for (const product of business.products) {
@@ -132,7 +139,9 @@ export async function createWorld(
           name: product.name,
           kind: product.kind,
           price: product.price,
+          cost: costOf(product.price),
           stock: product.stock,
+          restock_to: product.stock,
           on_sale: 1,
         })
       }
@@ -875,6 +884,61 @@ export async function reconcileActorRoutines(
   return { moved: true, locationName: location.name }
 }
 
+/* --------------------------- 店铺营收池 --------------------------- */
+
+/**
+ * 记一笔店铺账：营收池同步变动，账本留痕。
+ * 收入类（sale）永远为正，所以不存在扣成负数的情况；支出走 payFromPool。
+ */
+async function postBusinessLedger(
+  tx: DB,
+  input: { world: repo.WorldRow; businessId: string; kind: string; amount: number; memo: string; key: string; ts: number },
+): Promise<number> {
+  const pool = await repo.lockBusiness(tx, input.businessId)
+  const balanceAfter = (pool?.balance ?? 0) + input.amount
+  await repo.updateBusinessBalance(tx, input.businessId, balanceAfter)
+  await repo.insertBusinessLedger(tx, {
+    id: ulid(),
+    world_id: input.world.id,
+    business_id: input.businessId,
+    kind: input.kind,
+    amount: input.amount,
+    balance_after: balanceAfter,
+    memo: input.memo,
+    idempotency_key: input.key,
+    created_at: input.ts,
+  })
+  return balanceAfter
+}
+
+/**
+ * 从营收池付钱：池子里有多少付多少，不够的部分记在账上（这一版不强制关门）。
+ * 付不出整笔也不拖欠记账——账本上永远有一行，说明这天该付多少、实付多少。
+ */
+async function payFromPool(
+  tx: DB,
+  input: { world: repo.WorldRow; businessId: string; kind: string; amount: number; memo: string; key: string; ts: number },
+): Promise<{ paid: number; owed: number; balanceAfter: number }> {
+  const pool = await repo.lockBusiness(tx, input.businessId)
+  const balance = pool?.balance ?? 0
+  const want = Math.max(0, Math.floor(input.amount))
+  const paid = Math.min(balance, want)
+  const balanceAfter = balance - paid
+  await repo.updateBusinessBalance(tx, input.businessId, balanceAfter)
+  await repo.insertBusinessLedger(tx, {
+    id: ulid(),
+    world_id: input.world.id,
+    business_id: input.businessId,
+    kind: input.kind,
+    amount: -paid,
+    balance_after: balanceAfter,
+    memo: want > paid ? `${input.memo}（欠 ${want - paid}）` : input.memo,
+    idempotency_key: input.key,
+    created_at: input.ts,
+  })
+  return { paid, owed: want - paid, balanceAfter }
+}
+
 /* ------------------------------ 需求 ------------------------------ */
 
 /** 两行需求合并成一个状态；缺行按初始值补，结算点取最早的共同起点 */
@@ -1395,17 +1459,27 @@ export async function purchaseProduct(
     const balanceAfter = wallet.balance - total
     await repo.updateWallet(tx, buyer.id, { balance: balanceAfter, income: 0, expense: total, ts })
 
-    // 商店收益：店主 Actor 有钱包才进账，没有就只记流水
-    if (business.owner_actor_id) {
-      const ownerWallet = await repo.lockWallet(tx, business.owner_actor_id)
-      if (ownerWallet) {
-        await repo.updateWallet(tx, business.owner_actor_id, {
-          balance: ownerWallet.balance + total,
-          income: total,
-          expense: 0,
-          ts,
-        })
-      }
+    // 顾客付的钱进店铺营收池，同时把进价单独记一笔：账本上才看得出毛利
+    await postBusinessLedger(tx, {
+      world,
+      businessId: business.id,
+      kind: 'sale',
+      amount: total,
+      memo: `${buyer.name} 买了 ${product.name}×${quantity}`,
+      key: `sale:${input.idempotencyKey}`,
+      ts,
+    })
+    const costTotal = product.cost * quantity
+    if (costTotal > 0) {
+      await postBusinessLedger(tx, {
+        world,
+        businessId: business.id,
+        kind: 'cost',
+        amount: -costTotal,
+        memo: `${product.name}×${quantity} 的进价`,
+        key: `cost:${input.idempotencyKey}`,
+        ts,
+      })
     }
 
     await repo.addInventoryItem(tx, {
@@ -2190,21 +2264,40 @@ async function closeAndSettle(
     const key = `wage:${session.shift_id}:${session.day_key}`
     const previous = await repo.findTransactionByKey(tx, key)
     if (!previous) {
+      // 工资从店铺营收里出，不再凭空生成；池子见底就欠着，员工只能拿到抽屉里有的
+      const payout = await payFromPool(tx, {
+        world,
+        businessId: session.business_id,
+        kind: 'wage',
+        amount: wage,
+        memo: `${shift.job_title} ${minutes} 分钟工资`,
+        key: `wage-out:${session.shift_id}:${session.day_key}`,
+        ts,
+      })
       const wallet = await repo.lockWallet(tx, session.actor_id)
       if (wallet) {
-        const balanceAfter = wallet.balance + wage
-        await repo.updateWallet(tx, session.actor_id, { balance: balanceAfter, income: wage, expense: 0, ts })
+        const balanceAfter = wallet.balance + payout.paid
+        await repo.updateWallet(tx, session.actor_id, {
+          balance: balanceAfter,
+          income: payout.paid,
+          expense: 0,
+          ts,
+        })
+        // 实付 0 也留一行：这本账是幂等凭据，缺了它会重复结算
         await repo.insertTransaction(tx, {
           id: ulid(),
           world_id: world.id,
           actor_id: session.actor_id,
           kind: 'wage',
-          amount: wage,
+          amount: payout.paid,
           balance_after: balanceAfter,
           business_id: session.business_id,
           product_id: null,
           quantity: 1,
-          memo: `${shift.job_title}工资 ${minutes} 分钟${mode === 'window' ? '（整班）' : '（提前下班）'}`,
+          memo:
+            payout.owed > 0
+              ? `${shift.job_title}工资 ${minutes} 分钟，店里只拿得出 ${payout.paid}，欠 ${payout.owed}`
+              : `${shift.job_title}工资 ${minutes} 分钟${mode === 'window' ? '（整班）' : '（提前下班）'}`,
           idempotency_key: key,
           created_at: ts,
         })
@@ -2213,11 +2306,14 @@ async function closeAndSettle(
       const business = await repo.findBusiness(tx, session.business_id)
       await recordEvent(tx, {
         worldId: world.id,
-        kind: 'wage',
+        kind: payout.owed > 0 ? 'wage_unpaid' : 'wage',
         actorId: session.actor_id,
         locationId: business?.location_id ?? null,
         businessId: session.business_id,
-        summary: `${actor?.name ?? '有人'}下班，${shift.job_title} ${minutes} 分钟，结算 ${wage} ${world.currency}`,
+        summary:
+          payout.owed > 0
+            ? `${actor?.name ?? '有人'}下班，${shift.job_title} ${minutes} 分钟，${business?.name ?? '店里'}只付得出 ${payout.paid} ${world.currency}，还欠 ${payout.owed}`
+            : `${actor?.name ?? '有人'}下班，${shift.job_title} ${minutes} 分钟，结算 ${payout.paid} ${world.currency}`,
         witnessActorIds: [session.actor_id, ...(await witnessesAt(tx, world.id, business?.location_id ?? null))],
         ts,
       })
@@ -2394,12 +2490,88 @@ export async function endShift(
 }
 
 /** 每个时间槽最多一位 NPC 顾客进店，槽宽决定客流密度 */
-const NPC_SALE_SLOT_MINUTES = 10
-
 /** 稳定哈希：同一时间槽、同一家店，每次对齐都必须选到同一个结果 */
 function slotSeed(...parts: string[]): number {
   const digest = createHash('sha1').update(parts.join('|')).digest()
   return digest.readUInt32BE(0)
+}
+
+/**
+ * 店铺的每日开销：房租与上货。
+ * 全部按 dayKey 幂等——世界每分钟对齐一次，账不能每天记很多遍。
+ */
+export async function reconcileBusinesses(
+  db: DB,
+  worldId: string,
+  clock: { dayKey: string; minutes: number },
+): Promise<{ rent: number; restocked: number }> {
+  const world = await repo.findWorld(db, worldId)
+  if (!world) return { rent: 0, restocked: 0 }
+  const businesses = await repo.listBusinesses(db, worldId)
+  const ts = now()
+  let rent = 0
+  let restocked = 0
+
+  for (const business of businesses) {
+    const rentKey = `rent:${business.id}:${clock.dayKey}`
+    if (!(await repo.findBusinessLedgerByKey(db, rentKey))) {
+      const result = await withTx(db, (tx) =>
+        payFromPool(tx, {
+          world,
+          businessId: business.id,
+          kind: 'rent',
+          amount: business.rent,
+          memo: `${clock.dayKey} 房租`,
+          key: rentKey,
+          ts,
+        }),
+      )
+      rent += result.paid
+      // 交得起就不刷屏；欠租必须让人看见，那是这家店快撑不住的信号
+      if (result.owed > 0) {
+        await withTx(db, (tx) =>
+          recordEvent(tx, {
+            worldId: world.id,
+            kind: 'rent_due',
+            actorId: null,
+            locationId: business.location_id,
+            businessId: business.id,
+            summary: `${business.name}今天只交得出 ${result.paid} ${world.currency} 房租，欠 ${result.owed}`,
+            witnessActorIds: [],
+            ts,
+          }),
+        )
+      }
+    }
+
+    // 上货每天一次：卖完就是当天卖完，第二天才重新摆满
+    const restockKey = `restock:${business.id}:${clock.dayKey}`
+    if (!(await repo.findBusinessLedgerByKey(db, restockKey))) {
+      const products = await repo.listProducts(db, business.id)
+      const refillable = products.filter((row) => row.restock_to !== null)
+      if (refillable.length > 0) {
+        await withTx(db, async (tx) => {
+          for (const product of refillable) {
+            await repo.setProductStock(tx, product.id, product.restock_to!)
+          }
+          await repo.insertBusinessLedger(tx, {
+            id: ulid(),
+            world_id: world.id,
+            business_id: business.id,
+            kind: 'restock',
+            amount: 0,
+            balance_after: business.balance,
+            memo: `补货 ${refillable.length} 种（进价已按每笔销售计入，这里不再出账）`,
+            idempotency_key: restockKey,
+            created_at: ts,
+          })
+        })
+        restocked += 1
+      }
+    }
+  }
+
+  return { rent, restocked }
 }
 
 /**
@@ -2420,10 +2592,9 @@ export async function runNpcCustomers(
 
   for (const business of businesses) {
     if (!isOpenAt(business.open_minute, business.close_minute, clock.minutes)) continue
-    if (!business.owner_actor_id) continue
 
     const key = `npc-sale:${business.id}:${clock.dayKey}:${slot}`
-    if (await repo.findTransactionByKey(db, key)) continue
+    if (await repo.findBusinessLedgerByKey(db, key)) continue
 
     // 不是每个槽都有人来：大约三分之二的槽有客人
     const seed = slotSeed(business.id, clock.dayKey, String(slot))
@@ -2437,42 +2608,41 @@ export async function runNpcCustomers(
 
     const ts = now()
     const sold = await withTx(db, async (tx) => {
-      if (await repo.findTransactionByKey(tx, key)) return false
+      if (await repo.findBusinessLedgerByKey(tx, key)) return false
 
       if (product.stock !== null) {
         const taken = await repo.takeStock(tx, product.id, 1)
         if (taken === 0) return false
       }
 
-      const wallet = await repo.lockWallet(tx, business.owner_actor_id!)
-      if (!wallet) return false
-      const balanceAfter = wallet.balance + product.price
-      await repo.updateWallet(tx, business.owner_actor_id!, {
-        balance: balanceAfter,
-        income: product.price,
-        expense: 0,
+      // 路过的客人从镇外带来钱：进营收池，进价照扣，账本上留下毛利
+      await postBusinessLedger(tx, {
+        world,
+        businessId: business.id,
+        kind: 'sale',
+        amount: product.price,
+        memo: `一位客人买了 ${product.name}`,
+        key,
         ts,
       })
-      await repo.insertTransaction(tx, {
-        id: ulid(),
-        world_id: world.id,
-        actor_id: business.owner_actor_id!,
-        kind: 'npc_sale',
-        amount: product.price,
-        balance_after: balanceAfter,
-        business_id: business.id,
-        product_id: product.id,
-        quantity: 1,
-        memo: `客人买了${product.name}`,
-        idempotency_key: key,
-        created_at: ts,
-      })
+      const cost = product.cost > 0 ? product.cost : 0
+      if (cost > 0) {
+        await postBusinessLedger(tx, {
+          world,
+          businessId: business.id,
+          kind: 'cost',
+          amount: -cost,
+          memo: `${product.name} 的进价`,
+          key: `${key}:cost`,
+          ts,
+        })
+      }
 
       const witnessIds = await witnessesAt(tx, world.id, business.location_id)
       await recordEvent(tx, {
         worldId: world.id,
         kind: 'npc_sale',
-        actorId: business.owner_actor_id,
+        actorId: null,
         locationId: business.location_id,
         businessId: business.id,
         summary: `一位客人在${business.name}买了${product.name}`,
@@ -2504,9 +2674,14 @@ export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
   if (!world) return 0
   const behavior = await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)
 
-  // 先让 NPC 顾客按现实时间跑一轮：世界在没人看着的时候也在运转
+  const clock = worldClock(world.tz)
+
+  // 先交房租、上货，再开门迎客：客人得先有货可买
+  await reconcileBusinesses(db, worldId, clock).catch(() => ({ rent: 0, restocked: 0 }))
+
+  // 再让 NPC 顾客按现实时间跑一轮：世界在没人看着的时候也在运转
   if (behavior.npcCustomers) {
-    await runNpcCustomers(db, worldId, worldClock(world.tz)).catch(() => 0)
+    await runNpcCustomers(db, worldId, clock).catch(() => 0)
   }
 
   const [shifts, actors] = await Promise.all([
@@ -2878,6 +3053,22 @@ export async function saveDefinition(
         open_minute: business.openMinute,
         close_minute: business.closeMinute,
         owner_actor_id: null,
+        balance: 0,
+        // 造城没有人工定价，房租按毛利派生：写死一个数迟早把这家店压死
+        rent: defaultRentFor(
+          estimateBusinessDay({
+            openMinute: business.openMinute,
+            closeMinute: business.closeMinute,
+            rent: 0,
+            products: business.products.map((product) => ({ price: product.price })),
+            jobs: business.jobs.map((job) => ({
+              hourlyWage: job.hourlyWage,
+              startMinute: job.startMinute,
+              endMinute: job.endMinute,
+              openings: job.openings,
+            })),
+          }).margin,
+        ),
       })
       businessIdOf.set(business.key, id)
       added += 1
@@ -2892,7 +3083,9 @@ export async function saveDefinition(
           name: product.name,
           kind: product.kind,
           price: product.price,
+          cost: costOf(product.price),
           stock: product.stock,
+          restock_to: product.stock,
           on_sale: product.onSale ? 1 : 0,
         }
         if (product.id) {
@@ -2907,7 +3100,9 @@ export async function saveDefinition(
           name: patch.name,
           kind: patch.kind,
           price: patch.price,
+          cost: patch.cost,
           stock: patch.stock,
+          restock_to: patch.restock_to,
           on_sale: patch.on_sale,
         })
         added += 1
