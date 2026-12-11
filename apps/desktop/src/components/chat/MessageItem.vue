@@ -175,6 +175,17 @@ const markdownBody = ref<HTMLElement | null>(null)
 const isImage = computed(() => props.message.type === 'image')
 const isSticker = computed(() => props.message.type === 'sticker')
 
+/**
+ * 图片附言的气泡：图片本体保持平铺，随图发出的文字在气泡样式下包进气泡。
+ * 纯图片没有附言时段落不渲染，自然也没有气泡。
+ */
+const imageCaptionBubbleClass = computed(() => {
+  if (!(isQq.value || (isSimple.value && props.isOwn)) || !isImage.value || deleted.value) return ''
+  return ownSide.value
+    ? 'max-w-[78%] rounded-2xl rounded-tr-md bg-accent px-3 py-2 text-accent-text'
+    : 'max-w-[78%] rounded-2xl rounded-tl-md bg-surface-2 px-3 py-2 text-text'
+})
+
 /* --------------------------- 流式出字 --------------------------- */
 
 /** 逐字渲染只在真正出字时开；思考中的占位行还是整段灰字 */
@@ -689,7 +700,13 @@ onMounted(() => {
                 @error="markImageLoaded(attachment.id)"
               />
             </button>
-            <p v-if="message.content" class="text-[13px]">{{ message.content }}</p>
+            <p
+              v-if="message.content"
+              class="text-[13px] whitespace-pre-wrap break-words"
+              :class="imageCaptionBubbleClass"
+            >
+              {{ message.content }}
+            </p>
           </div>
 
           <!-- 贴纸 -->
