@@ -74,9 +74,10 @@ import * as membersRepo from '../db/repo/members'
 import * as messagesRepo from '../db/repo/messages'
 import * as memoryRepo from '../db/repo/memory'
 import * as scheduleRepo from '../db/repo/schedule'
-import { isNenoWorldEnabled } from '../db/repo/settings'
+import { isNenoWorldEnabled, isRoleplayEnabled } from '../db/repo/settings'
 import * as stickersRepo from '../db/repo/stickers'
 import * as billing from './ai-billing-service'
+import * as assistantService from './assistant-service'
 import * as memoryService from './memory-service'
 import type { EmbeddingTarget } from './embedding-service'
 import { localDayKey, minutesOfDay, serverTzOffsetMinutes } from './proactive-rules'
@@ -515,6 +516,11 @@ export interface PersonaPayload {
   }
 }
 
+/** 新会话的初始模式：角色上的默认值只在扮演开着时才采纳 */
+function initialChatMode(persona: aiRepo.PersonaRow, roleplayOn: boolean): ChatMode {
+  return roleplayOn ? aiRepo.toChatMode(persona.default_chat_mode) : ChatMode.Daily
+}
+
 /**
  * 保证一个角色有一条 type='ai' 会话（幂等）。
  * - 会话、成员、ai_sessions 与 change_log 全在一个事务里，调用方可以放心把它嵌进更大的事务
@@ -526,6 +532,7 @@ export async function ensureAiConversation(
   db: DB,
   input: { userId: string; persona: aiRepo.PersonaRow; providerId?: string | null; title?: string | null },
 ): Promise<{ conversationId: string; created: boolean; conversation: Conversation }> {
+  const roleplayOn = await isRoleplayEnabled(db, input.userId)
   const existing = await one<conversationsRepo.ConversationRow>(
     db,
     `SELECT * FROM conversations
@@ -559,7 +566,7 @@ export async function ensureAiConversation(
         conversationId: conv.id,
         personaId: input.persona.id,
         providerId: input.providerId,
-        chatMode: aiRepo.toChatMode(input.persona.default_chat_mode),
+        chatMode: initialChatMode(input.persona, roleplayOn),
       })
     }
 
@@ -987,6 +994,8 @@ export async function previewPersonaPrompt(
     input.persona?.name ? { ...input.persona, name: input.persona.name.trim() } : input.persona,
   )
   const settings = await aiRepo.readGlobalSettings(db, ownerId)
+  // 预览必须跟真实请求一致：关掉扮演时预览也只出日常那套
+  const previewRoleplayOn = await isRoleplayEnabled(db, ownerId)
 
   const composition = composeChatPrompt({
     persona,
@@ -994,7 +1003,7 @@ export async function previewPersonaPrompt(
     userInput: input.userInput?.trim() || '（这是一条示例消息）',
     userName,
     // 预览也走模式：扮演模式的规则、时间基准与跳过项要和真实请求一致
-    chatMode: input.chatMode ?? ChatMode.Daily,
+    chatMode: previewRoleplayOn ? (input.chatMode ?? ChatMode.Daily) : ChatMode.Daily,
     relationshipEnabled: settings.relationshipEnabled,
     contextLimits: settings.contextLimits,
     stickers,
@@ -1183,13 +1192,28 @@ export async function upgradePersonaPrompt(
  * 打开与某个角色的会话：同一角色已有会话时复用，
  * 避免每点一次「聊天」就多出一个空会话。
  */
+/** 打开会话时的角色归属校验：缺 personaId 与不存在一律按「角色不存在」处理 */
+async function requireOwnedPersona(
+  db: DB,
+  userId: string,
+  personaId: string | undefined,
+): Promise<aiRepo.PersonaRow> {
+  const persona = personaId ? await aiRepo.findPersona(db, personaId) : undefined
+  if (!persona || persona.owner_id !== userId) throw err.notFound('角色不存在')
+  return persona
+}
+
 export async function openConversation(
   db: DB,
   userId: string,
-  input: { personaId: string; providerId?: string; title?: string; greetingIndex?: number },
+  input: { personaId?: string; providerId?: string; title?: string; greetingIndex?: number },
 ): Promise<Conversation> {
-  const persona = await aiRepo.findPersona(db, input.personaId)
-  if (!persona || persona.owner_id !== userId) throw err.notFound('角色不存在')
+  // 关闭扮演后不再让用户挑角色：所有 AI 对话收敛到唯一一条通用会话，
+  // 传上来的 personaId 直接忽略，避免旧客户端绕过开关又开出一条角色会话。
+  const roleplayOn = await isRoleplayEnabled(db, userId)
+  const persona = roleplayOn
+    ? await requireOwnedPersona(db, userId, input.personaId)
+    : await assistantService.ensureAssistantPersona(db, userId)
 
   // 共享模式开启时无视显式指定与角色 pin，一律服务器供应商；
   // 否则角色没指定服务商时，先试全局默认模型的服务商，再兜底默认服务商
@@ -1225,7 +1249,7 @@ export async function openConversation(
           conversationId: ensured.conversationId,
           personaId: persona.id,
           providerId,
-          chatMode: aiRepo.toChatMode(persona.default_chat_mode),
+          chatMode: initialChatMode(persona, roleplayOn),
         })
       } else if (session.provider_id !== providerId) {
         await run(
@@ -1484,7 +1508,10 @@ export async function listChatModes(
   db: DB,
   userId: string,
 ): Promise<Array<{ conversationId: string; chatMode: ChatMode }>> {
-  return aiRepo.listSessionModes(db, userId)
+  const modes = await aiRepo.listSessionModes(db, userId)
+  // 关闭扮演时一律报日常：客户端据此渲染，翻回开关时真实模式仍在库里
+  if (await isRoleplayEnabled(db, userId)) return modes
+  return modes.map((item) => ({ ...item, chatMode: ChatMode.Daily }))
 }
 
 /**
@@ -1499,6 +1526,11 @@ export async function setConversationChatMode(
   chatMode: ChatMode,
 ): Promise<ChatMode> {
   await ownedConversation(db, userId, conversationId)
+
+  // 扮演被关掉时不允许把会话切回去：开关是唯一真相，绕过它等于整条规则失守
+  if (chatMode === ChatMode.Roleplay && !(await isRoleplayEnabled(db, userId))) {
+    throw err.forbidden('角色扮演模式已关闭')
+  }
 
   const session = await aiRepo.findSession(db, conversationId)
   // 会话行只在「建会话时还没配服务商」这条老路径上缺失，这里补不出来（缺 provider_id）
@@ -1665,7 +1697,9 @@ async function compactMemoryAfterGeneration(
     // 扮演模式不沉淀记忆：剧情里编造的设定一旦被写成「用户的事实」，
     // 会污染这个角色之后的所有日常会话，而且没有回滚手段。
     // 水位照常推到最新，免得切回日常时一次性补课一大批剧情对话。
-    if (session.chat_mode === 'roleplay') {
+    // 用户关掉扮演开关后这条豁免随之失效——那时会话本来就按日常规则跑，不存在剧情污染。
+    const roleplayOn = await isRoleplayEnabled(db, input.userId)
+    if (session.chat_mode === 'roleplay' && roleplayOn) {
       const newest = await one<{ seq: number }>(
         db,
         'SELECT COALESCE(MAX(seq), 0) AS seq FROM messages WHERE conversation_id = ?',
@@ -1718,6 +1752,8 @@ async function compactMemoryAfterGeneration(
       fromSeq: lastCompacted,
       toSeq: lastMessage.seq,
       embedding,
+      // 关闭扮演后没有角色私事：条目一律落到全局，跨会话共享
+      globalScopeOnly: !roleplayOn,
       // 关系系统关闭时不传，模型就不会输出关系更新
       currentRelationship: settings.relationshipEnabled ? (personaEntity.relationship ?? null) : undefined,
       chat: async (messages) =>
@@ -1848,6 +1884,9 @@ async function runGenerationOnServer(
   // 会话与角色都没 pin 服务商时，全局默认模型兜底，最后才是默认服务商
   const sharedOn = await aiRepo.isSharedModeEnabled(db)
   const settings = await aiRepo.readGlobalSettings(db, input.userId)
+  // 用户关掉扮演后一律按日常规则跑：会话行上的 chat_mode 保留原值不动，
+  // 重新打开开关就能原样回到那段扮演。
+  const roleplayOn = await isRoleplayEnabled(db, input.userId)
   let usingDefaultModel = false
   let providerId = sharedOn
     ? (await aiRepo.defaultProvider(db, aiRepo.SYSTEM_AI_OWNER_ID))?.id
@@ -1878,7 +1917,7 @@ async function runGenerationOnServer(
         conversationId: input.conversationId,
         personaId,
         providerId,
-        chatMode: aiRepo.toChatMode(persona.default_chat_mode),
+        chatMode: initialChatMode(persona, roleplayOn),
       }),
     )
     session = await aiRepo.findSession(db, input.conversationId)
@@ -2259,7 +2298,7 @@ async function runGenerationOnServer(
     worldClockLabel: worldContext?.clockLabel ?? null,
     relationshipEnabled: settings.relationshipEnabled,
     // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话
-    chatMode: aiRepo.toChatMode(session?.chat_mode),
+    chatMode: roleplayOn ? aiRepo.toChatMode(session?.chat_mode) : ChatMode.Daily,
     tzOffsetMinutes: tzOffset,
     contextLimits: settings.contextLimits,
   })

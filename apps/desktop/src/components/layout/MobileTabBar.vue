@@ -25,9 +25,13 @@ const tabs: Array<{
   { key: 'me', navKey: null, icon: 'user', label: '我的', to: '/settings' },
 ]
 
-/** 我的（设置入口）固定显示，其余导航项跟随共用偏好 */
+/** 我的（设置入口）固定显示，其余导航项跟随共用偏好；动态只在扮演开着时出现 */
 const visibleTabs = computed(() =>
-  tabs.filter((tab) => tab.navKey === null || ui.visibleNav.includes(tab.navKey)),
+  tabs.filter((tab) => {
+    if (tab.navKey === null) return true
+    if (tab.navKey === 'moments' && !ui.roleplayEnabled) return false
+    return ui.visibleNav.includes(tab.navKey)
+  }),
 )
 
 const active = computed(() => {

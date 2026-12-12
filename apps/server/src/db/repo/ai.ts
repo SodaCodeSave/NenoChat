@@ -467,6 +467,8 @@ export interface PersonaRow {
   last_proactive_at: number | null
   /** 1 = 系统内置角色，不可编辑与删除 */
   is_system: number
+  /** 1 = 通用助手容器，关闭扮演后所有 AI 对话都落在它上面 */
+  is_assistant: number
   created_at: number
   updated_at: number
   deleted_at: number | null
@@ -588,6 +590,7 @@ export function mapPersona(row: PersonaRow): AiPersona {
     defaultChatMode: toChatMode(row.default_chat_mode),
     lastProactiveAt: row.last_proactive_at,
     isSystem: row.is_system === 1,
+    isAssistant: row.is_assistant === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

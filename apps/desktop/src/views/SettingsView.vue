@@ -12,6 +12,7 @@ import ServerSettings from '@/components/settings/sections/ServerSettings.vue'
 import MobilePairing from '@/components/settings/sections/MobilePairing.vue'
 import AboutSettings from '@/components/settings/sections/AboutSettings.vue'
 import NenoWorldSettings from '@/components/settings/sections/NenoWorldSettings.vue'
+import ModeSettings from '@/components/settings/sections/ModeSettings.vue'
 import AiSettings from '@/components/settings/AiSettings.vue'
 import UsageStatsSettings from '@/components/settings/UsageStatsSettings.vue'
 import PersonaSettings from '@/components/settings/PersonaSettings.vue'
@@ -40,6 +41,7 @@ type SectionKey =
   | 'mcpSkill'
   | 'stickers'
   | 'nenoWorld'
+  | 'mode'
   | 'storage'
   | 'about'
 
@@ -56,6 +58,9 @@ interface SettingsSection {
   description: string
   anchors: SettingsAnchor[]
 }
+
+/** 只在扮演开着时才有意义的分区：关掉扮演后连入口都不该出现 */
+const ROLEPLAY_ONLY_SECTIONS = new Set<SectionKey>(['persona', 'stickers', 'nenoWorld'])
 
 const route = useRoute()
 const router = useRouter()
@@ -195,6 +200,13 @@ const allSections: SettingsSection[] = [
     anchors: [{ id: 'neno-world', label: 'NenoWorld 功能开关', keywords: 'world 世界 城市 beta 关闭 开启 引导' }],
   },
   {
+    key: 'mode',
+    label: '使用模式',
+    icon: 'settings',
+    description: '角色扮演 / Agent 对话，一键切换客户端形态',
+    anchors: [{ id: 'mode', label: '角色扮演', keywords: 'rp 扮演 角色 agent 客户端 模式 关闭' }],
+  },
+  {
     key: 'about',
     label: '关于',
     icon: 'message',
@@ -208,7 +220,7 @@ const allSections: SettingsSection[] = [
 ]
 
 const groups: { label: string; keys: SectionKey[] }[] = [
-  { label: '账号', keys: ['account', 'appearance', 'notification'] },
+  { label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] },
   { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'connectors', 'mcpSkill', 'stickers', 'nenoWorld'] },
   { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
@@ -226,15 +238,20 @@ const sectionComponents = {
   mcpSkill: McpSkillSettings,
   stickers: StickerSettings,
   nenoWorld: NenoWorldSettings,
+  mode: ModeSettings,
   storage: StorageSettings,
   about: AboutSettings,
 }
 
 /** 一体版内置了服务端，没有可切换的服务器；联网版反过来没有手机接入入口 */
 const sections = computed(() =>
-  allSections.filter((section) =>
-    section.key === 'mobile' ? servers.integrated : section.key === 'server' ? !servers.integrated : true,
-  ),
+  allSections.filter((section) => {
+    if (section.key === 'mobile') return servers.integrated
+    if (section.key === 'server') return !servers.integrated
+    // 关闭扮演后，角色、表情包与 NenoWorld 这三块整体消失
+    if (!ui.roleplayEnabled && ROLEPLAY_ONLY_SECTIONS.has(section.key)) return false
+    return true
+  }),
 )
 
 const visibleGroups = computed(() =>

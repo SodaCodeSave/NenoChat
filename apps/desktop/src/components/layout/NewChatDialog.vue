@@ -7,11 +7,13 @@ import { conversationApi, userApi } from '@/api/endpoints'
 import { aiApi } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
 import { useConversationsStore } from '@/stores/conversations'
+import { useUiStore } from '@/stores/ui'
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'created', conversationId: string): void }>()
 
 const conversations = useConversationsStore()
 const ai = useAiStore()
+const ui = useUiStore()
 
 interface Pickable {
   id: string
@@ -96,6 +98,16 @@ function togglePickable(candidate: Pickable): void {
 
 const groupPersonas = computed(() => ai.userPersonas.filter((persona) => Boolean(persona.userId)))
 
+/** 「AI 角色」页签只在扮演开着时出现：关掉扮演后不需要挑角色 */
+const tabs = computed(() => {
+  const list: Array<{ key: 'direct' | 'group' | 'ai'; label: string }> = [
+    { key: 'direct', label: '私聊' },
+    { key: 'group', label: '群聊' },
+  ]
+  if (ui.roleplayEnabled) list.push({ key: 'ai', label: 'AI 角色' })
+  return list
+})
+
 const canSubmit = computed(() => {
   if (busy.value) return false
   if (mode.value === 'ai') return false
@@ -176,11 +188,7 @@ async function submit(): Promise<void> {
 
         <div class="flex shrink-0 gap-1 overflow-x-auto border-b border-line px-4 py-2">
           <button
-            v-for="tab in [
-              { key: 'direct', label: '私聊' },
-              { key: 'group', label: '群聊' },
-              { key: 'ai', label: 'AI 角色' },
-            ]"
+            v-for="tab in tabs"
             :key="tab.key"
             type="button"
             class="rounded-lg px-3 py-1 text-[13px] transition-colors"

@@ -51,12 +51,17 @@ describe('手机端设置：分类列表 + 独立设置页', () => {
 describe('设置页分组与统一保存反馈', () => {
   it('三组按账号 / 智能 / 系统与服务划分，服务端与手机接入归到系统组', () => {
     expect(source).toContain(
-      "{ label: '账号', keys: ['account', 'appearance', 'notification'] }",
+      "{ label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] }",
     )
     expect(source).toContain(
       "{ label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] }",
     )
     expect(source).not.toContain("label: '账号与通用'")
+  })
+
+  it('关闭扮演后，角色、表情包与 NenoWorld 三个分区整体消失', () => {
+    expect(source).toContain("new Set<SectionKey>(['persona', 'stickers', 'nenoWorld'])")
+    expect(source).toContain('!ui.roleplayEnabled && ROLEPLAY_ONLY_SECTIONS.has(section.key)')
   })
 
   it('AI 分区的上下文卡片也给出锚点，否则页内目录点不到', () => {

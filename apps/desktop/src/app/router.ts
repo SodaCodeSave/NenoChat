@@ -110,7 +110,14 @@ router.beforeEach((to) => {
   const isPublic = publicRoutes.has(String(to.name))
 
   // NenoWorld 被彻底关掉时，/world 开头的路由不该还能手输地址进来
-  if (!useUiStore().nenoWorldEnabled && (to.path === '/world' || to.path.startsWith('/world/'))) {
+  const ui = useUiStore()
+  if (!ui.nenoWorldEnabled && (to.path === '/world' || to.path.startsWith('/world/'))) {
+    return { name: 'home' }
+  }
+
+  // 角色扮演关掉后，角色编辑器与动态页都不该还能手输地址进来。
+  // 会话设置不进这里：它还要管普通会话的免打扰等项。
+  if (!ui.roleplayEnabled && (to.path === '/moments' || to.path.startsWith('/persona'))) {
     return { name: 'home' }
   }
 

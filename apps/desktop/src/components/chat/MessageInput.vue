@@ -409,6 +409,8 @@ function insertEmoji(emoji: string): void {
 /* --------------------------- 表情包 --------------------------- */
 
 function openPanel(): void {
+  // 关闭扮演后没有表情包入口：迟到的调用（快捷键、旧界面）也一并挡掉
+  if (!ui.roleplayEnabled) return
   emojiOpen.value = !emojiOpen.value
   if (emojiOpen.value) {
     void stickers.load()
@@ -860,7 +862,7 @@ onBeforeUnmount(() => {
 
       <div v-if="!capsule" class="flex items-center gap-0.5 px-1.5 pb-1.5">
         <template v-if="!plain">
-          <IconButton icon="smile" label="表情" :size="17" @click="openPanel" />
+          <IconButton v-if="ui.roleplayEnabled" icon="smile" label="表情" :size="17" @click="openPanel" />
           <IconButton
             icon="paperclip"
             :label="aiMode ? '发送图片（AI 可识别）' : '发送图片或文件'"
@@ -932,6 +934,7 @@ onBeforeUnmount(() => {
           附件
         </button>
         <button
+          v-if="ui.roleplayEnabled"
           type="button"
           class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-text transition-colors hover:bg-surface-2"
           @click="openEmojiFromPlus"

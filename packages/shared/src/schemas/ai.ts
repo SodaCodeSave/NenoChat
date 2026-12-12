@@ -249,7 +249,8 @@ export const AiGlobalSettingsPatchSchema = AiGlobalSettingsSchema.partial()
 export type AiGlobalSettingsInput = z.infer<typeof AiGlobalSettingsSchema>
 
 export const OpenAiConversationSchema = z.object({
-  personaId: z.string().min(1),
+  /** 关闭角色扮演后可以不带：服务端收敛到唯一一条通用会话 */
+  personaId: z.string().min(1).optional(),
   providerId: z.string().min(1).optional(),
   title: z.string().trim().max(64).optional(),
   /** 新会话用第几条开场白：0 = First Message，1 起为备用开场白 */

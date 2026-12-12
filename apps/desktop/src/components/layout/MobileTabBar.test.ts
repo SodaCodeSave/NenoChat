@@ -57,7 +57,10 @@ describe('导航按钮自定义', () => {
   })
 
   it('手机底栏过滤未保留的导航项，我的（设置）入口固定', () => {
-    expect(tabBar).toContain('tab.navKey === null || ui.visibleNav.includes(tab.navKey)')
+    expect(tabBar).toContain('if (tab.navKey === null) return true')
+    // 动态属于扮演玩法：关掉扮演后底栏不出现
+    expect(tabBar).toContain("if (tab.navKey === 'moments' && !ui.roleplayEnabled) return false")
+    expect(tabBar).toContain('return ui.visibleNav.includes(tab.navKey)')
     expect(tabBar).toContain('v-for="tab in visibleTabs"')
     expect(tabBar).toContain("{ key: 'me', navKey: null,")
   })

@@ -296,6 +296,11 @@ export interface ConsolidateInput {
   currentRelationship?: PersonaRelationship | null
   /** 群聊只沉淀记忆条目，不产出会话摘要 */
   writeSummary?: boolean
+  /**
+   * 只写全局作用域：关闭扮演后没有「某个角色的私事」这回事，
+   * 条目一律挂到用户身上，跨会话共享。
+   */
+  globalScopeOnly?: boolean
   /** 调用上游模型取 JSON，由 ai-service 注入，避免这里反向依赖 ai-service */
   chat: (messages: ChatMessage[]) => Promise<string>
 }
@@ -422,10 +427,12 @@ export async function consolidateMemory(db: DB, input: ConsolidateInput): Promis
       }
 
       if (item.op === 'update' && target) {
+        // 关闭扮演后一律落到全局：否则更新一条角色私有记忆会把它继续困在 persona 作用域里
+        const targetScope = input.globalScopeOnly ? MemoryScope.Global : target.scope
         const newId = await memoryRepo.insertItem(tx, {
           ownerId: input.ownerId,
-          scope: target.scope,
-          scopeId: target.scope_id,
+          scope: targetScope,
+          scopeId: input.globalScopeOnly ? input.ownerId : target.scope_id,
           personaId: target.persona_id ?? input.personaId,
           kind,
           content,
@@ -440,7 +447,11 @@ export async function consolidateMemory(db: DB, input: ConsolidateInput): Promis
         continue
       }
 
-      const scope = SCOPES.has(item.scope ?? '') ? item.scope! : MemoryScope.Persona
+      const scope = input.globalScopeOnly
+        ? MemoryScope.Global
+        : SCOPES.has(item.scope ?? '')
+          ? item.scope!
+          : MemoryScope.Persona
       await memoryRepo.insertItem(tx, {
         ownerId: input.ownerId,
         scope,

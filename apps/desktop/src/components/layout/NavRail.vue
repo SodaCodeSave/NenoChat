@@ -46,10 +46,12 @@ const items: NavItem[] = [
  * 一级导航按偏好过滤，底部工具区与设置入口不受影响。
  * NenoWorld 是独立观察入口，不参与「消息/通讯录/动态」那套可见性开关，
  * 但它自己有总开关：关掉之后整个入口都不出现。
+ * 动态属于扮演玩法，关掉扮演后一并消失。
  */
 const visibleItems = computed(() =>
   items.filter((item) => {
     if (item.key === 'world') return ui.nenoWorldEnabled
+    if (item.key === 'moments' && !ui.roleplayEnabled) return false
     return ui.visibleNav.includes(item.key)
   }),
 )

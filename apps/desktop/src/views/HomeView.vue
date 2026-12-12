@@ -3,11 +3,13 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import NewChatDialog from '@/components/layout/NewChatDialog.vue'
+import { aiApi } from '@/api/ai'
 import { useAuthStore } from '@/stores/auth'
 import { useContactsStore } from '@/stores/contacts'
 import { useConversationsStore } from '@/stores/conversations'
 import { useServersStore } from '@/stores/servers'
 import { useSyncStore } from '@/stores/sync'
+import { useUiStore } from '@/stores/ui'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -15,9 +17,27 @@ const servers = useServersStore()
 const conversations = useConversationsStore()
 const contacts = useContactsStore()
 const sync = useSyncStore()
+const ui = useUiStore()
 
 const dialogOpen = ref(false)
+const opening = ref(false)
 const noContacts = computed(() => !contacts.loading && contacts.friends.length === 0)
+
+/** 打开那条唯一的通用会话；没配模型时服务端会拒绝，用户去设置里补即可 */
+async function openAssistant(): Promise<void> {
+  if (opening.value) return
+  opening.value = true
+  try {
+    // 不带 personaId：服务端会把关闭扮演的账号收敛到同一条通用会话
+    const result = await aiApi.openConversation({})
+    await conversations.refresh()
+    open(result.conversation.id)
+  } catch {
+    /* 配置缺失交给设置页处理 */
+  } finally {
+    opening.value = false
+  }
+}
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -92,17 +112,32 @@ function open(id: string): void {
           </button>
         </div>
 
-        <div
-          v-if="noContacts"
-          class="mt-6 rounded-xl bg-surface-2 p-5 text-left"
-        >
+        <!-- 关闭扮演后助手是唯一的 AI 入口，不管有没有好友都常显 -->
+        <div v-if="!ui.roleplayEnabled" class="mt-6 rounded-xl bg-surface-2 p-5 text-left">
+          <div class="flex items-center gap-2">
+            <Icon name="sparkles" :size="18" class="text-accent" />
+            <p class="text-[13.5px] font-medium text-text-strong">Neno 助手</p>
+          </div>
+          <p class="mt-1.5 text-[12px] text-muted">
+            直接聊就行。记忆与上下文都在同一段对话里持续累积，不再按角色分开
+          </p>
+          <button
+            type="button"
+            class="mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90 disabled:opacity-50"
+            :disabled="opening"
+            @click="openAssistant"
+          >
+            <Icon name="message" :size="13" />
+            {{ opening ? '正在打开…' : '打开助手' }}
+          </button>
+        </div>
+
+        <div v-else-if="noContacts" class="mt-6 rounded-xl bg-surface-2 p-5 text-left">
           <div class="flex items-center gap-2">
             <Icon name="sparkles" :size="18" class="text-accent" />
             <p class="text-[13.5px] font-medium text-text-strong">还没有联系人</p>
           </div>
-          <p class="mt-1.5 text-[12px] text-muted">
-            创建 AI 角色，立刻开始一段对话
-          </p>
+          <p class="mt-1.5 text-[12px] text-muted">创建 AI 角色，立刻开始一段对话</p>
           <button
             type="button"
             class="mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90"

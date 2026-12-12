@@ -79,7 +79,7 @@ const subtitle = computed(() => {
         </span>
       </div>
       <button
-        v-if="isAi"
+        v-if="isAi && ui.roleplayEnabled"
         type="button"
         class="-mx-1 flex items-center gap-1 rounded px-1 py-0.5 text-[12px] transition-colors hover:bg-surface-2"
         :class="isRoleplay ? 'text-accent' : 'text-muted'"

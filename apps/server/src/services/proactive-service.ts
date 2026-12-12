@@ -17,7 +17,7 @@ import { all, one, run } from '../db'
 import { withTx } from '../db/tx'
 import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
-import { isNenoWorldEnabled } from '../db/repo/settings'
+import { isNenoWorldEnabled, isRoleplayEnabled } from '../db/repo/settings'
 import { buildMemoryDigest } from './ai-shared'
 import { appendAiSegment, callUpstream, withProviderKey, isModelEnabled } from './ai-service'
 import { enabledConnectorOfType, fetchHeweather } from './connector-service'
@@ -267,6 +267,8 @@ async function fireOnServer(
   log: FastifyBaseLogger,
 ): Promise<void> {
   const config = resolveConfig(candidate)
+  // 用户关掉了角色扮演，就不该再有角色主动找上门：主动消息本身就是扮演的一部分。
+  if (!(await isRoleplayEnabled(db, candidate.owner_id))) return
   // 没接 World 的扮演会话不发主动消息：一句日常语气的「在干嘛」会把剧情直接打断，
   // 而且模型已经在上下文里看到了，没法让它当作没发生。这里不占当天额度。
   // 接了 World 的会话例外：她有自己的作息和世界事件，开口是自然延续而不是打断。

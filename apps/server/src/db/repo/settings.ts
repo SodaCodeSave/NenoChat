@@ -13,6 +13,8 @@ export interface UserSettingsRow {
   reduce_motion: number
   chat_bg_url: string | null
   chat_bg_accent: string | null
+  /** 角色扮演总开关：0 表示这个账号只用 Agent 对话 */
+  roleplay_enabled: number
   /** NenoWorld（Beta）总开关：0 表示用户彻底关掉了这个功能 */
   neno_world_enabled: number
   /** 以下五项是开着 NenoWorld 时的行为细分开关 */
@@ -50,6 +52,7 @@ export function mapUserSettings(row: UserSettingsRow): UserSettings {
     reduceMotion: row.reduce_motion === 1,
     chatBgUrl: row.chat_bg_url,
     chatBgAccent: row.chat_bg_accent,
+    roleplayEnabled: row.roleplay_enabled !== 0,
     nenoWorldEnabled: row.neno_world_enabled !== 0,
     worldRoutinesEnabled: row.world_routines_enabled !== 0,
     worldFullShiftWage: row.world_full_shift_wage !== 0,
@@ -167,7 +170,7 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
     db,
     `UPDATE user_settings
      SET theme = ?, accent = ?, font_scale = ?, density = ?, send_key = ?, locale = ?,
-         reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, neno_world_enabled = ?,
+         reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, roleplay_enabled = ?, neno_world_enabled = ?,
          world_routines_enabled = ?, world_full_shift_wage = ?, world_event_cleanup = ?,
          world_npc_customers = ?, world_gossip = ?, world_needs_enabled = ?, updated_at = ?
      WHERE user_id = ?
@@ -183,6 +186,7 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
       // 背景两列可空：显式区分「未传（保持原值）」与「传 null（清除）」，不能用 ??
       patch.chatBgUrl === undefined ? current.chat_bg_url : patch.chatBgUrl,
       patch.chatBgAccent === undefined ? current.chat_bg_accent : patch.chatBgAccent,
+      patch.roleplayEnabled === undefined ? current.roleplay_enabled : patch.roleplayEnabled ? 1 : 0,
       patch.nenoWorldEnabled === undefined ? current.neno_world_enabled : patch.nenoWorldEnabled ? 1 : 0,
       patch.worldRoutinesEnabled === undefined
         ? current.world_routines_enabled
@@ -214,8 +218,20 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
   return row
 }
 
-/** 聊天链路用的轻量读取：只问「这个用户还开着 NenoWorld 吗」 */
-export async function isNenoWorldEnabled(db: DB, userId: string): Promise<boolean> {
+/**
+ * 聊天链路用的轻量读取：这个账号还开着角色扮演吗。
+ * 默认开着——没建档的老用户行为必须与改造前一致。
+ */
+export async function isRoleplayEnabled(db: DB, userId: string): Promise<boolean> {
+  const row = await one<{ roleplay_enabled: number }>(
+    db,
+    'SELECT roleplay_enabled FROM user_settings WHERE user_id = ?',
+    [userId],
+  )
+  return row ? row.roleplay_enabled !== 0 : true
+}
+
+/** 聊天链路用的轻量读取：只问「这个用户还开着 NenoWorld 吗」 */export async function isNenoWorldEnabled(db: DB, userId: string): Promise<boolean> {
   const row = await one<{ neno_world_enabled: number }>(
     db,
     'SELECT neno_world_enabled FROM user_settings WHERE user_id = ?',

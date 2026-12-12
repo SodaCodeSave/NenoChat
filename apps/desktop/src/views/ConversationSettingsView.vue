@@ -412,41 +412,44 @@ function backToChat(): void {
         <template v-else-if="detail">
           <!-- AI 会话：角色本身在独立页面里编辑，这里只给摘要与入口 -->
           <template v-if="isAiConversation">
-            <section v-if="persona" class="rounded-xl bg-surface-2 p-4">
-              <div class="flex items-start gap-3">
-                <Avatar
-                  :name="persona.name"
-                  :src="persona.avatarUrl"
-                  :seed="persona.id"
-                  :size="48"
-                />
-                <div class="min-w-0 flex-1">
-                  <p class="flex items-center gap-1.5 text-[14px] font-semibold text-text-strong">
-                    <span class="truncate">{{ persona.name }}</span>
-                    <span
-                      v-if="persona.relationship"
-                      class="shrink-0 rounded bg-mention/10 px-1 text-[10px] font-normal text-mention"
-                    >
-                      {{ RELATIONSHIP_STAGE_LABELS[persona.relationship.stage] }}
-                    </span>
-                  </p>
-                  <p class="mt-1 line-clamp-3 text-[12px] leading-relaxed text-muted">
-                    {{ persona.description || persona.personality || persona.systemPrompt || '还没有写角色设定' }}
-                  </p>
-                </div>
-              </div>
-              <div class="mt-3 flex items-end justify-between gap-3">
-                <p class="min-w-0 text-[11px] leading-relaxed text-muted">
-                  设定、提示词与开场白在独立页面里改，保存后它参与的所有会话都生效。
-                </p>
-                <Button size="sm" icon="edit" @click="openPersonaSettings">角色设置</Button>
-              </div>
-            </section>
-            <section v-else class="rounded-xl bg-surface-2 p-6 text-center">
+            <!-- 角色卡片只在扮演开着时出现：关掉后角色这个概念整体隐去 -->
+            <section v-if="ui.roleplayEnabled && !persona" class="rounded-xl bg-surface-2 p-6 text-center">
               <p class="text-[13px] text-text">这个会话还没有绑定 AI 角色</p>
             </section>
+            <template v-else-if="ui.roleplayEnabled && persona">
+              <section class="rounded-xl bg-surface-2 p-4">
+                <div class="flex items-start gap-3">
+                  <Avatar
+                    :name="persona.name"
+                    :src="persona.avatarUrl"
+                    :seed="persona.id"
+                    :size="48"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <p class="flex items-center gap-1.5 text-[14px] font-semibold text-text-strong">
+                      <span class="truncate">{{ persona.name }}</span>
+                      <span
+                        v-if="persona.relationship"
+                        class="shrink-0 rounded bg-mention/10 px-1 text-[10px] font-normal text-mention"
+                      >
+                        {{ RELATIONSHIP_STAGE_LABELS[persona.relationship.stage] }}
+                      </span>
+                    </p>
+                    <p class="mt-1 line-clamp-3 text-[12px] leading-relaxed text-muted">
+                      {{ persona.description || persona.personality || persona.systemPrompt || '还没有写角色设定' }}
+                    </p>
+                  </div>
+                </div>
+                <div class="mt-3 flex items-end justify-between gap-3">
+                  <p class="min-w-0 text-[11px] leading-relaxed text-muted">
+                    设定、提示词与开场白在独立页面里改，保存后它参与的所有会话都生效。
+                  </p>
+                  <Button size="sm" icon="edit" @click="openPersonaSettings">角色设置</Button>
+                </div>
+              </section>
+            </template>
 
-            <section v-if="persona" class="rounded-xl bg-surface-2 p-4">
+            <section v-if="persona && ui.roleplayEnabled" class="rounded-xl bg-surface-2 p-4">
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0">
                   <p class="text-[13px] font-medium text-text-strong">对话模式</p>

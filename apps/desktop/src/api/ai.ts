@@ -222,7 +222,8 @@ export const aiApi = {
   updateSettings: (body: Partial<Omit<AiGlobalSettings, 'updatedAt'>>) =>
     http.patch<{ settings: AiGlobalSettings }>(p('/ai/settings'), body),
 
-  openConversation: (body: { personaId: string; providerId?: string; title?: string }) =>
+  /** 关闭扮演后可以不带 personaId：服务端收敛到同一条通用会话 */
+  openConversation: (body: { personaId?: string; providerId?: string; title?: string }) =>
     http.post<{ conversation: Conversation }>(p('/ai/conversations'), body),
 
   /** 批量读各 AI 会话的对话模式：启动时一次拿全，切换后本地更新 */

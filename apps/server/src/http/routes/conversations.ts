@@ -13,6 +13,8 @@ import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
 import * as conversationService from '../../services/conversation-service'
 import * as agentService from '../../services/agent-service'
+import * as assistantService from '../../services/assistant-service'
+import { isRoleplayEnabled } from '../../db/repo/settings'
 import { err } from '../../util/errors'
 import { toMemberPatch } from './member-patch'
 
@@ -24,10 +26,15 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     const conversations = await conversationService.list(db, userId)
     // 助手关闭时只隐藏会话，数据库里的消息原样保留
     const hiddenPersonaId = await agentService.hiddenAgentPersonaId(db, userId)
+    // 扮演关闭后，角色会话从列表隐去，只留通用助手那一条；数据同样一条不删
+    const roleplayOff = !(await isRoleplayEnabled(db, userId))
+    const assistantPersonaId = roleplayOff ? await assistantService.findAssistantPersonaId(db, userId) : null
     return {
-      conversations: hiddenPersonaId
-        ? conversations.filter((c) => c.aiPersonaId !== hiddenPersonaId)
-        : conversations,
+      conversations: conversations.filter((c) => {
+        if (hiddenPersonaId && c.aiPersonaId === hiddenPersonaId) return false
+        if (roleplayOff && c.type === ConversationType.Ai && c.aiPersonaId !== assistantPersonaId) return false
+        return true
+      }),
     }
   })
 

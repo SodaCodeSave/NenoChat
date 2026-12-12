@@ -38,7 +38,12 @@ const pendingRemoveOpen = computed({
   },
 })
 
-const friends = computed(() => contacts.friends)
+/** 关闭扮演后 AI 角色整体隐去：通讯录只留真人，角色数据仍在库里 */
+const friends = computed(() =>
+  ui.roleplayEnabled
+    ? contacts.friends
+    : contacts.friends.filter((item) => !personaByUserId.value.has(item.contactUserId)),
+)
 const friendIds = computed(() => new Set(contacts.friends.map((item) => item.contactUserId)))
 const outgoingIds = computed(() => new Set(contacts.outgoing.map((item) => item.contactUserId)))
 const incomingIds = computed(() => new Set(contacts.incoming.map((item) => item.contactUserId)))
@@ -242,6 +247,7 @@ onBeforeUnmount(() => {
         </span>
       </h1>
       <button
+        v-if="ui.roleplayEnabled"
         type="button"
         class="flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] text-text hover:bg-surface-2 active:bg-surface-3"
         title="创建 AI 角色"
@@ -288,7 +294,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <section v-if="showPersonaPicker" class="mt-3 rounded-xl bg-surface-2 p-3">
+        <section v-if="showPersonaPicker && ui.roleplayEnabled" class="mt-3 rounded-xl bg-surface-2 p-3">
           <div class="mb-2 flex items-center justify-between">
             <p class="text-[11px] font-medium tracking-wide text-muted">我的 AI 角色</p>
             <button type="button" class="text-muted hover:text-text" @click="showPersonaPicker = false">
@@ -444,6 +450,7 @@ onBeforeUnmount(() => {
           <div class="mb-1 flex items-center justify-between">
             <p class="text-[11px] font-medium tracking-wide text-muted">联系人</p>
             <button
+              v-if="ui.roleplayEnabled"
               type="button"
               class="text-[11px] text-muted hover:text-accent"
               @click="showPersonaPicker = !showPersonaPicker"

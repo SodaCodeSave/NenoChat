@@ -9,6 +9,7 @@ import { one } from '../db'
 import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
 import * as messagesRepo from '../db/repo/messages'
+import { isRoleplayEnabled } from '../db/repo/settings'
 import { err } from '../util/errors'
 import { callUpstream, isModelEnabled, withProviderKey } from './ai-service'
 
@@ -78,6 +79,8 @@ export async function generateReplySuggestions(
   // 服务端再判一次开关：客户端关掉之后迟到的请求不应该继续烧钱
   const settings = await aiRepo.readGlobalSettings(db, input.userId)
   if (!settings.galgameEnabled) return []
+  // GalGame 候选是扮演体验的一部分：扮演关掉后这个能力整体停用
+  if (!(await isRoleplayEnabled(db, input.userId))) return []
 
   const personaId = conversation.ai_persona_id
   if (!personaId) return []

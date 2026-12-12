@@ -514,6 +514,11 @@ export interface AiPersona {
   lastProactiveAt?: number | null
   /** 系统内置角色（Neno 助手）：不出现在人格列表、不可编辑与删除 */
   isSystem?: boolean
+  /**
+   * 通用助手容器：关闭扮演后所有 AI 对话统一落在它这一条会话上。
+   * 不进通讯录、不参与角色列表，只承载提示词与记忆。
+   */
+  isAssistant?: boolean
   createdAt: number
   updatedAt: number
 }
@@ -837,6 +842,8 @@ export interface UserSettings {
   chatBgUrl: string | null
   /** 客户端从背景图提取的主色（#rrggbb），存库让各设备共用一份、启动即时生效 */
   chatBgAccent: string | null
+  /** 角色扮演总开关：关掉后客户端只做 Agent 对话，扮演规则、角色、表情包与 NenoWorld 入口一起隐藏 */
+  roleplayEnabled: boolean
   /** NenoWorld（Beta）总开关：关掉后聊天不再注入世界状态，导航与页面入口也会隐藏 */
   nenoWorldEnabled: boolean
   /** AI 按作息自主走动；关掉后只在排班与用户带领下移动 */

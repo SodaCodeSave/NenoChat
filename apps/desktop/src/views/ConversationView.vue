@@ -646,7 +646,7 @@ onBeforeUnmount(() => {
         <NenoGuide v-if="agentGuide" />
 
         <ReplySuggestions
-          v-if="!agentGuide && (replySuggestions.length > 0 || suggestionLoading)"
+          v-if="ui.roleplayEnabled && !agentGuide && (replySuggestions.length > 0 || suggestionLoading)"
           :suggestions="replySuggestions"
           :loading="suggestionLoading"
           @pick="handleSuggestionPick"

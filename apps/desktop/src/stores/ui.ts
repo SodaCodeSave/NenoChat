@@ -35,6 +35,8 @@ const ACCENT_FOLLOW_BG_KEY = 'nenochat.accentFollowBg'
 const AVATAR_POSITION_KEY = 'nenochat.avatarPosition'
 /** NenoWorld（Beta）总开关的本地镜像；真值在服务端 user_settings */
 const NENO_WORLD_KEY = 'nenochat.nenoWorldEnabled'
+/** 角色扮演总开关的本地镜像；真值在服务端 user_settings */
+const ROLEPLAY_KEY = 'nenochat.roleplayEnabled'
 /** 世界行为细分开关的本地镜像；真值同样在服务端 */
 const WORLD_BEHAVIOR_KEY = 'nenochat.worldBehavior'
 /** 引导弹窗是否看过；纯本地，换设备会再看一次 */
@@ -279,6 +281,12 @@ export const useUiStore = defineStore('ui', () => {
   const accentFollowBg = ref(localStorage.getItem(ACCENT_FOLLOW_BG_KEY) !== 'false')
 
   /**
+   * 角色扮演是否开启。真值跟账号走，localStorage 只做镜像。
+   * 关掉后这个客户端只做 Agent 对话：扮演规则、角色、表情包、动态与 NenoWorld 入口全部隐藏。
+   */
+  const roleplayEnabled = ref(localStorage.getItem(ROLEPLAY_KEY) !== 'false')
+
+  /**
    * NenoWorld（Beta）是否开启。真值跟账号走（服务端 user_settings），
    * localStorage 只做镜像：首屏不闪、离线也能按上次的状态渲染导航。
    */
@@ -405,6 +413,24 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   /** 只改本地镜像：服务端下发时用 */
+  function mirrorRoleplayEnabled(next: boolean): void {
+    roleplayEnabled.value = next
+    localStorage.setItem(ROLEPLAY_KEY, String(next))
+  }
+
+  /**
+   * 开/关角色扮演。关掉是「整体切换」：不用逐项去关角色、表情包、动态，
+   * 它们统一跟着这个开关走；关掉后 NenoWorld 也一起关，避免出现没有角色却还在跑世界的状态。
+   */
+  function setRoleplayEnabled(next: boolean): void {
+    mirrorRoleplayEnabled(next)
+    if (!next) mirrorNenoWorldEnabled(false)
+    void settingsApi
+      .update(next ? { roleplayEnabled: next } : { roleplayEnabled: next, nenoWorldEnabled: false })
+      .catch(() => undefined)
+  }
+
+  /** 只改本地镜像：服务端下发时用 */
   function mirrorWorldBehavior(next: WorldBehaviorFlags): void {
     worldBehavior.value = next
     localStorage.setItem(WORLD_BEHAVIOR_KEY, JSON.stringify(next))
@@ -528,6 +554,7 @@ export const useUiStore = defineStore('ui', () => {
     setSendKey(settings.sendKey)
     setReduceMotion(settings.reduceMotion)
     // 老服务端可能没有这个字段：缺省按「开着」处理，别把功能误关
+    mirrorRoleplayEnabled(settings.roleplayEnabled !== false)
     mirrorNenoWorldEnabled(settings.nenoWorldEnabled !== false)
     mirrorWorldBehavior({
       routines: settings.worldRoutinesEnabled !== false,
@@ -573,6 +600,7 @@ export const useUiStore = defineStore('ui', () => {
     chatBgUrl,
     chatBgAccent,
     accentFollowBg,
+    roleplayEnabled,
     nenoWorldEnabled,
     worldBehavior,
     nenoWorldIntroSeen,
@@ -611,6 +639,7 @@ export const useUiStore = defineStore('ui', () => {
     setChatBackground,
     setAccentFollowBg,
     setNenoWorldEnabled,
+    setRoleplayEnabled,
     setWorldBehavior,
     markNenoWorldIntroSeen,
     resetNenoWorldIntro,

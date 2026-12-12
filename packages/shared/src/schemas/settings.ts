@@ -12,6 +12,8 @@ export const UserSettingsPatchSchema = z.object({
     .regex(/^#[0-9a-fA-F]{6}$/, '主色应为 #rrggbb 格式')
     .nullable()
     .optional(),
+  /** 角色扮演总开关，跟账号走：关掉后这个客户端只做 Agent 对话 */
+  roleplayEnabled: z.boolean().optional(),
   /** NenoWorld（Beta）总开关，跟账号走：换设备登录也是同一个状态 */
   nenoWorldEnabled: z.boolean().optional(),
   /** 世界行为细分开关，同样跟账号走 */

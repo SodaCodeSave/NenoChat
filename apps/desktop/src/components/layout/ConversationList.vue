@@ -144,7 +144,13 @@ onBeforeUnmount(() => {
         <h1 class="text-[21px] font-semibold text-text-strong">消息</h1>
         <div class="flex items-center gap-1">
           <IconButton icon="search" label="全局搜索" :size="19" @click="ui.commandOpen = true" />
-          <IconButton icon="plus" label="创建 AI 角色" :size="20" @click="createPersona" />
+          <IconButton
+            v-if="ui.roleplayEnabled"
+            icon="plus"
+            label="创建 AI 角色"
+            :size="20"
+            @click="createPersona"
+          />
         </div>
       </div>
       <div class="relative">
@@ -174,7 +180,13 @@ onBeforeUnmount(() => {
         />
       </div>
       <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
-      <IconButton icon="plus" label="创建 AI 角色" :size="18" @click="createPersona" />
+      <IconButton
+        v-if="ui.roleplayEnabled"
+        icon="plus"
+        label="创建 AI 角色"
+        :size="18"
+        @click="createPersona"
+      />
     </header>
 
     <div
@@ -215,7 +227,7 @@ onBeforeUnmount(() => {
 
       <section v-if="aiRest.length > 0" class="mb-1">
         <p class="flex items-center gap-1 px-2 py-1 text-[11px] font-medium tracking-wide text-muted">
-          AI 角色
+          {{ ui.roleplayEnabled ? 'AI 角色' : '助手' }}
           <span v-if="unreadOf(aiRest) > 0" class="ml-auto">
             <Badge :count="unreadOf(aiRest)" tone="muted" />
           </span>
@@ -269,7 +281,7 @@ onBeforeUnmount(() => {
         class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[13px] text-muted"
       >
         <Icon name="message" :size="28" class="opacity-40" />
-        <p>{{ keyword ? '没有匹配的会话' : '还没有会话，创建 AI 角色开始聊天吧' }}</p>
+        <p>{{ keyword ? '没有匹配的会话' : ui.roleplayEnabled ? '还没有会话，创建 AI 角色开始聊天吧' : '还没有会话，点首页的「打开助手」开始' }}</p>
       </div>
     </div>
 
