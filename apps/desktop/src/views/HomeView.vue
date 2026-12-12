@@ -23,13 +23,12 @@ const dialogOpen = ref(false)
 const opening = ref(false)
 const noContacts = computed(() => !contacts.loading && contacts.friends.length === 0)
 
-/** 打开那条唯一的通用会话；没配模型时服务端会拒绝，用户去设置里补即可 */
-async function openAssistant(): Promise<void> {
+/** 开一条新对话；服务端会复用还没说过话的那条，连点不会堆空会话 */
+async function openNewChat(): Promise<void> {
   if (opening.value) return
   opening.value = true
   try {
-    // 不带 personaId：服务端会把关闭扮演的账号收敛到同一条通用会话
-    const result = await aiApi.openConversation({})
+    const result = await aiApi.openConversation({ fresh: true })
     await conversations.refresh()
     open(result.conversation.id)
   } catch {
@@ -73,7 +72,9 @@ function open(id: string): void {
       class="flex h-14 shrink-0 items-center gap-2 border-b border-line px-4"
       data-tauri-drag-region
     >
-      <h1 class="text-[14px] font-semibold text-text-strong">消息</h1>
+      <h1 class="text-[14px] font-semibold text-text-strong">
+        {{ ui.roleplayEnabled ? '消息' : '对话' }}
+      </h1>
       <span class="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-muted">
         {{ servers.current?.name ?? '未连接' }}
       </span>
@@ -91,7 +92,7 @@ function open(id: string): void {
         </h2>
         <p class="mt-1 text-[13px] text-muted">{{ statusText }}</p>
 
-        <div class="mt-6 grid grid-cols-2 gap-2">
+        <div class="mt-6 grid gap-2" :class="ui.roleplayEnabled ? 'grid-cols-2' : 'grid-cols-1'">
           <button
             type="button"
             class="flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
@@ -102,6 +103,7 @@ function open(id: string): void {
             <span class="text-[12px] text-muted">私聊或创建群聊</span>
           </button>
           <button
+            v-if="ui.roleplayEnabled"
             type="button"
             class="flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
             @click="router.push('/contacts')"
@@ -116,19 +118,19 @@ function open(id: string): void {
         <div v-if="!ui.roleplayEnabled" class="mt-6 rounded-xl bg-surface-2 p-5 text-left">
           <div class="flex items-center gap-2">
             <Icon name="sparkles" :size="18" class="text-accent" />
-            <p class="text-[13.5px] font-medium text-text-strong">Neno 助手</p>
+            <p class="text-[13.5px] font-medium text-text-strong">新对话</p>
           </div>
           <p class="mt-1.5 text-[12px] text-muted">
-            直接聊就行。记忆与上下文都在同一段对话里持续累积，不再按角色分开
+            直接聊就行。每条对话有自己的上下文，记住的事则跟着你走，不分开
           </p>
           <button
             type="button"
             class="mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90 disabled:opacity-50"
             :disabled="opening"
-            @click="openAssistant"
+            @click="openNewChat"
           >
-            <Icon name="message" :size="13" />
-            {{ opening ? '正在打开…' : '打开助手' }}
+            <Icon name="plus" :size="13" />
+            {{ opening ? '正在打开…' : '开始新对话' }}
           </button>
         </div>
 

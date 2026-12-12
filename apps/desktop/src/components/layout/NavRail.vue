@@ -35,12 +35,20 @@ interface NavItem {
   lines?: readonly string[]
 }
 
-const items: NavItem[] = [
+const BASE_ITEMS: NavItem[] = [
   { key: 'messages', icon: 'message', label: '消息', to: '/' },
   { key: 'contacts', icon: 'users', label: '通讯录', to: '/contacts' },
   { key: 'moments', icon: 'compass', label: '动态', to: '/moments' },
   { key: 'world', icon: 'globe', label: NENO_WORLD_NAME, to: '/world', beta: true, lines: NENO_WORLD_NAV_LINES },
 ]
+
+/**
+ * 关闭扮演后这里就是纯 Agent 客户端：会话列表本身就是主界面，
+ * 通讯录（好友）与动态都属于角色玩法，整项退场，只留一个「对话」。
+ */
+const items = computed<NavItem[]>(() =>
+  ui.roleplayEnabled ? BASE_ITEMS : [{ key: 'messages', icon: 'message', label: '对话', to: '/' }],
+)
 
 /**
  * 一级导航按偏好过滤，底部工具区与设置入口不受影响。
@@ -49,7 +57,7 @@ const items: NavItem[] = [
  * 动态属于扮演玩法，关掉扮演后一并消失。
  */
 const visibleItems = computed(() =>
-  items.filter((item) => {
+  items.value.filter((item) => {
     if (item.key === 'world') return ui.nenoWorldEnabled
     if (item.key === 'moments' && !ui.roleplayEnabled) return false
     return ui.visibleNav.includes(item.key)

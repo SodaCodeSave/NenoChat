@@ -12,7 +12,7 @@ const router = useRouter()
 const ui = useUiStore()
 const conversations = useConversationsStore()
 
-const tabs: Array<{
+const BASE_TABS: Array<{
   key: 'messages' | 'contacts' | 'moments' | 'me'
   navKey: PrimaryNavKey | null
   icon: IconName
@@ -25,9 +25,14 @@ const tabs: Array<{
   { key: 'me', navKey: null, icon: 'user', label: '我的', to: '/settings' },
 ]
 
+/** 关闭扮演后只有「对话」与「我的」：通讯录与动态都属于角色玩法 */
+const tabs = computed(() =>
+  ui.roleplayEnabled ? BASE_TABS : [{ ...BASE_TABS[0], label: '对话' }, BASE_TABS[3]],
+)
+
 /** 我的（设置入口）固定显示，其余导航项跟随共用偏好；动态只在扮演开着时出现 */
 const visibleTabs = computed(() =>
-  tabs.filter((tab) => {
+  tabs.value.filter((tab) => {
     if (tab.navKey === null) return true
     if (tab.navKey === 'moments' && !ui.roleplayEnabled) return false
     return ui.visibleNav.includes(tab.navKey)

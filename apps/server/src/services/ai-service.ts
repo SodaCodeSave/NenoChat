@@ -530,16 +530,25 @@ function initialChatMode(persona: aiRepo.PersonaRow, roleplayOn: boolean): ChatM
  */
 export async function ensureAiConversation(
   db: DB,
-  input: { userId: string; persona: aiRepo.PersonaRow; providerId?: string | null; title?: string | null },
+  input: {
+    userId: string
+    persona: aiRepo.PersonaRow
+    providerId?: string | null
+    title?: string | null
+    /** 不复用已有会话，直接建一条新的（「新建对话」入口用） */
+    fresh?: boolean
+  },
 ): Promise<{ conversationId: string; created: boolean; conversation: Conversation }> {
   const roleplayOn = await isRoleplayEnabled(db, input.userId)
-  const existing = await one<conversationsRepo.ConversationRow>(
-    db,
-    `SELECT * FROM conversations
+  const existing = input.fresh
+    ? undefined
+    : await one<conversationsRepo.ConversationRow>(
+        db,
+        `SELECT * FROM conversations
        WHERE type = 'ai' AND ai_owner_user_id = ? AND ai_persona_id = ? AND deleted_at IS NULL
        ORDER BY created_at LIMIT 1`,
-    [input.userId, input.persona.id],
-  )
+        [input.userId, input.persona.id],
+      )
 
   if (existing) {
     return {
@@ -549,10 +558,15 @@ export async function ensureAiConversation(
     }
   }
 
+  // 复用路径只建一条时用角色名；显式要新对话时先用占位标题，首轮生成再换成用户的第一句话
+  const name =
+    input.title ??
+    (input.persona.is_assistant === 1 && input.fresh ? assistantService.NEW_CONVERSATION_NAME : input.persona.name)
+
   const row = await withTx(db, async (tx) => {
     const conv = await conversationsRepo.create(tx, {
       type: ConversationType.Ai,
-      name: input.title ?? input.persona.name,
+      name,
       avatarUrl: input.persona.avatar_url,
       ownerId: input.userId,
       aiPersonaId: input.persona.id,
@@ -1206,9 +1220,9 @@ async function requireOwnedPersona(
 export async function openConversation(
   db: DB,
   userId: string,
-  input: { personaId?: string; providerId?: string; title?: string; greetingIndex?: number },
+  input: { personaId?: string; providerId?: string; title?: string; greetingIndex?: number; fresh?: boolean },
 ): Promise<Conversation> {
-  // 关闭扮演后不再让用户挑角色：所有 AI 对话收敛到唯一一条通用会话，
+  // 关闭扮演后不再让用户挑角色：所有 AI 对话都落在通用助手名下，
   // 传上来的 personaId 直接忽略，避免旧客户端绕过开关又开出一条角色会话。
   const roleplayOn = await isRoleplayEnabled(db, userId)
   const persona = roleplayOn
@@ -1233,12 +1247,23 @@ export async function openConversation(
     throw err.notFound('服务商不存在')
   }
 
-  const ensured = await ensureAiConversation(db, {
-    userId,
-    persona,
-    providerId,
-    title: input.title ?? null,
-  })
+  // 要新对话时先看最近那条是不是还没人说过话：是就直接用，别堆一串空会话
+  const reusableId = input.fresh ? await assistantService.findEmptyAssistantConversation(db, userId, persona.id) : null
+  const reusableRow = reusableId ? await conversationsRepo.findById(db, reusableId) : undefined
+
+  const ensured = reusableRow
+    ? {
+        conversationId: reusableRow.id,
+        created: false,
+        conversation: conversationsRepo.mapConversation(reusableRow),
+      }
+    : await ensureAiConversation(db, {
+        userId,
+        persona,
+        providerId,
+        title: input.title ?? null,
+        fresh: input.fresh,
+      })
 
   // 复用已有会话时：服务商可能被换过，或之前没有服务商所以还没建 session
   if (!ensured.created) {
@@ -1858,11 +1883,42 @@ export function generateOnServer(
   return enqueueGeneration(input.conversationId, () => runGenerationOnServer(db, input))
 }
 
+/** 多轮对话列表里全是「新对话」就没法挑，用用户的第一句话当标题 */
+async function nameNewConversation(
+  db: DB,
+  userId: string,
+  conversation: conversationsRepo.ConversationRow,
+  content: string | null | undefined,
+): Promise<conversationsRepo.ConversationRow> {
+  if (conversation.type !== ConversationType.Ai) return conversation
+  if (conversation.name !== assistantService.NEW_CONVERSATION_NAME) return conversation
+  const text = (content ?? '').trim().replace(/\s+/g, ' ')
+  if (!text) return conversation
+
+  const renamed = await withTx(db, async (tx) => {
+    const row = await conversationsRepo.update(tx, conversation.id, { name: text.slice(0, 24) })
+    const mapped = conversationsRepo.mapConversation(row)
+    await writeChange(tx, {
+      entity: 'conversation',
+      entityId: row.id,
+      op: 'upsert',
+      conversationId: row.id,
+      payload: mapped,
+      actorId: userId,
+    })
+    return row
+  })
+  await emitConversationUpdated(db, conversationsRepo.mapConversation(renamed))
+  return renamed
+}
+
 async function runGenerationOnServer(
   db: DB,
   input: ServerGenerationInput,
 ): Promise<ServerGenerationResult> {
-  const conversation = await ownedConversation(db, input.userId, input.conversationId)
+  let conversation = await ownedConversation(db, input.userId, input.conversationId)
+  // 占位标题的新对话在第一句话发出后换成这句本身，列表里才分得清谁是谁
+  conversation = await nameNewConversation(db, input.userId, conversation, input.content)
 
   // 生成幂等：客户端超时重发、断线重放或浏览器重试都可能把同一轮请求再送一次，
   // 同一 nonce 只跑一轮，否则用户会收到两份一模一样的回复。

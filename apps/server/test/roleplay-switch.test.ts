@@ -136,6 +136,34 @@ describe('角色扮演总开关', () => {
     expect(visible).toEqual([assistantConversationId])
   })
 
+  it('关闭扮演后「新建对话」能真正多开，空对话先复用', async () => {
+    const providerId = await createProvider('多会话服务商')
+    const first = await api<{ conversation: { id: string; name: string } }>('POST', '/ai/conversations', {
+      token,
+      body: { providerId, fresh: true },
+    })
+    expect(first.status).toBe(200)
+
+    // 还没说过话的会话直接复用，连点不会堆出一串空行
+    const again = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
+      token,
+      body: { providerId, fresh: true },
+    })
+    expect(again.json.conversation.id).toBe(first.json.conversation.id)
+
+    // 说过话之后就是另一条了，用占位标题等第一句话来改名
+    await api('POST', '/messages', {
+      token,
+      body: { conversationId: first.json.conversation.id, clientNonce: 'fresh-1', type: 'text', content: '今天天气如何' },
+    })
+    const second = await api<{ conversation: { id: string; name: string } }>('POST', '/ai/conversations', {
+      token,
+      body: { providerId, fresh: true },
+    })
+    expect(second.json.conversation.id).not.toBe(first.json.conversation.id)
+    expect(second.json.conversation.name).toBe('新对话')
+  })
+
   it('关闭后不允许把会话切回扮演，模式一律报日常', async () => {
     const providerId = await createProvider('拒绝服务商')
     const personaId = await createPersona('被隐藏的角色')

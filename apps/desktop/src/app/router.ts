@@ -117,7 +117,11 @@ router.beforeEach((to) => {
 
   // 角色扮演关掉后，角色编辑器与动态页都不该还能手输地址进来。
   // 会话设置不进这里：它还要管普通会话的免打扰等项。
-  if (!ui.roleplayEnabled && (to.path === '/moments' || to.path.startsWith('/persona'))) {
+  // 通讯录是「好友」入口，Agent 模式下主界面只有对话，同样挡掉。
+  if (
+    !ui.roleplayEnabled &&
+    (to.path === '/moments' || to.path.startsWith('/persona') || to.path.startsWith('/contacts'))
+  ) {
     return { name: 'home' }
   }
 

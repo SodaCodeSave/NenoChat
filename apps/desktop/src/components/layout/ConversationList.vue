@@ -7,6 +7,7 @@ import Badge from '@/components/ui/Badge.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import ConversationItem from './ConversationItem.vue'
+import { aiApi } from '@/api/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useMessagesStore } from '@/stores/messages'
 import { useUiStore } from '@/stores/ui'
@@ -107,6 +108,25 @@ function createPersona(): void {
   void router.push('/persona/new')
 }
 
+/**
+ * Agent 模式下的「新对话」：直接开一条空会话并进去。
+ * 服务端会复用还没说过话的那条，连点几次不会堆出一串空行。
+ */
+const creatingChat = ref(false)
+async function createChat(): Promise<void> {
+  if (creatingChat.value) return
+  creatingChat.value = true
+  try {
+    const result = await aiApi.openConversation({ fresh: true })
+    await conversations.refresh()
+    open(result.conversation.id)
+  } catch {
+    /* 没配模型时服务端会拒绝，用户去设置里补 */
+  } finally {
+    creatingChat.value = false
+  }
+}
+
 /** 点到菜单外或页面滚动时收起右键 / 长按菜单 */
 function close(): void {
   if (menu.value) closeMenu()
@@ -141,7 +161,9 @@ onBeforeUnmount(() => {
       class="shrink-0 px-4 pb-2 pt-[calc(0.75rem+var(--safe-top))]"
     >
       <div class="mb-2 flex items-center justify-between">
-        <h1 class="text-[21px] font-semibold text-text-strong">消息</h1>
+        <h1 class="text-[21px] font-semibold text-text-strong">
+          {{ ui.roleplayEnabled ? '消息' : '对话' }}
+        </h1>
         <div class="flex items-center gap-1">
           <IconButton icon="search" label="全局搜索" :size="19" @click="ui.commandOpen = true" />
           <IconButton
@@ -153,6 +175,16 @@ onBeforeUnmount(() => {
           />
         </div>
       </div>
+      <button
+        v-if="!ui.roleplayEnabled"
+        type="button"
+        class="mb-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-accent text-[14px] font-medium text-accent-text active:opacity-90 disabled:opacity-50"
+        :disabled="creatingChat"
+        @click="createChat"
+      >
+        <Icon name="plus" :size="16" />
+        新对话
+      </button>
       <div class="relative">
         <span class="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted">
           <Icon name="search" :size="16" />
@@ -167,26 +199,38 @@ onBeforeUnmount(() => {
     </header>
 
     <!-- 桌面端：搜索栏与新建 -->
-    <header v-else class="flex items-center gap-1.5 px-3 pt-3 pb-2">
-      <div class="relative flex-1">
-        <span class="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted">
-          <Icon name="search" :size="15" />
-        </span>
-        <input
-          v-model="keyword"
-          type="search"
-          placeholder="搜索会话"
-          class="field-shell h-8 w-full rounded-lg pl-8 pr-2 text-[13px] outline-none placeholder:text-muted"
+    <header v-else class="px-3 pt-3 pb-2">
+      <div class="flex items-center gap-1.5">
+        <div class="relative flex-1">
+          <span class="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted">
+            <Icon name="search" :size="15" />
+          </span>
+          <input
+            v-model="keyword"
+            type="search"
+            placeholder="搜索会话"
+            class="field-shell h-8 w-full rounded-lg pl-8 pr-2 text-[13px] outline-none placeholder:text-muted"
+          />
+        </div>
+        <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
+        <IconButton
+          v-if="ui.roleplayEnabled"
+          icon="plus"
+          label="创建 AI 角色"
+          :size="18"
+          @click="createPersona"
         />
       </div>
-      <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
-      <IconButton
-        v-if="ui.roleplayEnabled"
-        icon="plus"
-        label="创建 AI 角色"
-        :size="18"
-        @click="createPersona"
-      />
+      <button
+        v-if="!ui.roleplayEnabled"
+        type="button"
+        class="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-accent text-[12.5px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-50"
+        :disabled="creatingChat"
+        @click="createChat"
+      >
+        <Icon name="plus" :size="14" />
+        新对话
+      </button>
     </header>
 
     <div
@@ -227,7 +271,7 @@ onBeforeUnmount(() => {
 
       <section v-if="aiRest.length > 0" class="mb-1">
         <p class="flex items-center gap-1 px-2 py-1 text-[11px] font-medium tracking-wide text-muted">
-          {{ ui.roleplayEnabled ? 'AI 角色' : '助手' }}
+          {{ ui.roleplayEnabled ? 'AI 角色' : '最近对话' }}
           <span v-if="unreadOf(aiRest) > 0" class="ml-auto">
             <Badge :count="unreadOf(aiRest)" tone="muted" />
           </span>
@@ -281,7 +325,7 @@ onBeforeUnmount(() => {
         class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[13px] text-muted"
       >
         <Icon name="message" :size="28" class="opacity-40" />
-        <p>{{ keyword ? '没有匹配的会话' : ui.roleplayEnabled ? '还没有会话，创建 AI 角色开始聊天吧' : '还没有会话，点首页的「打开助手」开始' }}</p>
+        <p>{{ keyword ? '没有匹配的会话' : ui.roleplayEnabled ? '还没有会话，创建 AI 角色开始聊天吧' : '还没有会话，点上面的「新对话」开始' }}</p>
       </div>
     </div>
 

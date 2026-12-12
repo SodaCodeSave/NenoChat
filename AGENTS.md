@@ -23,7 +23,10 @@
 - **角色扮演总开关**（`user_settings.roleplay_enabled`，前端 `ui.roleplayEnabled`）压过会话的 `chat_mode`：关掉后生成一律按 daily 组装、`/ai/sessions` 报 daily、切回 roleplay 的请求直接 403，但 `ai_sessions.chat_mode` **一行都不改**，重新打开就原样回到那段扮演。联动关掉 NenoWorld，并隐藏角色 / 表情包 / 动态 / 世界入口；客户端还隐藏所有绑角色的 AI 会话（列表接口过滤，数据不删）。
 
 ## Agent 模式（关闭扮演后的形态）
-- 关掉扮演后不再选角色：`openConversation` 忽略 `personaId`，所有 AI 对话收敛到唯一一条通用会话，承载者是 `ai_personas.is_assistant=1` 的容器角色（`services/assistant-service.ts`）。
+- 关掉扮演后不再选角色：`openConversation` 忽略 `personaId`，所有 AI 对话都落在通用会话上，承载者是 `ai_personas.is_assistant=1` 的容器角色（`services/assistant-service.ts`）。
+- **「新对话」要真的能多开**：`openConversation({ fresh: true })` 才建新会话，不带 `fresh` 仍然复用（首页「开始新对话」与列表按钮都该带）。新建前先看最近一条是不是还没人说过话（`findEmptyAssistantConversation`），是就复用，否则连点几次会堆一串空会话。
+- 新会话先用占位标题 `新对话`，首轮生成时由 `nameNewConversation` 换成用户的第一句话——列表里全叫「新对话」就挑不出东西。改名走 `conversationsRepo.update` + `writeChange` + `emitConversationUpdated`，别只改库不广播。
+- 关闭扮演后主界面就是一个 Agent 客户端：导航只剩「对话」（`NavRail` 的 `items` 按模式切换，手机底栏同理），会话列表顶部是全宽「新对话」，通讯录 / 动态 / 世界整组退场，`/contacts` 也由路由守卫挡掉。
 - **不要复用 `is_system=1` 的 Neno 助手当容器**：那套身份绑着禁止分段、禁止流式、只认白名单动作、不沉淀记忆，四件事都会让 Agent 模式不像对话客户端。`is_assistant` 单独一列就是为了和它解耦。
 - 通用助手 `in_contacts=0`：不进通讯录、不被主动消息选中（`proactive-service` 的查询按 `in_contacts=1` 过滤），这正是「关闭扮演后不该还有角色找上门」的实现方式。
 - 记忆写入在关闭扮演时走 `consolidateMemory` 的 `globalScopeOnly`：新增与 update 都落到 `scope='global'`。旧的角色私有记忆原样留着不动——读取本来就带 global，不迁移也不会丢；反过来把剧情设定复制成「用户的事实」正是 AGENTS.md 上面警告的污染。

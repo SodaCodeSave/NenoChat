@@ -13,6 +13,9 @@ import { now } from '../util/clock'
 
 export const ASSISTANT_NAME = 'Neno'
 
+/** 新建对话的占位标题：首轮生成时会被换成用户第一句话 */
+export const NEW_CONVERSATION_NAME = '新对话'
+
 const ASSISTANT_SYSTEM_PROMPT = [
   `你是 ${ASSISTANT_NAME}，这个客户端里的 AI 助手。`,
   '说话直接、克制：先给结论，再补必要的细节，不要客套也不要复述问题。',
@@ -74,6 +77,27 @@ export async function findAssistantConversation(db: DB, userId: string): Promise
        WHERE type = 'ai' AND ai_owner_user_id = ? AND ai_persona_id = ? AND deleted_at IS NULL
        ORDER BY created_at LIMIT 1`,
     [userId, persona.id],
+  )
+  return row?.id ?? null
+}
+
+/**
+ * 最近一条还是空的通用会话：点「新建对话」时直接复用它。
+ * 不复用就会在连点几次后留下一串没人说话的空会话。
+ */
+export async function findEmptyAssistantConversation(
+  db: DB,
+  userId: string,
+  personaId: string,
+): Promise<string | null> {
+  const row = await one<{ id: string }>(
+    db,
+    `SELECT c.id FROM conversations c
+       WHERE c.type = 'ai' AND c.ai_owner_user_id = ? AND c.ai_persona_id = ? AND c.deleted_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.deleted_at IS NULL)
+       ORDER BY c.updated_at DESC
+       LIMIT 1`,
+    [userId, personaId],
   )
   return row?.id ?? null
 }

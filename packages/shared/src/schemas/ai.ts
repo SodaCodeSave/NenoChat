@@ -255,6 +255,8 @@ export const OpenAiConversationSchema = z.object({
   title: z.string().trim().max(64).optional(),
   /** 新会话用第几条开场白：0 = First Message，1 起为备用开场白 */
   greetingIndex: z.number().int().min(0).max(19).optional(),
+  /** 显式要一条新对话：不复用已有会话，用于「新建对话」入口 */
+  fresh: z.boolean().optional(),
 })
 
 export const ConnectorActionMetaSchema = z.object({

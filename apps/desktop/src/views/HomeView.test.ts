@@ -16,16 +16,21 @@ describe('主页无联系人引导', () => {
 })
 
 describe('关闭扮演后的主页', () => {
-  it('角色卡片让位给通用助手入口，不管有没有好友都常显', () => {
+  it('角色卡片让位给新对话入口，不管有没有好友都常显', () => {
     expect(source).toContain('v-if="!ui.roleplayEnabled"')
-    expect(source).toContain('Neno 助手')
-    expect(source).toContain('@click="openAssistant"')
+    expect(source).toContain('开始新对话')
+    expect(source).toContain('@click="openNewChat"')
     // 建角色卡片只在扮演开着时才有意义
     expect(source).toContain('v-else-if="noContacts"')
   })
 
-  it('打开助手时不带 personaId，交给服务端收敛到唯一会话', () => {
-    expect(source).toContain('const result = await aiApi.openConversation({})')
+  it('开新对话时带 fresh，不再收敛到同一条会话', () => {
+    expect(source).toContain('const result = await aiApi.openConversation({ fresh: true })')
     expect(source).toContain('await conversations.refresh()')
+  })
+
+  it('Agent 模式下没有通讯录入口，快捷卡片只留一张', () => {
+    expect(source).toContain('v-if="ui.roleplayEnabled"')
+    expect(source).toContain("ui.roleplayEnabled ? 'grid-cols-2' : 'grid-cols-1'")
   })
 })
