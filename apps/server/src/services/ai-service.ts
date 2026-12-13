@@ -84,6 +84,7 @@ import { localDayKey, minutesOfDay, serverTzOffsetMinutes } from './proactive-ru
 import { buildConnectorContext } from './connector-context'
 import * as connectorService from './connector-service'
 import { buildConnectorToolset } from './connector-tools'
+import { buildImageToolset, GENERATE_IMAGE_TOOL } from './image-gen-service'
 import * as mcpService from './mcp-service'
 import * as skillsRepo from '../db/repo/skills'
 import * as skillService from './skill-service'
@@ -2291,6 +2292,8 @@ async function runGenerationOnServer(
       if (!pendingVoices.includes(text)) pendingVoices.push(text)
     },
   })
+  // 图像生成工具：所有会话统一注册，未配置时工具集为空，模型看不到它
+  const imageToolsPromise = buildImageToolset(db, input.userId)
   // 技能目录只注入名字+描述，正文留给 read_skill 按需读取
   const skillsPromise = skillsRepo.listEnabledSkills(db, input.userId)
 
@@ -2305,6 +2308,7 @@ async function runGenerationOnServer(
     voiceRow,
     mcpToolset,
     connectorTools,
+    imageToolset,
     enabledSkills,
   ] = await Promise.all([
     recentPromise,
@@ -2317,6 +2321,7 @@ async function runGenerationOnServer(
     voicePromise,
     mcpPromise,
     connectorToolsPromise,
+    imageToolsPromise,
     skillsPromise,
   ])
 
@@ -2361,13 +2366,14 @@ async function runGenerationOnServer(
 
   /* ----------------- MCP 工具、连接器工具与技能目录（function calling） ----------------- */
 
-  const genTools: ChatToolDef[] = [...mcpToolset.tools, ...connectorTools.tools]
+  const genTools: ChatToolDef[] = [...mcpToolset.tools, ...connectorTools.tools, ...imageToolset.tools]
   if (worldToolset) genTools.push(...worldToolset.tools)
   if (enabledSkills.length > 0) genTools.push(skillService.READ_SKILL_TOOL_DEF)
   const connectorToolNames = new Set(connectorTools.tools.map((tool) => tool.function.name))
   const worldToolNames = new Set(worldToolset?.tools.map((tool) => tool.function.name) ?? [])
+  const imageToolNames = new Set(imageToolset.tools.map((tool) => tool.function.name))
 
-  // 内置 read_skill、连接器工具与 MCP 工具统一走这一个执行入口
+  // 内置 read_skill、连接器、图像生成、World 与 MCP 工具统一走这一个执行入口
   const executeTool = async (name: string, argsJson: string): Promise<string> => {
     if (name === skillService.READ_SKILL_TOOL_DEF.function.name) {
       let wanted = ''
@@ -2379,6 +2385,17 @@ async function runGenerationOnServer(
       const content = await skillService.resolveSkillContent(db, input.userId, wanted)
       return content ?? `没有找到名为「${wanted.trim() || '（空）'}」的技能，可用技能以系统提示词目录为准`
     }
+    if (imageToolNames.has(name)) {
+      return imageToolset.call(name, argsJson, {
+        conversationId: input.conversationId,
+        ownerId: input.userId,
+        generationId,
+        personaId: persona.id,
+        model,
+        itemIndex: 0,
+        totalSegments: 1,
+      })
+    }
     if (connectorToolNames.has(name)) return connectorTools.call(name, argsJson)
     if (worldToolNames.has(name) && worldToolset) return worldToolset.call(name, argsJson)
     return mcpToolset.call(name, argsJson)
@@ -2388,11 +2405,13 @@ async function runGenerationOnServer(
     const label =
       tool === skillService.READ_SKILL_TOOL_DEF.function.name
         ? '读取技能'
-        : worldToolNames.has(tool) && worldToolset
-          ? worldToolset.labelOf(tool)
-          : connectorToolNames.has(tool)
-            ? connectorTools.labelOf(tool)
-            : mcpToolset.labelOf(tool)
+        : imageToolNames.has(tool)
+          ? imageToolset.labelOf(tool)
+          : worldToolNames.has(tool) && worldToolset
+            ? worldToolset.labelOf(tool)
+            : connectorToolNames.has(tool)
+              ? connectorTools.labelOf(tool)
+              : mcpToolset.labelOf(tool)
     void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase }).catch(() => {})
   }
 

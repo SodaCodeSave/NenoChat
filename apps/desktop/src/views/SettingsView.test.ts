@@ -49,7 +49,7 @@ describe('手机端设置：分类列表 + 独立设置页', () => {
 })
 
 describe('设置页分组与统一保存反馈', () => {
-  it('三组按账号 / 智能 / 系统与服务划分，服务端与手机接入归到系统组', () => {
+  it('分组按账号 / 智能 / 能力扩展 / 系统与服务划分，服务端与手机接入归到系统组', () => {
     expect(source).toContain(
       "{ label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] }",
     )
@@ -57,6 +57,17 @@ describe('设置页分组与统一保存反馈', () => {
       "{ label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] }",
     )
     expect(source).not.toContain("label: '账号与通用'")
+  })
+
+  it('连接器、MCP 与图像生成收进「能力扩展」分组', () => {
+    expect(source).toContain(
+      "{ label: '能力扩展', keys: ['connectors', 'mcpSkill', 'imageGeneration'] }",
+    )
+    // 智能组不再直接挂这三个分区
+    expect(source).toContain(
+      "{ label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] }",
+    )
+    expect(source).toContain('imageGeneration: ImageGenerationSettings')
   })
 
   it('关闭扮演后，角色、表情包与 NenoWorld 三个分区整体消失', () => {

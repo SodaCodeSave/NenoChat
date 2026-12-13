@@ -18,6 +18,7 @@ import UsageStatsSettings from '@/components/settings/UsageStatsSettings.vue'
 import PersonaSettings from '@/components/settings/PersonaSettings.vue'
 import ConnectorSettings from '@/components/settings/ConnectorSettings.vue'
 import McpSkillSettings from '@/components/settings/McpSkillSettings.vue'
+import ImageGenerationSettings from '@/components/settings/ImageGenerationSettings.vue'
 import StickerSettings from '@/components/settings/StickerSettings.vue'
 import NotificationSettings from '@/components/settings/NotificationSettings.vue'
 import StorageSettings from '@/components/settings/StorageSettings.vue'
@@ -39,6 +40,7 @@ type SectionKey =
   | 'persona'
   | 'connectors'
   | 'mcpSkill'
+  | 'imageGeneration'
   | 'stickers'
   | 'nenoWorld'
   | 'mode'
@@ -173,6 +175,13 @@ const allSections: SettingsSection[] = [
     ],
   },
   {
+    key: 'imageGeneration',
+    label: '图像生成',
+    icon: 'image',
+    description: '配置图像生成 API，让模型能在对话里直接画图',
+    anchors: [{ id: 'imageGeneration', label: '图像生成', keywords: '画图 生图 图片 绘插画 openai dalle gpt-image' }],
+  },
+  {
     key: 'stickers',
     label: '表情包',
     icon: 'smile',
@@ -221,7 +230,8 @@ const allSections: SettingsSection[] = [
 
 const groups: { label: string; keys: SectionKey[] }[] = [
   { label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] },
-  { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'connectors', 'mcpSkill', 'stickers', 'nenoWorld'] },
+  { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] },
+  { label: '能力扩展', keys: ['connectors', 'mcpSkill', 'imageGeneration'] },
   { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
 
@@ -236,6 +246,7 @@ const sectionComponents = {
   persona: PersonaSettings,
   connectors: ConnectorSettings,
   mcpSkill: McpSkillSettings,
+  imageGeneration: ImageGenerationSettings,
   stickers: StickerSettings,
   nenoWorld: NenoWorldSettings,
   mode: ModeSettings,
