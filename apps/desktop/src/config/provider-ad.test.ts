@@ -3,19 +3,19 @@ import { hasRollSegment, parseAdTemplate, rollPartOf } from './provider-ad'
 
 describe('parseAdTemplate', () => {
   it('不带大括号的文案是整段静态文字', () => {
-    expect(parseAdTemplate('低价AI中转站，全场 5 折')).toEqual([
-      { kind: 'text', text: '低价AI中转站，全场 5 折' },
+    expect(parseAdTemplate('全场 5 折')).toEqual([
+      { kind: 'text', text: '全场 5 折' },
     ])
     expect(hasRollSegment(parseAdTemplate('静态文案'))).toBe(false)
   })
 
   it('滚动段拆成 roll 段，选项去空格', () => {
-    expect(parseAdTemplate('低价中转，{GLM 5.3| DeepSeek |Qwen} 低至 ¥1')).toEqual([
-      { kind: 'text', text: '低价中转，' },
-      { kind: 'roll', parts: ['GLM 5.3', 'DeepSeek', 'Qwen'] },
+    expect(parseAdTemplate('低至，{模型A| DeepSeek |Qwen} 低至 ¥1')).toEqual([
+      { kind: 'text', text: '低至，' },
+      { kind: 'roll', parts: ['模型A', 'DeepSeek', 'Qwen'] },
       { kind: 'text', text: ' 低至 ¥1' },
     ])
-    expect(hasRollSegment(parseAdTemplate('低价中转，{GLM 5.3| DeepSeek |Qwen} 低至 ¥1'))).toBe(true)
+    expect(hasRollSegment(parseAdTemplate('低至，{模型A| DeepSeek |Qwen} 低至 ¥1'))).toBe(true)
   })
 
   it('多段滚动段按出现顺序排列', () => {

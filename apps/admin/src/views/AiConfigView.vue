@@ -619,10 +619,10 @@ onMounted(load)
         <SettingRow label="广告内容" description="标题与文案都可留空；开启前必须填写文案" stacked>
           <div class="grid w-full gap-3 md:grid-cols-2">
             <Field label="标题" hint="横幅首行的品牌名，可留空">
-              <TextInput v-model="adForm.title" placeholder="如 TokenRouter" />
+              <TextInput v-model="adForm.title" placeholder="如 AI 服务商名称" />
             </Field>
             <Field label="文案" hint="{甲|乙|丙} 为滚动段；不带大括号则是静态文案">
-              <TextInput v-model="adForm.text" placeholder="低价AI中转站，{GLM 5.3 Flash|DeepSeek v4.1} 输出仅 ¥{0.56/1M|1.6/1M}" />
+              <TextInput v-model="adForm.text" placeholder="推广文案，{模型A|模型B} 输出仅 ¥{1/1M|2/1M}" />
             </Field>
             <Field label="跳转链接" hint="留空则横幅不可点击">
               <TextInput v-model="adForm.link" type="url" placeholder="https://ai.example.com/sign-up?aff=xxx" />

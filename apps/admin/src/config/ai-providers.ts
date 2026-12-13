@@ -20,7 +20,6 @@ import minimaxIcon from '@lobehub/icons-static-svg/icons/minimax-color.svg?raw'
 import minimaxTextIcon from '@lobehub/icons-static-svg/icons/minimax-text.svg?raw'
 import volcengineIcon from '@lobehub/icons-static-svg/icons/volcengine-color.svg?raw'
 import volcengineTextIcon from '@lobehub/icons-static-svg/icons/volcengine-text.svg?raw'
-import tokenrouterIcon from '@/assets/icons/tokenrouter.svg?raw'
 
 export interface AiProviderPreset {
   id: string
@@ -141,15 +140,6 @@ export const AI_PROVIDER_PRESETS: AiProviderPreset[] = [
     icon: volcengineIcon,
     textIcon: volcengineTextIcon,
     keywords: ['volcengine', 'volces', 'doubao', '豆包', '火山'],
-  },
-  {
-    id: 'tokenrouter',
-    label: 'TokenRouter',
-    name: 'TokenRouter',
-    baseUrl: 'https://ai.anmc.cn/v1',
-    model: 'glm-5.3-flash',
-    icon: tokenrouterIcon,
-    keywords: ['tokenrouter', 'ai.anmc.cn', 'anmc'],
   },
   {
     id: 'ollama',

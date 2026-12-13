@@ -190,24 +190,24 @@ describe('模型设置页广告配置', () => {
       token: adminToken,
       body: {
         enabled: true,
-        title: 'TokenRouter',
-        text: '低价AI中转站，{GLM 5.3 Flash|DeepSeek v4.1 Flash} 输出仅 ¥{0.56/1M|1.6/1M}',
-        link: 'https://ai.anmc.cn/sign-up?aff=u0pn',
+        title: '示例服务商',
+        text: '推广文案，{模型A|模型B} 输出仅 ¥{1/1M|2/1M}',
+        link: 'https://ai.example.com/sign-up?aff=test',
         iconUrl: 'https://cdn.example.com/icon.svg',
       },
     })
     expect(patch.status).toBe(200)
-    expect(patch.json.providerAd).toMatchObject({ enabled: true, title: 'TokenRouter' })
+    expect(patch.json.providerAd).toMatchObject({ enabled: true, title: '示例服务商' })
 
     const again = await api('GET', '/admin/ai/providers', { token: adminToken })
     expect(again.json.providerAd.enabled).toBe(true)
-    expect(again.json.providerAd.text).toContain('{GLM 5.3 Flash|DeepSeek v4.1 Flash}')
+    expect(again.json.providerAd.text).toContain('{模型A|模型B}')
 
     const balance = await api('GET', '/ai/balance', { token: plainToken })
     expect(balance.json.ad).toEqual({
-      title: 'TokenRouter',
-      text: '低价AI中转站，{GLM 5.3 Flash|DeepSeek v4.1 Flash} 输出仅 ¥{0.56/1M|1.6/1M}',
-      link: 'https://ai.anmc.cn/sign-up?aff=u0pn',
+      title: '示例服务商',
+      text: '推广文案，{模型A|模型B} 输出仅 ¥{1/1M|2/1M}',
+      link: 'https://ai.example.com/sign-up?aff=test',
       iconUrl: 'https://cdn.example.com/icon.svg',
     })
 
@@ -220,9 +220,9 @@ describe('模型设置页广告配置', () => {
       token: adminToken,
       body: {
         enabled: false,
-        title: 'TokenRouter',
-        text: '低价AI中转站',
-        link: 'https://ai.anmc.cn/sign-up?aff=u0pn',
+        title: '示例服务商',
+        text: '推广文案',
+        link: 'https://ai.example.com/sign-up?aff=test',
         iconUrl: '',
       },
     })
@@ -233,7 +233,7 @@ describe('模型设置页广告配置', () => {
 
     const again = await api('GET', '/admin/ai/providers', { token: adminToken })
     expect(again.json.providerAd.enabled).toBe(false)
-    expect(again.json.providerAd.title).toBe('TokenRouter')
+    expect(again.json.providerAd.title).toBe('示例服务商')
   })
 })
 
