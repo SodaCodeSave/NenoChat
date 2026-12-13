@@ -50,6 +50,7 @@ interface SettingsAnchor {
   id: string
   label: string
   keywords?: string
+  icon: IconName
 }
 
 interface SettingsSection {
@@ -77,9 +78,9 @@ const allSections: SettingsSection[] = [
     icon: 'user',
     description: '管理个人资料、账号信息与登录状态',
     anchors: [
-      { id: 'profile', label: '个人资料', keywords: '昵称 头像 签名 资料' },
-      { id: 'account-info', label: '账号信息', keywords: '用户名 id' },
-      { id: 'danger', label: '危险操作', keywords: '退出登录 登出' },
+      { id: 'profile', label: '个人资料', keywords: '昵称 头像 签名 资料', icon: 'user' },
+      { id: 'account-info', label: '账号信息', keywords: '用户名 id', icon: 'hash' },
+      { id: 'danger', label: '危险操作', keywords: '退出登录 登出', icon: 'logout' },
     ],
   },
   {
@@ -88,12 +89,12 @@ const allSections: SettingsSection[] = [
     icon: 'sun',
     description: '主题、主题色与聊天输入偏好',
     anchors: [
-      { id: 'theme', label: '主题', keywords: '深色 浅色 系统 主题色 颜色 claude' },
-      { id: 'font', label: '字体', keywords: '衬线 宋体 楷体 无衬线 自定义 字族' },
-      { id: 'sidebar', label: '侧边栏', keywords: '导航栏 菜单 文字 图标 收窄 隐藏' },
-      { id: 'background', label: '聊天背景', keywords: '背景 壁纸 背景图 主题色 随背景' },
-      { id: 'input', label: '聊天与输入', keywords: '发送 快捷键 enter' },
-      { id: 'motion', label: '动效', keywords: '动画 减少动效' },
+      { id: 'theme', label: '主题', keywords: '深色 浅色 系统 主题色 颜色 claude', icon: 'sun' },
+      { id: 'font', label: '字体', keywords: '衬线 宋体 楷体 无衬线 自定义 字族', icon: 'textAa' },
+      { id: 'sidebar', label: '侧边栏', keywords: '导航栏 菜单 文字 图标 收窄 隐藏', icon: 'panelRight' },
+      { id: 'background', label: '聊天背景', keywords: '背景 壁纸 背景图 主题色 随背景', icon: 'palette' },
+      { id: 'input', label: '聊天与输入', keywords: '发送 快捷键 enter', icon: 'comment' },
+      { id: 'motion', label: '动效', keywords: '动画 减少动效', icon: 'sparkles' },
     ],
   },
   {
@@ -109,8 +110,8 @@ const allSections: SettingsSection[] = [
     icon: 'server',
     description: '连接、切换与移除自建服务端',
     anchors: [
-      { id: 'current', label: '已连接的服务器', keywords: '切换 地址' },
-      { id: 'add', label: '添加服务器', keywords: '新增 连接' },
+      { id: 'current', label: '已连接的服务器', keywords: '切换 地址', icon: 'server' },
+      { id: 'add', label: '添加服务器', keywords: '新增 连接', icon: 'plus' },
     ],
   },
   {
@@ -118,7 +119,7 @@ const allSections: SettingsSection[] = [
     label: '手机接入',
     icon: 'smartphone',
     description: '开个二维码，让手机连上这台电脑的数据',
-    anchors: [{ id: 'mobile-access', label: '手机接入', keywords: '二维码 扫码 局域网 手机 配对' }],
+    anchors: [{ id: 'mobile-access', label: '手机接入', keywords: '二维码 扫码 局域网 手机 配对', icon: 'smartphone' }],
   },
   {
     key: 'ai',
@@ -126,10 +127,10 @@ const allSections: SettingsSection[] = [
     icon: 'sparkles',
     description: '服务商、模型与回复方式',
     anchors: [
-      { id: 'providers', label: '服务商', keywords: '模型 api key 端点 余额 识图 上下文窗口' },
-      { id: 'defaultModels', label: '默认模型', keywords: '默认 主模型 识图 记忆 动态 高级 基础' },
-      { id: 'context', label: '上下文与输入', keywords: '上下文 窗口 预算 历史 省钱 提速' },
-      { id: 'reply', label: '回复与调试', keywords: '流式 分段 调试 token' },
+      { id: 'providers', label: '服务商', keywords: '模型 api key 端点 余额 识图 上下文窗口', icon: 'key' },
+      { id: 'defaultModels', label: '默认模型', keywords: '默认 主模型 识图 记忆 动态 高级 基础', icon: 'cpu' },
+      { id: 'context', label: '上下文与输入', keywords: '上下文 窗口 预算 历史 省钱 提速', icon: 'memory' },
+      { id: 'reply', label: '回复与调试', keywords: '流式 分段 调试 token', icon: 'message' },
     ],
   },
   {
@@ -138,9 +139,9 @@ const allSections: SettingsSection[] = [
     icon: 'chart',
     description: 'AI token 消耗：按角色、按模型、按功能与时间趋势',
     anchors: [
-      { id: 'overview', label: '用量总览', keywords: 'token 统计 用量 消耗 图表 趋势' },
-      { id: 'by-ai', label: '按 AI 统计', keywords: '角色 模型 token 排行' },
-      { id: 'by-kind', label: '按功能统计', keywords: '功能 场景 对话 记忆 识图' },
+      { id: 'overview', label: '用量总览', keywords: 'token 统计 用量 消耗 图表 趋势', icon: 'chart' },
+      { id: 'by-ai', label: '按 AI 统计', keywords: '角色 模型 token 排行', icon: 'brain' },
+      { id: 'by-kind', label: '按功能统计', keywords: '功能 场景 对话 记忆 识图', icon: 'grid' },
     ],
   },
   {
@@ -149,9 +150,9 @@ const allSections: SettingsSection[] = [
     icon: 'users',
     description: 'AI 角色与主动消息、动态广场、群聊等自动互动',
     anchors: [
-      { id: 'personas', label: 'AI 角色', keywords: '人设 角色卡 新建 编辑' },
-      { id: 'relationship', label: '关系系统', keywords: '关系 阶段 亲密度 恋人 好感' },
-      { id: 'proactive', label: '自动互动', keywords: '主动消息 动态 群聊 概率 免打扰' },
+      { id: 'personas', label: 'AI 角色', keywords: '人设 角色卡 新建 编辑', icon: 'users' },
+      { id: 'relationship', label: '关系系统', keywords: '关系 阶段 亲密度 恋人 好感', icon: 'heart' },
+      { id: 'proactive', label: '自动互动', keywords: '主动消息 动态 群聊 概率 免打扰', icon: 'bell' },
     ],
   },
   {
@@ -160,7 +161,7 @@ const allSections: SettingsSection[] = [
     icon: 'plug',
     description: '连接第三方数据源，让 AI 能搜索网页、总结视频',
     anchors: [
-      { id: 'connectors', label: '连接器', keywords: '搜索 b站 bilibili deepseek 第三方 数据源 网页' },
+      { id: 'connectors', label: '连接器', keywords: '搜索 b站 bilibili deepseek 第三方 数据源 网页', icon: 'plug' },
     ],
   },
   {
@@ -169,8 +170,8 @@ const allSections: SettingsSection[] = [
     icon: 'memory',
     description: '接入 MCP 工具服务器与技能提示词包，扩展 AI 的能力',
     anchors: [
-      { id: 'mcp', label: 'MCP 服务器', keywords: 'mcp 工具 function calling 外部扩展' },
-      { id: 'skills', label: '技能', keywords: 'skill 技能 提示词包 markdown' },
+      { id: 'mcp', label: 'MCP 服务器', keywords: 'mcp 工具 function calling 外部扩展', icon: 'wrench' },
+      { id: 'skills', label: '技能', keywords: 'skill 技能 提示词包 markdown', icon: 'book' },
     ],
   },
   {
@@ -178,14 +179,14 @@ const allSections: SettingsSection[] = [
     label: '图像生成',
     icon: 'image',
     description: '配置图像生成 API，让模型能在对话里直接画图',
-    anchors: [{ id: 'imageGeneration', label: '图像生成', keywords: '画图 生图 图片 绘插画 openai dalle gpt-image' }],
+    anchors: [{ id: 'imageGeneration', label: '图像生成', keywords: '画图 生图 图片 绘插画 openai dalle gpt-image', icon: 'image' }],
   },
   {
     key: 'stickers',
     label: '表情包',
     icon: 'smile',
     description: '表情分组、上传与 AI 使用权限',
-    anchors: [{ id: 'packs', label: '表情包分组', keywords: '表情 上传 导入 ai' }],
+    anchors: [{ id: 'packs', label: '表情包分组', keywords: '表情 上传 导入 ai', icon: 'smile' }],
   },
   {
     key: 'storage',
@@ -193,11 +194,11 @@ const allSections: SettingsSection[] = [
     icon: 'folder',
     description: '本机占用、缓存策略与备份导入导出',
     anchors: [
-      { id: 'usage', label: '占用总览', keywords: '空间 大小 统计' },
-      { id: 'cache', label: '附件缓存', keywords: '缓存 上限 过期 清理' },
-      { id: 'mirror', label: '本地消息镜像', keywords: '清空 镜像 消息' },
-      { id: 'export', label: '导出备份', keywords: '备份 导出 json' },
-      { id: 'import', label: '导入备份', keywords: '恢复 导入 json' },
+      { id: 'usage', label: '占用总览', keywords: '空间 大小 统计', icon: 'gauge' },
+      { id: 'cache', label: '附件缓存', keywords: '缓存 上限 过期 清理', icon: 'trash' },
+      { id: 'mirror', label: '本地消息镜像', keywords: '清空 镜像 消息', icon: 'copy' },
+      { id: 'export', label: '导出备份', keywords: '备份 导出 json', icon: 'download' },
+      { id: 'import', label: '导入备份', keywords: '恢复 导入 json', icon: 'upload' },
     ],
   },
   {
@@ -205,14 +206,14 @@ const allSections: SettingsSection[] = [
     label: 'NenoWorld',
     icon: 'globe',
     description: '一个跟着现实时间走的城市（Beta），可以在这里彻底关掉',
-    anchors: [{ id: 'neno-world', label: 'NenoWorld 功能开关', keywords: 'world 世界 城市 beta 关闭 开启 引导' }],
+    anchors: [{ id: 'neno-world', label: 'NenoWorld 功能开关', keywords: 'world 世界 城市 beta 关闭 开启 引导', icon: 'globe' }],
   },
   {
     key: 'mode',
     label: '使用模式',
     icon: 'settings',
     description: '角色扮演 / Agent 对话，一键切换客户端形态',
-    anchors: [{ id: 'mode', label: '角色扮演', keywords: 'rp 扮演 角色 agent 客户端 模式 关闭' }],
+    anchors: [{ id: 'mode', label: '角色扮演', keywords: 'rp 扮演 角色 agent 客户端 模式 关闭', icon: 'swap' }],
   },
   {
     key: 'about',
@@ -220,9 +221,9 @@ const allSections: SettingsSection[] = [
     icon: 'message',
     description: '版本信息与数据存储方式',
     anchors: [
-      { id: 'version', label: '版本信息', keywords: '版本 客户端 服务端 更新 检查' },
-      { id: 'update-source', label: '更新源', keywords: '镜像 加速 github 测速 下载源' },
-      { id: 'storage-mode', label: '数据模式', keywords: 'sqlite 本地 离线' },
+      { id: 'version', label: '版本信息', keywords: '版本 客户端 服务端 更新 检查', icon: 'info' },
+      { id: 'update-source', label: '更新源', keywords: '镜像 加速 github 测速 下载源', icon: 'refresh' },
+      { id: 'storage-mode', label: '数据模式', keywords: 'sqlite 本地 离线', icon: 'database' },
     ],
   },
 ]
@@ -670,7 +671,7 @@ function submitSearch(): void {
             @click="goToSection(activeSection, anchor.id)"
           >
             <Icon
-              :name="metaOf(activeSection).icon"
+              :name="anchor.icon"
               :size="13"
               :filled="activeAnchor === anchor.id"
               class="shrink-0"

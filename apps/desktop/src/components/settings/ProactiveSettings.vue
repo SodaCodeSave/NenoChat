@@ -241,7 +241,7 @@ onBeforeUnmount(() => {
     id="proactive"
     title="自动互动（全局）"
     description="主动私聊与动态广场共用这份配置，角色默认跟随；想单独调的角色可在角色编辑器里覆盖"
-    icon="sparkles"
+    icon="bell"
   >
     <template #actions>
       <AdvancedModeToggle :model-value="advancedMode" @update:model-value="advancedMode = $event" />

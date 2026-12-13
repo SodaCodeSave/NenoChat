@@ -231,7 +231,7 @@ async function removeBackground(): Promise<void> {
       id="font"
       title="字体"
       description="预设全部走系统字体，代码、版本号与快捷键始终等宽"
-      icon="edit"
+      icon="textAa"
     >
       <SettingRow
         label="界面字体"
@@ -317,7 +317,7 @@ async function removeBackground(): Promise<void> {
     </SettingsCard>
 
     <SettingsBlock title="聊天界面" />
-    <SettingsCard id="background" title="聊天背景" description="背景只在聊天消息区显示，仅自己可见" icon="image">
+    <SettingsCard id="background" title="聊天背景" description="背景只在聊天消息区显示，仅自己可见" icon="palette">
       <SettingRow label="背景图片" description="支持 PNG / JPEG / WEBP / GIF，最大 10MB" stacked>
         <div class="flex items-center gap-3">
           <div class="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-line bg-surface-2">
@@ -366,7 +366,7 @@ async function removeBackground(): Promise<void> {
       </SettingRow>
     </SettingsCard>
 
-    <SettingsCard id="input" title="聊天与输入" icon="message">
+    <SettingsCard id="input" title="聊天与输入" icon="comment">
       <SettingRow label="消息样式" description="切换消息的排版风格，立即生效" stacked>
         <Segmented
           :model-value="ui.messageStyle"

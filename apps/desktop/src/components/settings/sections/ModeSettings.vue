@@ -27,7 +27,7 @@ const affected = [
       id="mode"
       title="角色扮演"
       description="关掉后这个客户端只做 Agent 对话，不再有角色扮演"
-      icon="sparkles"
+      icon="swap"
     >
       <SettingRow
         label="启用角色扮演"

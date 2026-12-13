@@ -58,11 +58,18 @@ describe('设置侧栏图标', () => {
     expect(source).not.toContain("@/version")
   })
 
-  it('右侧本页目录带分区图标，选中时实心且左边圆角为 0', () => {
+  it('右侧本页目录每项用自己的图标，选中时实心且左边圆角为 0', () => {
     const anchorButton = source.slice(source.indexOf('本页目录'), source.indexOf('</aside>', source.indexOf('本页目录')))
-    expect(anchorButton).toContain(':name="metaOf(activeSection).icon"')
+    expect(anchorButton).toContain(':name="anchor.icon"')
+    expect(anchorButton).not.toContain('metaOf(activeSection).icon')
     expect(anchorButton).toContain(':filled="activeAnchor === anchor.id"')
     expect(anchorButton).toContain("'rounded-l-none border-accent")
+  })
+
+  it('每个小分区都配了图标，且右侧目录内不重复', () => {
+    const icons = [...source.matchAll(/id: '[^']+', label: '[^']+'[^}]*icon: '([^']+)'/g)].map((m) => m[1])
+    expect(icons.length).toBeGreaterThan(30)
+    expect(new Set(icons).size).toBe(icons.length)
   })
 })
 

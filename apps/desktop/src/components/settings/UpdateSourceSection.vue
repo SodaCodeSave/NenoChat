@@ -123,7 +123,7 @@ onMounted(() => {
     id="update-source"
     title="更新源"
     description="安装包从 GitHub Release 下载，镜像只加速下载；版本检测直连官方接口"
-    icon="globe"
+    icon="refresh"
   >
     <SettingRow label="选择方式" description="自动测速会在每次检查前挑延迟最低的镜像">
       <Segmented v-model="mode" :options="modeOptions" size="sm" aria-label="更新源选择方式" />

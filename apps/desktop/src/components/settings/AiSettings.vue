@@ -943,7 +943,7 @@ onBeforeUnmount(() => {
       id="providers"
       title="AI 服务商"
       description="支持任意 OpenAI 兼容端点，密钥加密保存在服务端，保存后自动获取模型列表"
-      icon="sparkles"
+      icon="key"
     >
       <template #actions>
         <Button
@@ -1455,7 +1455,7 @@ onBeforeUnmount(() => {
       id="defaultModels"
       title="默认模型"
       description="角色没有单独指定模型时按这里调用，识别图片、记记忆、发动态也可以各用各的模型"
-      icon="memory"
+      icon="cpu"
     >
       <template #actions>
         <AdvancedModeToggle :model-value="modelAdvanced" @update:model-value="modelAdvanced = $event" />

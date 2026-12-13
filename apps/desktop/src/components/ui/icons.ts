@@ -55,6 +55,20 @@ import {
   PhWifiSlash,
   PhX,
   PhCalendarBlank,
+  PhTextAa,
+  PhPalette,
+  PhKey,
+  PhCpu,
+  PhSquaresFour,
+  PhBrain,
+  PhWrench,
+  PhBookOpen,
+  PhGauge,
+  PhDownload,
+  PhUpload,
+  PhArrowsLeftRight,
+  PhInfo,
+  PhDatabase,
 } from '@phosphor-icons/vue'
 
 /** 界面语义名到 Phosphor 图标的对应关系，调用方只依赖语义名 */
@@ -114,6 +128,20 @@ export const iconComponents = {
   clock: PhClock,
   wallet: PhWallet,
   plug: PhPlugs,
+  textAa: PhTextAa,
+  palette: PhPalette,
+  key: PhKey,
+  cpu: PhCpu,
+  grid: PhSquaresFour,
+  brain: PhBrain,
+  wrench: PhWrench,
+  book: PhBookOpen,
+  gauge: PhGauge,
+  download: PhDownload,
+  upload: PhUpload,
+  swap: PhArrowsLeftRight,
+  info: PhInfo,
+  database: PhDatabase,
 } as const satisfies Record<string, Component>
 
 export type IconName = keyof typeof iconComponents
@@ -146,4 +174,10 @@ export const directionalIcons: ReadonlySet<IconName> = new Set<IconName>([
   'megaphone',
   'volume',
   'plug',
+  'key',
+  'wrench',
+  'gauge',
+  'download',
+  'upload',
+  'swap',
 ])

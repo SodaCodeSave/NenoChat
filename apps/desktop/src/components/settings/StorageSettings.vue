@@ -235,7 +235,7 @@ onMounted(refresh)
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
-    <SettingsCard id="usage" title="占用总览" icon="folder">
+    <SettingsCard id="usage" title="占用总览" icon="gauge">
       <template #actions>
         <Button
           variant="ghost"
@@ -286,7 +286,7 @@ onMounted(refresh)
       id="cache"
       title="附件缓存"
       description="服务端图片与文件优先读本机缓存，超过上限时先清理最久未使用的文件"
-      icon="image"
+      icon="trash"
     >
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="容量上限">
@@ -321,7 +321,7 @@ onMounted(refresh)
       id="mirror"
       title="本地消息镜像"
       description="清空后当前服务器在本机的聊天记录会被删除，服务端与其它设备不受影响；重新联网会重新同步历史消息"
-      icon="trash"
+      icon="copy"
       tone="danger"
     >
       <div class="flex flex-wrap items-center gap-2">
@@ -350,7 +350,7 @@ onMounted(refresh)
       id="export"
       title="导出备份"
       description="把当前服务器的本地镜像与本地偏好导出为一份 JSON 备份，可随时导入恢复"
-      icon="copy"
+      icon="download"
     >
       <Button
         variant="primary"
@@ -368,7 +368,7 @@ onMounted(refresh)
       id="import"
       title="导入备份"
       description="导入会覆盖当前服务器在备份中出现的同名表数据，建议先导出一份当前备份"
-      icon="restore"
+      icon="upload"
     >
       <Button
         size="sm"

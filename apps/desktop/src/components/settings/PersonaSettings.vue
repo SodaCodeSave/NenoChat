@@ -237,7 +237,7 @@ onMounted(() => {
       id="relationship"
       title="关系系统"
       description="AI 总结记忆时同步更新与你的关系（阶段 + 描述），关系会写进角色的提示词"
-      icon="users"
+      icon="heart"
     >
       <SettingRow
         label="启用关系系统"

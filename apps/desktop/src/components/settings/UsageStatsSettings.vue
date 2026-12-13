@@ -215,7 +215,7 @@ function refresh(): void {
       id="by-ai"
       title="按 AI 统计"
       description="每个角色与模型各自消耗的 token"
-      icon="sparkles"
+      icon="brain"
     >
       <template #actions>
         <Segmented
@@ -258,7 +258,7 @@ function refresh(): void {
       id="by-kind"
       title="按功能统计"
       description="对话、记忆、识图等各场景消耗的 token"
-      icon="memory"
+      icon="grid"
     >
       <div v-if="loading && !current" class="py-4 text-center text-[12px] text-muted">统计中…</div>
       <p v-else-if="empty" class="py-4 text-center text-[12px] text-muted">窗口内还没有 AI 调用记录</p>

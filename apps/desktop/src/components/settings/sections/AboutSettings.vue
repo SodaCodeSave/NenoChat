@@ -135,7 +135,7 @@ onMounted(() => {
       <BrandLogo class="about-hero__logo" />
     </div>
 
-    <SettingsCard id="version" title="版本信息" icon="message">
+    <SettingsCard id="version" title="版本信息" icon="info">
       <SettingRow label="客户端版本">
         <span class="font-mono text-[12px] text-text">{{ CLIENT_VERSION }}</span>
       </SettingRow>
@@ -170,7 +170,7 @@ onMounted(() => {
 
     <UpdateSourceSection v-if="updateAvailable" />
 
-    <SettingsCard id="storage-mode" title="数据模式" icon="folder">
+    <SettingsCard id="storage-mode" title="数据模式" icon="database">
       <SettingRow
         label="本地优先"
         description="消息、图片与文件先写入 SQLite 本地镜像，断网也能查看历史"

@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
       </div>
     </SettingsCard>
 
-    <SettingsCard id="account-info" title="账号信息" icon="at">
+    <SettingsCard id="account-info" title="账号信息" icon="hash">
       <SettingRow label="用户名" description="登录用账号，暂不支持修改">
         <span class="text-[13px] text-text">@{{ auth.user?.username ?? '-' }}</span>
       </SettingRow>

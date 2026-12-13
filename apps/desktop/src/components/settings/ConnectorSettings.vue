@@ -674,7 +674,7 @@ onMounted(() => {
       id="connectors"
       title="连接器"
       description="连接第三方数据源。凭据统一加密保存在服务端，客户端只看到掩码。"
-      icon="globe"
+      icon="plug"
     >
       <p v-if="loading" class="py-2 text-[12px] text-muted">读取中…</p>
 

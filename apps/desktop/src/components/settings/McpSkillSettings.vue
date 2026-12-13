@@ -316,7 +316,7 @@ onMounted(() => {
       id="mcp"
       title="MCP 服务器"
       description="接入远程 MCP（Streamable HTTP，兼容旧 SSE）。单聊时 AI 可以调用这些服务器提供的工具；凭据加密保存在服务端。"
-      icon="memory"
+      icon="wrench"
     >
       <p v-if="loading" class="py-2 text-[12px] text-muted">读取中…</p>
 
@@ -454,7 +454,7 @@ onMounted(() => {
       id="skills"
       title="技能"
       description="技能是可复用的提示词包。启用后目录注入系统提示词，AI 判断相关时用 read_skill 工具读取全文再照做。"
-      icon="sparkles"
+      icon="book"
     >
       <p v-if="loading" class="py-2 text-[12px] text-muted">读取中…</p>
 
