@@ -686,7 +686,7 @@ a {
   animation: neno-fade-up 140ms ease-out both;
 }
 
-/* 头部输入中提示：从标题下方滑入，标题本身不位移 */
+/* 头部输入中提示：文字从标题下方滑入，整组文字上移居中 */
 .header-subtitle-enter-active,
 .header-subtitle-leave-active {
   transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);

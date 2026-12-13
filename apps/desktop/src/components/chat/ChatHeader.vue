@@ -77,31 +77,40 @@ const subtitle = computed(() => {
         <Icon name="arrowLeft" :size="20" />
       </button>
 
-      <div class="relative min-w-0 flex-1">
-        <div class="flex items-center gap-1.5">
-          <h1 class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
-          <span
-            v-if="isAi && ui.showAiBadge"
-            class="rounded bg-mention-soft px-1.5 py-0.5 text-[10px] font-medium text-mention"
-          >
-            AI
-          </span>
-        </div>
-        <Transition name="header-subtitle">
-          <p
-            v-if="subtitle"
-            class="absolute right-0 left-0 top-full flex items-center gap-1 overflow-hidden text-[12px] leading-4 text-muted"
-            role="status"
-            :aria-label="aiGenerating ? '对方正在输入中' : undefined"
-          >
-            <span class="truncate">{{ subtitle }}</span>
-            <span v-if="aiGenerating" class="flex shrink-0 items-center gap-[3px]" aria-hidden="true">
-              <span class="header-typing-dot" style="animation-delay: 0ms" />
-              <span class="header-typing-dot" style="animation-delay: 150ms" />
-              <span class="header-typing-dot" style="animation-delay: 300ms" />
+      <div class="min-w-0 flex-1">
+        <div
+          class="relative h-5 transition-transform duration-200 ease-out"
+          :class="subtitle ? '-translate-y-[8px]' : ''"
+        >
+          <div class="flex h-5 items-center gap-1.5">
+            <h1 class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
+            <span
+              v-if="isAi && ui.showAiBadge"
+              class="rounded bg-mention-soft px-1.5 py-0.5 text-[10px] font-medium text-mention"
+            >
+              AI
             </span>
-          </p>
-        </Transition>
+          </div>
+          <Transition name="header-subtitle">
+            <p
+              v-if="subtitle"
+              class="absolute right-0 left-0 top-full flex items-center gap-1 overflow-hidden text-[12px] leading-4 text-muted"
+              role="status"
+              :aria-label="aiGenerating ? '对方正在输入中' : undefined"
+            >
+              <span class="truncate">{{ subtitle }}</span>
+              <span
+                v-if="aiGenerating"
+                class="flex shrink-0 items-center gap-[3px]"
+                aria-hidden="true"
+              >
+                <span class="header-typing-dot" style="animation-delay: 0ms" />
+                <span class="header-typing-dot" style="animation-delay: 150ms" />
+                <span class="header-typing-dot" style="animation-delay: 300ms" />
+              </span>
+            </p>
+          </Transition>
+        </div>
       </div>
     </div>
 

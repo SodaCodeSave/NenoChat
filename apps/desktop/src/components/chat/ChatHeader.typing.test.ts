@@ -27,10 +27,12 @@ describe('聊天头部输入中提示', () => {
     expect(conversationSource).not.toContain(':member-count=')
   })
 
-  it('提示文字从标题下方滑入，标题本身不位移', () => {
+  it('提示文字从标题下方滑入，标题与提示整体上移', () => {
     expect(headerSource).toContain('<Transition name="header-subtitle">')
     expect(headerSource).toContain('v-if="subtitle"')
     expect(headerSource).toContain('absolute right-0 left-0 top-full')
+    expect(headerSource).toContain('transition-transform duration-200 ease-out')
+    expect(headerSource).toContain("subtitle ? '-translate-y-[8px]' : ''")
     expect(indexCssSource).toContain('.header-subtitle-enter-active')
     expect(indexCssSource).toContain('.header-subtitle-enter-from')
     expect(indexCssSource).toContain('transform: translateY(8px)')
