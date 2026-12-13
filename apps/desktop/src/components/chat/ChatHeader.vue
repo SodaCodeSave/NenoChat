@@ -11,13 +11,14 @@ import { useUiStore } from '@/stores/ui'
 const props = defineProps<{
   conversation: ConversationSummary
   typingNames?: string[]
-  memberCount?: number
   showMembers?: boolean
   /** AI 会话当前的对话模式：日常闲聊 / 场景扮演 */
   chatMode?: ChatMode
   backable?: boolean
   /** 会话已接入 World：头部出现城市入口 */
   worldEnabled?: boolean
+  /** AI 正在生成回复：标题下方显示输入中提示 */
+  aiGenerating?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -45,14 +46,12 @@ const titleOf = useConversationTitle()
 const title = computed(() => titleOf(props.conversation))
 
 const subtitle = computed(() => {
+  if (props.aiGenerating) return '对方正在输入中'
   if (props.typingNames && props.typingNames.length > 0) {
     const names = props.typingNames.slice(0, 3).join('、')
     return `${names} 正在输入…`
   }
-  if (isGroup.value) {
-    return `${props.memberCount ?? 0} 位成员`
-  }
-  return '私聊'
+  return ''
 })
 </script>
 
@@ -78,7 +77,7 @@ const subtitle = computed(() => {
         <Icon name="arrowLeft" :size="20" />
       </button>
 
-      <div class="min-w-0 flex-1">
+      <div class="relative min-w-0 flex-1">
         <div class="flex items-center gap-1.5">
           <h1 class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
           <span
@@ -88,7 +87,21 @@ const subtitle = computed(() => {
             AI
           </span>
         </div>
-        <p v-if="subtitle" class="truncate text-[12px] text-muted">{{ subtitle }}</p>
+        <Transition name="header-subtitle">
+          <p
+            v-if="subtitle"
+            class="absolute right-0 left-0 top-full flex items-center gap-1 overflow-hidden text-[12px] leading-4 text-muted"
+            role="status"
+            :aria-label="aiGenerating ? '对方正在输入中' : undefined"
+          >
+            <span class="truncate">{{ subtitle }}</span>
+            <span v-if="aiGenerating" class="flex shrink-0 items-center gap-[3px]" aria-hidden="true">
+              <span class="header-typing-dot" style="animation-delay: 0ms" />
+              <span class="header-typing-dot" style="animation-delay: 150ms" />
+              <span class="header-typing-dot" style="animation-delay: 300ms" />
+            </span>
+          </p>
+        </Transition>
       </div>
     </div>
 

@@ -270,6 +270,9 @@ const aiStreamRow = computed(() => {
   return { generationId: stream?.generationId ?? '', text, pending: !text }
 })
 
+/** AI 正在生成：头部显示输入中提示 */
+const aiGenerating = computed(() => isAi.value && ai.isGenerating(conversationId.value))
+
 const typingNames = computed(() => {
   const ids = typing.activeIn(conversationId.value).filter((id) => id !== auth.user?.id)
   // 成员索引是 O(1) 查表：输入中的每个人都要查一次，不能用数组 find 扫
@@ -603,7 +606,7 @@ onBeforeUnmount(() => {
           v-else
           :conversation="conversation"
           :typing-names="typingNames"
-          :member-count="members.of(conversationId).length"
+          :ai-generating="aiGenerating"
           :show-members="membersPanelActive"
           :chat-mode="chatMode"
           :backable="ui.isMobile"
