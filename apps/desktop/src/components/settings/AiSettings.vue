@@ -33,9 +33,11 @@ import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import { aiApi, type ProviderInput, type ProviderKeyInput } from '@/api/ai'
+import { uploadFile } from '@/api/files'
+import { resolveFileUrl } from '@/api/http'
 import { useAiStore } from '@/stores/ai'
 import { useSettingsStatusStore } from '@/stores/settings-status'
-import { AI_PROVIDER_PRESETS, matchProviderIcon } from '@/config/ai-providers'
+import { AI_PROVIDER_PRESETS, matchModelIcon, matchProviderIcon } from '@/config/ai-providers'
 import type { ProviderAdData } from '@/config/provider-ad'
 import { isTauri } from '@/platform/device'
 import ProviderAdBanner from '@/components/settings/ProviderAdBanner.vue'
@@ -95,7 +97,13 @@ const providerForm = ref<ProviderInput>({
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o-mini',
   models: [],
+  iconUrl: null,
 })
+
+/** 图标上传与抓取的独立状态，跟服务商保存流程解耦 */
+const iconInput = ref<HTMLInputElement | null>(null)
+const uploadingIcon = ref(false)
+const fetchingIcon = ref(false)
 
 /** 一把 Key 的编辑草稿：apiKey 留空表示沿用服务端已存密文 */
 interface ProviderKeyDraft {
@@ -516,6 +524,7 @@ async function saveProvider(): Promise<void> {
     baseUrl: form.baseUrl,
     model: form.model,
     models: form.models ?? [],
+    iconUrl: form.iconUrl ?? null,
     keys,
   }
 
@@ -579,22 +588,54 @@ function addManualModel(): void {
   manualModelDraft.value = ''
 }
 
-/** 把拉取到的模型列表合并进表单：已有条目保留开关与价格，只补新增的 */
-function importFormModels(): void {
-  const fetched = modelsOf(editingProvider.value?.id)
-  if (fetched.length === 0) return
-  const existing = new Map((providerForm.value.models ?? []).map((m) => [m.model, m]))
-  providerForm.value.models = fetched.map(
-    (model) =>
-      existing.get(model) ?? {
-        model,
-        enabled: true,
-        priceInput: null,
-        priceOutput: null,
-        priceCached: null,
-        contextWindow: null,
-      },
-  )
+/** 导入服务商端点返回的模型列表：编辑态走托管密钥，新建态用表单明文 */
+const importingModels = ref(false)
+
+async function importFormModels(): Promise<void> {
+  if (importingModels.value) return
+  const providerId = editingProvider.value?.id
+  const baseUrl = providerForm.value.baseUrl.trim()
+  if (!providerId && !baseUrl) {
+    error.value = '先填 Base URL 再导入模型列表'
+    return
+  }
+
+  importingModels.value = true
+  error.value = null
+  notice.value = null
+  try {
+    let fetched: string[]
+    if (providerId) {
+      const result = await aiApi.providerModels(providerId)
+      fetched = result.models
+      ai.modelsByProvider = { ...ai.modelsByProvider, [providerId]: fetched }
+    } else {
+      // 新建服务商还没落库，用表单里第一把明文 Key 预览；本地端点空 Key 也能拉
+      const apiKey = keyDrafts.value.map((d) => d.apiKey.trim()).find((key) => key.length > 0) ?? ''
+      fetched = (await aiApi.previewModels({ baseUrl, apiKey })).models
+    }
+    if (fetched.length === 0) {
+      notice.value = '这个端点没有返回模型列表，可手动输入模型名'
+      return
+    }
+    const existing = new Map((providerForm.value.models ?? []).map((m) => [m.model, m]))
+    providerForm.value.models = fetched.map(
+      (model) =>
+        existing.get(model) ?? {
+          model,
+          enabled: true,
+          priceInput: null,
+          priceOutput: null,
+          priceCached: null,
+          contextWindow: null,
+        },
+    )
+    notice.value = `已获取 ${fetched.length} 个模型并导入 AI 列表`
+  } catch (e) {
+    error.value = e instanceof Error ? e : '获取模型列表失败'
+  } finally {
+    importingModels.value = false
+  }
 }
 
 function removeFormModel(index: number): void {
@@ -641,6 +682,7 @@ function startEditProvider(provider: AiProvider): void {
     baseUrl: provider.baseUrl,
     model: provider.model,
     models: (provider.models ?? []).map((m) => ({ ...m })),
+    iconUrl: provider.iconUrl ?? null,
   }
   keyDrafts.value = (provider.apiKeys ?? []).map(keyDraftFromKey)
   manualModelDraft.value = ''
@@ -686,6 +728,7 @@ function resetProviderForm(): void {
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
     models: [],
+    iconUrl: null,
   }
   keyDrafts.value = []
   manualModelDraft.value = ''
@@ -771,8 +814,73 @@ function applyPreset(presetId: string): void {
   }
 }
 
-function providerIcon(provider: AiProvider): string | null {
+type IconProvider = Pick<AiProvider, 'name' | 'baseUrl'> & { iconUrl?: string | null }
+
+function providerIcon(provider: IconProvider): string | null {
   return matchProviderIcon(provider.name, provider.baseUrl)
+}
+
+/** 自定义图标优先（上传或从站点抓取），没有则退回预设匹配 */
+function providerIconUrl(provider: IconProvider): string | null {
+  return resolveFileUrl(provider.iconUrl)
+}
+
+function modelIcon(model: string): string | null {
+  return matchModelIcon(model)
+}
+
+function pickIconFile(): void {
+  if (uploadingIcon.value || fetchingIcon.value) return
+  iconInput.value?.click()
+}
+
+async function onIconFileChange(event: Event): Promise<void> {
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0]
+  target.value = ''
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    error.value = '图标请选择图片文件'
+    return
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    error.value = '图标不能超过 5MB'
+    return
+  }
+
+  error.value = null
+  notice.value = null
+  uploadingIcon.value = true
+  try {
+    const attachment = await uploadFile(file, { kind: 'file' })
+    providerForm.value.iconUrl = attachment.url
+    notice.value = '图标已就绪，保存服务商后生效'
+  } catch (e) {
+    error.value = e instanceof Error ? e : '图标上传失败'
+  } finally {
+    uploadingIcon.value = false
+  }
+}
+
+/** 按当前表单里的 Base URL 抓站点图标；服务端下载落附件，前端只拿相对地址 */
+async function fetchFormIcon(): Promise<void> {
+  const baseUrl = providerForm.value.baseUrl.trim()
+  if (!baseUrl) {
+    error.value = '先填 Base URL 再抓取图标'
+    return
+  }
+  fetchingIcon.value = true
+  error.value = null
+  notice.value = null
+  try {
+    const result = await aiApi.fetchProviderFavicon(baseUrl)
+    providerForm.value.iconUrl = result.url
+    notice.value = '已抓取站点图标，保存服务商后生效'
+  } catch (e) {
+    error.value = e instanceof Error ? e : '抓取站点图标失败'
+  } finally {
+    fetchingIcon.value = false
+  }
 }
 
 /** 余额文案：带货币符号，天文数字按不限额度处理 */
@@ -1109,6 +1217,65 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <div>
+          <p class="mb-1.5 text-[12px] font-medium text-muted">图标</p>
+          <div class="flex flex-wrap items-center gap-2 rounded-lg bg-surface px-2.5 py-2">
+            <span class="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-raised">
+              <img
+                v-if="providerIconUrl(providerForm)"
+                :src="providerIconUrl(providerForm)!"
+                :alt="providerForm.name || '服务商图标'"
+                class="h-full w-full object-contain"
+              />
+              <SvgIcon
+                v-else-if="providerIcon(providerForm)"
+                :source="providerIcon(providerForm)!"
+                :label="providerForm.name || '服务商图标'"
+                class="h-5 w-5"
+              />
+              <Icon v-else name="sparkles" :size="18" class="text-mention" />
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="plus"
+              :loading="uploadingIcon"
+              :disabled="uploadingIcon || fetchingIcon"
+              @click="pickIconFile"
+            >
+              上传图标
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon="globe"
+              :loading="fetchingIcon"
+              :disabled="uploadingIcon || fetchingIcon"
+              @click="fetchFormIcon"
+            >
+              从网站获取
+            </Button>
+            <Button
+              v-if="providerForm.iconUrl"
+              size="sm"
+              variant="ghost"
+              icon="close"
+              :disabled="uploadingIcon || fetchingIcon"
+              @click="providerForm.iconUrl = null"
+            >
+              移除
+            </Button>
+            <p class="text-[11px] text-muted">按 Base URL 抓取站点图标，也可上传本地图片；保存后生效</p>
+          </div>
+          <input
+            ref="iconInput"
+            type="file"
+            accept="image/*"
+            class="hidden"
+            @change="onIconFileChange"
+          />
+        </div>
+
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <p class="text-[12px] font-medium text-muted">API Key</p>
@@ -1242,7 +1409,8 @@ onBeforeUnmount(() => {
             <Button icon="arrowUp"
               size="sm"
               variant="ghost"
-              :disabled="modelsOf(editingProvider?.id).length === 0"
+              :loading="importingModels"
+              :disabled="importingModels"
               @click="importFormModels"
             >
               导入模型列表
@@ -1258,6 +1426,15 @@ onBeforeUnmount(() => {
               class="space-y-1.5 rounded-lg bg-raised px-2.5 py-2"
             >
               <div class="flex items-center gap-2">
+                <span class="grid h-4 w-4 shrink-0 place-items-center">
+                  <SvgIcon
+                    v-if="modelIcon(entry.model)"
+                    :source="modelIcon(entry.model)!"
+                    :label="entry.model"
+                    class="h-4 w-4"
+                  />
+                  <Icon v-else name="sparkles" :size="13" class="text-muted" />
+                </span>
                 <span
                   class="min-w-0 flex-1 truncate text-[12px]"
                   :class="entry.enabled ? 'text-text' : 'text-muted line-through'"
@@ -1367,9 +1544,15 @@ onBeforeUnmount(() => {
           class="flex flex-wrap items-center gap-2 rounded-lg bg-raised px-3 py-2"
           :class="editingProviderId === provider.id ? 'bg-accent-soft' : ''"
         >
-          <span class="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-surface">
+          <span class="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-md bg-surface">
+            <img
+              v-if="providerIconUrl(provider)"
+              :src="providerIconUrl(provider)!"
+              :alt="provider.name"
+              class="h-full w-full object-contain"
+            />
             <SvgIcon
-              v-if="providerIcon(provider)"
+              v-else-if="providerIcon(provider)"
               :source="providerIcon(provider)!"
               :label="provider.name"
               class="h-4 w-4"

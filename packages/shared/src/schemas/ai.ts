@@ -35,6 +35,8 @@ export const ProviderSchema = z.object({
   model: z.string().trim().min(1).max(128),
   /** 留空表示不改动密钥；空串表示清空密钥 */
   apiKey: z.string().max(512).optional(),
+  /** 服务商图标地址；null 表示清除图标 */
+  iconUrl: z.string().max(512).nullable().optional(),
   temperature: z.number().min(0).max(2).optional(),
   maxTokens: z.number().int().min(64).max(32000).optional(),
   isDefault: z.boolean().optional(),
@@ -55,6 +57,11 @@ export const ProviderPatchSchema = ProviderSchema.partial()
 export const ProviderModelsSchema = z.object({
   baseUrl: z.string().trim().min(8).max(512),
   apiKey: z.string().max(512).default(''),
+})
+
+/** 按服务商端点抓取站点图标 */
+export const ProviderFaviconSchema = z.object({
+  baseUrl: z.string().trim().min(8).max(512),
 })
 
 export const TestProviderSchema = z.object({

@@ -368,6 +368,8 @@ export interface AiProvider {
   baseUrl: string
   /** 服务端只返回掩码，明文只留服务端 */
   apiKeyMasked?: string | null
+  /** 服务商图标：上传图片或按端点抓取的站点图标，相对附件地址 */
+  iconUrl?: string | null
   model: string
   /** 识图模型名：把聊天图片转成文字描述，让不支持多模态的主模型也能看懂图片 */
   visionModel?: string | null

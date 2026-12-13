@@ -43,6 +43,8 @@ export interface ProviderInput {
   name: string
   baseUrl: string
   model: string
+  /** 服务商图标：上传或按端点抓取后的附件地址；null 表示清除 */
+  iconUrl?: string | null
   apiKey?: string
   temperature?: number
   maxTokens?: number
@@ -150,6 +152,9 @@ export const aiApi = {
   /** 保存前用表单参数预览模型列表 */
   previewModels: (body: { baseUrl: string; apiKey: string }) =>
     http.post<{ models: string[] }>(p('/ai/providers/models'), body),
+  /** 按端点抓取站点图标，返回落库后的相对附件地址 */
+  fetchProviderFavicon: (baseUrl: string) =>
+    http.post<{ url: string }>(p('/ai/providers/favicon'), { baseUrl }),
   /** 读取已保存服务商的模型列表 */
   providerModels: (id: string) =>
     http.get<{ models: string[] }>(p(`/ai/providers/${id}/models`)),

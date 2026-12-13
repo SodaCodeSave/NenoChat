@@ -183,6 +183,13 @@ export async function collectReferencedKeys(db: DB): Promise<Set<string>> {
     addKey(keys, row.card)
   }
 
+  // 服务商图标同样是直接存 URL 的引用，漏扫会在 24 小时后被当孤儿删掉
+  const iconRows = await all<{ url: string | null }>(
+    db,
+    "SELECT icon_url AS url FROM ai_providers WHERE icon_url LIKE '/files/%'",
+  )
+  for (const row of iconRows) addKey(keys, row.url)
+
   // 动态与表情通过 attachment_id 引用
   const linkedRows = await all<{ key: string | null; thumb: string | null }>(
     db,

@@ -38,6 +38,7 @@ export interface ProviderRow {
   base_url: string
   api_key_enc: string | null
   key_location: string
+  icon_url: string | null
   model: string
   vision_model: string | null
   context_window: number | null
@@ -82,6 +83,7 @@ export function mapProvider(row: ProviderRow, apiKeyMasked: string | null = null
     name: row.name,
     baseUrl: row.base_url,
     apiKeyMasked,
+    iconUrl: row.icon_url,
     model: row.model,
     visionModel: row.vision_model,
     contextWindow: row.context_window,
@@ -114,6 +116,7 @@ export interface CreateProviderInput {
   name: string
   baseUrl: string
   apiKeyEnc: string | null
+  iconUrl?: string | null
   model: string
   visionModel?: string | null
   contextWindow?: number | null
@@ -130,9 +133,9 @@ export async function createProvider(db: Executor, input: CreateProviderInput): 
   const row = await one<ProviderRow>(
     db,
     `INSERT INTO ai_providers
-       (id, owner_id, name, base_url, api_key_enc, key_location, model, vision_model, context_window,
+       (id, owner_id, name, base_url, api_key_enc, key_location, icon_url, model, vision_model, context_window,
         models_json, temperature, max_tokens, extra_headers, is_default, created_at, updated_at, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
      RETURNING *`,
     [
       id,
@@ -141,6 +144,7 @@ export async function createProvider(db: Executor, input: CreateProviderInput): 
       input.baseUrl,
       input.apiKeyEnc,
       'server',
+      input.iconUrl ?? null,
       input.model,
       input.visionModel ?? null,
       input.contextWindow ?? null,
@@ -167,7 +171,7 @@ export async function updateProvider(
   const row = await one<ProviderRow>(
     db,
     `UPDATE ai_providers
-     SET name = ?, base_url = ?, api_key_enc = ?, key_location = ?, model = ?, vision_model = ?,
+     SET name = ?, base_url = ?, api_key_enc = ?, key_location = ?, icon_url = ?, model = ?, vision_model = ?,
          context_window = ?, models_json = ?, temperature = ?, max_tokens = ?, is_default = ?, updated_at = ?
      WHERE id = ?
      RETURNING *`,
@@ -176,6 +180,7 @@ export async function updateProvider(
       patch.baseUrl ?? current.base_url,
       patch.apiKeyEnc === undefined ? current.api_key_enc : patch.apiKeyEnc,
       'server',
+      patch.iconUrl === undefined ? current.icon_url : patch.iconUrl || null,
       patch.model ?? current.model,
       patch.visionModel === undefined ? current.vision_model : patch.visionModel || null,
       patch.contextWindow === undefined ? current.context_window : patch.contextWindow,

@@ -163,6 +163,7 @@ export interface ProviderPayload {
   name: string
   baseUrl: string
   model: string
+  iconUrl?: string | null
   apiKey?: string
   temperature?: number
   maxTokens?: number
@@ -265,6 +266,7 @@ export async function createProvider(db: DB, ownerId: string, input: ProviderPay
       name: input.name,
       baseUrl: input.baseUrl,
       apiKeyEnc: null,
+      iconUrl: input.iconUrl,
       model: input.model,
       visionModel: input.visionModel,
       contextWindow: input.contextWindow,
@@ -293,6 +295,7 @@ export async function updateProvider(db: DB, ownerId: string, id: string, input:
     const updated = await aiRepo.updateProvider(tx, id, {
       name: input.name,
       baseUrl: input.baseUrl,
+      iconUrl: input.iconUrl,
       model: input.model,
       visionModel: input.visionModel,
       contextWindow: input.contextWindow,

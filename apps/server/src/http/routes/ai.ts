@@ -18,6 +18,7 @@ import {
   PersonaPromptUpgradeSchema,
   PersonaSchema,
   PromptPreviewSchema,
+  ProviderFaviconSchema,
   ProviderModelsSchema,
   ProviderPatchSchema,
   ProviderSchema,
@@ -34,6 +35,7 @@ import { rateLimit } from '../plugins/rate-limit'
 import * as aiRepo from '../../db/repo/ai'
 import * as conversationsRepo from '../../db/repo/conversations'
 import * as aiService from '../../services/ai-service'
+import * as providerIconService from '../../services/provider-icon-service'
 import * as billing from '../../services/ai-billing-service'
 import { getAiRechargeUrl, getProviderAd, getSharedAiMode } from '../../services/server-settings-service'
 import * as groupAiService from '../../services/group-ai-service'
@@ -136,6 +138,17 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     async (request) => {
       const userId = await requireUserId(request)
       return await aiService.syncProviderKeyModels(db, userId, request.params.id, request.params.keyId)
+    },
+  )
+
+  /** 按端点抓取站点图标：服务端下载后落附件，返回相对地址供表单保存 */
+  app.post(
+    '/ai/providers/favicon',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(ProviderFaviconSchema, request.body)
+      return await providerIconService.fetchProviderFavicon(db, userId, input.baseUrl)
     },
   )
 
