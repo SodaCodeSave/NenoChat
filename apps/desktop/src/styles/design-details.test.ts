@@ -148,6 +148,20 @@ describe('排版细节', () => {
     expect(icon).toContain('class="inline-icon shrink-0"')
   })
 
+  it('悬浮按钮里的图标才回弹，方向图标轻转、其余放大', () => {
+    expect(styles).toContain(
+      ":where(button, a, [role='button']):hover .inline-icon.icon-motion-rotate",
+    )
+    expect(styles).toContain(
+      ":where(button, a, [role='button']):hover .inline-icon.icon-motion-scale",
+    )
+    expect(styles).toMatch(/@keyframes icon-nudge-rotate\s*\{[\s\S]*?rotate\(10deg\)/)
+    expect(styles).toMatch(/@keyframes icon-nudge-scale\s*\{[\s\S]*?scale\(1\.18\)/)
+    expect(styles).toContain('icon-nudge-rotate 500ms')
+    expect(styles).toContain('icon-nudge-scale 500ms')
+    expect(styles).toContain('prefers-reduced-motion: reduce')
+  })
+
   it('数字锁等宽，正文不留孤字', () => {
     expect(styles).toContain('font-variant-numeric: tabular-nums')
     expect(styles).toContain('text-wrap: pretty')

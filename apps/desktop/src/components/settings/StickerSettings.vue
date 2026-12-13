@@ -280,8 +280,8 @@ onMounted(() => {
               class="w-40"
               @keydown.enter="commitRename"
             />
-            <Button size="sm" variant="primary" @click="commitRename">保存</Button>
-            <Button size="sm" variant="ghost" @click="renamingId = null">取消</Button>
+            <Button icon="check" size="sm" variant="primary" @click="commitRename">保存</Button>
+            <Button icon="close" size="sm" variant="ghost" @click="renamingId = null">取消</Button>
           </template>
           <template v-else>
             <p class="text-[13px] font-semibold text-text-strong">{{ activePack.pack.name }}</p>

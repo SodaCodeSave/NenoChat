@@ -207,8 +207,8 @@ onBeforeUnmount(() => {
       >
         <span class="hidden sm:inline">预览</span>
       </Button>
-      <Button variant="ghost" size="sm" @click="requestLeave">取消</Button>
-      <Button
+      <Button icon="close" variant="ghost" size="sm" @click="requestLeave">取消</Button>
+      <Button icon="check"
         variant="primary"
         size="sm"
         :loading="Boolean(editor?.saving)"
@@ -258,6 +258,7 @@ onBeforeUnmount(() => {
             <Icon
               :name="section.icon"
               :size="14"
+              :filled="activeSection === section.id"
               :class="activeSection === section.id ? 'text-accent' : ''"
             />
             <span class="min-w-0 flex-1 truncate">{{ section.label }}</span>
@@ -276,8 +277,8 @@ onBeforeUnmount(() => {
           <template v-else-if="error">
             <Alert tone="danger" class="mt-4">{{ error }}</Alert>
             <div class="mt-3 flex gap-2">
-              <Button size="sm" @click="leave">返回</Button>
-              <Button size="sm" variant="ghost" @click="load">重试</Button>
+              <Button icon="arrowLeft" size="sm" @click="leave">返回</Button>
+              <Button icon="refresh" size="sm" variant="ghost" @click="load">重试</Button>
             </div>
           </template>
 

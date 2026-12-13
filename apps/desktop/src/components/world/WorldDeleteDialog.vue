@@ -38,8 +38,8 @@ watch(open, (value) => {
       />
     </label>
     <template #footer>
-      <Button variant="ghost" :disabled="loading" @click="open = false">取消</Button>
-      <Button variant="danger" :loading="loading" :disabled="!matches" @click="emit('confirm')">
+      <Button icon="close" variant="ghost" :disabled="loading" @click="open = false">取消</Button>
+      <Button icon="trash" variant="danger" :loading="loading" :disabled="!matches" @click="emit('confirm')">
         删除世界
       </Button>
     </template>

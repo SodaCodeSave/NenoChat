@@ -71,8 +71,8 @@ const POINTS = [
     </p>
 
     <template #footer>
-      <Button variant="ghost" size="sm" @click="dismiss">以后再说</Button>
-      <Button size="sm" @click="dismiss">知道了</Button>
+        <Button icon="close" variant="ghost" size="sm" @click="dismiss">以后再说</Button>
+        <Button icon="check" size="sm" @click="dismiss">知道了</Button>
     </template>
   </Dialog>
 </template>

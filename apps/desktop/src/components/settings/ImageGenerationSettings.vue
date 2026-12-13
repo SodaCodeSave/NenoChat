@@ -275,7 +275,7 @@ onMounted(() => {
             <Button size="sm" variant="ghost" icon="refresh" :loading="testing" @click="test">
               测试连接
             </Button>
-            <Button size="sm" variant="primary" :loading="saving" @click="save">保存设置</Button>
+            <Button icon="check" size="sm" variant="primary" :loading="saving" @click="save">保存设置</Button>
           </div>
         </div>
 

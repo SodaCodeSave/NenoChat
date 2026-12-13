@@ -108,14 +108,14 @@ function runPrimary(): void {
     </div>
 
     <template #footer>
-      <Button
+      <Button icon="close"
         v-if="state.status === 'downloading' && state.host === 'android'"
         variant="ghost"
         @click="cancelDownload"
       >
         取消下载
       </Button>
-      <Button
+      <Button icon="close"
         v-else
         variant="ghost"
         :disabled="state.status === 'downloading' || state.status === 'installing'"
@@ -123,7 +123,7 @@ function runPrimary(): void {
       >
         {{ state.status === 'error' || state.status === 'needs-permission' || state.status === 'up-to-date' ? '关闭' : '暂不更新' }}
       </Button>
-      <Button v-if="showPrimary" variant="primary" @click="runPrimary">
+      <Button icon="arrowUp" v-if="showPrimary" variant="primary" @click="runPrimary">
         {{ primaryLabel }}
       </Button>
     </template>

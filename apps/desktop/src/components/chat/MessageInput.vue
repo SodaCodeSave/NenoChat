@@ -733,7 +733,7 @@ onBeforeUnmount(() => {
       <span class="min-w-0 flex-1 truncate text-[12px] text-muted">
         {{ asrTranscribing ? '正在识别…' : '正在听…（再点一次麦克风结束）' }}
       </span>
-      <Button
+      <Button icon="close"
         size="sm"
         variant="ghost"
         :disabled="asrTranscribing"
@@ -741,7 +741,7 @@ onBeforeUnmount(() => {
       >
         取消
       </Button>
-      <Button
+      <Button icon="check"
         size="sm"
         variant="primary"
         :loading="asrTranscribing"

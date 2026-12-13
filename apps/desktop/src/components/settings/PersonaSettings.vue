@@ -211,7 +211,7 @@ onMounted(() => {
               </span>
             </span>
           </button>
-          <Button size="sm" variant="primary" @click="openChat(persona)">聊天</Button>
+          <Button icon="message" size="sm" variant="primary" @click="openChat(persona)">聊天</Button>
           <Button
             variant="ghost"
             size="sm"

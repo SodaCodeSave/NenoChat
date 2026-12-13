@@ -48,6 +48,24 @@ describe('手机端设置：分类列表 + 独立设置页', () => {
   })
 })
 
+describe('设置侧栏图标', () => {
+  it('选中的分类图标用实心，未选中保持线性', () => {
+    expect(source).toContain(':filled="activeSection === key"')
+  })
+
+  it('设置页底部不再显示版本号与实时保存提示', () => {
+    expect(source).not.toContain('设置即时保存')
+    expect(source).not.toContain("@/version")
+  })
+
+  it('右侧本页目录带分区图标，选中时实心且左边圆角为 0', () => {
+    const anchorButton = source.slice(source.indexOf('本页目录'), source.indexOf('</aside>', source.indexOf('本页目录')))
+    expect(anchorButton).toContain(':name="metaOf(activeSection).icon"')
+    expect(anchorButton).toContain(':filled="activeAnchor === anchor.id"')
+    expect(anchorButton).toContain("'rounded-l-none border-accent")
+  })
+})
+
 describe('设置页分组与统一保存反馈', () => {
   it('分组按账号 / 智能 / 能力扩展 / 系统与服务划分，服务端与手机接入归到系统组', () => {
     expect(source).toContain(

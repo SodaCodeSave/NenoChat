@@ -29,8 +29,8 @@ const emit = defineEmits<{ (e: 'confirm'): void }>()
   <Dialog v-model:open="open" :title="title" :description="description" width="sm" :dismissible="!loading">
     <slot />
     <template #footer>
-      <Button variant="ghost" :disabled="loading" @click="open = false">{{ cancelText }}</Button>
-      <Button :variant="tone" :loading="loading" @click="emit('confirm')">{{ confirmText }}</Button>
+      <Button icon="close" variant="ghost" :disabled="loading" @click="open = false">{{ cancelText }}</Button>
+      <Button icon="check" :variant="tone" :loading="loading" @click="emit('confirm')">{{ confirmText }}</Button>
     </template>
   </Dialog>
 </template>

@@ -60,7 +60,7 @@ describe('输入框样式切换', () => {
   })
 
   it('胶囊发送按钮用向上箭头图标', () => {
-    expect(iconsSource).toContain("arrowUp: 'M12 19V5M6 11l6-6 6 6'")
+    expect(iconsSource).toContain('arrowUp: PhArrowUp')
     expect(inputSource).toContain('<Icon name="arrowUp" :size="14" />')
   })
 })

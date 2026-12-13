@@ -311,7 +311,7 @@ onMounted(refresh)
 
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <p class="text-[12px] text-muted">已缓存 {{ cacheFileCount }} 个文件</p>
-        <Button size="sm" :loading="busy === 'cache'" :disabled="busy !== ''" @click="clearCache">
+        <Button icon="trash" size="sm" :loading="busy === 'cache'" :disabled="busy !== ''" @click="clearCache">
           {{ busy === 'cache' ? '清理中…' : '清理附件缓存' }}
         </Button>
       </div>

@@ -22,7 +22,6 @@ import ImageGenerationSettings from '@/components/settings/ImageGenerationSettin
 import StickerSettings from '@/components/settings/StickerSettings.vue'
 import NotificationSettings from '@/components/settings/NotificationSettings.vue'
 import StorageSettings from '@/components/settings/StorageSettings.vue'
-import { CLIENT_VERSION } from '@/version'
 import { useAuthStore } from '@/stores/auth'
 import { useServersStore } from '@/stores/servers'
 import { useUiStore } from '@/stores/ui'
@@ -158,7 +157,7 @@ const allSections: SettingsSection[] = [
   {
     key: 'connectors',
     label: '连接器',
-    icon: 'globe',
+    icon: 'plug',
     description: '连接第三方数据源，让 AI 能搜索网页、总结视频',
     anchors: [
       { id: 'connectors', label: '连接器', keywords: '搜索 b站 bilibili deepseek 第三方 数据源 网页' },
@@ -509,9 +508,6 @@ function submitSearch(): void {
           </div>
         </template>
 
-        <p class="pt-4 text-center text-[11px] text-muted">
-          NenoChat {{ CLIENT_VERSION }} · 设置即时保存
-        </p>
       </div>
     </div>
   </div>
@@ -604,6 +600,7 @@ function submitSearch(): void {
               <Icon
                 :name="metaOf(key).icon"
                 :size="15"
+                :filled="activeSection === key"
                 :class="activeSection === key ? 'text-accent' : ''"
               />
               {{ metaOf(key).label }}
@@ -611,10 +608,6 @@ function submitSearch(): void {
           </div>
         </template>
       </nav>
-
-      <p class="border-t border-line px-4 py-2.5 text-[11px] text-muted">
-        NenoChat {{ CLIENT_VERSION }} · 设置即时保存
-      </p>
     </aside>
 
     <!-- 手机端二级页：返回 + 当前分类标题 -->
@@ -668,15 +661,21 @@ function submitSearch(): void {
             v-for="anchor in anchors"
             :key="anchor.id"
             type="button"
-            class="mb-0.5 block w-full truncate rounded-md border-l-2 px-2 py-1 text-left text-[12px] transition-colors"
+            class="mb-0.5 flex w-full items-center gap-1.5 rounded-md border-l-2 px-2 py-1 text-left text-[12px] transition-colors"
             :class="
               activeAnchor === anchor.id
-                ? 'border-accent bg-accent-soft/50 font-medium text-accent'
+                ? 'rounded-l-none border-accent bg-accent-soft/50 font-medium text-accent'
                 : 'border-transparent text-muted hover:bg-surface-2 hover:text-text'
             "
             @click="goToSection(activeSection, anchor.id)"
           >
-            {{ anchor.label }}
+            <Icon
+              :name="metaOf(activeSection).icon"
+              :size="13"
+              :filled="activeAnchor === anchor.id"
+              class="shrink-0"
+            />
+            <span class="min-w-0 truncate">{{ anchor.label }}</span>
           </button>
         </div>
       </aside>

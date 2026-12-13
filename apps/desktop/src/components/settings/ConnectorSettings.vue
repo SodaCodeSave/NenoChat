@@ -810,7 +810,7 @@ onMounted(() => {
                 aria-label="删除连接器"
                 @click="pendingRemove = connectorOf(preset.type)"
               />
-              <Button
+              <Button icon="trash"
                 v-if="preset.kind === 'external'"
                 size="sm"
                 variant="ghost"
@@ -1153,8 +1153,8 @@ onMounted(() => {
         </template>
 
         <div class="flex items-center justify-end gap-2 border-t border-line pt-3">
-          <Button size="sm" variant="ghost" @click="closeForm">取消</Button>
-          <Button size="sm" variant="primary" :loading="saving" @click="save">保存连接器</Button>
+          <Button icon="close" size="sm" variant="ghost" @click="closeForm">取消</Button>
+          <Button icon="check" size="sm" variant="primary" :loading="saving" @click="save">保存连接器</Button>
         </div>
       </div>
 
@@ -1280,8 +1280,8 @@ onMounted(() => {
             </Field>
           </div>
           <div class="flex items-center justify-end gap-2 border-t border-line pt-2.5">
-            <Button size="sm" variant="ghost" @click="feedFormOpen = false">取消</Button>
-            <Button size="sm" variant="primary" :loading="feedSaving" @click="saveFeed">
+            <Button icon="close" size="sm" variant="ghost" @click="feedFormOpen = false">取消</Button>
+            <Button icon="check" size="sm" variant="primary" :loading="feedSaving" @click="saveFeed">
               保存订阅源
             </Button>
           </div>

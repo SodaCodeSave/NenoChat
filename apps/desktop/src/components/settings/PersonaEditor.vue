@@ -695,7 +695,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
           <span class="text-[11px] leading-relaxed text-muted">
             旧版内容可以交给 AI 拆成新版字段，原文在保存前不会变。
           </span>
-          <Button
+          <Button icon="sparkles"
             size="sm"
             :loading="upgrading"
             :disabled="upgrading || !canUpgrade"
@@ -904,10 +904,10 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
 
     <PersonaSection :meta="cardSectionMeta">
       <div class="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
+        <Button icon="image" size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
           {{ cardBusy ? '导入中…' : '导入角色卡' }}
         </Button>
-        <Button size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
+        <Button icon="copy" size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
         <span v-if="form.cardFilename" class="min-w-0 max-w-[220px] truncate text-[11px] text-muted">
           {{ form.cardFilename }}
         </span>
@@ -946,7 +946,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
       <div v-if="promptFormat === 'legacy'">
         <div class="mb-1.5 flex items-center justify-between gap-2">
           <span class="text-[12px] font-medium text-muted">旧版正文</span>
-          <Button
+          <Button icon="trash"
             v-if="form.card"
             variant="ghost"
             size="sm"
@@ -975,10 +975,10 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
           旧版正文里还有 {{ cardChars }} 字内容，新版格式不注入它。
         </p>
         <div class="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="ghost" @click="setPromptFormat('legacy')">
+          <Button icon="edit" size="sm" variant="ghost" @click="setPromptFormat('legacy')">
             切到旧版编辑
           </Button>
-          <Button
+          <Button icon="trash"
             variant="ghost"
             size="sm"
             class="hover:!bg-danger/10 hover:!text-danger"

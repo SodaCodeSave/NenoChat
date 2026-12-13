@@ -128,7 +128,7 @@ async function removeServer(): Promise<void> {
           >
             当前
           </span>
-          <Button
+          <Button icon="refresh"
             v-else
             variant="secondary"
             size="sm"
@@ -173,6 +173,7 @@ async function removeServer(): Promise<void> {
         <Button
           type="submit"
           variant="primary"
+          icon="plus"
           :loading="adding"
           :disabled="!newServerUrl.trim()"
         >

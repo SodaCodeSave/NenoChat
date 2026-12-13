@@ -4,7 +4,7 @@ import titleBar from './TitleBar.vue?raw'
 import icon from '@/components/ui/Icon.vue?raw'
 import appearance from '@/components/settings/sections/AppearanceSettings.vue?raw'
 import uiStore from '@/stores/ui?raw'
-import { iconFilledPaths } from '@/components/ui/icons'
+import { iconComponents } from '@/components/ui/icons'
 
 describe('导航栏菜单文字开关', () => {
   it('文字受设置项控制，关掉后不再渲染', () => {
@@ -96,22 +96,20 @@ describe('导航栏选中态', () => {
 
   it('选中时切实心图标，未选中保持线性', () => {
     expect(navRail).toContain(':filled="activeKey === item.key"')
-    expect(icon).toContain('iconFilledPaths[props.name]')
-    expect(icon).toContain(":fill=\"filledPath ? 'currentColor' : 'none'\"")
+    expect(icon).toContain('props.filled ? \'fill\' : \'regular\'')
+    expect(icon).toContain(':weight="weight"')
   })
 
   it('设置页把选中态给底部设置按钮，而不是顶部的消息', () => {
     expect(navRail).toContain("if (route.path.startsWith('/settings') || route.path.startsWith('/persona')) return 'settings'")
     expect(navRail).toContain(":filled=\"activeKey === 'settings'\"")
     expect(navRail).toContain("activeKey === 'settings'")
-    expect(iconFilledPaths.settings, 'settings').toBeTruthy()
+    expect(iconComponents.settings, 'settings').toBeTruthy()
   })
 
-  it('三个菜单图标都备了可填充的闭合路径', () => {
+  it('三个菜单图标都有对应的图标组件', () => {
     for (const name of ['message', 'users', 'compass'] as const) {
-      const filled = iconFilledPaths[name]
-      expect(filled, name).toBeTruthy()
-      expect(filled, name).toContain('Z')
+      expect(iconComponents[name], name).toBeTruthy()
     }
   })
 })

@@ -1170,7 +1170,7 @@ onBeforeUnmount(() => {
                     : `绑定：${draft.models.length} 个模型`
                 }}
               </span>
-              <Button
+              <Button icon="refresh"
                 size="sm"
                 variant="ghost"
                 :loading="draft.fetching"
@@ -1183,6 +1183,7 @@ onBeforeUnmount(() => {
                 v-if="draft.models.length > 0"
                 size="sm"
                 variant="ghost"
+                icon="restore"
                 @click="clearKeyModels(draft)"
               >
                 改回兜底
@@ -1236,7 +1237,7 @@ onBeforeUnmount(() => {
         <div>
           <div class="mb-1.5 flex items-center justify-between">
             <p class="text-[12px] font-medium text-muted">AI 列表</p>
-            <Button
+            <Button icon="arrowUp"
               size="sm"
               variant="ghost"
               :disabled="modelsOf(editingProvider?.id).length === 0"
@@ -1340,13 +1341,13 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-          <Button size="sm" variant="ghost" :loading="testing" @click="testConnection">
+          <Button icon="plug" size="sm" variant="ghost" :loading="testing" @click="testConnection">
             {{ testing ? '测试中…' : '测试连接' }}
           </Button>
-          <Button v-if="editingProvider" size="sm" variant="ghost" @click="cancelProviderForm">
+          <Button icon="close" v-if="editingProvider" size="sm" variant="ghost" @click="cancelProviderForm">
             取消
           </Button>
-          <Button size="sm" variant="primary" :loading="savingProvider" @click="saveProvider">
+          <Button icon="check" size="sm" variant="primary" :loading="savingProvider" @click="saveProvider">
             {{ fetchingModels ? '获取模型中…' : editingProvider ? '保存修改' : '保存服务商' }}
           </Button>
         </div>

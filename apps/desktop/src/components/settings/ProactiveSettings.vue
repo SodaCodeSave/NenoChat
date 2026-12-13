@@ -683,7 +683,7 @@ onBeforeUnmount(() => {
       想填精确数字、设成不限或关掉某个动作，打开右上角的高级模式。
     </p>
 
-    <Button
+    <Button icon="users"
       v-if="followers < ai.userPersonas.length"
       class="mt-2"
       size="sm"

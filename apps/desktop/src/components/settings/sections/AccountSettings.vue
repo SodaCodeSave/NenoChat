@@ -123,7 +123,7 @@ onBeforeUnmount(() => {
       <p v-if="error" class="mt-3 text-[12px] text-danger">{{ error }}</p>
 
       <div class="mt-4 flex items-center gap-2.5">
-        <Button variant="primary" :loading="saving" :disabled="!dirty" @click="saveProfile">
+        <Button icon="check" variant="primary" :loading="saving" :disabled="!dirty" @click="saveProfile">
           {{ saving ? '保存中…' : '保存资料' }}
         </Button>
         <span v-if="saved && !dirty" class="text-[12px] text-success">已保存</span>

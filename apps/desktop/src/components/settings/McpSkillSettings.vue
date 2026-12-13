@@ -440,8 +440,8 @@ onMounted(() => {
           </Field>
 
           <div class="flex items-center justify-end gap-2 border-t border-line pt-3">
-            <Button size="sm" variant="ghost" @click="closeMcpForm">取消</Button>
-            <Button size="sm" variant="primary" :loading="mcpSaving" @click="saveMcp">保存服务器</Button>
+            <Button icon="close" size="sm" variant="ghost" @click="closeMcpForm">取消</Button>
+            <Button icon="check" size="sm" variant="primary" :loading="mcpSaving" @click="saveMcp">保存服务器</Button>
           </div>
         </div>
         <div v-else class="mt-3">
@@ -543,8 +543,8 @@ onMounted(() => {
           </label>
 
           <div class="flex items-center justify-end gap-2 border-t border-line pt-3">
-            <Button size="sm" variant="ghost" @click="closeSkillForm">取消</Button>
-            <Button size="sm" variant="primary" :loading="skillSaving" @click="saveSkill">保存技能</Button>
+            <Button icon="close" size="sm" variant="ghost" @click="closeSkillForm">取消</Button>
+            <Button icon="check" size="sm" variant="primary" :loading="skillSaving" @click="saveSkill">保存技能</Button>
           </div>
         </div>
         <div v-else class="mt-3">

@@ -461,7 +461,7 @@ function backToChat(): void {
                     }}
                   </p>
                 </div>
-                <Button size="sm" @click="toggleChatMode">
+                <Button icon="sparkles" size="sm" @click="toggleChatMode">
                   {{ isRoleplayMode ? '切回日常' : '进入扮演' }}
                 </Button>
               </div>
@@ -484,11 +484,11 @@ function backToChat(): void {
                   </p>
                 </div>
                 <div class="flex shrink-0 items-center gap-2">
-                  <Button v-if="worldId" size="sm" @click="router.push(`/world/${worldId}`)">
+                  <Button icon="compass" v-if="worldId" size="sm" @click="router.push(`/world/${worldId}`)">
                     查看城市
                   </Button>
-                  <Button v-if="worldId" size="sm" @click="detachWorld">脱离</Button>
-                  <Button v-else size="sm" @click="attachWorld">接入城市</Button>
+                  <Button icon="logout" v-if="worldId" size="sm" @click="detachWorld">脱离</Button>
+                  <Button icon="plug" v-else size="sm" @click="attachWorld">接入城市</Button>
                 </div>
               </div>
               <!-- 有多个世界时才需要这一行：一个 World 一套身份与钱包 -->

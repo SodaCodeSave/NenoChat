@@ -35,6 +35,10 @@ describe('PersonaEditorView 桌面两栏布局', () => {
     expect(source).toContain('lg:hidden')
   })
 
+  it('目录图标在选中分组上切到实心', () => {
+    expect(source).toContain(':filled="activeSection === section.id"')
+  })
+
   it('滚动位置点亮目录，点击目录平滑滚到对应分组', () => {
     expect(source).toContain('function onScroll(): void {')
     expect(source).toContain('scrollIntoView({ block: \'start\', behavior: smoothScrollBehavior() })')

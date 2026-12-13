@@ -152,13 +152,13 @@ onBeforeUnmount(() => {
       <!-- 系统权限 -->
       <SettingsCard id="system" title="系统通知" :description="permissionLabel" icon="bell">
         <template #actions>
-          <Button v-if="permissionDenied" size="sm" @click="openSystemSettings">系统设置</Button>
-          <Button v-else-if="canRequestPermission" size="sm" @click="enableSystemNotification">
+          <Button icon="settings" v-if="permissionDenied" size="sm" @click="openSystemSettings">系统设置</Button>
+          <Button icon="bell" v-else-if="canRequestPermission" size="sm" @click="enableSystemNotification">
             去授权
           </Button>
         </template>
         <div class="flex items-center gap-2">
-          <Button variant="ghost" size="sm" @click="sendTestNotification">发送测试通知</Button>
+          <Button icon="bell" variant="ghost" size="sm" @click="sendTestNotification">发送测试通知</Button>
           <span v-if="testHint" class="text-[12px] text-muted">{{ testHint }}</span>
         </div>
       </SettingsCard>
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
           label="电池优化限制"
           description="系统会挂起后台网络，把 NenoChat 加入白名单才能稳定接收"
         >
-          <Button size="sm" @click="askBatteryWhitelist">去设置</Button>
+          <Button icon="settings" size="sm" @click="askBatteryWhitelist">去设置</Button>
         </SettingRow>
       </SettingsCard>
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import source from './MomentsView.vue?raw'
 import composerSource from '../components/moments/MomentsComposer.vue?raw'
-import { iconFilledPaths } from '../components/ui/icons'
+import { iconComponents } from '../components/ui/icons'
 
 describe('MomentsView 空间头', () => {
   it('顶部有头图区块：点头图直接换、未设置时渐变占位', () => {
@@ -92,8 +92,8 @@ describe('MomentsView 空间帖子样式', () => {
     expect(source).toContain(':class="post.likedByMe ? \'text-accent\' : \'\'"')
     expect(source).toContain('<Icon name="thumbUp" :size="16" :filled="post.likedByMe" />')
     expect(source).not.toContain('text-[#576b95]')
-    // 图标库提供点赞的实心路径，Icon 才能渲染填充态
-    expect(iconFilledPaths.thumbUp).toBeTruthy()
+    // 点赞图标存在，Icon 才能渲染填充态
+    expect(iconComponents.thumbUp).toBeTruthy()
   })
 
   it('评论输入框和发送按钮只在点击评论按钮后出现，样式与发帖一致', () => {

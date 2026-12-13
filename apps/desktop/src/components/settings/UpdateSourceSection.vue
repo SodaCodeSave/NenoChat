@@ -177,7 +177,7 @@ onMounted(() => {
             class="flex-1"
             @keyup.enter="addCustom"
           />
-          <Button size="sm" variant="secondary" @click="addCustom">添加</Button>
+          <Button icon="plus" size="sm" variant="secondary" @click="addCustom">添加</Button>
         </div>
         <p v-if="draftError" class="text-[11px] text-danger">{{ draftError }}</p>
       </div>
@@ -191,7 +191,7 @@ onMounted(() => {
         <span class="max-w-[180px] truncate font-mono text-[12px] text-muted">
           {{ activeLabel }}
         </span>
-        <Button
+        <Button icon="refresh"
           size="sm"
           variant="ghost"
           :disabled="probing"
