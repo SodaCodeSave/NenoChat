@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import {
+  IMAGE_PRESETS,
   IMAGE_QUALITIES,
-  IMAGE_SIZES,
+  findImagePreset,
   type ImageGenerationSettings as ImageSettings,
+  type ImagePreset,
 } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -22,17 +24,18 @@ const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 
 const providers = ref<Array<{ id: string; name: string }>>([])
+const savedMaskedKey = ref<string | null>(null)
 const form = ref({
   enabled: false,
   mode: 'provider' as 'provider' | 'custom',
+  preset: 'openai' as ImagePreset,
   providerId: '',
   baseUrl: '',
   apiKey: '',
   model: 'gpt-image-1',
-  size: '1024x1024' as (typeof IMAGE_SIZES)[number],
+  size: '1024x1024',
   quality: 'medium' as (typeof IMAGE_QUALITIES)[number],
 })
-const savedMaskedKey = ref<string | null>(null)
 const testResult = ref<{ ok: boolean; at: number | null; message: string | null }>({
   ok: false,
   at: null,
@@ -41,23 +44,24 @@ const testResult = ref<{ ok: boolean; at: number | null; message: string | null 
 
 const MODE_OPTIONS = [
   { value: 'provider', label: '使用现有 AI 服务商' },
-  { value: 'custom', label: '自定义 API 地址' },
+  { value: 'custom', label: '自定义 API 地址与密钥' },
 ]
+const PRESET_OPTIONS = IMAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))
 const PROVIDER_OPTIONS = computed(() =>
   providers.value.map((item) => ({ value: item.id, label: item.name })),
 )
-const SIZE_OPTIONS = IMAGE_SIZES.map((value) => ({ value, label: value }))
 const QUALITY_OPTIONS = IMAGE_QUALITIES.map((value) => ({
   value,
   label: value === 'low' ? '低（更快更省）' : value === 'high' ? '高（更精细）' : '标准',
 }))
-
+const currentPreset = computed(() => findImagePreset(form.value.preset))
 const canUseProvider = computed(() => providers.value.length > 0)
 
 function applySettings(settings: ImageSettings): void {
   form.value = {
     enabled: settings.enabled,
     mode: settings.mode,
+    preset: settings.preset,
     providerId: settings.providerId ?? '',
     baseUrl: settings.baseUrl,
     apiKey: '',
@@ -71,6 +75,16 @@ function applySettings(settings: ImageSettings): void {
     at: settings.lastTestAt,
     message: settings.lastTestMessage,
   }
+}
+
+function onPresetChange(value: string | number | null): void {
+  const preset = findImagePreset(typeof value === 'string' ? value : '')
+  form.value.preset = preset.id
+  form.value.baseUrl = preset.baseUrl
+  form.value.model = preset.model
+  form.value.size = preset.sizes[0]
+  notice.value = `已填入「${preset.label}」的默认值，按实际部署修改`
+  error.value = null
 }
 
 async function load(): Promise<void> {
@@ -107,14 +121,19 @@ async function save(): Promise<void> {
     error.value = '请填写图像生成模型名'
     return
   }
+  if (!form.value.size.trim()) {
+    error.value = '请填写图片尺寸或画面比例'
+    return
+  }
 
   saving.value = true
   try {
     const payload = {
       enabled: form.value.enabled,
       mode: form.value.mode,
+      preset: form.value.preset,
       model: form.value.model.trim(),
-      size: form.value.size,
+      size: form.value.size.trim(),
       quality: form.value.quality,
       ...(form.value.mode === 'provider'
         ? { providerId: form.value.providerId }
@@ -169,7 +188,7 @@ onMounted(() => {
     <SettingsCard
       id="imageGeneration"
       title="图像生成"
-      description="配置一个 OpenAI 兼容的图像生成接口，模型就能在对话里调用工具直接画图。密钥加密保存在服务端。"
+      description="配置一个图像生成接口，模型就能在对话里调用工具直接画图。支持 OpenAI、Google Nano Banana、火山方舟、通义万相、腾讯混元与 Stability。密钥加密保存在服务端。"
       icon="image"
     >
       <p v-if="loading" class="py-2 text-[12px] text-muted">读取中…</p>
@@ -186,19 +205,29 @@ onMounted(() => {
         </label>
 
         <div class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
-          <Field label="接口来源" for-id="image-mode">
-            <Select id="image-mode" v-model="form.mode" :options="MODE_OPTIONS" />
-          </Field>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="接口来源" for-id="image-mode">
+              <Select id="image-mode" v-model="form.mode" :options="MODE_OPTIONS" />
+            </Field>
+            <Field label="协议预设" for-id="image-preset" :hint="currentPreset.sizeHint">
+              <Select
+                id="image-preset"
+                v-model="form.preset"
+                :options="PRESET_OPTIONS"
+                @update:model-value="onPresetChange"
+              />
+            </Field>
+          </div>
 
           <template v-if="form.mode === 'provider'">
             <Alert v-if="!canUseProvider" tone="info">
-              还没有 AI 服务商。先到「AI 模型 → 服务商」添加一个，或改用自定义 API 地址。
+              还没有 AI 服务商。先到「AI 模型 → 服务商」添加一个，或改用自定义 API 地址与密钥。
             </Alert>
             <Field
               v-else
               label="服务商"
               for-id="image-provider"
-              hint="复用该服务商的 API 地址与密钥，只另外指定图像模型名"
+              hint="复用该服务商的 API 地址与密钥；请求协议仍由上方的预设决定"
             >
               <Select
                 id="image-provider"
@@ -213,12 +242,12 @@ onMounted(() => {
             <Field
               label="API 地址"
               for-id="image-base"
-              hint="填到 /v1 为止，工具会自己拼接 /images/generations，例如 https://api.openai.com/v1"
+              :hint="`默认值：${currentPreset.baseUrl}；工具会按预设拼出完整请求路径`"
             >
               <TextInput
                 id="image-base"
                 v-model="form.baseUrl"
-                placeholder="https://api.openai.com/v1"
+                :placeholder="currentPreset.baseUrl"
                 spellcheck="false"
               />
             </Field>
@@ -235,7 +264,7 @@ onMounted(() => {
                 id="image-key"
                 v-model="form.apiKey"
                 type="password"
-                placeholder="sk-..."
+                placeholder="API Key"
                 autocomplete="off"
                 spellcheck="false"
               />
@@ -246,24 +275,29 @@ onMounted(() => {
             <Field
               label="图像模型"
               for-id="image-model"
-              hint="图像接口用的模型名，和聊天模型通常不同"
+              :hint="form.preset === 'azure' ? '填 Azure 上的部署名' : '图像接口用的模型名，和聊天模型通常不同'"
             >
               <TextInput
                 id="image-model"
                 v-model="form.model"
-                placeholder="gpt-image-1"
+                :placeholder="currentPreset.model"
                 spellcheck="false"
               />
             </Field>
-            <Field label="图片尺寸" for-id="image-size">
-              <Select id="image-size" v-model="form.size" :options="SIZE_OPTIONS" />
+            <Field :label="currentPreset.sizeLabel" for-id="image-size" :hint="`可填：${currentPreset.sizes.join(' / ')}`">
+              <TextInput
+                id="image-size"
+                v-model="form.size"
+                :placeholder="currentPreset.sizes[0]"
+                spellcheck="false"
+              />
             </Field>
           </div>
-          <Field label="生成质量" for-id="image-quality">
+          <Field v-if="currentPreset.supportsQuality" label="生成质量" for-id="image-quality">
             <Select id="image-quality" v-model="form.quality" :options="QUALITY_OPTIONS" />
           </Field>
           <p class="text-[11px] leading-relaxed text-muted">
-            工具只让模型传画面描述（prompt），尺寸和质量从这里固定，避免模型乱填把额度花光。部分接口不支持的质量档位会自动被上游拒绝，可用「测试连接」验证。
+            工具只让模型传画面描述（prompt），尺寸和质量从这里固定，避免模型乱填把额度花光。不同预设的参数格式由服务端适配，可用「测试连接」验证。
           </p>
         </div>
 

@@ -1,9 +1,14 @@
-import { DEFAULT_IMAGE_GENERATION_SETTINGS, type ImageGenerationSettings } from '@nenochat/shared'
+import {
+  DEFAULT_IMAGE_GENERATION_SETTINGS,
+  findImagePreset,
+  type ImageGenerationSettings,
+} from '@nenochat/shared'
 import { one, type Executor } from '../index'
 import { now } from '../../util/clock'
 
 export interface ImageSettingsRow {
   user_id: string
+  preset: string
   provider_id: string | null
   base_url: string
   api_key_enc: string | null
@@ -26,6 +31,7 @@ export async function readImageSettings(
 
 export interface WriteImageSettingsInput {
   userId: string
+  preset: string
   providerId: string | null
   baseUrl: string
   apiKeyEnc: string | null
@@ -50,11 +56,12 @@ export async function writeImageSettings(
   const row = await one<ImageSettingsRow>(
     db,
     `UPDATE ai_image_settings
-     SET provider_id = ?, base_url = ?, api_key_enc = ?, model = ?, size = ?, quality = ?,
+     SET preset = ?, provider_id = ?, base_url = ?, api_key_enc = ?, model = ?, size = ?, quality = ?,
          enabled = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
+      input.preset,
       input.providerId,
       input.baseUrl,
       input.apiKeyEnc,
@@ -94,11 +101,12 @@ export function mapImageSettings(
   return {
     enabled: row.enabled !== 0,
     mode: row.provider_id ? 'provider' : 'custom',
+    preset: findImagePreset(row.preset).id,
     providerId: row.provider_id,
     baseUrl: row.base_url,
     apiKeyMasked: maskApiKey(row.api_key_enc),
     model: row.model,
-    size: (row.size as ImageGenerationSettings['size']) || '1024x1024',
+    size: row.size || '1024x1024',
     quality: (row.quality as ImageGenerationSettings['quality']) || 'medium',
     lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
     lastTestAt: row.last_test_at,

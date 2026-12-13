@@ -1,24 +1,107 @@
 import { z } from 'zod'
 
-/** 图像尺寸：OpenAI 兼容端点常见的三档正方形与两种横竖构图 */
 export const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
 export const IMAGE_QUALITIES = ['low', 'medium', 'high'] as const
 
 /**
+ * 图像生成协议预设。每项自带默认地址、模型与尺寸候选，
+ * 切换预设时前端会把这些默认值填进表单，用户仍可自行修改。
+ */
+export const IMAGE_PRESETS = [
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-image-1',
+    sizes: ['1024x1024', '1536x1024', '1024x1536'],
+    sizeLabel: '图片尺寸',
+    sizeHint: '像素尺寸，例如 1024x1024',
+    supportsQuality: true,
+  },
+  {
+    id: 'azure',
+    label: 'Azure OpenAI',
+    baseUrl: 'https://<资源名>.openai.azure.com',
+    model: 'gpt-image-1',
+    sizes: ['1024x1024', '1536x1024', '1024x1536'],
+    sizeLabel: '图片尺寸',
+    sizeHint: '模型名填 Azure 上的部署名，会拼进请求路径',
+    supportsQuality: true,
+  },
+  {
+    id: 'gemini',
+    label: 'Google Nano Banana',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-nano-banana-3',
+    sizes: ['1:1', '3:4', '4:3', '9:16', '16:9'],
+    sizeLabel: '画面比例',
+    sizeHint: '原生比例，不是像素尺寸；模型名可用 gemini-3-pro-image 等',
+    supportsQuality: false,
+  },
+  {
+    id: 'volcengine-ark',
+    label: '火山方舟 Seedream',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-seedream-5-0-flash-260915',
+    sizes: ['1K', '1.5K', '2K'],
+    sizeLabel: '分辨率档位',
+    sizeHint: '也可直接填像素尺寸，如 2048x2048',
+    supportsQuality: false,
+  },
+  {
+    id: 'dashscope',
+    label: '阿里百炼 · 通义万相',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-image-3.0',
+    sizes: ['1024x1024', '1536x1024', '1024x1536'],
+    sizeLabel: '图片尺寸',
+    sizeHint: '海外地域需改用对应的 compatible-mode/v1 地址',
+    supportsQuality: false,
+  },
+  {
+    id: 'hunyuan',
+    label: '腾讯混元 TokenHub',
+    baseUrl: 'https://tokenhub.tencentmaas.com/v1',
+    model: 'hy-image-v3',
+    sizes: ['1024x1024', '768x1024', '1024x768'],
+    sizeLabel: '图片尺寸',
+    sizeHint: '宽高需在 512~2048 之间，面积不超过 1024x1024',
+    supportsQuality: false,
+  },
+  {
+    id: 'stability',
+    label: 'Stability AI',
+    baseUrl: 'https://api.stability.ai',
+    model: 'core',
+    sizes: ['1:1', '3:4', '4:3', '9:16', '16:9'],
+    sizeLabel: '画面比例',
+    sizeHint: '模型名对应接口路径，常用 core / ultra / sd3.5',
+    supportsQuality: false,
+  },
+] as const
+
+export type ImagePreset = (typeof IMAGE_PRESETS)[number]['id']
+export const IMAGE_PRESET_IDS = IMAGE_PRESETS.map((preset) => preset.id) as [ImagePreset, ...ImagePreset[]]
+
+export function findImagePreset(id: string | null | undefined) {
+  return IMAGE_PRESETS.find((preset) => preset.id === id) ?? IMAGE_PRESETS[0]
+}
+
+/**
  * 保存图像生成设置。
- * mode=provider 时复用所选服务商的 base_url 与密钥；
- * mode=custom 时使用这里手填的 baseUrl 与 apiKey。
+ * mode=provider 时复用所选服务商的地址与密钥；mode=custom 时使用这里手填的地址与密钥。
  * apiKey 留空表示沿用旧密钥。
  */
 export const ImageGenerationSettingsPatchSchema = z.object({
   enabled: z.boolean().optional(),
   mode: z.enum(['provider', 'custom']).optional(),
+  preset: z.enum(IMAGE_PRESET_IDS).optional(),
   providerId: z.string().max(128).nullable().optional(),
   baseUrl: z.string().trim().max(1024).optional(),
   apiKey: z.string().trim().max(2048).optional(),
   model: z.string().trim().min(1).max(128).optional(),
-  size: z.enum(IMAGE_SIZES).optional(),
-  quality: z.enum(IMAGE_QUALITIES).optional(),
+  size: z.string().trim().min(1).max(64).optional(),
+  quality: z.enum(['low', 'medium', 'high']).optional(),
 })
 
 export type ImageGenerationSettingsPatch = z.infer<typeof ImageGenerationSettingsPatchSchema>
@@ -27,12 +110,13 @@ export type ImageGenerationSettingsPatch = z.infer<typeof ImageGenerationSetting
 export interface ImageGenerationSettings {
   enabled: boolean
   mode: 'provider' | 'custom'
+  preset: ImagePreset
   providerId: string | null
   baseUrl: string
   apiKeyMasked: string | null
   model: string
-  size: (typeof IMAGE_SIZES)[number]
-  quality: (typeof IMAGE_QUALITIES)[number]
+  size: string
+  quality: 'low' | 'medium' | 'high'
   lastTestOk: boolean | null
   lastTestAt: number | null
   lastTestMessage: string | null
@@ -41,6 +125,7 @@ export interface ImageGenerationSettings {
 export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
   enabled: false,
   mode: 'provider',
+  preset: 'openai',
   providerId: null,
   baseUrl: '',
   apiKeyMasked: null,

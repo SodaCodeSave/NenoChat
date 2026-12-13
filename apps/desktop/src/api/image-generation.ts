@@ -1,9 +1,12 @@
 import {
   API_PREFIX,
+  IMAGE_PRESETS,
   IMAGE_QUALITIES,
   IMAGE_SIZES,
+  findImagePreset,
   type ImageGenerationSettings,
   type ImageGenerationSettingsPatch,
+  type ImagePreset,
 } from '@nenochat/shared'
 import { http } from './http'
 
@@ -21,4 +24,5 @@ export const imageGenerationApi = {
   test: () => http.post<{ settings: ImageGenerationSettings }>(p('/image-generation/test')),
 }
 
-export { IMAGE_QUALITIES, IMAGE_SIZES }
+export { IMAGE_PRESETS, IMAGE_QUALITIES, IMAGE_SIZES, findImagePreset }
+export type { ImagePreset }

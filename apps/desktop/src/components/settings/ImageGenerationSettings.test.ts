@@ -17,6 +17,15 @@ describe('ImageGenerationSettings', () => {
     expect(source).toContain('工具只让模型传画面描述（prompt）')
   })
 
+  it('协议预设切换时填入该预设的默认地址、模型与尺寸', () => {
+    expect(source).toContain('id="image-preset"')
+    expect(source).toContain('@update:model-value="onPresetChange"')
+    expect(source).toContain('form.value.baseUrl = preset.baseUrl')
+    expect(source).toContain('form.value.model = preset.model')
+    expect(source).toContain('form.value.size = preset.sizes[0]')
+    expect(source).toContain('currentPreset.supportsQuality')
+  })
+
   it('密钥留空沿用旧值，回显掩码', () => {
     expect(source).toContain('savedMaskedKey')
     expect(source).toContain('留空表示不修改')

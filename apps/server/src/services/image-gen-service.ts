@@ -1,5 +1,10 @@
-import { ulid, SenderType, MessageType } from '@nenochat/shared'
-import type { ChatToolDef, ImageGenerationSettings, ImageGenerationSettingsPatch } from '@nenochat/shared'
+import { ulid, SenderType, MessageType, findImagePreset } from '@nenochat/shared'
+import type {
+  ChatToolDef,
+  ImageGenerationSettings,
+  ImageGenerationSettingsPatch,
+  ImagePreset,
+} from '@nenochat/shared'
 import type { DB } from '../db'
 import * as aiRepo from '../db/repo/ai'
 import * as imageRepo from '../db/repo/image-generation'
@@ -64,6 +69,7 @@ function pickKeyForImage(keys: aiRepo.ProviderKeyRow[], model: string): aiRepo.P
 }
 
 interface Endpoint {
+  preset: ImagePreset
   baseUrl: string
   apiKey: string
   model: string
@@ -71,12 +77,13 @@ interface Endpoint {
   quality: string
 }
 
-/** 解析出这次生成真正用的 baseUrl / 密钥 / 模型名；配置不全时抛错交给工具层兜底 */
+/** 解析出这次生成真正用的协议预设、地址、密钥与模型名；配置不全时抛错交给工具层兜底 */
 async function resolveEndpoint(db: DB, ownerId: string): Promise<Endpoint> {
   const row = await imageRepo.readImageSettings(db, ownerId)
   if (!row || row.enabled !== 1) throw err.validation('图像生成未启用')
 
-  const model = row.model || 'gpt-image-1'
+  const preset = findImagePreset(row.preset).id
+  const model = row.model || findImagePreset(preset).model
   const size = row.size || '1024x1024'
   const quality = row.quality || 'medium'
 
@@ -88,45 +95,160 @@ async function resolveEndpoint(db: DB, ownerId: string): Promise<Endpoint> {
     let apiKey = key ? decryptSecret(key.api_key_enc) : ''
     if (!apiKey && provider.api_key_enc) apiKey = decryptSecret(provider.api_key_enc)
     if (key) void aiRepo.touchProviderKey(db, key.id).catch(() => undefined)
-    return { baseUrl: provider.base_url, apiKey, model, size, quality }
+    return { preset, baseUrl: provider.base_url, apiKey, model, size, quality }
   }
 
   if (!row.base_url) throw err.validation('请先在设置里配置图像生成 API 地址')
   const apiKey = row.api_key_enc ? decryptSecret(row.api_key_enc) : ''
-  return { baseUrl: row.base_url, apiKey, model, size, quality }
+  return { preset, baseUrl: row.base_url, apiKey, model, size, quality }
 }
 
-/** OpenAI 兼容图像接口：拿到 b64_json 直接用，拿到 url 再下载一次 */
-async function requestImage(endpoint: Endpoint, prompt: string): Promise<Buffer> {
-  const url = `${endpoint.baseUrl.replace(/\/+$/, '')}/images/generations`
+function baseOf(endpoint: Endpoint): string {
+  return endpoint.baseUrl.replace(/\/+$/, '')
+}
+
+/** 上游非 2xx 时把响应正文截断带进错误，方便设置页的测试连接定位问题 */
+async function ensureOk(response: Response): Promise<void> {
+  if (response.ok) return
+  const detail = await response.text().catch(() => '')
+  throw new Error(`上游 ${response.status}：${detail.slice(0, 300) || response.statusText}`)
+}
+
+async function postJson(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
   const response = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(endpoint.apiKey ? { Authorization: `Bearer ${endpoint.apiKey}` } : {}),
-    },
-    body: JSON.stringify({
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+  await ensureOk(response)
+  return response.json()
+}
+
+async function downloadImage(url: string): Promise<Buffer> {
+  const response = await fetch(url)
+  await ensureOk(response)
+  return Buffer.from(await response.arrayBuffer())
+}
+
+/** OpenAI 规范响应：优先用内联 base64，只有链接时再下载一次 */
+async function bufferFromDataPayload(payload: unknown): Promise<Buffer> {
+  const item = (payload as { data?: Array<{ b64_json?: string; url?: string }> })?.data?.[0]
+  if (item?.b64_json) return Buffer.from(item.b64_json, 'base64')
+  if (item?.url) return downloadImage(item.url)
+  throw new Error('上游没有返回图片数据')
+}
+
+/** OpenAI 兼容接口，同时覆盖火山方舟与阿里百炼的 compatible-mode */
+async function requestOpenAiCompatible(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+  const payload = await postJson(
+    `${baseOf(endpoint)}/images/generations`,
+    endpoint.apiKey ? { Authorization: `Bearer ${endpoint.apiKey}` } : {},
+    {
       model: endpoint.model,
       prompt,
       size: endpoint.size,
-      quality: endpoint.quality,
       n: 1,
       response_format: 'b64_json',
-    }),
-  })
-  if (!response.ok) {
-    const detail = await response.text().catch(() => '')
-    throw new Error(`上游 ${response.status}：${detail.slice(0, 300) || response.statusText}`)
-  }
-  const payload = (await response.json()) as { data?: Array<{ b64_json?: string; url?: string }> }
-  const item = payload.data?.[0]
-  if (item?.b64_json) return Buffer.from(item.b64_json, 'base64')
-  if (item?.url) {
-    const imageRes = await fetch(item.url)
-    if (!imageRes.ok) throw new Error(`下载图片失败：${imageRes.status}`)
-    return Buffer.from(await imageRes.arrayBuffer())
+      ...(endpoint.preset === 'openai' ? { quality: endpoint.quality } : {}),
+    },
+  )
+  return bufferFromDataPayload(payload)
+}
+
+/** Azure 把模型名放进部署路径，鉴权用 api-key 头 */
+async function requestAzure(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+  const version = '2025-04-01-preview'
+  const url = `${baseOf(endpoint)}/openai/deployments/${encodeURIComponent(endpoint.model)}/images/generations?api-version=${version}`
+  const payload = await postJson(
+    url,
+    { 'api-key': endpoint.apiKey },
+    {
+      prompt,
+      size: endpoint.size,
+      n: 1,
+      response_format: 'b64_json',
+      quality: endpoint.quality,
+    },
+  )
+  return bufferFromDataPayload(payload)
+}
+
+/** Gemini Nano Banana 走 generateContent，尺寸用画面比例，图片在 inlineData 里 */
+async function requestGemini(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+  const url = `${baseOf(endpoint)}/models/${encodeURIComponent(endpoint.model)}:generateContent`
+  const payload = await postJson(
+    url,
+    endpoint.apiKey ? { 'x-goog-api-key': endpoint.apiKey } : {},
+    {
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+        imageConfig: { aspectRatio: endpoint.size },
+      },
+    },
+  )
+  const parts =
+    (payload as {
+      candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string }; inline_data?: { data?: string } }> } }>
+    })?.candidates?.[0]?.content?.parts ?? []
+  for (const part of parts) {
+    const data = part?.inlineData?.data ?? part?.inline_data?.data
+    if (data) return Buffer.from(data, 'base64')
   }
   throw new Error('上游没有返回图片数据')
+}
+
+/** 腾讯 TokenHub 生图接口只返回临时图片链接 */
+async function requestHunyuan(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+  const url = `${baseOf(endpoint)}/wand/hunyuan-image/v3-generation`
+  const payload = await postJson(
+    url,
+    { Authorization: `Bearer ${endpoint.apiKey}` },
+    { model: endpoint.model, prompt, size: endpoint.size },
+  )
+  return bufferFromDataPayload(payload)
+}
+
+/** Stability 用 multipart 提交，响应可能是 JSON 内联图片，也可能是图片二进制 */
+async function requestStability(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+  const url = `${baseOf(endpoint)}/v2beta/stable-image/generate/${encodeURIComponent(endpoint.model || 'core')}`
+  const form = new FormData()
+  form.append('prompt', prompt)
+  form.append('output_format', 'png')
+  form.append('aspect_ratio', endpoint.size)
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${endpoint.apiKey}`,
+      Accept: 'application/json',
+    },
+    body: form,
+  })
+  await ensureOk(response)
+  const contentType = response.headers.get('content-type') ?? ''
+  if (contentType.includes('application/json')) {
+    const payload = (await response.json()) as { image?: string }
+    if (payload.image) return Buffer.from(payload.image, 'base64')
+  } else if (contentType.startsWith('image/')) {
+    return Buffer.from(await response.arrayBuffer())
+  }
+  throw new Error('上游没有返回图片数据')
+}
+
+/** 按协议预设把请求分派到对应的实现 */
+async function requestImage(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+  switch (endpoint.preset) {
+    case 'azure':
+      return requestAzure(endpoint, prompt)
+    case 'gemini':
+      return requestGemini(endpoint, prompt)
+    case 'hunyuan':
+      return requestHunyuan(endpoint, prompt)
+    case 'stability':
+      return requestStability(endpoint, prompt)
+    default:
+      return requestOpenAiCompatible(endpoint, prompt)
+  }
 }
 
 function detectImageMime(buffer: Buffer): string {
@@ -249,6 +371,7 @@ export async function saveImageSettings(
 
   await imageRepo.writeImageSettings(db, {
     userId: ownerId,
+    preset: patch.preset ?? (current?.preset as ImageGenerationSettings['preset']) ?? 'openai',
     providerId,
     baseUrl: mode === 'custom' ? (patch.baseUrl?.trim() ?? current?.base_url ?? '') : '',
     apiKeyEnc: mode === 'custom' ? apiKeyEnc : current?.api_key_enc ?? null,
