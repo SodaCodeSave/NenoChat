@@ -488,6 +488,20 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true }
   })
 
+  /** 只清空这一个 AI 会话的聊天记录，会话保留 */
+  app.delete<{ Params: { id: string } }>('/ai/conversations/:id/messages', async (request) => {
+    const userId = await requireUserId(request)
+    await dataCleanupService.deleteConversationChatHistory(db, userId, request.params.id)
+    return { ok: true }
+  })
+
+  /** 只清空这一个 AI 会话作用域的记忆 */
+  app.delete<{ Params: { id: string } }>('/ai/conversations/:id/memory', async (request) => {
+    const userId = await requireUserId(request)
+    await dataCleanupService.deleteConversationMemories(db, userId, request.params.id)
+    return { ok: true }
+  })
+
   app.get<{ Params: { id: string } }>('/ai/conversations/:id/memory', async (request) => {
     const userId = await requireUserId(request)
     return await aiService.listMemory(db, userId, request.params.id)

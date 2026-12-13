@@ -248,6 +248,12 @@ export const aiApi = {
 
   /** 清空当前账号的全部 AI 记忆，聊天记录保留 */
   deleteAllMemories: () => http.delete<{ ok: boolean }>(p('/ai/memory')),
+  /** 只清空这个会话的聊天记录，会话保留 */
+  deleteConversationMessages: (conversationId: string) =>
+    http.delete<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/messages`)),
+  /** 只清空这个会话作用域的 AI 记忆 */
+  deleteConversationMemories: (conversationId: string) =>
+    http.delete<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/memory`)),
   memory: (conversationId: string) =>
     http.get<MemoryPanelResponse>(p(`/ai/conversations/${conversationId}/memory`)),
   deleteFact: (conversationId: string, factId: string) =>

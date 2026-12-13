@@ -515,3 +515,30 @@ export async function forgetAll(db: Executor, ownerId: string, at: number): Prom
     [at, ownerId],
   )
 }
+
+/** 只清空某个会话作用域的记忆，角色与全局记忆不动 */
+export async function forgetConversation(db: Executor, conversationId: string, at: number): Promise<void> {
+  await run(
+    db,
+    `UPDATE ai_memory_items
+        SET valid_to = ?, status = 'rejected', updated_at = ?
+      WHERE scope = 'conversation' AND scope_id = ? AND status = 'active' AND valid_to IS NULL`,
+    [at, at, conversationId],
+  )
+  await run(
+    db,
+    'UPDATE ai_memory_summaries SET valid_to = ? WHERE conversation_id = ? AND valid_to IS NULL',
+    [at, conversationId],
+  )
+  await run(
+    db,
+    "UPDATE ai_memory_facts SET status = 'rejected', updated_at = ? WHERE conversation_id = ? AND status = 'active'",
+    [at, at, conversationId],
+  )
+  await run(db, "DELETE FROM ai_memory_cursors WHERE scope = 'conversation' AND scope_id = ?", [conversationId])
+  await run(
+    db,
+    'UPDATE ai_sessions SET last_compacted_seq = 0, messages_since_compact = 0, updated_at = ? WHERE conversation_id = ?',
+    [at, conversationId],
+  )
+}

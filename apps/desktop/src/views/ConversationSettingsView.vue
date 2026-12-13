@@ -7,11 +7,17 @@ import { ChatMode, RELATIONSHIP_STAGE_LABELS } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
 import AvatarUploader from '@/components/settings/AvatarUploader.vue'
 import Button from '@/components/ui/form/Button.vue'
+import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import Icon from '@/components/ui/Icon.vue'
 import MemoryPanel from '@/components/ai/MemoryPanel.vue'
 import SchedulePanel from '@/components/ai/SchedulePanel.vue'
 import { conversationApi, userApi } from '@/api/endpoints'
+import { aiApi } from '@/api/ai'
+import { deleteConversationMessages as deleteLocalConversationMessages } from '@/db/dao/messages'
+import { hasLocalDb } from '@/platform/db'
 import { useAiStore } from '@/stores/ai'
+import { useMessagesStore } from '@/stores/messages'
+import { useServersStore } from '@/stores/servers'
 import { useConversationsStore } from '@/stores/conversations'
 import { useMembersStore } from '@/stores/members'
 import { useUiStore } from '@/stores/ui'
@@ -32,6 +38,8 @@ const route = useRoute()
 const router = useRouter()
 const conversations = useConversationsStore()
 const members = useMembersStore()
+const messages = useMessagesStore()
+const servers = useServersStore()
 const ai = useAiStore()
 const ui = useUiStore()
 const world = useWorldStore()
@@ -54,6 +62,11 @@ const adding = ref(false)
 
 const transferOpen = ref(false)
 const dissolveArmed = ref(false)
+const confirmClearHistory = ref(false)
+const confirmClearMemory = ref(false)
+const alsoDeleteLocalHistory = ref(false)
+const clearingHistory = ref(false)
+const clearingMemory = ref(false)
 
 const me = computed(() => detail.value?.me ?? null)
 const isOwner = computed(() => me.value?.role === 'owner')
@@ -203,6 +216,44 @@ async function load(): Promise<void> {
     error.value = e instanceof Error ? e : '加载群资料失败'
   } finally {
     loading.value = false
+  }
+}
+
+/** 只清当前 AI 会话的服务端记录；勾选时把这台设备的镜像也清掉 */
+async function clearConversationHistory(): Promise<void> {
+  clearingHistory.value = true
+  error.value = null
+  notice.value = null
+  try {
+    await aiApi.deleteConversationMessages(conversationId.value)
+    const serverId = servers.currentId
+    if (alsoDeleteLocalHistory.value && serverId && hasLocalDb()) {
+      await deleteLocalConversationMessages(serverId, conversationId.value)
+    }
+    if (alsoDeleteLocalHistory.value) messages.reset()
+    notice.value = alsoDeleteLocalHistory.value
+      ? '已删除这个会话的聊天记录与本机记录'
+      : '已删除这个会话的聊天记录，AI 也会忘记这段历史'
+    confirmClearHistory.value = false
+  } catch (e) {
+    error.value = e instanceof Error ? e : '删除聊天记录失败'
+  } finally {
+    clearingHistory.value = false
+  }
+}
+
+async function clearConversationMemory(): Promise<void> {
+  clearingMemory.value = true
+  error.value = null
+  notice.value = null
+  try {
+    await aiApi.deleteConversationMemories(conversationId.value)
+    notice.value = '已删除这个会话的 AI 记忆，其它会话与角色记忆不受影响'
+    confirmClearMemory.value = false
+  } catch (e) {
+    error.value = e instanceof Error ? e : '删除 AI 记忆失败'
+  } finally {
+    clearingMemory.value = false
   }
 }
 
@@ -572,6 +623,55 @@ function backToChat(): void {
                 <span class="min-w-0 flex-1 text-[13px] font-medium text-text-strong">今日日程</span>
                 <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
               </button>
+            </section>
+
+            <!-- 只作用于这个 AI 会话的清理 -->
+            <section class="rounded-xl bg-surface-2 p-4">
+              <p class="text-[13px] font-medium text-text-strong">删除这个会话的数据</p>
+              <p class="mt-0.5 mb-3 text-[12px] text-muted">只影响这个 AI 会话，其它会话与角色记忆不受影响</p>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  variant="danger-ghost"
+                  size="sm"
+                  icon="trash"
+                  :disabled="clearingHistory || clearingMemory"
+                  @click="alsoDeleteLocalHistory = false; confirmClearHistory = true"
+                >
+                  删除聊天记录
+                </Button>
+                <Button
+                  variant="danger-ghost"
+                  size="sm"
+                  icon="brain"
+                  :disabled="clearingHistory || clearingMemory"
+                  @click="confirmClearMemory = true"
+                >
+                  删除 AI 记忆
+                </Button>
+              </div>
+
+              <ConfirmDialog
+                v-model:open="confirmClearHistory"
+                title="删除这个会话的聊天记录？"
+                description="会删除这个会话在服务端的所有消息，AI 也会忘记这段历史；会话本身会保留，可以继续在这里聊天。此操作不可撤销。"
+                confirm-text="确认删除"
+                :loading="clearingHistory"
+                @confirm="clearConversationHistory"
+              >
+                <label class="flex cursor-pointer items-center gap-2 rounded-lg bg-surface-3 px-3 py-2 text-[12px] text-text">
+                  <input v-model="alsoDeleteLocalHistory" type="checkbox" class="accent-accent" />
+                  <span>同时删除本机聊天记录</span>
+                </label>
+              </ConfirmDialog>
+
+              <ConfirmDialog
+                v-model:open="confirmClearMemory"
+                title="删除这个会话的 AI 记忆？"
+                description="只忘掉从这个会话沉淀的记忆，聊天记录、其它会话与角色记忆都会保留。此操作不可撤销。"
+                confirm-text="确认删除"
+                :loading="clearingMemory"
+                @confirm="clearConversationMemory"
+              />
             </section>
           </template>
 

@@ -143,3 +143,75 @@ describe('清空聊天记录', () => {
     expect(other?.id).toBe('chat-conv-3')
   })
 })
+
+describe('单会话清理', () => {
+  async function seedScoped(ownerId: string, conversationId: string): Promise<void> {
+    await seed(ownerId, conversationId)
+    await memoryRepo.insertItem(db, {
+      ownerId,
+      scope: 'conversation',
+      scopeId: conversationId,
+      personaId: null,
+      kind: 'event',
+      content: '这条只属于当前会话',
+      importance: 0.6,
+      confidence: 0.7,
+      sourceConversationId: conversationId,
+    })
+  }
+
+  it('清聊天记录时保留会话本体，只失效会话作用域的记忆', async () => {
+    const ownerId = 'single-owner-1'
+    const conversationId = 'single-conv-1'
+    await seedScoped(ownerId, conversationId)
+
+    await dataCleanup.deleteConversationChatHistory(db, ownerId, conversationId)
+
+    const conversation = await one<{ id: string }>(db, 'SELECT id FROM conversations WHERE id = ?', [conversationId])
+    expect(conversation?.id).toBe(conversationId)
+    const messages = await all<{ deleted_at: number | null }>(
+      db,
+      'SELECT deleted_at FROM messages WHERE conversation_id = ?',
+      [conversationId],
+    )
+    expect(messages).toHaveLength(1)
+    expect(messages[0].deleted_at).not.toBeNull()
+
+    const globalItem = await one<{ status: string }>(
+      db,
+      "SELECT status FROM ai_memory_items WHERE owner_id = ? AND scope = 'global'",
+      [ownerId],
+    )
+    expect(globalItem?.status).toBe('active')
+    const scopedItem = await one<{ status: string }>(
+      db,
+      "SELECT status FROM ai_memory_items WHERE owner_id = ? AND scope = 'conversation'",
+      [ownerId],
+    )
+    expect(scopedItem?.status).toBe('rejected')
+  })
+
+  it('只清记忆时聊天记录保留', async () => {
+    const ownerId = 'single-owner-2'
+    const conversationId = 'single-conv-2'
+    await seedScoped(ownerId, conversationId)
+
+    await dataCleanup.deleteConversationMemories(db, ownerId, conversationId)
+
+    const messages = await all<{ deleted_at: number | null }>(
+      db,
+      'SELECT deleted_at FROM messages WHERE conversation_id = ?',
+      [conversationId],
+    )
+    expect(messages).toHaveLength(1)
+    expect(messages[0].deleted_at).toBeNull()
+    expect(await memoryRepo.listSummaryHeads(db, conversationId)).toHaveLength(0)
+  })
+
+  it('不能操作别人的 AI 会话', async () => {
+    await seed('single-owner-3', 'single-conv-3')
+    await expect(
+      dataCleanup.deleteConversationMemories(db, 'someone-else', 'single-conv-3'),
+    ).rejects.toThrow('AI 会话不存在')
+  })
+})
