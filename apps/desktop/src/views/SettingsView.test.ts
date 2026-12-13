@@ -86,13 +86,14 @@ describe('设置页分组与统一保存反馈', () => {
 
   it('连接器、MCP 与图像生成收进「能力扩展」分组', () => {
     expect(source).toContain(
-      "{ label: '能力扩展', keys: ['connectors', 'mcpSkill', 'imageGeneration'] }",
+      "{ label: '能力扩展', keys: ['connectors', 'voice', 'mcpSkill', 'imageGeneration'] }",
     )
     // 智能组不再直接挂这三个分区
     expect(source).toContain(
       "{ label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] }",
     )
     expect(source).toContain('imageGeneration: ImageGenerationSettings')
+    expect(source).toContain('voice: VoiceSettings')
   })
 
   it('关闭扮演后，角色、表情包与 NenoWorld 三个分区整体消失', () => {

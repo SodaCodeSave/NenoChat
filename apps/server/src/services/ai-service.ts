@@ -95,6 +95,7 @@ import { AppError, UpstreamStatusError, err } from '../util/errors'
 import { decryptSecret, encryptSecret, maskSecret } from '../util/crypto'
 import { appendSystemMessage } from './message-service'
 import * as voiceService from './voice-service'
+import * as voiceProviderService from './voice-provider-service'
 import * as worldService from './world-service'
 import { buildWorldToolset, type WorldToolset } from './world-tools'
 import {
@@ -956,14 +957,9 @@ function mergePersonaDraft(persona: AiPersona, draft: Partial<PersonaPayload> | 
 }
 
 /** 语音标记只在关键词模式下进入提示词；工具模式由 send_voice 工具承担 */
-function keywordVoiceBlock(row: { config: string } | null): string {
-  if (!row) return ''
-  try {
-    const config = JSON.parse(row.config || '{}') as ConnectorConfig
-    return config.voiceTool === true && connectorModeOf(config) === 'keyword' ? renderVoiceBlock() : ''
-  } catch {
-    return ''
-  }
+function keywordVoiceBlock(runtime: voiceProviderService.VoiceRuntime | null): string {
+  if (!runtime) return ''
+  return runtime.voiceTool && runtime.mode === 'keyword' ? renderVoiceBlock() : ''
 }
 
 /**
@@ -996,12 +992,12 @@ export async function previewPersonaPrompt(
     const row = await aiRepo.findPersona(db, input.personaId)
     if (!row || row.owner_id !== ownerId) throw err.notFound('角色不存在')
     base = aiRepo.mapPersona(row)
-    const [voiceRow, enabledSkills] = await Promise.all([
-      connectorService.enabledConnectorOfType(db, ownerId, 'mimo'),
+    const [voiceRuntime, enabledSkills] = await Promise.all([
+      voiceProviderService.resolveVoice(db, ownerId),
       skillsRepo.listEnabledSkills(db, ownerId),
     ])
     stickers = await aiStickerOptionsForPersona(db, row)
-    voiceBlock = keywordVoiceBlock(voiceRow)
+    voiceBlock = keywordVoiceBlock(voiceRuntime)
     skillCatalog = enabledSkills.length > 0 ? skillService.renderSkillCatalog(enabledSkills) : null
   } else {
     base = blankPersona(input.persona?.name?.trim() || '角色')
@@ -2274,7 +2270,7 @@ async function runGenerationOnServer(
 
   const stickersPromise = aiStickerOptionsForPersona(db, persona)
   // 语音工具模式与 MCP/技能同属提示词附加项，一并并发
-  const voicePromise = connectorService.enabledConnectorOfType(db, input.userId, 'mimo')
+  const voicePromise = voiceProviderService.resolveVoice(db, input.userId)
   // MCP 工具集：逐服务器连接列工具，失败的服务器静默跳过
   const mcpPromise = mcpService.buildToolset(db, input.userId)
   // 连接器工具集：只有调用方式为 tool 的连接器才注册成 function calling 工具
@@ -2295,6 +2291,11 @@ async function runGenerationOnServer(
       if (!pendingVoices.includes(text)) pendingVoices.push(text)
     },
   })
+  // 语音设置独立注册 send_voice；老 MiMo 连接器的同名工具由 connectorTools 注册，
+  // 通过名字去重保证模型只看到一份
+  const voiceToolsPromise = voiceProviderService.buildVoiceToolset(db, input.userId, (text) => {
+    if (!pendingVoices.includes(text)) pendingVoices.push(text)
+  })
   // 图像生成工具：所有会话统一注册，未配置时工具集为空，模型看不到它
   const imageToolsPromise = buildImageToolset(db, input.userId)
   // 技能目录只注入名字+描述，正文留给 read_skill 按需读取
@@ -2308,9 +2309,10 @@ async function runGenerationOnServer(
     scheduleRow,
     connector,
     stickers,
-    voiceRow,
+    voiceRuntime,
     mcpToolset,
     connectorTools,
+    voiceToolset,
     imageToolset,
     enabledSkills,
   ] = await Promise.all([
@@ -2324,6 +2326,7 @@ async function runGenerationOnServer(
     voicePromise,
     mcpPromise,
     connectorToolsPromise,
+    voiceToolsPromise,
     imageToolsPromise,
     skillsPromise,
   ])
@@ -2332,7 +2335,7 @@ async function runGenerationOnServer(
   // 时间一律按客户端时区渲染：服务端容器多是 UTC，用进程时区会把晚上说成白天
   const tzOffset = input.tzOffset ?? TZ_OFFSET_MIN
 
-  const voiceBlock = keywordVoiceBlock(voiceRow)
+  const voiceBlock = keywordVoiceBlock(voiceRuntime)
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
     memory,
@@ -2370,9 +2373,13 @@ async function runGenerationOnServer(
   /* ----------------- MCP 工具、连接器工具与技能目录（function calling） ----------------- */
 
   const genTools: ChatToolDef[] = [...mcpToolset.tools, ...connectorTools.tools, ...imageToolset.tools]
+  for (const tool of voiceToolset.tools) {
+    if (!genTools.some((existing) => existing.function.name === tool.function.name)) genTools.push(tool)
+  }
   if (worldToolset) genTools.push(...worldToolset.tools)
   if (enabledSkills.length > 0) genTools.push(skillService.READ_SKILL_TOOL_DEF)
   const connectorToolNames = new Set(connectorTools.tools.map((tool) => tool.function.name))
+  const voiceToolNames = new Set(voiceToolset.tools.map((tool) => tool.function.name))
   const worldToolNames = new Set(worldToolset?.tools.map((tool) => tool.function.name) ?? [])
   const imageToolNames = new Set(imageToolset.tools.map((tool) => tool.function.name))
 
@@ -2400,6 +2407,7 @@ async function runGenerationOnServer(
       })
     }
     if (connectorToolNames.has(name)) return connectorTools.call(name, argsJson)
+    if (voiceToolNames.has(name)) return voiceToolset.call(name, argsJson)
     if (worldToolNames.has(name) && worldToolset) return worldToolset.call(name, argsJson)
     return mcpToolset.call(name, argsJson)
   }

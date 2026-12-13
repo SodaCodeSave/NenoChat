@@ -9,6 +9,7 @@ import { useRecoveryStore } from '@/stores/recovery'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { useServersStore } from '@/stores/servers'
 import { useSyncStore } from '@/stores/sync'
+import { useVoiceStore } from '@/stores/voice'
 import { hasLocalDb } from '@/platform/db'
 import { onAppForegroundChange } from '@/platform/system-notification'
 import { hydrateLocalWorkspace, syncFromServer } from './workspace'
@@ -83,6 +84,8 @@ export function resetWorkspace(): void {
   useAiStore().reset()
   // 助手会话与配置进度同样按服务器隔离
   useAgentStore().reset()
+  // 语音设置也跟着服务器走，切服后不能沿用上一个账号的密钥掩码
+  useVoiceStore().reset()
   // 通知条属于上一个账号的内容，退出时就地清掉
   useSystemNotificationsStore().clearAll()
   useSyncStore().disconnect()

@@ -18,6 +18,7 @@ import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireAdmin, requireUserId } from '../plugins/auth'
 import * as connectorService from '../../services/connector-service'
+import * as voiceSettingsService from '../../services/voice-provider-service'
 import * as bilibiliService from '../../services/bilibili-service'
 import * as linkPreviewService from '../../services/link-preview-service'
 import * as rssService from '../../services/rss-service'
@@ -120,11 +121,11 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
       const userId = await requireUserId(request)
       const input = parse(AsrTranscribeSchema, request.body)
       await connectorService.takeRateLimit(`asr:${userId}`, 30, 60_000)
-      const row = await connectorService.enabledConnectorOfType(db, userId, 'mimo')
-      if (!connectorService.mimoAsrEnabledOf(row)) {
-        throw err.validation('还没有启用 MiMo 语音识别，请到连接器里开启')
+      const runtime = await voiceSettingsService.resolveVoice(db, userId)
+      if (!runtime?.asrEnabled) {
+        throw err.validation('还没有启用语音识别，请到「语音生成与识别」里开启')
       }
-      return { text: await connectorService.transcribeMimoAsr(row!, input) }
+      return { text: await voiceSettingsService.transcribeVoice(runtime, input) }
     },
   )
 

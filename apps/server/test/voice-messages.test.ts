@@ -344,7 +344,7 @@ describe('MiMo 语音识别', () => {
       body: { base64: makeWav(1).toString('base64'), mime: 'audio/wav' },
     })
     expect(res.status).toBe(400)
-    expect(res.json.error.message).toContain('还没有启用 MiMo 语音识别')
+    expect(res.json.error.message).toContain('还没有启用语音识别')
   })
 
   it('关掉语音识别后不再转写，语音消息也不带正文', async () => {

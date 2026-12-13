@@ -5,8 +5,6 @@ import bilibiliTextIcon from '@lobehub/icons-static-svg/icons/bilibili-text.svg?
 import heweatherIcon from '@/assets/heweather-icon.svg?raw'
 import heweatherTextIcon from '@/assets/heweather-text.svg?raw'
 import rsshubIcon from '@/assets/rsshub-icon.svg?raw'
-import mimoIcon from '@lobehub/icons-static-svg/icons/xiaomimimo.svg?raw'
-import mimoTextIcon from '@lobehub/icons-static-svg/icons/xiaomimimo-text.svg?raw'
 import type { ConnectorPluginView, ConnectorType } from '@nenochat/shared'
 
 /**
@@ -78,17 +76,6 @@ export const CONNECTOR_PRESETS: ConnectorPreset[] = [
     tags: ['视频信息', '字幕转写', '热评'],
     icon: bilibiliIcon,
     textIcon: bilibiliTextIcon,
-  },
-  {
-    id: 'mimo',
-    type: 'mimo',
-    label: 'MiMo 语音',
-    name: 'MiMo 语音',
-    description: '接入小米 MiMo：让 AI 用语音回复，也能把你说的话转成文字',
-    features: ['工具调用', '语音处理'],
-    tags: ['语音合成', '语音转文字', '预置音色', '风格指令'],
-    icon: mimoIcon,
-    textIcon: mimoTextIcon,
   },
   {
     id: 'rsshub',

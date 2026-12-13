@@ -1,25 +1,17 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
-import { findEnabledConnector, mimoAsrEnabled, type Connector } from '@nenochat/shared'
+import { ref } from 'vue'
+import type { Connector } from '@nenochat/shared'
 import { connectorApi } from '@/api/connectors'
 
 /**
  * 连接器列表缓存。
- * 聊天页靠它判断语音识别是否可用，设置页改完连接器后刷新同一份数据。
+ * 设置页与外部插件目录共用这份缓存。
  */
 export const useConnectorsStore = defineStore('connectors', () => {
   const items = ref<Connector[]>([])
   const loaded = ref(false)
   const loading = ref(false)
   const error = ref<string | null>(null)
-
-  /** 已启用的 MiMo 连接器；语音识别开关关掉后 asrConnector 为 null */
-  const mimoConnector = computed(() => findEnabledConnector(items.value, 'mimo'))
-  const asrConnector = computed(() => {
-    const connector = mimoConnector.value
-    return connector && mimoAsrEnabled(connector.config) ? connector : null
-  })
-  const asrReady = computed(() => asrConnector.value !== null)
 
   async function load(force = false): Promise<void> {
     if (loading.value) return
@@ -60,9 +52,6 @@ export const useConnectorsStore = defineStore('connectors', () => {
     loaded,
     loading,
     error,
-    mimoConnector,
-    asrConnector,
-    asrReady,
     load,
     replace,
     remove,

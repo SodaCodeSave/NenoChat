@@ -67,13 +67,6 @@ const form = ref({
   weatherAlways: false,
   weatherOnUserMessage: false,
   weatherOnMention: true,
-  ttsVoice: 'mimo_default',
-  ttsInstruction: '',
-  /** 发语音概率按百分比填写，保存时换算成 0-1 */
-  voiceProbability: 0 as number | null,
-  voiceTool: false,
-  asrEnabled: true,
-  asrLanguage: 'auto' as 'auto' | 'zh' | 'en',
 })
 
 /** 调用方式二选一：工具模式交给 AI 的 function calling，关键词模式由服务端按命中自动触发 */
@@ -87,29 +80,8 @@ const MODE_HINTS: Record<string, string> = {
     '工具模式：AI 自己决定什么时候联网搜索、读网页。关键词模式：你说「搜索 / 查一下 / 最新」时才自动联网。',
   heweather: '工具模式：AI 觉得需要天气时调用。关键词模式：按下面的开关自动注入天气。',
   bilibili: '工具模式：AI 需要时才读视频。关键词模式：消息里带 B 站链接就自动抓取。',
-  mimo: '工具模式：AI 主动调 send_voice 发语音。关键词模式：按概率与 [[voice]] 标记发语音。语音识别只作用于输入框，不参与触发。',
   rsshub: '',
 }
-
-/** MiMo 预置音色：与官方预置音色列表一致，mimo_default 在中国集群映射为「冰糖」 */
-const MIMO_VOICES = [
-  { value: 'mimo_default', label: 'MiMo 默认（冰糖）' },
-  { value: '冰糖', label: '冰糖 · 中文女声' },
-  { value: '茉莉', label: '茉莉 · 中文女声' },
-  { value: '苏打', label: '苏打 · 中文男声' },
-  { value: '白桦', label: '白桦 · 中文男声' },
-  { value: 'Mia', label: 'Mia · 英文女声' },
-  { value: 'Chloe', label: 'Chloe · 英文女声' },
-  { value: 'Milo', label: 'Milo · 英文男声' },
-  { value: 'Dean', label: 'Dean · 英文男声' },
-]
-
-/** MiMo ASR 识别语种：不知道就交给模型自动判断 */
-const ASR_LANGUAGES = [
-  { value: 'auto', label: '自动识别' },
-  { value: 'zh', label: '中文' },
-  { value: 'en', label: '英文' },
-]
 
 function connectorOf(type: ConnectorType): Connector | null {
   return connectors.value.find((item) => item.type === type) ?? null
@@ -405,18 +377,6 @@ function openForm(preset: ConnectorPreset): void {
     weatherAlways: existing?.config.weatherAlways ?? false,
     weatherOnUserMessage: existing?.config.weatherOnUserMessage ?? false,
     weatherOnMention: existing?.config.weatherOnMention ?? true,
-    ttsVoice: existing?.config.ttsVoice ?? 'mimo_default',
-    ttsInstruction: existing?.config.ttsInstruction ?? '',
-    voiceProbability:
-      existing?.config.voiceProbability === undefined || existing?.config.voiceProbability === null
-        ? 0
-        : Math.round(existing.config.voiceProbability * 100),
-    voiceTool: existing?.config.voiceTool ?? false,
-    asrEnabled: existing?.config.asrEnabled ?? true,
-    asrLanguage:
-      existing?.config.asrLanguage === 'zh' || existing?.config.asrLanguage === 'en'
-        ? existing.config.asrLanguage
-        : 'auto',
   }
 
   // 外部插件：按清单声明初始化动态表单
@@ -461,10 +421,6 @@ async function save(): Promise<void> {
   }
   if (preset.type === 'heweather' && !editingId.value && !form.value.apiKey.trim()) {
     error.value = '和风天气需要填写 API Key'
-    return
-  }
-  if (preset.type === 'mimo' && !editingId.value && !form.value.apiKey.trim()) {
-    error.value = 'MiMo 语音需要填写 API Key'
     return
   }
   if (preset.type === 'heweather' && !form.value.location.trim() && (form.value.latitude === null || form.value.longitude === null)) {
@@ -534,17 +490,6 @@ async function save(): Promise<void> {
     config = { mode: form.value.mode, maxComments: form.value.maxComments ?? 8 }
   } else if (preset.type === 'rsshub') {
     config = { baseUrl: form.value.baseUrl.trim() || null }
-  } else if (preset.type === 'mimo') {
-    config = {
-      mode: form.value.mode,
-      baseUrl: form.value.baseUrl.trim() || null,
-      ttsVoice: form.value.ttsVoice,
-      ttsInstruction: form.value.ttsInstruction.trim() || null,
-      voiceProbability: Math.min(1, Math.max(0, (form.value.voiceProbability ?? 0) / 100)),
-      voiceTool: form.value.voiceTool,
-      asrEnabled: form.value.asrEnabled,
-      asrLanguage: form.value.asrLanguage,
-    }
   } else {
     config = {
       mode: form.value.mode,
@@ -561,7 +506,7 @@ async function save(): Promise<void> {
   // 编辑时留空表示保持原凭据不变，避免误清空
   const secret: { apiKey?: string; cookie?: string } = {}
   if (
-    (preset.type === 'deepseek_search' || preset.type === 'heweather' || preset.type === 'mimo') &&
+    (preset.type === 'deepseek_search' || preset.type === 'heweather') &&
     form.value.apiKey.trim()
   ) {
     secret.apiKey = form.value.apiKey.trim()
@@ -910,91 +855,6 @@ onMounted(() => {
                     {{ setting.label }}
                     <Switch v-model="form[setting.key]" size="sm" />
                   </label>
-                </div>
-              </template>
-              <template v-else-if="activePreset && String(activePreset.type) === 'mimo'">
-                <Field
-                  label="MiMo API Key"
-                  for-id="connector-key"
-                  :hint="
-                    editingConnector?.secretMasked.apiKey
-                      ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改`
-                      : '在 MiMo 开放平台获取，服务端加密保存，只返回掩码'
-                  "
-                >
-                  <TextInput
-                    id="connector-key"
-                    v-model="form.apiKey"
-                    type="password"
-                    placeholder="请输入 API Key"
-                    autocomplete="off"
-                    spellcheck="false"
-                  />
-                </Field>
-                <Field label="API 地址" for-id="connector-base" optional hint="留空使用 api.xiaomimimo.com/v1；也可填自建代理地址">
-                  <TextInput
-                    id="connector-base"
-                    v-model="form.baseUrl"
-                    placeholder="https://api.xiaomimimo.com/v1"
-                    spellcheck="false"
-                  />
-                </Field>
-                <Field label="音色" for-id="connector-voice">
-                  <Select id="connector-voice" v-model="form.ttsVoice" :options="MIMO_VOICES" />
-                </Field>
-                <Field
-                  label="风格指令"
-                  for-id="connector-instruction"
-                  optional
-                  hint="自然语言描述语气与风格，如「温柔但带一点沙哑，语速偏慢」，每次合成都生效"
-                >
-                  <Textarea
-                    id="connector-instruction"
-                    v-model="form.ttsInstruction"
-                    :rows="3"
-                    placeholder="例：用轻快活泼的语气说话，语速稍快，像朋友聊天"
-                  />
-                </Field>
-                <template v-if="form.mode === 'keyword'">
-                  <Field label="自动发语音概率" for-id="connector-probability" hint="AI 每条回复按此概率转成语音，0 表示不启用">
-                    <NumberInput
-                      id="connector-probability"
-                      v-model="form.voiceProbability"
-                      :min="0"
-                      :max="100"
-                      suffix="%"
-                    />
-                  </Field>
-                  <label class="flex items-center justify-between gap-3 text-[12px] text-text">
-                    允许 AI 主动发语音（模型觉得合适时在回复里带 [[voice]] 标记）
-                    <Switch v-model="form.voiceTool" size="sm" />
-                  </label>
-                </template>
-
-                <div class="space-y-2 border-t border-line pt-3">
-                  <label class="flex items-center justify-between gap-3 text-[12px] text-text">
-                    语音转文字（输入框麦克风与语音消息转写）
-                    <Switch v-model="form.asrEnabled" size="sm" />
-                  </label>
-                  <Field
-                    v-if="form.asrEnabled"
-                    label="识别语种"
-                    for-id="connector-asr-language"
-                    hint="明确语种识别更准，中英混说交给自动识别"
-                  >
-                    <Select
-                      id="connector-asr-language"
-                      v-model="form.asrLanguage"
-                      :options="ASR_LANGUAGES"
-                    />
-                  </Field>
-                  <p class="text-[12px] leading-relaxed text-muted">
-                    {{
-                      form.asrEnabled
-                        ? '开启后输入框会出现麦克风：点一下开始说话，再点结束，识别结果直接写进输入框。'
-                        : '关闭后不显示语音按钮，语音消息也不会转写。'
-                    }}
-                  </p>
                 </div>
               </template>
               <template v-else-if="activePreset && String(activePreset.type) === 'rsshub'">

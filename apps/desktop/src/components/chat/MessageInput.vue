@@ -12,7 +12,7 @@ import { resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
 import { blobToBase64 } from '@/platform/voice-recorder'
 import { useAuthStore } from '@/stores/auth'
-import { useConnectorsStore } from '@/stores/connectors'
+import { useVoiceStore } from '@/stores/voice'
 import { useMembersStore } from '@/stores/members'
 import { useStickersStore } from '@/stores/stickers'
 import { useUiStore } from '@/stores/ui'
@@ -58,7 +58,7 @@ const ui = useUiStore()
 const auth = useAuthStore()
 const stickers = useStickersStore()
 const members = useMembersStore()
-const connectors = useConnectorsStore()
+const voice = useVoiceStore()
 
 const text = ref('')
 const textarea = ref<HTMLTextAreaElement | null>(null)
@@ -464,8 +464,8 @@ const {
   cancel: recorderCancel,
 } = useVoiceRecorder()
 
-/** 有没有可用的语音识别：MiMo 连接器没配、停用或关掉识别都隐藏麦克风 */
-const asrReady = computed(() => connectors.asrReady)
+/** 有没有可用的语音识别：语音服务没配、停用或关掉识别都隐藏麦克风 */
+const asrReady = computed(() => voice.asrReady)
 const asrError = ref<string | null>(null)
 
 function formatRecordSeconds(total: number): string {
@@ -672,8 +672,8 @@ watch(text, (next) => {
 
 onMounted(() => {
   void stickers.load()
-  // 语音按钮的显隐取决于 MiMo 连接器与识别开关，进页面时拉一次
-  void connectors.load()
+  // 语音按钮的显隐取决于语音服务与识别开关，进页面时拉一次
+  void voice.load()
 })
 
 onBeforeUnmount(() => {

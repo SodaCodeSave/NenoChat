@@ -27,8 +27,8 @@ describe('连接器预置', () => {
     expect(featuresOf('deepseek_search')).toEqual(['外部信息获取', '工具调用'])
     expect(featuresOf('heweather')).toEqual(['外部信息获取', '工具调用'])
     expect(featuresOf('bilibili')).toEqual(['外部信息获取', '工具调用'])
-    // MiMo 一个连接器同时承担语音合成与识别
-    expect(featuresOf('mimo')).toEqual(['工具调用', '语音处理'])
+    // 语音服务已经独立到「语音生成与识别」设置区，不在连接器列表里
+    expect(CONNECTOR_PRESETS.some((preset) => preset.type === 'mimo')).toBe(false)
     // RSS 只供主动消息用，不注册 function calling 工具
     expect(featuresOf('rsshub')).toEqual(['外部信息获取'])
   })
@@ -66,15 +66,15 @@ describe('filterConnectorPresets', () => {
     const byTag = filterConnectorPresets(CONNECTOR_PRESETS, '字幕')
     expect(byTag.map((preset) => preset.type)).toEqual(['bilibili'])
     const voice = filterConnectorPresets(CONNECTOR_PRESETS, '语音合成')
-    expect(voice.map((preset) => preset.type)).toEqual(['mimo'])
+    expect(voice.map((preset) => preset.type)).toEqual([])
     const asr = filterConnectorPresets(CONNECTOR_PRESETS, '语音转文字')
-    expect(asr.map((preset) => preset.type)).toEqual(['mimo'])
+    expect(asr.map((preset) => preset.type)).toEqual([])
   })
 
   it('按功能标签过滤，可与搜索词叠加', () => {
     const tools = filterConnectorPresets(CONNECTOR_PRESETS, '', '工具调用')
     expect(tools.map((preset) => preset.type).sort()).toEqual(
-      ['bilibili', 'deepseek_search', 'heweather', 'mimo'].sort(),
+      ['bilibili', 'deepseek_search', 'heweather'].sort(),
     )
 
     const external = filterConnectorPresets(CONNECTOR_PRESETS, '', '外部信息获取')
@@ -92,7 +92,7 @@ describe('filterConnectorPresets', () => {
     const hit = filterConnectorPresets(CONNECTOR_PRESETS, '文件操作')
     expect(hit).toEqual([])
     const toolHit = filterConnectorPresets(CONNECTOR_PRESETS, '工具调用')
-    expect(toolHit).toHaveLength(4)
+    expect(toolHit).toHaveLength(3)
   })
 
   it('多个关键词需要同时命中', () => {

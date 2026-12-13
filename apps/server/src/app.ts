@@ -26,6 +26,7 @@ import { searchRoutes } from './http/routes/search'
 import { contactRoutes } from './http/routes/contacts'
 import { settingsRoutes } from './http/routes/settings'
 import { imageGenerationRoutes } from './http/routes/image-generation'
+import { voiceSettingsRoutes } from './http/routes/voice-settings'
 import { connectorRoutes } from './http/routes/connectors'
 import { mcpServerRoutes } from './http/routes/mcp-servers'
 import { skillRoutes } from './http/routes/skills'
@@ -165,6 +166,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(contactRoutes)
       await scope.register(settingsRoutes)
       await scope.register(imageGenerationRoutes)
+      await scope.register(voiceSettingsRoutes)
       await scope.register(connectorRoutes)
       await scope.register(mcpServerRoutes)
       await scope.register(skillRoutes)

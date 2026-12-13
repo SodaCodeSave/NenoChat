@@ -11,6 +11,7 @@ const stores = vi.hoisted(() => ({
   notificationsClearAll: vi.fn(),
   syncDisconnect: vi.fn(),
   syncReset: vi.fn(),
+  voiceReset: vi.fn(),
   hasLocalDb: vi.fn(() => true),
 }))
 
@@ -34,6 +35,7 @@ vi.mock('@/stores/system-notifications', () => ({
 vi.mock('@/stores/servers', () => ({
   useServersStore: () => ({ hydrate: vi.fn(), current: null, integrated: false }),
 }))
+vi.mock('@/stores/voice', () => ({ useVoiceStore: () => ({ reset: stores.voiceReset }) }))
 vi.mock('@/stores/sync', () => ({
   useSyncStore: () => ({ connect: vi.fn(), disconnect: stores.syncDisconnect, reset: stores.syncReset }),
 }))
@@ -52,6 +54,11 @@ describe('resetWorkspace', () => {
   it('切换服务器时清空角色、服务商与互动设置', () => {
     resetWorkspace()
     expect(stores.aiReset).toHaveBeenCalledTimes(1)
+  })
+
+  it('清掉语音设置缓存，切服后不沿用旧账号的密钥', () => {
+    resetWorkspace()
+    expect(stores.voiceReset).toHaveBeenCalledTimes(1)
   })
 
   it('清掉内置助手的会话与引导进度', () => {

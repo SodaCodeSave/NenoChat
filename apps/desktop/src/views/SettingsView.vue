@@ -17,6 +17,7 @@ import AiSettings from '@/components/settings/AiSettings.vue'
 import UsageStatsSettings from '@/components/settings/UsageStatsSettings.vue'
 import PersonaSettings from '@/components/settings/PersonaSettings.vue'
 import ConnectorSettings from '@/components/settings/ConnectorSettings.vue'
+import VoiceSettings from '@/components/settings/VoiceSettings.vue'
 import McpSkillSettings from '@/components/settings/McpSkillSettings.vue'
 import ImageGenerationSettings from '@/components/settings/ImageGenerationSettings.vue'
 import StickerSettings from '@/components/settings/StickerSettings.vue'
@@ -38,6 +39,7 @@ type SectionKey =
   | 'usage-stats'
   | 'persona'
   | 'connectors'
+  | 'voice'
   | 'mcpSkill'
   | 'imageGeneration'
   | 'stickers'
@@ -165,6 +167,15 @@ const allSections: SettingsSection[] = [
     ],
   },
   {
+    key: 'voice',
+    label: '语音生成与识别',
+    icon: 'volume',
+    description: '配置语音合成与语音识别，让 AI 能发语音、听懂你说的话',
+    anchors: [
+      { id: 'voice', label: '语音生成与识别', keywords: '语音 声音 tts asr 朗读 识别 麦克风 火山 百炼 mimo', icon: 'volume' },
+    ],
+  },
+  {
     key: 'mcpSkill',
     label: 'MCP & Skill',
     icon: 'memory',
@@ -232,7 +243,7 @@ const allSections: SettingsSection[] = [
 const groups: { label: string; keys: SectionKey[] }[] = [
   { label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] },
   { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] },
-  { label: '能力扩展', keys: ['connectors', 'mcpSkill', 'imageGeneration'] },
+  { label: '能力扩展', keys: ['connectors', 'voice', 'mcpSkill', 'imageGeneration'] },
   { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
 
@@ -246,6 +257,7 @@ const sectionComponents = {
   'usage-stats': UsageStatsSettings,
   persona: PersonaSettings,
   connectors: ConnectorSettings,
+  voice: VoiceSettings,
   mcpSkill: McpSkillSettings,
   imageGeneration: ImageGenerationSettings,
   stickers: StickerSettings,

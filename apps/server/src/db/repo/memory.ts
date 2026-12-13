@@ -533,7 +533,7 @@ export async function forgetConversation(db: Executor, conversationId: string, a
   await run(
     db,
     "UPDATE ai_memory_facts SET status = 'rejected', updated_at = ? WHERE conversation_id = ? AND status = 'active'",
-    [at, at, conversationId],
+    [at, conversationId],
   )
   await run(db, "DELETE FROM ai_memory_cursors WHERE scope = 'conversation' AND scope_id = ?", [conversationId])
   await run(
