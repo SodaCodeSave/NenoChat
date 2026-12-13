@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
+import { errorText } from '@/api/error-display'
 import { useRoute, useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
@@ -23,7 +25,7 @@ const definition = ref<WorldDefinition | null>(null)
 const snapshot = ref('')
 const loading = ref(true)
 const saving = ref(false)
-const error = ref('')
+const error = ref<unknown>('')
 const savedAt = ref(0)
 
 const dirty = computed(() => !!definition.value && JSON.stringify(definition.value) !== snapshot.value)
@@ -31,7 +33,7 @@ const issues = computed(() => (definition.value ? definitionIssues(definition.va
 const canSave = computed(() => dirty.value && !saving.value && issues.value.length === 0)
 
 const statusText = computed(() => {
-  if (error.value) return error.value
+  if (error.value) return errorText(error.value)
   if (saving.value) return '保存中…'
   if (savedAt.value > 0 && !dirty.value) return '已保存'
   if (issues.value.length > 0) return `有 ${issues.value.length} 处要改，改完才能保存`
@@ -48,7 +50,7 @@ async function load(): Promise<void> {
     definition.value = normalized
     snapshot.value = JSON.stringify(normalized)
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : '读不到这份定义'
+    error.value = e instanceof ApiError ? e : '读不到这份定义'
   } finally {
     loading.value = false
   }
@@ -68,7 +70,7 @@ async function save(): Promise<void> {
     if (e instanceof ApiError && Array.isArray(e.details) && e.details.length > 0) {
       error.value = e.details.map((row) => String(row)).join('；')
     } else {
-      error.value = e instanceof ApiError ? e.message : '保存失败'
+      error.value = e instanceof ApiError ? e : '保存失败'
     }
   } finally {
     saving.value = false
@@ -111,7 +113,7 @@ onMounted(load)
         <p v-if="loading" class="py-10 text-center text-[12px] text-muted">正在读取定义…</p>
         <div v-else-if="!definition" class="rounded-xl bg-surface-2 px-4 py-8 text-center">
           <p class="text-[13px] text-text-strong">读不到这座城</p>
-          <p class="mt-1 text-[12px] text-muted">{{ error || '它可能已经被删掉了' }}</p>
+          <p class="mt-1 text-[12px] text-muted"><ErrorText :error="error" fallback="它可能已经被删掉了" /></p>
         </div>
         <WorldMapEditor v-else v-model="definition" :disabled="saving" />
       </div>

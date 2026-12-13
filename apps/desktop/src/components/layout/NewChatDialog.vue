@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AiPersona, PublicUser } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
@@ -29,7 +30,7 @@ const results = ref<PublicUser[]>([])
 const selected = ref<Pickable[]>([])
 const groupName = ref('')
 const busy = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 
 onMounted(() => {
   void ai.load()
@@ -128,7 +129,7 @@ async function openPersona(persona: AiPersona): Promise<void> {
     await conversations.refresh()
     emit('created', result.conversation.id)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '无法打开会话'
+    error.value = e instanceof Error ? e : '无法打开会话'
   } finally {
     busy.value = false
   }
@@ -157,7 +158,7 @@ async function submit(): Promise<void> {
     await conversations.refresh()
     emit('created', result.conversation.id)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '创建失败'
+    error.value = e instanceof Error ? e : '创建失败'
   } finally {
     busy.value = false
   }
@@ -232,7 +233,7 @@ async function submit(): Promise<void> {
             </div>
             <Icon name="chevronRight" :size="14" class="text-muted" />
           </button>
-          <p v-if="error" class="text-[13px] text-danger">{{ error }}</p>
+          <p v-if="error" class="text-[13px] text-danger"><ErrorText :error="error" /></p>
         </div>
 
         <div v-else class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
@@ -329,7 +330,7 @@ async function submit(): Promise<void> {
             </div>
           </div>
 
-          <p v-if="error" class="text-[13px] text-danger">{{ error }}</p>
+          <p v-if="error" class="text-[13px] text-danger"><ErrorText :error="error" /></p>
         </div>
 
         <footer

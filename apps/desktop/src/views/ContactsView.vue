@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { AiPersona, Contact, PublicUser } from '@nenochat/shared'
@@ -24,7 +25,7 @@ const ui = useUiStore()
 const keyword = ref('')
 const results = ref<PublicUser[]>([])
 const searching = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const starting = ref<string | null>(null)
 const showPersonaPicker = ref(false)
 const editingId = ref<string | null>(null)
@@ -93,7 +94,7 @@ async function openPersonaChat(persona: AiPersona): Promise<void> {
     await conversations.refresh()
     await router.push(`/c/${result.conversation.id}`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '无法打开会话'
+    error.value = e instanceof Error ? e : '无法打开会话'
   } finally {
     starting.value = null
   }
@@ -106,7 +107,7 @@ async function startDirect(userId: string, key: string): Promise<void> {
     await conversations.refresh()
     await router.push(`/c/${result.conversation.id}`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '无法发起会话'
+    error.value = e instanceof Error ? e : '无法发起会话'
   } finally {
     starting.value = null
   }
@@ -127,7 +128,7 @@ async function sendRequest(user: PublicUser): Promise<void> {
   try {
     await contacts.sendRequest(user.id)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '发送申请失败'
+    error.value = e instanceof Error ? e : '发送申请失败'
   } finally {
     starting.value = null
   }
@@ -139,7 +140,7 @@ async function respond(contact: Contact, accept: boolean): Promise<void> {
     if (accept) await contacts.accept(contact.contactUserId)
     else await contacts.decline(contact.contactUserId)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '操作失败'
+    error.value = e instanceof Error ? e : '操作失败'
   }
 }
 
@@ -148,7 +149,7 @@ async function addPersona(persona: AiPersona): Promise<void> {
   try {
     await contacts.addPersona(persona.id)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '加入通讯录失败'
+    error.value = e instanceof Error ? e : '加入通讯录失败'
   }
 }
 
@@ -163,7 +164,7 @@ async function commitRename(contact: Contact): Promise<void> {
   try {
     await contacts.setAlias(contact.contactUserId, aliasDraft.value.trim() || null)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '修改备注失败'
+    error.value = e instanceof Error ? e : '修改备注失败'
   }
 }
 
@@ -194,7 +195,7 @@ async function confirmRemoveContact(): Promise<void> {
     }
     pendingRemove.value = null
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '移除失败'
+    error.value = e instanceof Error ? e : '移除失败'
   } finally {
     removing.value = false
   }
@@ -216,7 +217,7 @@ watch(keyword, (value) => {
       const found = await userApi.search(query)
       results.value = found.users
     } catch (e) {
-      error.value = e instanceof Error ? e.message : '搜索失败'
+      error.value = e instanceof Error ? e : '搜索失败'
     } finally {
       searching.value = false
     }
@@ -272,7 +273,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <p v-if="error" class="mt-2 text-[12px] text-danger">{{ error }}</p>
+        <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
         <!-- 首次加载：联系人列表骨架屏 -->
         <div

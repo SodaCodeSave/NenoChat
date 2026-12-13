@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '@/layouts/MainLayout.vue'
@@ -128,7 +129,7 @@ onMounted(async () => {
       <p class="boot-error__title">
         {{ fatalAction === 'login' ? '扫码接入没有成功' : '内置服务端没有启动起来' }}
       </p>
-      <p class="boot-error__detail">{{ fatal }}</p>
+      <p class="boot-error__detail"><ErrorText :error="fatal" /></p>
       <p class="boot-error__hint">
         {{
           fatalAction === 'login'

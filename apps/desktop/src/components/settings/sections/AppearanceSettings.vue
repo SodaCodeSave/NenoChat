@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, ref, watch } from 'vue'
+import { errorText } from '@/api/error-display'
 import { ThemeMode } from '@nenochat/shared'
 import SettingsBlock from '@/components/ui/form/SettingsBlock.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -67,7 +69,7 @@ const themeOptions = [
 const input = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const progress = ref(0)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 /** 刚选好文件还没传完时先本地预览，传完换回服务端地址 */
 const localPreview = ref<string | null>(null)
 
@@ -116,7 +118,7 @@ async function onChange(event: Event): Promise<void> {
     ui.setChatBackground(settings.chatBgUrl, settings.chatBgAccent)
     settingsStatus.succeed()
   } catch (e) {
-    const message = e instanceof Error ? e.message : '上传失败'
+    const message = errorText(e, '上传失败')
     error.value = message
     settingsStatus.fail(message)
   } finally {
@@ -135,7 +137,7 @@ async function removeBackground(): Promise<void> {
     ui.setChatBackground(null, null)
     settingsStatus.succeed()
   } catch (e) {
-    const message = e instanceof Error ? e.message : '移除失败'
+    const message = errorText(e, '移除失败')
     error.value = message
     settingsStatus.fail(message)
   }
@@ -349,7 +351,7 @@ async function removeBackground(): Promise<void> {
                 移除
               </button>
             </div>
-            <p v-if="error" class="text-[12px] text-danger">{{ error }}</p>
+            <p v-if="error" class="text-[12px] text-danger"><ErrorText :error="error" /></p>
           </div>
         </div>
       </SettingRow>

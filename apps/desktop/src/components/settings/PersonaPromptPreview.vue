@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, ref, watch } from 'vue'
 import { ChatMode } from '@nenochat/shared'
 import Dialog from '@/components/ui/form/Dialog.vue'
@@ -15,7 +16,7 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { default: false })
 
 const loading = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const preview = ref<PromptPreview | null>(null)
 /** 按哪种模式预览：同一个人设在两种模式下的上下文差别很大，值得对照看 */
 const chatMode = ref<ChatMode>(ChatMode.Daily)
@@ -62,7 +63,7 @@ async function load(): Promise<void> {
       chatMode: chatMode.value,
     })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '预览失败'
+    error.value = e instanceof Error ? e : '预览失败'
     preview.value = null
   } finally {
     loading.value = false
@@ -100,7 +101,7 @@ watch(chatMode, () => {
         </button>
       </div>
 
-      <Alert v-if="error" tone="danger">{{ error }}</Alert>
+      <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
 
       <div v-if="loading" class="py-8 text-center text-[12px] text-muted">正在组装上下文…</div>
 

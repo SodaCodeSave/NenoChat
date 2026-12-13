@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, ref, watch } from 'vue'
 import Dialog from '@/components/ui/form/Dialog.vue'
 import Avatar from '@/components/ui/Avatar.vue'
@@ -32,7 +33,7 @@ const titleOf = useConversationTitle()
 const keyword = ref('')
 const selected = ref<Set<string>>(new Set())
 const submitting = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 
 /** 打开时重置选择并确保会话列表就绪（通常启动后已预载，这里兜底） */
 watch(open, async (next) => {
@@ -68,7 +69,7 @@ async function submit(): Promise<void> {
     await props.perform([...selected.value])
     open.value = false
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '转发失败'
+    error.value = e instanceof Error ? e : '转发失败'
   } finally {
     submitting.value = false
   }
@@ -127,7 +128,7 @@ async function submit(): Promise<void> {
       </button>
     </div>
 
-    <p v-if="error" class="mt-2 text-[12px] text-danger">{{ error }}</p>
+    <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
     <template #footer>
       <button

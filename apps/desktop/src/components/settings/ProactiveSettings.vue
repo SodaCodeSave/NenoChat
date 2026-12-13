@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   DEFAULT_AI_CONTEXT_LIMITS,
@@ -77,7 +78,7 @@ const DEFAULTS: Editable = {
 const form = reactive<Editable>({ ...DEFAULTS })
 const saving = ref(false)
 const saved = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const confirmFollowAll = ref(false)
 
 /** 基础模式只给档位进度条；高级模式才露出逐项数值与「无上限」开关。纯展示开关，不落库 */
@@ -121,7 +122,7 @@ async function commit(patch: Partial<Editable>): Promise<void> {
       saved.value = false
     }, 1600)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -223,7 +224,7 @@ async function followAll(): Promise<void> {
     // 刚把所有角色的模式改掉，store 的 loaded 守卫会跳过缓存，必须 force 才能拉到新状态
     await ai.load(true)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换失败'
+    error.value = e instanceof Error ? e : '切换失败'
   } finally {
     saving.value = false
     confirmFollowAll.value = false
@@ -252,7 +253,7 @@ onBeforeUnmount(() => {
       </span>
     </template>
 
-    <Alert v-if="error" tone="danger" class="mb-3">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger" class="mb-3"><ErrorText :error="error" /></Alert>
 
     <SettingRow
       label="允许角色主动找我"

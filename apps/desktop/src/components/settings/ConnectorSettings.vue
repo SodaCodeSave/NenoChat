@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import type { Connector, ConnectorPluginView, ConnectorType, RssFeed } from '@nenochat/shared'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
@@ -30,7 +31,7 @@ const connectorStore = useConnectorsStore()
 
 const connectors = computed(() => connectorStore.items)
 const loading = ref(true)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 
 const activePreset = ref<ConnectorPreset | null>(null)
@@ -235,7 +236,7 @@ async function saveFeed(): Promise<void> {
     feedFormOpen.value = false
     notice.value = `${name} 已保存，后台会按间隔自动抓取`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存订阅源失败'
+    error.value = e instanceof Error ? e : '保存订阅源失败'
   } finally {
     feedSaving.value = false
   }
@@ -258,7 +259,7 @@ async function pollFeed(feed: RssFeed): Promise<void> {
     if (result.feed.lastPollOk) notice.value = message
     else error.value = message
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '拉取失败'
+    error.value = e instanceof Error ? e : '拉取失败'
   } finally {
     feedPollingId.value = null
   }
@@ -270,7 +271,7 @@ async function toggleFeed(feed: RssFeed, enabled: boolean): Promise<void> {
     const result = await connectorApi.updateRssFeed(feed.id, { enabled })
     replaceFeed(result.feed)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换订阅源状态失败'
+    error.value = e instanceof Error ? e : '切换订阅源状态失败'
   }
 }
 
@@ -286,7 +287,7 @@ async function removeFeed(): Promise<void> {
     pendingFeedRemove.value = null
     notice.value = '订阅源已删除'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除订阅源失败'
+    error.value = e instanceof Error ? e : '删除订阅源失败'
   } finally {
     feedRemoving.value = false
   }
@@ -360,7 +361,7 @@ async function onImportFile(event: Event): Promise<void> {
     await loadPlugins()
     notice.value = `${result.plugin.name} v${result.plugin.version} 已导入`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '导入失败'
+    error.value = e instanceof Error ? e : '导入失败'
   } finally {
     importing.value = false
   }
@@ -380,7 +381,7 @@ async function uninstallPlugin(): Promise<void> {
     if (activePreset.value?.type === target.id) closeForm()
     notice.value = `${target.name} 已卸载`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '卸载失败'
+    error.value = e instanceof Error ? e : '卸载失败'
   } finally {
     uninstalling.value = false
   }
@@ -515,7 +516,7 @@ async function save(): Promise<void> {
       closeForm()
       notice.value = `${name} 已保存`
     } catch (e) {
-      error.value = e instanceof Error ? e.message : '保存失败'
+      error.value = e instanceof Error ? e : '保存失败'
     } finally {
       saving.value = false
     }
@@ -584,7 +585,7 @@ async function save(): Promise<void> {
     closeForm()
     notice.value = `${name} 已保存`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -601,7 +602,7 @@ async function toggle(connector: Connector, enabled: boolean): Promise<void> {
     const result = await connectorApi.toggle(connector.id, enabled)
     replaceConnector(result.connector)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换状态失败'
+    error.value = e instanceof Error ? e : '切换状态失败'
   } finally {
     togglingId.value = null
   }
@@ -617,7 +618,7 @@ async function test(connector: Connector): Promise<void> {
     if (result.ok) notice.value = result.message
     else error.value = result.message
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '测试失败'
+    error.value = e instanceof Error ? e : '测试失败'
   } finally {
     testingId.value = null
   }
@@ -635,7 +636,7 @@ async function remove(): Promise<void> {
     pendingRemove.value = null
     notice.value = '连接器已删除'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    error.value = e instanceof Error ? e : '删除失败'
   } finally {
     removing.value = false
   }
@@ -667,7 +668,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
     <SettingsCard

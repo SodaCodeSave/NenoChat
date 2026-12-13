@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, ref, watch } from 'vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import { uploadFile } from '@/api/files'
@@ -22,7 +23,7 @@ const emit = defineEmits<{
 const input = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const progress = ref(0)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const preview = ref<string | null>(props.src ?? null)
 
 watch(
@@ -73,7 +74,7 @@ async function onChange(event: Event): Promise<void> {
     emit('uploaded', attachment.url)
   } catch (e) {
     preview.value = props.src ?? null
-    error.value = e instanceof Error ? e.message : '上传失败'
+    error.value = e instanceof Error ? e : '上传失败'
   } finally {
     URL.revokeObjectURL(localUrl)
     uploading.value = false
@@ -108,7 +109,7 @@ async function onChange(event: Event): Promise<void> {
       >
         {{ label }}
       </button>
-      <p v-if="error" class="mt-1 text-[12px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-1 text-[12px] text-danger"><ErrorText :error="error" /></p>
       <p v-else-if="hint" class="mt-1 text-[12px] text-muted">{{ hint }}</p>
     </div>
 

@@ -5,7 +5,7 @@ describe('SettingRow 设置行', () => {
   it('保存失败时就地显示原因，异常落在触发的这一行上', () => {
     expect(source).toContain('error?: string')
     expect(source).toContain('<p v-if="error"')
-    expect(source).toContain('{{ error }}')
+    expect(source).toContain('<ErrorText :error="error" />')
   })
 
   it('带 retry 时渲染重试入口，不带则不渲染', () => {

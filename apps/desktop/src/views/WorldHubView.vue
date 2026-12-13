@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { WorldSummary } from '@nenochat/shared'
@@ -191,7 +192,7 @@ onBeforeUnmount(() => {
 
     <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <div class="mx-auto flex max-w-[960px] flex-col gap-3">
-        <p v-if="error" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-danger">{{ error }}</p>
+        <p v-if="error" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
         <p v-else-if="notice" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-success">{{ notice }}</p>
 
         <div v-if="loading && worlds.length === 0" class="py-10 text-center text-[12px] text-muted">

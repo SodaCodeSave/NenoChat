@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { SearchMessageHit, SearchResponse } from '@nenochat/shared'
@@ -18,7 +19,7 @@ const titleOf = useConversationTitle()
 const keyword = ref('')
 const result = ref<SearchResponse | null>(null)
 const loading = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const activeIndex = ref(0)
 const input = ref<HTMLInputElement | null>(null)
 
@@ -73,7 +74,7 @@ async function run(q: string): Promise<void> {
     if (keyword.value.trim() !== q) return
     result.value = response
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '搜索失败'
+    error.value = e instanceof Error ? e : '搜索失败'
   } finally {
     loading.value = false
   }
@@ -99,7 +100,7 @@ async function openItem(item: Item): Promise<void> {
     await router.push(`/c/${created.conversation.id}`)
     close()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '无法打开私聊'
+    error.value = e instanceof Error ? e : '无法打开私聊'
   }
 }
 
@@ -216,7 +217,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="max-h-[calc(100dvh-var(--safe-top)-3rem)] overflow-y-auto pb-[var(--safe-bottom)] md:max-h-[60vh] md:pb-0">
-          <p v-if="error" class="px-4 py-3 text-[12px] text-danger">{{ error }}</p>
+          <p v-if="error" class="px-4 py-3 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
           <div v-else-if="keyword.trim().length === 0" class="px-4 py-8 text-center">
             <Icon name="search" :size="24" class="mx-auto mb-2 text-muted opacity-40" />

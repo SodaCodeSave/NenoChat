@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
@@ -23,7 +24,7 @@ const prompt = ref('')
 const name = ref('')
 const generating = ref(false)
 const creating = ref(false)
-const error = ref('')
+const error = ref<unknown>('')
 const draft = ref<WorldDefinition | null>(null)
 const warnings = ref<string[]>([])
 
@@ -56,7 +57,7 @@ async function generate(): Promise<void> {
     draft.value = normalizeDefinition(result.definition)
     warnings.value = result.warnings ?? []
   } catch (e) {
-    error.value = e instanceof ApiError ? e.message : '造城失败，换个描述再试'
+    error.value = e instanceof ApiError ? e : '造城失败，换个描述再试'
   } finally {
     generating.value = false
   }
@@ -74,7 +75,7 @@ async function create(): Promise<void> {
     if (e instanceof ApiError && Array.isArray(e.details) && e.details.length > 0) {
       error.value = e.details.map((row) => String(row)).join('；')
     } else {
-      error.value = e instanceof ApiError ? e.message : '建城失败'
+      error.value = e instanceof ApiError ? e : '建城失败'
     }
   } finally {
     creating.value = false
@@ -114,7 +115,7 @@ async function create(): Promise<void> {
     <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <div class="mx-auto flex max-w-[1180px] flex-col gap-3">
         <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-danger">
-          {{ error }}
+          <ErrorText :error="error" />
         </p>
 
         <!-- 描述 -->

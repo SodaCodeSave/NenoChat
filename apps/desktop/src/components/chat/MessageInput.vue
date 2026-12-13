@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -65,7 +66,7 @@ const emojiOpen = ref(false)
 const panelTab = ref<string>('emoji')
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref<{ name: string; percent: number } | null>(null)
-const uploadError = ref<string | null>(null)
+const uploadError = ref<unknown>(null)
 const plusOpen = ref(false)
 /** 语音识别进行中：转写还没回来时不让发送 */
 const asrTranscribing = ref(false)
@@ -563,7 +564,7 @@ async function handleFiles(files: File[]): Promise<void> {
           },
         ]
       } catch (e) {
-        uploadError.value = e instanceof Error ? e.message : '上传失败'
+        uploadError.value = e instanceof Error ? e : '上传失败'
       } finally {
         uploading.value = null
       }
@@ -596,7 +597,7 @@ async function handleFiles(files: File[]): Promise<void> {
         type: isImage ? 'image' : 'file',
       })
     } catch (e) {
-      uploadError.value = e instanceof Error ? e.message : '上传失败'
+      uploadError.value = e instanceof Error ? e : '上传失败'
     } finally {
       uploading.value = null
     }
@@ -718,9 +719,9 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="uploadError" class="mb-1.5 text-[12px] text-danger">{{ uploadError }}</p>
+    <p v-if="uploadError" class="mb-1.5 text-[12px] text-danger"><ErrorText :error="uploadError" /></p>
     <p v-else-if="recorderError || asrError" class="mb-1.5 text-[12px] text-danger">
-      {{ recorderError || asrError }}
+      <ErrorText :error="recorderError || asrError" />
     </p>
 
     <!-- 语音输入中：计时 + 取消/完成，盖在输入区上方 -->

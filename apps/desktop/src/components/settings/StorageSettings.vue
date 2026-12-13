@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import type { BackupFile, BackupSummary, CachePolicy, StorageReport } from '@nenochat/shared/storage/types'
 import {
@@ -36,7 +37,7 @@ const servers = useServersStore()
 
 const loading = ref(true)
 const busy = ref<'cache' | 'messages' | 'export' | 'pick' | ''>('')
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 const report = ref<StorageReport | null>(null)
 const cacheFileCount = ref(0)
@@ -91,7 +92,7 @@ async function refresh(): Promise<void> {
     })
     cacheFileCount.value = cache.entries.length
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '统计失败'
+    error.value = e instanceof Error ? e : '统计失败'
   } finally {
     loading.value = false
   }
@@ -114,7 +115,7 @@ async function clearCache(): Promise<void> {
         : '附件缓存已经是空的'
     await refresh()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '清理缓存失败'
+    error.value = e instanceof Error ? e : '清理缓存失败'
   } finally {
     busy.value = ''
   }
@@ -132,7 +133,7 @@ async function clearMessages(): Promise<void> {
     notice.value = '已清空本机消息镜像，重新联网后会按服务端记录补齐'
     await refresh()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '清理消息镜像失败'
+    error.value = e instanceof Error ? e : '清理消息镜像失败'
   } finally {
     confirmClearMessages.value = false
     busy.value = ''
@@ -168,7 +169,7 @@ async function exportBackup(): Promise<void> {
     }
     notice.value = `已导出 ${formatBytes(result.bytes)}：${result.path ?? result.fileName}`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '导出失败'
+    error.value = e instanceof Error ? e : '导出失败'
   } finally {
     busy.value = ''
   }
@@ -193,7 +194,7 @@ async function chooseImport(): Promise<void> {
       summary: summarizeBackup(parsed.backup),
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取备份文件失败'
+    error.value = e instanceof Error ? e : '读取备份文件失败'
   } finally {
     busy.value = ''
   }
@@ -221,7 +222,7 @@ async function confirmImport(): Promise<void> {
     notice.value = `已恢复 ${result.rows} 条记录（${result.tables} 张表），重启应用后偏好完全生效`
     await refresh()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '导入失败'
+    error.value = e instanceof Error ? e : '导入失败'
   } finally {
     importing.value = false
   }
@@ -232,7 +233,7 @@ onMounted(refresh)
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
     <SettingsCard id="usage" title="占用总览" icon="gauge">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
   IMAGE_PRESETS,
@@ -20,7 +21,7 @@ import { imageGenerationApi } from '@/api/image-generation'
 const loading = ref(true)
 const saving = ref(false)
 const testing = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 
 const providers = ref<Array<{ id: string; name: string }>>([])
@@ -96,7 +97,7 @@ async function load(): Promise<void> {
     applySettings(data.settings)
     if (!canUseProvider.value && form.value.mode === 'provider') form.value.mode = 'custom'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取图像生成设置失败'
+    error.value = e instanceof Error ? e : '读取图像生成设置失败'
   } finally {
     loading.value = false
   }
@@ -146,7 +147,7 @@ async function save(): Promise<void> {
     applySettings(result.settings)
     notice.value = '图像生成设置已保存'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -162,7 +163,7 @@ async function test(): Promise<void> {
     if (result.settings.lastTestOk) notice.value = '连接成功，图片接口可用'
     else error.value = result.settings.lastTestMessage ?? '连接失败'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '测试失败'
+    error.value = e instanceof Error ? e : '测试失败'
   } finally {
     testing.value = false
   }
@@ -182,7 +183,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
     <SettingsCard

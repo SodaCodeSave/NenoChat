@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -10,7 +11,7 @@ const emit = defineEmits<{ (e: 'close'): void }>()
 
 const data = ref<MemoryPanelResponse | null>(null)
 const loading = ref(true)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const editingId = ref<string | null>(null)
 const editingText = ref('')
 
@@ -36,7 +37,7 @@ async function load(): Promise<void> {
   try {
     data.value = await aiApi.memory(props.conversationId)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取记忆失败'
+    error.value = e instanceof Error ? e : '读取记忆失败'
   } finally {
     loading.value = false
   }
@@ -109,7 +110,7 @@ onMounted(() => {
       :class="props.embedded ? '' : 'px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]'"
     >
       <p v-if="loading" class="text-[12px] text-muted">读取中…</p>
-      <p v-else-if="error" class="text-[12px] text-danger">{{ error }}</p>
+      <p v-else-if="error" class="text-[12px] text-danger"><ErrorText :error="error" /></p>
 
       <template v-else-if="data">
         <p v-if="!data.vectorEnabled" class="mb-3 rounded-lg bg-surface px-2 py-1.5 text-[11px] text-muted">

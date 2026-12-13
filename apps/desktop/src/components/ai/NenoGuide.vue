@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
@@ -116,7 +117,7 @@ const summary = computed(() => {
       </div>
 
       <p v-if="agent.error" class="mt-2 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
-        {{ agent.error }}
+        <ErrorText :error="agent.error" />
       </p>
 
       <button

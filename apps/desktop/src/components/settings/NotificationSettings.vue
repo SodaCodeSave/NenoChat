@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { errorText } from '@/api/error-display'
 import type { NotificationLevel, NotificationSettings } from '@nenochat/shared'
 import Button from '@/components/ui/form/Button.vue'
 import Segmented from '@/components/ui/form/Segmented.vue'
@@ -97,7 +98,7 @@ async function patch(partial: Partial<NotificationSettings>): Promise<void> {
     settingsStatus.succeed()
   } catch (e) {
     form.value = previous
-    const message = e instanceof Error ? e.message : '保存失败'
+    const message = errorText(e, '保存失败')
     failedPatch.value = partial
     failedMessage.value = message
     settingsStatus.fail(message, retryPatch)

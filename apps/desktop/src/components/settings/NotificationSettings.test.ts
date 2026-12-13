@@ -51,7 +51,7 @@ describe('NotificationSettings', () => {
     expect(source).toContain('form.value = { ...form.value, ...partial }')
     expect(source).toContain('await auth.updateNotificationSettings(partial)')
     expect(source).toContain('form.value = previous')
-    expect(source).toContain("e instanceof Error ? e.message : '保存失败'")
+    expect(source).toContain("errorText(e, '保存失败')")
   })
 
   it('保留授权、测试通知与免打扰时段输入', () => {

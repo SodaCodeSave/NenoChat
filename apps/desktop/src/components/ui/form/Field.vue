@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 /**
  * 表单项外壳：统一标签、说明与错误信息的字号/间距。
  * 控件本身由默认插槽传入，避免和具体输入类型耦合。
@@ -25,7 +26,7 @@ withDefaults(
       <slot name="action" />
     </div>
     <slot />
-    <p v-if="error" class="mt-1.5 text-[12px] leading-relaxed text-danger">{{ error }}</p>
+    <p v-if="error" class="mt-1.5 text-[12px] leading-relaxed text-danger"><ErrorText :error="error" /></p>
     <p v-else-if="hint" class="mt-1.5 text-[12px] leading-relaxed text-muted">{{ hint }}</p>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed } from 'vue'
 import Dialog from '@/components/ui/form/Dialog.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -99,9 +100,9 @@ function runPrimary(): void {
         </p>
       </div>
 
-      <p v-if="state.status === 'error'" class="text-[13px] text-danger">{{ state.error }}</p>
+      <p v-if="state.status === 'error'" class="text-[13px] text-danger"><ErrorText :error="state.error" /></p>
       <p v-else-if="state.status === 'needs-permission'" class="text-[13px] text-muted">
-        {{ state.error }}
+        <ErrorText :error="state.error" />
         <br />
         打开授权后回到这里再点「立即更新」即可。
       </p>

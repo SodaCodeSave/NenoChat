@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { errorText } from '@/api/error-display'
 import type {
   AiContextLimits,
   AiContextTier,
@@ -55,7 +57,7 @@ const serverAi = ref<{
   ad: ProviderAdData | null
 } | null>(null)
 const loading = ref(true)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 
 const showProviderForm = ref(false)
@@ -185,7 +187,7 @@ async function fetchKeyModels(draft: ProviderKeyDraft): Promise<void> {
         ? `这把 Key 绑定了 ${result.models.length} 个模型`
         : '这个端点没有返回模型列表'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '拉取模型列表失败'
+    error.value = e instanceof Error ? e : '拉取模型列表失败'
   } finally {
     draft.fetching = false
   }
@@ -197,7 +199,7 @@ const segmentEnabled = ref(SEGMENT_FALLBACK.enabled)
 const segmentPattern = ref(SEGMENT_FALLBACK.pattern)
 const segmentSaving = ref(false)
 const segmentSaved = ref(false)
-const segmentError = ref<string | null>(null)
+const segmentError = ref<unknown>(null)
 let segmentTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 流式输出跟随全局设置；读不到时按默认关闭展示 */
@@ -205,7 +207,7 @@ const STREAM_FALLBACK = false
 const streamEnabled = ref(false)
 const streamSaving = ref(false)
 const streamSaved = ref(false)
-const streamError = ref<string | null>(null)
+const streamError = ref<unknown>(null)
 let streamTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 调试模式跟随全局设置；读不到时按默认关闭展示 */
@@ -213,14 +215,14 @@ const DEBUG_FALLBACK = false
 const debugMode = ref(false)
 const debugSaving = ref(false)
 const debugSaved = ref(false)
-const debugError = ref<string | null>(null)
+const debugError = ref<unknown>(null)
 let debugTimer: ReturnType<typeof setTimeout> | null = null
 
 /** GalGame 模式跟随全局设置；读不到时按默认关闭展示 */
 const galgameEnabled = ref(false)
 const galgameSaving = ref(false)
 const galgameSaved = ref(false)
-const galgameError = ref<string | null>(null)
+const galgameError = ref<unknown>(null)
 let galgameTimer: ReturnType<typeof setTimeout> | null = null
 
 /* ------------------------------ 上下文与输入 ------------------------------ */
@@ -229,7 +231,7 @@ let galgameTimer: ReturnType<typeof setTimeout> | null = null
 const contextLimits = ref<AiContextLimits>({ ...DEFAULT_AI_CONTEXT_LIMITS })
 const contextSaving = ref(false)
 const contextSaved = ref(false)
-const contextError = ref<string | null>(null)
+const contextError = ref<unknown>(null)
 let contextTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 各块预算合计，给用户一个「这一轮最多要花多少」的直观数字 */
@@ -274,7 +276,7 @@ async function saveContextLimits(): Promise<void> {
       contextSaved.value = false
     }, 1600)
   } catch (e) {
-    contextError.value = e instanceof Error ? e.message : '保存失败'
+    contextError.value = e instanceof Error ? e : '保存失败'
   } finally {
     contextSaving.value = false
   }
@@ -326,7 +328,7 @@ const modelSlots = ref<Record<ModelSlotKind, ModelSlot>>({
   moments: { providerId: '', model: '' },
 })
 const modelSlotSaving = ref(false)
-const modelSlotError = ref<string | null>(null)
+const modelSlotError = ref<unknown>(null)
 const modelSlotSaved = ref(false)
 let modelSlotTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -365,7 +367,7 @@ async function saveDebugMode(): Promise<void> {
       debugSaved.value = false
     }, 1600)
   } catch (e) {
-    debugError.value = e instanceof Error ? e.message : '保存失败'
+    debugError.value = e instanceof Error ? e : '保存失败'
   } finally {
     debugSaving.value = false
   }
@@ -383,7 +385,7 @@ async function saveGalgame(): Promise<void> {
       galgameSaved.value = false
     }, 1600)
   } catch (e) {
-    galgameError.value = e instanceof Error ? e.message : '保存失败'
+    galgameError.value = e instanceof Error ? e : '保存失败'
   } finally {
     galgameSaving.value = false
   }
@@ -401,7 +403,7 @@ async function saveStream(): Promise<void> {
       streamSaved.value = false
     }, 1600)
   } catch (e) {
-    streamError.value = e instanceof Error ? e.message : '保存失败'
+    streamError.value = e instanceof Error ? e : '保存失败'
   } finally {
     streamSaving.value = false
   }
@@ -433,7 +435,7 @@ async function saveSegment(): Promise<void> {
       segmentSaved.value = false
     }, 1600)
   } catch (e) {
-    segmentError.value = e instanceof Error ? e.message : '保存失败'
+    segmentError.value = e instanceof Error ? e : '保存失败'
   } finally {
     segmentSaving.value = false
   }
@@ -453,7 +455,7 @@ async function load(): Promise<void> {
       serverAi.value = null
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取 AI 配置失败'
+    error.value = e instanceof Error ? e : '读取 AI 配置失败'
   } finally {
     loading.value = false
   }
@@ -482,8 +484,8 @@ async function testConnection(): Promise<void> {
     notice.value = result.ok ? `连接成功：${result.sample.slice(0, 40)}` : '连接失败'
     settingsStatus.succeed()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '连接失败'
-    settingsStatus.fail(error.value ?? '连接失败')
+    error.value = e instanceof Error ? e : '连接失败'
+    settingsStatus.fail(errorText(error.value, '连接失败'))
   } finally {
     testing.value = false
   }
@@ -537,7 +539,7 @@ async function saveProvider(): Promise<void> {
     await fetchModelsFor(providerId)
     settingsStatus.succeed()
   } catch (e) {
-    const message = e instanceof Error ? e.message : '保存服务商失败'
+    const message = errorText(e, '保存服务商失败')
     error.value = message
     settingsStatus.fail(message, () => void saveProvider())
   } finally {
@@ -736,7 +738,7 @@ async function quickImport(): Promise<void> {
     void refreshBalance(result.provider, true)
     settingsStatus.succeed()
   } catch (e) {
-    const message = e instanceof Error ? e.message : '导入服务商失败'
+    const message = errorText(e, '导入服务商失败')
     error.value = message
     settingsStatus.fail(message, () => void quickImport())
   } finally {
@@ -806,7 +808,7 @@ async function refreshBalance(provider: AiProvider, quiet = false): Promise<void
       notice.value = updated.balance ? `余额：${balanceText(updated)}` : '没有探到可用的余额接口'
     }
   } catch (e) {
-    if (!quiet) error.value = e instanceof Error ? e.message : '余额查询失败'
+    if (!quiet) error.value = e instanceof Error ? e : '余额查询失败'
   } finally {
     const next = { ...refreshingProviders.value }
     delete next[provider.id]
@@ -836,7 +838,7 @@ async function refreshProvider(provider: AiProvider): Promise<void> {
   }
 
   if (balance.status === 'rejected' && models.status === 'rejected') {
-    error.value = balance.reason instanceof Error ? balance.reason.message : '刷新失败'
+    error.value = balance.reason instanceof Error ? balance.reason : '刷新失败'
     return
   }
 
@@ -868,7 +870,7 @@ async function removeProvider(): Promise<void> {
     await aiApi.deleteProvider(provider.id)
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除服务商失败'
+    error.value = e instanceof Error ? e : '删除服务商失败'
   } finally {
     removingProvider.value = false
     pendingRemoveProvider.value = null
@@ -900,7 +902,7 @@ async function saveModelSlot(kind: ModelSlotKind, slot: ModelSlot): Promise<void
       modelSlotSaved.value = false
     }, 1600)
   } catch (e) {
-    modelSlotError.value = e instanceof Error ? e.message : '保存默认模型失败'
+    modelSlotError.value = e instanceof Error ? e : '保存默认模型失败'
   } finally {
     modelSlotSaving.value = false
   }
@@ -935,7 +937,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
     <SettingsBlock title="模型接入" />
@@ -1548,7 +1550,7 @@ onBeforeUnmount(() => {
         </SettingRow>
       </template>
 
-      <p v-if="modelSlotError" class="mt-1 text-[11px] text-danger">{{ modelSlotError }}</p>
+      <p v-if="modelSlotError" class="mt-1 text-[11px] text-danger"><ErrorText :error="modelSlotError" /></p>
       <p v-else-if="modelSlotSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
       <p v-else-if="modelSlotSaved" class="mt-1 text-[11px] text-success">已保存</p>
     </SettingsCard>
@@ -1658,7 +1660,7 @@ onBeforeUnmount(() => {
         单轮输入上限约 {{ contextCeiling.toLocaleString() }} token（不含工具定义与固定提示词）
         <span v-if="!contextAdvanced">；想逐项微调，打开右上角的高级模式。</span>
       </p>
-      <p v-if="contextError" class="mt-1 text-[11px] text-danger">{{ contextError }}</p>
+      <p v-if="contextError" class="mt-1 text-[11px] text-danger"><ErrorText :error="contextError" /></p>
       <p v-else-if="contextSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
       <p v-else-if="contextSaved" class="mt-1 text-[11px] text-success">已保存</p>
     </SettingsCard>
@@ -1670,7 +1672,7 @@ onBeforeUnmount(() => {
         description="回复逐字生成，像打字一样实时显示。关闭后只要开了「回复分段」，切好的一段仍会立刻显示。"
       >
         <template #hint>
-          <p v-if="streamError" class="mt-1 text-[11px] text-danger">{{ streamError }}</p>
+          <p v-if="streamError" class="mt-1 text-[11px] text-danger"><ErrorText :error="streamError" /></p>
           <p v-else-if="streamSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
           <p v-else-if="streamSaved" class="mt-1 text-[11px] text-success">已保存</p>
         </template>
@@ -1691,7 +1693,7 @@ onBeforeUnmount(() => {
         description="会话底部显示缓存命中率、token 消耗与上下文水位；群聊里能看到每个 AI 成员的决策过程。仅本机可见。"
       >
         <template #hint>
-          <p v-if="debugError" class="mt-1 text-[11px] text-danger">{{ debugError }}</p>
+          <p v-if="debugError" class="mt-1 text-[11px] text-danger"><ErrorText :error="debugError" /></p>
           <p v-else-if="debugSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
           <p v-else-if="debugSaved" class="mt-1 text-[11px] text-success">已保存</p>
         </template>
@@ -1712,7 +1714,7 @@ onBeforeUnmount(() => {
         description="每轮 AI 回复结束后，在输入框上方自动生成几条可以直接发送的快捷回复；点击即发出。"
       >
         <template #hint>
-          <p v-if="galgameError" class="mt-1 text-[11px] text-danger">{{ galgameError }}</p>
+          <p v-if="galgameError" class="mt-1 text-[11px] text-danger"><ErrorText :error="galgameError" /></p>
           <p v-else-if="galgameSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
           <p v-else-if="galgameSaved" class="mt-1 text-[11px] text-success">已保存</p>
         </template>
@@ -1733,7 +1735,7 @@ onBeforeUnmount(() => {
         description="按正则找断点，默认在句号、感叹号、问号和换行处拆开；空行会被去掉。关掉后整段作为一条消息发出。"
       >
         <template #hint>
-          <p v-if="segmentError" class="mt-1 text-[11px] text-danger">{{ segmentError }}</p>
+          <p v-if="segmentError" class="mt-1 text-[11px] text-danger"><ErrorText :error="segmentError" /></p>
           <p v-else-if="segmentSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
           <p v-else-if="segmentSaved" class="mt-1 text-[11px] text-success">已保存</p>
         </template>

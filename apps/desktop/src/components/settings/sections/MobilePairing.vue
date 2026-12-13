@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -11,7 +12,7 @@ import { localServerInfo, setLanAccess } from '@/platform/local-server'
 
 const enabled = ref(false)
 const busy = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const lanUrl = ref<string | null>(null)
 const code = ref<string | null>(null)
 const expiresAt = ref(0)
@@ -53,7 +54,7 @@ async function requestCode(): Promise<void> {
   } catch (e) {
     code.value = null
     qrSvg.value = null
-    error.value = e instanceof Error ? e.message : '获取配对码失败'
+    error.value = e instanceof Error ? e : '获取配对码失败'
   }
 }
 
@@ -76,7 +77,7 @@ async function toggle(next: boolean): Promise<void> {
     lanUrl.value = null
     code.value = null
     qrSvg.value = null
-    error.value = e instanceof Error ? e.message : '切换失败'
+    error.value = e instanceof Error ? e : '切换失败'
   } finally {
     busy.value = false
   }
@@ -130,7 +131,7 @@ onBeforeUnmount(() => {
         />
       </SettingRow>
 
-      <p v-if="error" class="mt-2 text-[12px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
       <div v-if="enabled && qrSvg" class="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
         <!-- 二维码必须保持深码浅底，深色主题下也只是外面套一层白卡 -->

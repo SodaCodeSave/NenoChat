@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { AiPersona, AiProvider, PersonaRelationship, RelationshipStage } from '@nenochat/shared'
 import {
@@ -73,7 +74,7 @@ const EMPTY_PROACTIVE = {
 
 const form = ref<PersonaInput>(emptyForm())
 const saving = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 const interestDraft = ref('')
 const cardBusy = ref(false)
@@ -294,7 +295,7 @@ async function upgradeWithAi(): Promise<void> {
       `已用 ${result.model} 拆出 ${count} 个字段，旧版正文仍保留，核对后保存生效。` +
       (result.notes ? ` 模型备注：${result.notes}` : '')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '迁移失败'
+    error.value = e instanceof Error ? e : '迁移失败'
   } finally {
     upgrading.value = false
   }
@@ -550,7 +551,7 @@ async function importCard(event: Event): Promise<void> {
       // 留档失败不影响使用，正文已经拿到
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '导入失败'
+    error.value = e instanceof Error ? e : '导入失败'
   } finally {
     cardBusy.value = false
   }
@@ -615,7 +616,7 @@ async function save(): Promise<void> {
     initialSnapshot.value = snapshot()
     emit('saved', result.persona)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -630,7 +631,7 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
 
 <template>
   <div class="space-y-8">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-if="notice" tone="info">{{ notice }}</Alert>
 
     <PersonaSection :meta="basicSectionMeta">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { onMounted, ref, watch } from 'vue'
 import type { LinkPreview } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
@@ -135,7 +136,7 @@ onMounted(() => {
       <div class="overflow-hidden">
         <div class="mt-1 rounded-lg bg-surface px-2.5 py-2 text-[12px] leading-relaxed text-text">
           <p v-if="summaryLoading" class="text-muted">读取中…</p>
-          <p v-else-if="summaryError" class="text-danger">{{ summaryError }}</p>
+          <p v-else-if="summaryError" class="text-danger"><ErrorText :error="summaryError" /></p>
           <p v-else-if="summary" class="whitespace-pre-wrap">{{ summary }}</p>
           <p v-else class="text-muted">
             还没有生成总结。在 AI 会话里发送这条链接后，总结会自动生成并缓存。

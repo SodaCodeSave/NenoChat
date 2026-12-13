@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, ref } from 'vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -23,7 +24,7 @@ const ui = useUiStore()
 const draft = ref('')
 const pendingImages = ref<Array<{ id: string; url: string; name: string }>>([])
 const uploading = ref(false)
-const uploadError = ref<string | null>(null)
+const uploadError = ref<unknown>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const canPublish = computed(
@@ -51,7 +52,7 @@ async function pickImages(event: Event): Promise<void> {
       ]
     }
   } catch (e) {
-    uploadError.value = e instanceof Error ? e.message : '图片上传失败'
+    uploadError.value = e instanceof Error ? e : '图片上传失败'
   } finally {
     uploading.value = false
   }
@@ -146,7 +147,7 @@ async function publish(): Promise<void> {
       </button>
     </div>
 
-    <p v-if="uploadError" class="mt-1 pl-[50px] text-[12px] text-danger">{{ uploadError }}</p>
-    <p v-if="moments.error" class="mt-1 pl-[50px] text-[12px] text-danger">{{ moments.error }}</p>
+    <p v-if="uploadError" class="mt-1 pl-[50px] text-[12px] text-danger"><ErrorText :error="uploadError" /></p>
+    <p v-if="moments.error" class="mt-1 pl-[50px] text-[12px] text-danger"><ErrorText :error="moments.error" /></p>
   </section>
 </template>

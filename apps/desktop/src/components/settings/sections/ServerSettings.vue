@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -18,7 +19,7 @@ const auth = useAuthStore()
 
 const newServerUrl = ref('')
 const adding = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 /** 报错是否由缺失本地网络权限引起：这种要引导去系统设置，而不是改地址 */
 const permissionBlocked = ref(false)
 const pendingSwitch = ref<string | null>(null)
@@ -48,7 +49,7 @@ async function addServer(): Promise<void> {
     await router.replace('/login')
   } catch (e) {
     permissionBlocked.value = e instanceof LocalNetworkPermissionError
-    error.value = e instanceof Error ? e.message : '无法连接服务器'
+    error.value = e instanceof Error ? e : '无法连接服务器'
   } finally {
     adding.value = false
   }
@@ -180,7 +181,7 @@ async function removeServer(): Promise<void> {
           添加并连接
         </Button>
       </form>
-      <p v-if="error" class="mt-2 text-[12px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
       <button
         v-if="permissionBlocked"
         type="button"

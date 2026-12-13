@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import SettingRow from '@/components/ui/form/SettingRow.vue'
@@ -179,7 +180,7 @@ onMounted(() => {
           />
           <Button icon="plus" size="sm" variant="secondary" @click="addCustom">添加</Button>
         </div>
-        <p v-if="draftError" class="text-[11px] text-danger">{{ draftError }}</p>
+        <p v-if="draftError" class="text-[11px] text-danger"><ErrorText :error="draftError" /></p>
       </div>
     </SettingRow>
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AvatarUploader from '../AvatarUploader.vue'
@@ -24,7 +25,7 @@ const bio = ref(auth.user?.bio ?? '')
 const avatarUrl = ref<string | null>(auth.user?.avatarUrl ?? null)
 
 const saving = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const saved = ref(false)
 const confirmLogout = ref(false)
 const loggingOut = ref(false)
@@ -57,7 +58,7 @@ async function saveProfile(): Promise<void> {
       saved.value = false
     }, 2200)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -120,7 +121,7 @@ onBeforeUnmount(() => {
         </Field>
       </div>
 
-      <p v-if="error" class="mt-3 text-[12px] text-danger">{{ error }}</p>
+      <p v-if="error" class="mt-3 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
       <div class="mt-4 flex items-center gap-2.5">
         <Button icon="check" variant="primary" :loading="saving" :disabled="!dirty" @click="saveProfile">

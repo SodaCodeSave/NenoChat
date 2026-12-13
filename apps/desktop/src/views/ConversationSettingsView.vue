@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AiPersona, Conversation, Member, NotificationLevel, PublicUser } from '@nenochat/shared'
@@ -39,7 +40,7 @@ const conversationId = computed(() => String(route.params.conversationId ?? ''))
 const detail = ref<Detail | null>(null)
 const loading = ref(false)
 const saving = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 
 const name = ref('')
@@ -84,7 +85,7 @@ async function setNotificationLevel(value: NotificationLevel | null): Promise<vo
     if (target) target.notificationLevel = value
     notice.value = '已更新通知设置'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '更新失败'
+    error.value = e instanceof Error ? e : '更新失败'
   }
 }
 
@@ -138,7 +139,7 @@ async function attachWorld(): Promise<void> {
     if (!ok) return
     router.push(`/world/${target}`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '接入失败'
+    error.value = e instanceof Error ? e : '接入失败'
   }
 }
 
@@ -163,7 +164,7 @@ async function toggleChatMode(): Promise<void> {
     await ai.setChatMode(conversationId.value, next)
     notice.value = next === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换失败'
+    error.value = e instanceof Error ? e : '切换失败'
   }
 }
 
@@ -199,7 +200,7 @@ async function load(): Promise<void> {
     await members.load(conversationId.value, true)
     void ai.load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '加载群资料失败'
+    error.value = e instanceof Error ? e : '加载群资料失败'
   } finally {
     loading.value = false
   }
@@ -233,7 +234,7 @@ async function saveInfo(): Promise<void> {
     await conversations.refresh()
     notice.value = '已保存'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -294,7 +295,7 @@ async function addMembers(): Promise<void> {
     await conversations.refresh()
     notice.value = '已添加成员'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '添加失败'
+    error.value = e instanceof Error ? e : '添加失败'
   } finally {
     adding.value = false
   }
@@ -307,7 +308,7 @@ async function setRole(member: MemberWithUser, role: 'member' | 'admin'): Promis
     await members.load(conversationId.value, true)
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '修改失败'
+    error.value = e instanceof Error ? e : '修改失败'
   }
 }
 
@@ -320,7 +321,7 @@ async function toggleMute(member: MemberWithUser): Promise<void> {
     })
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '操作失败'
+    error.value = e instanceof Error ? e : '操作失败'
   }
 }
 
@@ -330,7 +331,7 @@ async function kick(member: MemberWithUser): Promise<void> {
     await conversationApi.removeMember(conversationId.value, member.userId)
     await load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '移除失败'
+    error.value = e instanceof Error ? e : '移除失败'
   }
 }
 
@@ -342,7 +343,7 @@ async function transferTo(member: MemberWithUser): Promise<void> {
     await load()
     notice.value = '已转让群主'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '转让失败'
+    error.value = e instanceof Error ? e : '转让失败'
   }
 }
 
@@ -357,7 +358,7 @@ async function dissolve(): Promise<void> {
     conversations.remove(conversationId.value)
     void router.replace('/')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '解散失败'
+    error.value = e instanceof Error ? e : '解散失败'
   }
 }
 
@@ -368,7 +369,7 @@ async function leave(): Promise<void> {
     conversations.remove(conversationId.value)
     void router.replace('/')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '退出失败'
+    error.value = e instanceof Error ? e : '退出失败'
   }
 }
 
@@ -404,7 +405,7 @@ function backToChat(): void {
 
     <div class="scroll-area flex-1 px-4 py-4 md:px-5 md:py-5">
       <div class="mx-auto max-w-2xl space-y-4">
-        <p v-if="error" class="text-[12px] text-danger">{{ error }}</p>
+        <p v-if="error" class="text-[12px] text-danger"><ErrorText :error="error" /></p>
         <p v-else-if="notice" class="text-[12px] text-accent">{{ notice }}</p>
 
         <p v-if="loading && !detail" class="py-10 text-center text-[12px] text-muted">加载中…</p>

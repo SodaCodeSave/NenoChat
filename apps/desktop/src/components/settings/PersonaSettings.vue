@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import type { AiPersona, AiProvider } from '@nenochat/shared'
@@ -20,7 +21,7 @@ const conversations = useConversationsStore()
 const ai = useAiStore()
 
 const providers = ref<AiProvider[]>([])
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 
 const pendingRemovePersona = ref<AiPersona | null>(null)
@@ -31,7 +32,7 @@ const RELATIONSHIP_FALLBACK = true
 const relationshipEnabled = ref(RELATIONSHIP_FALLBACK)
 const relationshipSaving = ref(false)
 const relationshipSaved = ref(false)
-const relationshipError = ref<string | null>(null)
+const relationshipError = ref<unknown>(null)
 let relationshipTimer: ReturnType<typeof setTimeout> | null = null
 
 watch(
@@ -54,7 +55,7 @@ async function saveRelationshipEnabled(): Promise<void> {
       relationshipSaved.value = false
     }, 1600)
   } catch (e) {
-    relationshipError.value = e instanceof Error ? e.message : '保存失败'
+    relationshipError.value = e instanceof Error ? e : '保存失败'
   } finally {
     relationshipSaving.value = false
   }
@@ -83,7 +84,7 @@ async function load(): Promise<void> {
     providers.value = providerResult.providers
     await ai.load()
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取 AI 配置失败'
+    error.value = e instanceof Error ? e : '读取 AI 配置失败'
   }
 }
 
@@ -113,7 +114,7 @@ async function removePersona(): Promise<void> {
     await conversations.refresh().catch(() => undefined)
     notice.value = '已删除角色'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    error.value = e instanceof Error ? e : '删除失败'
   } finally {
     removingPersona.value = false
     pendingRemovePersona.value = null
@@ -129,7 +130,7 @@ async function openChat(persona: AiPersona): Promise<void> {
     await conversations.refresh()
     await router.push(`/c/${result.conversation.id}`)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '无法打开 AI 会话'
+    error.value = e instanceof Error ? e : '无法打开 AI 会话'
   }
 }
 
@@ -140,7 +141,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
     <SettingsCard
@@ -244,7 +245,7 @@ onMounted(() => {
         description="开启后每次记忆总结都会让 AI 顺手更新关系；关闭后不再自动总结，已有关系也不会带进对话。"
       >
         <template #hint>
-          <p v-if="relationshipError" class="mt-1 text-[11px] text-danger">{{ relationshipError }}</p>
+          <p v-if="relationshipError" class="mt-1 text-[11px] text-danger"><ErrorText :error="relationshipError" /></p>
           <p v-else-if="relationshipSaving" class="mt-1 text-[11px] text-muted">保存中…</p>
           <p v-else-if="relationshipSaved" class="mt-1 text-[11px] text-success">已保存</p>
         </template>

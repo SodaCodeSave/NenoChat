@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
@@ -30,7 +31,7 @@ const label = ref('')
 const adding = ref(false)
 const probing = ref(false)
 const switchingId = ref<string | null>(null)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const status = ref<Record<string, ProbeState>>({})
 const versions = ref<Record<string, string | null>>({})
 const localNetwork = ref<LocalNetworkState>('unsupported')
@@ -181,7 +182,7 @@ async function connect(): Promise<void> {
     await router.replace('/login')
   } catch (e) {
     if (e instanceof LocalNetworkPermissionError) localNetwork.value = e.state
-    error.value = e instanceof Error ? e.message : '连接失败，请检查地址'
+    error.value = e instanceof Error ? e : '连接失败，请检查地址'
   } finally {
     adding.value = false
   }
@@ -319,7 +320,7 @@ async function connect(): Promise<void> {
           placeholder="服务器备注（可选）"
           class="h-10 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13.5px] outline-none focus:border-accent"
         />
-        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger">{{ error }}</p>
+        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
         <button
           type="button"
           class="h-10 w-full rounded-lg bg-accent text-[13.5px] font-medium text-accent-text disabled:opacity-60"

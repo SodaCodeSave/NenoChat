@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AiPersona, AiProvider } from '@nenochat/shared'
@@ -30,7 +31,7 @@ const persona = computed<AiPersona | null>(
 const editor = ref<InstanceType<typeof PersonaEditor> | null>(null)
 const providers = ref<AiProvider[]>([])
 const loading = ref(true)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const saved = ref(false)
 const cancelOpen = ref(false)
 let savedTimer: ReturnType<typeof setTimeout> | null = null
@@ -70,7 +71,7 @@ async function load(): Promise<void> {
       if (!persona.value) error.value = '这个角色已经不在了，可能已被删除'
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取角色失败'
+    error.value = e instanceof Error ? e : '读取角色失败'
   } finally {
     loading.value = false
   }
@@ -275,7 +276,7 @@ onBeforeUnmount(() => {
           <p v-if="loading" class="py-10 text-center text-[12px] text-muted">加载角色…</p>
 
           <template v-else-if="error">
-            <Alert tone="danger" class="mt-4">{{ error }}</Alert>
+            <Alert tone="danger" class="mt-4"><ErrorText :error="error" /></Alert>
             <div class="mt-3 flex gap-2">
               <Button icon="arrowLeft" size="sm" @click="leave">返回</Button>
               <Button icon="refresh" size="sm" variant="ghost" @click="load">重试</Button>

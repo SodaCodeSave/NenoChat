@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { MESSAGE_GROUP_WINDOW_MS, type Message } from '@nenochat/shared'
 import { domToBlob } from 'modern-screenshot'
@@ -39,7 +40,7 @@ const display = useMessageDisplay(() => props.allMessages ?? props.messages)
 
 type Phase = 'idle' | 'generating' | 'ready' | 'error'
 const phase = ref<Phase>('idle')
-const errorText = ref<string | null>(null)
+const errorText = ref<unknown>(null)
 const previewUrl = ref<string | null>(null)
 const generatedAt = ref('')
 const saving = ref(false)
@@ -190,7 +191,7 @@ async function generate(): Promise<void> {
     previewUrl.value = URL.createObjectURL(result)
     phase.value = 'ready'
   } catch (e) {
-    errorText.value = e instanceof Error ? e.message : '截图生成失败'
+    errorText.value = e instanceof Error ? e : '截图生成失败'
     phase.value = 'error'
   }
 }
@@ -223,7 +224,7 @@ async function save(): Promise<void> {
       close()
     }
   } catch (e) {
-    errorText.value = e instanceof Error ? e.message : '保存失败'
+    errorText.value = e instanceof Error ? e : '保存失败'
   } finally {
     saving.value = false
   }
@@ -284,11 +285,11 @@ async function save(): Promise<void> {
         alt="聊天截图预览"
         class="max-h-[52vh] w-full rounded-lg border border-line object-contain"
       />
-      <p v-if="errorText" class="text-[12px] text-danger">{{ errorText }}</p>
+      <p v-if="errorText" class="text-[12px] text-danger"><ErrorText :error="errorText" /></p>
     </div>
 
     <div v-else-if="phase === 'error'" class="py-8 text-center">
-      <p class="text-[13px] text-danger">{{ errorText ?? '截图生成失败' }}</p>
+      <p class="text-[13px] text-danger"><ErrorText :error="errorText" fallback="截图生成失败" /></p>
     </div>
 
     <template #footer>

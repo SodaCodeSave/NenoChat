@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import Icon from '../Icon.vue'
 
 withDefaults(
@@ -46,7 +47,7 @@ withDefaults(
       <slot name="hint" />
       <p v-if="error" class="mt-1 flex items-start gap-1.5 text-[12px] leading-relaxed text-danger">
         <Icon name="close" :size="11" class="mt-[3px] shrink-0" />
-        <span class="min-w-0 flex-1">{{ error }}</span>
+        <span class="min-w-0 flex-1"><ErrorText :error="error" /></span>
         <button
           v-if="retry"
           type="button"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
@@ -20,7 +21,7 @@ const pairCode = ref('')
 const displayName = ref('')
 const inviteCode = ref('')
 const busy = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const retrying = ref(false)
 
 const hasServer = computed(() => servers.current !== null)
@@ -94,7 +95,7 @@ async function submit(): Promise<void> {
     void sync.connect()
     await router.replace('/')
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '操作失败'
+    error.value = e instanceof Error ? e : '操作失败'
   } finally {
     busy.value = false
   }
@@ -221,7 +222,7 @@ const submitLabel = computed(() =>
           />
         </label>
 
-        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-center text-[12px] text-danger">{{ error }}</p>
+        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-center text-[12px] text-danger"><ErrorText :error="error" /></p>
 
         <button
           type="submit"

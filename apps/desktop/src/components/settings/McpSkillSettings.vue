@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { onMounted, ref } from 'vue'
 import type { McpServer, Skill } from '@nenochat/shared'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -16,7 +17,7 @@ import { skillApi } from '@/api/skills'
 const servers = ref<McpServer[]>([])
 const skills = ref<Skill[]>([])
 const loading = ref(true)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 
 /* ------------------------------ MCP 服务器 ------------------------------ */
@@ -46,7 +47,7 @@ async function load(): Promise<void> {
     servers.value = mcpResult.servers
     skills.value = skillResult.skills
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '读取 MCP 与技能失败'
+    error.value = e instanceof Error ? e : '读取 MCP 与技能失败'
   } finally {
     loading.value = false
   }
@@ -118,7 +119,7 @@ async function saveMcp(): Promise<void> {
     closeMcpForm()
     notice.value = `${name} 已保存`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存 MCP 服务器失败'
+    error.value = e instanceof Error ? e : '保存 MCP 服务器失败'
   } finally {
     mcpSaving.value = false
   }
@@ -137,7 +138,7 @@ async function toggleServer(server: McpServer, enabled: boolean): Promise<void> 
     const result = await mcpApi.update(server.id, { enabled })
     replaceServer(result.server)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换状态失败'
+    error.value = e instanceof Error ? e : '切换状态失败'
   } finally {
     mcpTogglingId.value = null
   }
@@ -153,7 +154,7 @@ async function testServer(server: McpServer): Promise<void> {
     if (result.result.ok) notice.value = `${server.name}：${result.result.message}`
     else error.value = `${server.name}：${result.result.message}`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '测试失败'
+    error.value = e instanceof Error ? e : '测试失败'
   } finally {
     mcpTestingId.value = null
   }
@@ -171,7 +172,7 @@ async function removeServer(): Promise<void> {
     pendingRemoveServer.value = null
     notice.value = 'MCP 服务器已删除'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    error.value = e instanceof Error ? e : '删除失败'
   } finally {
     removingServer.value = false
   }
@@ -259,7 +260,7 @@ async function saveSkill(): Promise<void> {
     closeSkillForm()
     notice.value = `${name} 已保存`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存技能失败'
+    error.value = e instanceof Error ? e : '保存技能失败'
   } finally {
     skillSaving.value = false
   }
@@ -278,7 +279,7 @@ async function toggleSkill(skill: Skill, enabled: boolean): Promise<void> {
     const result = await skillApi.update(skill.id, { enabled })
     replaceSkill(result.skill)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '切换状态失败'
+    error.value = e instanceof Error ? e : '切换状态失败'
   } finally {
     skillTogglingId.value = null
   }
@@ -296,7 +297,7 @@ async function removeSkill(): Promise<void> {
     pendingRemoveSkill.value = null
     notice.value = '技能已删除'
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    error.value = e instanceof Error ? e : '删除失败'
   } finally {
     removingSkill.value = false
   }
@@ -309,7 +310,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-else-if="notice" tone="success">{{ notice }}</Alert>
 
     <SettingsCard

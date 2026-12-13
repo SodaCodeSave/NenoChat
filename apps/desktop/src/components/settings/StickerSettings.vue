@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -17,7 +18,7 @@ const newPackName = ref('')
 const creating = ref(false)
 const renamingId = ref<string | null>(null)
 const renameDraft = ref('')
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const pendingRemovePack = ref<string | null>(null)
 const removingPack = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -47,7 +48,7 @@ async function createPack(): Promise<void> {
     const created = stickers.packs[stickers.packs.length - 1]
     if (created) activePackId.value = created.pack.id
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '创建分组失败'
+    error.value = e instanceof Error ? e : '创建分组失败'
   } finally {
     creating.value = false
   }
@@ -66,7 +67,7 @@ async function commitRename(): Promise<void> {
   try {
     await stickers.renamePack(id, name)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '重命名失败'
+    error.value = e instanceof Error ? e : '重命名失败'
   }
 }
 
@@ -78,7 +79,7 @@ async function removePack(): Promise<void> {
     await stickers.removePack(packId)
     if (activePackId.value === packId) activePackId.value = stickers.packs[0]?.pack.id ?? ''
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    error.value = e instanceof Error ? e : '删除失败'
   } finally {
     removingPack.value = false
     pendingRemovePack.value = null
@@ -99,7 +100,7 @@ async function pickFiles(event: Event): Promise<void> {
       const sticker = await stickers.addSticker(pack.pack.id, file)
       importedIds.push(sticker.id)
     } catch (e) {
-      error.value = e instanceof Error ? e.message : '上传失败'
+      error.value = e instanceof Error ? e : '上传失败'
       break
     }
   }
@@ -112,7 +113,7 @@ async function toggleAllowAi(packId: string, value: boolean): Promise<void> {
   try {
     await stickers.setPackAllowAi(packId, value)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存失败'
+    error.value = e instanceof Error ? e : '保存失败'
     stickers.load(true).catch(() => undefined)
   }
 }
@@ -133,7 +134,7 @@ async function backfill(): Promise<void> {
         ? '所有表情都有情绪标签了'
         : `分析完成：成功 ${result.ok} 张${result.failed > 0 ? `，失败 ${result.failed} 张` : ''}`
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '补扫失败'
+    error.value = e instanceof Error ? e : '补扫失败'
   } finally {
     backfilling.value = false
   }
@@ -143,7 +144,7 @@ async function removeSticker(id: string): Promise<void> {
   try {
     await stickers.removeSticker(id)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '删除失败'
+    error.value = e instanceof Error ? e : '删除失败'
   }
 }
 
@@ -173,7 +174,7 @@ async function importPackFile(event: Event): Promise<void> {
       (result.skipped > 0 ? `，跳过 ${result.skipped} 张` : '')
     activePackId.value = result.pack.id
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '导入失败'
+    error.value = e instanceof Error ? e : '导入失败'
   } finally {
     importing.value = false
   }
@@ -186,7 +187,7 @@ onMounted(() => {
 
 <template>
   <div class="space-y-3">
-    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+    <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
 
     <p class="text-[12px] leading-relaxed text-muted">
       上传的图片会存到服务器，所有设备共用同一套表情；聊天输入框的表情面板里可以直接发送。

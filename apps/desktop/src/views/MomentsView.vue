@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { buildMomentShareContent, type MomentCard, type Post, type PostComment } from '@nenochat/shared'
@@ -39,7 +40,7 @@ const openCommentInputs = ref<Record<string, boolean>>({})
 // 空间头图：点头图直接换，走 background 附件 + users.banner_url
 const bannerInput = ref<HTMLInputElement | null>(null)
 const bannerUploading = ref(false)
-const bannerError = ref<string | null>(null)
+const bannerError = ref<unknown>(null)
 /** 刚选好文件还没传完时先本地预览，传完换回服务端地址 */
 const bannerPreview = ref<string | null>(null)
 
@@ -82,7 +83,7 @@ async function onBannerChange(event: Event): Promise<void> {
     const result = await userApi.updateProfile({ bannerUrl: attachment.url })
     if (auth.user) auth.user.bannerUrl = result.user.bannerUrl ?? attachment.url
   } catch (e) {
-    bannerError.value = e instanceof Error ? e.message : '头图上传失败'
+    bannerError.value = e instanceof Error ? e : '头图上传失败'
   } finally {
     URL.revokeObjectURL(localObjectUrl)
     bannerPreview.value = null
@@ -277,7 +278,7 @@ onMounted(async () => {
                 class="hidden"
                 @change="onBannerChange"
               />
-              <p v-if="bannerError" class="px-4 pb-2 text-[12px] text-danger">{{ bannerError }}</p>
+              <p v-if="bannerError" class="px-4 pb-2 text-[12px] text-danger"><ErrorText :error="bannerError" /></p>
             </section>
 
             <!-- 发布框：桌面端常驻内嵌；手机端紧凑条点开弹窗发帖 -->

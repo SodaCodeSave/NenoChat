@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   dayKeyOf,
@@ -22,7 +23,7 @@ const nowMinutes = ref(minutesOfLocalDay())
 const loading = ref(true)
 const generating = ref(false)
 const saving = ref(false)
-const error = ref<string | null>(null)
+const error = ref<unknown>(null)
 const editing = ref(false)
 const draft = ref<AiScheduleItem[]>([])
 
@@ -72,7 +73,7 @@ async function load(options: { force?: boolean } = {}): Promise<void> {
   try {
     await ai.ensureSchedule(target.id, { force: options.force })
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '日程加载失败'
+    error.value = e instanceof Error ? e : '日程加载失败'
   } finally {
     loading.value = false
     generating.value = false
@@ -145,7 +146,7 @@ async function saveEdit(): Promise<void> {
     editing.value = false
     draft.value = []
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '保存日程失败'
+    error.value = e instanceof Error ? e : '保存日程失败'
   } finally {
     saving.value = false
   }
@@ -218,7 +219,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
     >
       <p v-if="loading" class="text-[12px] text-muted">读取日程中…</p>
       <p v-else-if="error" class="rounded-lg bg-danger/10 px-2 py-1.5 text-[12px] text-danger">
-        {{ error }}
+        <ErrorText :error="error" />
       </p>
       <p v-else-if="generating" class="text-[12px] text-accent">正在重新生成今天的日程…</p>
 

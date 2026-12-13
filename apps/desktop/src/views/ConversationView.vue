@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { errorText } from '@/api/error-display'
 import { useRoute, useRouter } from 'vue-router'
 import { ChatMode, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
@@ -82,7 +84,7 @@ async function changeChatMode(mode: ChatMode): Promise<void> {
     await ai.setChatMode(conversationId.value, mode)
     showToast(mode === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话')
   } catch (e) {
-    showToast(e instanceof Error ? e.message : '切换失败')
+    showToast(errorText(e, '切换失败'))
   }
 }
 
@@ -110,7 +112,7 @@ const mobileMembersOpen = ref(false)
 const membersPanelActive = computed(() =>
   ui.isMobile ? mobileMembersOpen.value : showMembers.value,
 )
-const aiError = ref<string | null>(null)
+const aiError = ref<unknown>(null)
 
 const messageList = ref<{ scrollToBottom: (smooth?: boolean) => void } | null>(null)
 const messageInput = ref<InstanceType<typeof MessageInput> | null>(null)
@@ -373,7 +375,7 @@ async function handleSend(
 ): Promise<void> {
   const id = conversationId.value
   const fail = (e: unknown, fallback: string): void => {
-    const reason = e instanceof Error ? e.message : fallback
+    const reason = errorText(e, fallback)
     messageInput.value?.failSend(content, reason, attachments)
   }
   try {
@@ -388,7 +390,7 @@ async function handleSend(
     // 引导期：输入框里的内容当密钥处理，绝不发送成消息
     if (agentGuide.value) {
       const ok = await agent.submitKey(content)
-      if (!ok) showToast(agent.error ?? '验证失败')
+      if (!ok) showToast(errorText(agent.error, '验证失败'))
       messageInput.value?.finishSend()
       return
     }
@@ -414,7 +416,7 @@ async function handleSend(
         })
         messageInput.value?.finishSend()
       } catch (e) {
-        const reason = e instanceof Error ? e.message : 'AI 生成失败'
+        const reason = errorText(e, 'AI 生成失败')
         aiError.value = reason
         if (sent) showToast(reason)
         else fail(e, '发送失败')
@@ -642,7 +644,7 @@ onBeforeUnmount(() => {
         />
 
         <p v-if="aiError" class="border-t border-line bg-danger/10 px-4 py-2 text-[12px] text-danger">
-          {{ aiError }}
+          <ErrorText :error="aiError" />
         </p>
 
         <NenoGuide v-if="agentGuide" />
