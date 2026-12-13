@@ -35,6 +35,7 @@ import { rateLimit } from '../plugins/rate-limit'
 import * as aiRepo from '../../db/repo/ai'
 import * as conversationsRepo from '../../db/repo/conversations'
 import * as aiService from '../../services/ai-service'
+import * as dataCleanupService from '../../services/data-cleanup-service'
 import * as providerIconService from '../../services/provider-icon-service'
 import * as billing from '../../services/ai-billing-service'
 import { getAiRechargeUrl, getProviderAd, getSharedAiMode } from '../../services/server-settings-service'
@@ -480,6 +481,13 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
   })
 
   /* ------------------------------ 记忆 ------------------------------ */
+  /** 清空当前账号的全部 AI 记忆，聊天记录保留 */
+  app.delete('/ai/memory', async (request) => {
+    const userId = await requireUserId(request)
+    await dataCleanupService.deleteAllMemories(db, userId)
+    return { ok: true }
+  })
+
   app.get<{ Params: { id: string } }>('/ai/conversations/:id/memory', async (request) => {
     const userId = await requireUserId(request)
     return await aiService.listMemory(db, userId, request.params.id)

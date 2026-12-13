@@ -11,6 +11,7 @@ import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
 import * as messageService from '../../services/message-service'
+import * as dataCleanupService from '../../services/data-cleanup-service'
 import * as voiceService from '../../services/voice-service'
 import * as agentService from '../../services/agent-service'
 import { scheduleGroupResponse } from '../../services/group-ai-service'
@@ -25,6 +26,13 @@ function deviceIdOf(request: { headers: Record<string, unknown> }): string | und
 
 export async function messageRoutes(app: FastifyInstance): Promise<void> {
   const db = getDb()
+
+  /** 清空当前账号服务端全部聊天记录 */
+  app.delete('/me/messages', async (request) => {
+    const userId = await requireUserId(request)
+    await dataCleanupService.deleteAllChatHistory(db, userId)
+    return { ok: true }
+  })
 
   app.get<{ Params: { id: string } }>('/conversations/:id/messages', async (request) => {
     const userId = await requireUserId(request)

@@ -30,19 +30,28 @@ import {
 } from '@/platform/file-cache'
 import { pickBackupFile, saveBackupFile } from '@/platform/backup'
 import { clearMessageMirror, collectMirrorUsage, exportMirrorTables, importMirrorTables } from '@/db/dao/storage'
+import { conversationApi } from '@/api/endpoints'
+import { aiApi } from '@/api/ai'
 import { useServersStore } from '@/stores/servers'
+import { useConversationsStore } from '@/stores/conversations'
+import { useMessagesStore } from '@/stores/messages'
 import { CLIENT_VERSION } from '@/version'
 
 const servers = useServersStore()
+const conversations = useConversationsStore()
+const messages = useMessagesStore()
 
 const loading = ref(true)
-const busy = ref<'cache' | 'messages' | 'export' | 'pick' | ''>('')
+const busy = ref<'cache' | 'messages' | 'history' | 'memory' | 'export' | 'pick' | ''>('')
 const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
 const report = ref<StorageReport | null>(null)
 const cacheFileCount = ref(0)
 const policy = ref<CachePolicy>(getCachePolicy())
 const confirmClearMessages = ref(false)
+const confirmDeleteHistory = ref(false)
+const confirmDeleteMemory = ref(false)
+const alsoDeleteLocal = ref(false)
 
 interface PendingImport {
   fileName: string
@@ -136,6 +145,45 @@ async function clearMessages(): Promise<void> {
     error.value = e instanceof Error ? e : '清理消息镜像失败'
   } finally {
     confirmClearMessages.value = false
+    busy.value = ''
+  }
+}
+
+/** 删除服务端全部聊天记录；勾选时连同本机消息镜像一起清掉 */
+async function deleteServerHistory(): Promise<void> {
+  const serverId = servers.currentId
+  if (!serverId) return
+
+  busy.value = 'history'
+  error.value = null
+  notice.value = null
+  try {
+    await conversationApi.deleteAllMessages()
+    if (alsoDeleteLocal.value && hasLocalDb()) await clearMessageMirror(serverId)
+    conversations.reset()
+    messages.reset()
+    notice.value = alsoDeleteLocal.value ? '已删除服务端聊天记录与本机消息镜像' : '已删除服务端聊天记录'
+    confirmDeleteHistory.value = false
+    await refresh()
+  } catch (e) {
+    error.value = e instanceof Error ? e : '删除聊天记录失败'
+  } finally {
+    busy.value = ''
+  }
+}
+
+/** 只清空 AI 记忆，聊天记录保留 */
+async function deleteAiMemories(): Promise<void> {
+  busy.value = 'memory'
+  error.value = null
+  notice.value = null
+  try {
+    await aiApi.deleteAllMemories()
+    notice.value = '已清空 AI 记忆，模型不会再想起之前的内容'
+    confirmDeleteMemory.value = false
+  } catch (e) {
+    error.value = e instanceof Error ? e : '删除 AI 记忆失败'
+  } finally {
     busy.value = ''
   }
 }
@@ -316,6 +364,58 @@ onMounted(refresh)
           {{ busy === 'cache' ? '清理中…' : '清理附件缓存' }}
         </Button>
       </div>
+    </SettingsCard>
+
+    <SettingsCard
+      id="delete-data"
+      title="删除聊天记录与 AI 记忆"
+      description="清空服务端聊天记录或 AI 记忆，操作不可撤销"
+      icon="minus"
+      tone="danger"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <Button
+          variant="danger-ghost"
+          size="sm"
+          icon="trash"
+          :disabled="busy !== ''"
+          @click="alsoDeleteLocal = false; confirmDeleteHistory = true"
+        >
+          删除聊天记录
+        </Button>
+        <Button
+          variant="danger-ghost"
+          size="sm"
+          icon="brain"
+          :disabled="busy !== ''"
+          @click="confirmDeleteMemory = true"
+        >
+          删除 AI 记忆
+        </Button>
+      </div>
+
+      <ConfirmDialog
+        v-model:open="confirmDeleteHistory"
+        title="删除全部聊天记录？"
+        description="会删除服务端所有会话的聊天记录，AI 也会忘记这段历史，之后不会再拿这些内容回答问题。此操作不可撤销。"
+        confirm-text="确认删除"
+        :loading="busy === 'history'"
+        @confirm="deleteServerHistory"
+      >
+        <label class="flex cursor-pointer items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-text">
+          <input v-model="alsoDeleteLocal" type="checkbox" class="accent-accent" />
+          <span>同时删除本机聊天记录</span>
+        </label>
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        v-model:open="confirmDeleteMemory"
+        title="删除全部 AI 记忆？"
+        description="AI 会忘掉记住的偏好、事实与近期回忆，聊天记录会保留。忘掉的内容不会找回来，此操作不可撤销。"
+        confirm-text="确认删除"
+        :loading="busy === 'memory'"
+        @confirm="deleteAiMemories"
+      />
     </SettingsCard>
 
     <SettingsCard

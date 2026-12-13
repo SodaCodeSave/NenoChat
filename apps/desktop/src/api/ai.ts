@@ -246,6 +246,8 @@ export const aiApi = {
       { chatMode },
     ),
 
+  /** 清空当前账号的全部 AI 记忆，聊天记录保留 */
+  deleteAllMemories: () => http.delete<{ ok: boolean }>(p('/ai/memory')),
   memory: (conversationId: string) =>
     http.get<MemoryPanelResponse>(p(`/ai/conversations/${conversationId}/memory`)),
   deleteFact: (conversationId: string, factId: string) =>

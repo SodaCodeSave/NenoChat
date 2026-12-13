@@ -194,6 +194,7 @@ const allSections: SettingsSection[] = [
     icon: 'folder',
     description: '本机占用、缓存策略与备份导入导出',
     anchors: [
+      { id: 'delete-data', label: '删除聊天记录与 AI 记忆', keywords: '清空 删除 聊天记录 记忆 忘记', icon: 'minus' },
       { id: 'usage', label: '占用总览', keywords: '空间 大小 统计', icon: 'gauge' },
       { id: 'cache', label: '附件缓存', keywords: '缓存 上限 过期 清理', icon: 'trash' },
       { id: 'mirror', label: '本地消息镜像', keywords: '清空 镜像 消息', icon: 'copy' },

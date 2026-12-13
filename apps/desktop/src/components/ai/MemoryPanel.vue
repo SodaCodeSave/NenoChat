@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -14,6 +15,15 @@ const loading = ref(true)
 const error = ref<unknown>(null)
 const editingId = ref<string | null>(null)
 const editingText = ref('')
+const pendingDeleteId = ref<string | null>(null)
+const deleting = ref(false)
+const actionError = ref<unknown>(null)
+const deleteDialogOpen = computed<boolean>({
+  get: () => pendingDeleteId.value !== null,
+  set: (open) => {
+    if (!open) pendingDeleteId.value = null
+  },
+})
 
 const SCOPE_LABELS: Record<string, string> = {
   global: '所有角色都知道',
@@ -43,18 +53,39 @@ async function load(): Promise<void> {
   }
 }
 
-async function removeItem(id: string): Promise<void> {
-  await aiApi.deleteMemoryItem(props.conversationId, id)
-  if (data.value) data.value.items = data.value.items.filter((item) => item.id !== id)
+function askRemove(id: string): void {
+  pendingDeleteId.value = id
+  actionError.value = null
+}
+
+async function confirmRemove(): Promise<void> {
+  const id = pendingDeleteId.value
+  if (!id) return
+  deleting.value = true
+  actionError.value = null
+  try {
+    await aiApi.deleteMemoryItem(props.conversationId, id)
+    if (data.value) data.value.items = data.value.items.filter((item) => item.id !== id)
+    pendingDeleteId.value = null
+  } catch (e) {
+    actionError.value = e instanceof Error ? e : '删除失败'
+  } finally {
+    deleting.value = false
+  }
 }
 
 /** 置顶 = 把重要度拉到 1，检索时永远排在前面 */
 async function togglePin(item: AiMemoryItem): Promise<void> {
   const next = item.importance >= 0.95 ? 0.5 : 1
-  await aiApi.updateMemoryItem(props.conversationId, item.id, { importance: next })
-  if (data.value) {
-    const target = data.value.items.find((row) => row.id === item.id)
-    if (target) target.importance = next
+  actionError.value = null
+  try {
+    await aiApi.updateMemoryItem(props.conversationId, item.id, { importance: next })
+    if (data.value) {
+      const target = data.value.items.find((row) => row.id === item.id)
+      if (target) target.importance = next
+    }
+  } catch (e) {
+    actionError.value = e instanceof Error ? e : '更新失败'
   }
 }
 
@@ -66,12 +97,17 @@ function startEdit(item: AiMemoryItem): void {
 async function saveEdit(item: AiMemoryItem): Promise<void> {
   const content = editingText.value.trim()
   if (!content) return
-  await aiApi.updateMemoryItem(props.conversationId, item.id, { content })
-  if (data.value) {
-    const target = data.value.items.find((row) => row.id === item.id)
-    if (target) target.content = content
+  actionError.value = null
+  try {
+    await aiApi.updateMemoryItem(props.conversationId, item.id, { content })
+    if (data.value) {
+      const target = data.value.items.find((row) => row.id === item.id)
+      if (target) target.content = content
+    }
+    editingId.value = null
+  } catch (e) {
+    actionError.value = e instanceof Error ? e : '保存失败'
   }
-  editingId.value = null
 }
 
 function kindLabel(item: AiMemoryItem): string {
@@ -111,6 +147,7 @@ onMounted(() => {
     >
       <p v-if="loading" class="text-[12px] text-muted">读取中…</p>
       <p v-else-if="error" class="text-[12px] text-danger"><ErrorText :error="error" /></p>
+      <p v-if="actionError" class="mb-2 text-[12px] text-danger"><ErrorText :error="actionError" /></p>
 
       <template v-else-if="data">
         <p v-if="!data.vectorEnabled" class="mb-3 rounded-lg bg-surface px-2 py-1.5 text-[11px] text-muted">
@@ -163,12 +200,12 @@ onMounted(() => {
               <button type="button" class="text-muted hover:text-text" @click="editingId = null">取消</button>
               <button type="button" class="text-mention" @click="saveEdit(item)">保存</button>
             </div>
-            <div v-else class="mt-0.5 hidden justify-end gap-2 text-[11px] group-hover:flex">
+            <div v-else class="mt-0.5 flex justify-end gap-3 text-[11px]">
               <button type="button" class="text-muted hover:text-mention" @click="togglePin(item)">
                 {{ item.importance >= 0.95 ? '取消置顶' : '置顶' }}
               </button>
               <button type="button" class="text-muted hover:text-text" @click="startEdit(item)">编辑</button>
-              <button type="button" class="text-muted hover:text-danger" @click="removeItem(item.id)">忘记</button>
+              <button type="button" class="text-muted hover:text-danger" @click="askRemove(item.id)">忘记</button>
             </div>
           </div>
         </section>
@@ -178,5 +215,16 @@ onMounted(() => {
         </p>
       </template>
     </div>
+
+    <ConfirmDialog
+      v-model:open="deleteDialogOpen"
+      title="忘记这条记忆？"
+      description="AI 会忘掉这条内容，之后不会再拿它来回答问题。"
+      confirm-text="确认忘记"
+      :loading="deleting"
+      @confirm="confirmRemove"
+    >
+      <p v-if="actionError" class="text-[12px] text-danger"><ErrorText :error="actionError" /></p>
+    </ConfirmDialog>
   </aside>
 </template>

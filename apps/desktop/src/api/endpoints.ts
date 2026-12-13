@@ -93,6 +93,8 @@ export const conversationApi = {
   transfer: (id: string, userId: string) =>
     http.post<{ previous: Member; next: Member }>(p(`/conversations/${id}/transfer`), { userId }),
   deleteForMe: (id: string) => http.delete<{ ok: boolean }>(p(`/conversations/${id}/for-me`)),
+  /** 清空服务端当前账号的全部聊天记录 */
+  deleteAllMessages: () => http.delete<{ ok: boolean }>(p('/me/messages')),
   dissolve: (id: string) => http.delete<{ ok: boolean }>(p(`/conversations/${id}`)),
 }
 

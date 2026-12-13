@@ -389,7 +389,7 @@ export async function listSummaryHeads(db: Executor, conversationId: string): Pr
   const rows = await all<SummaryRow>(
     db,
     `SELECT * FROM ai_memory_summaries
-     WHERE conversation_id = ? AND superseded_by IS NULL
+     WHERE conversation_id = ? AND superseded_by IS NULL AND valid_to IS NULL
      ORDER BY kind DESC, to_seq DESC`,
     [conversationId],
   )
@@ -400,7 +400,7 @@ export async function activeProfile(db: Executor, conversationId: string): Promi
   const row = await one<SummaryRow>(
     db,
     `SELECT * FROM ai_memory_summaries
-     WHERE conversation_id = ? AND kind = 'profile' AND superseded_by IS NULL
+     WHERE conversation_id = ? AND kind = 'profile' AND superseded_by IS NULL AND valid_to IS NULL
      ORDER BY to_seq DESC LIMIT 1`,
     [conversationId],
   )
@@ -448,7 +448,7 @@ export async function insertSummary(
   const heads = await all<{ id: string }>(
     db,
     `SELECT id FROM ai_memory_summaries
-     WHERE conversation_id = ? AND kind = ? AND superseded_by IS NULL AND id <> ?
+     WHERE conversation_id = ? AND kind = ? AND superseded_by IS NULL AND valid_to IS NULL AND id <> ?
      ORDER BY to_seq DESC`,
     [input.conversationId, input.kind, id],
   )
@@ -462,8 +462,56 @@ export async function insertSummary(
 export async function lastCompactedSeq(db: Executor, conversationId: string): Promise<number> {
   const row = await one<{ seq: number | null }>(
     db,
-    'SELECT MAX(to_seq) AS seq FROM ai_memory_summaries WHERE conversation_id = ?',
+    'SELECT MAX(to_seq) AS seq FROM ai_memory_summaries WHERE conversation_id = ? AND valid_to IS NULL',
     [conversationId],
   )
   return row?.seq ?? 0
+}
+
+/** 清空用户的 AI 记忆：条目与摘要都写失效墓碑，旧事实与整理游标一并作废 */
+export async function forgetAll(db: Executor, ownerId: string, at: number): Promise<void> {
+  await run(
+    db,
+    `UPDATE ai_memory_items
+        SET valid_to = ?, status = 'rejected', updated_at = ?
+      WHERE owner_id = ? AND status = 'active' AND valid_to IS NULL`,
+    [at, at, ownerId],
+  )
+  await run(
+    db,
+    `UPDATE ai_memory_summaries
+        SET valid_to = ?
+      WHERE valid_to IS NULL
+        AND conversation_id IN (
+          SELECT id FROM conversations WHERE type = 'ai' AND ai_owner_user_id = ?
+        )`,
+    [at, ownerId],
+  )
+  await run(
+    db,
+    `UPDATE ai_memory_facts
+        SET status = 'rejected', updated_at = ?
+      WHERE status = 'active'
+        AND conversation_id IN (
+          SELECT id FROM conversations WHERE type = 'ai' AND ai_owner_user_id = ?
+        )`,
+    [at, ownerId],
+  )
+  await run(
+    db,
+    `DELETE FROM ai_memory_cursors
+      WHERE scope = 'conversation' AND scope_id IN (
+        SELECT id FROM conversations WHERE type = 'ai' AND ai_owner_user_id = ?
+      )`,
+    [ownerId],
+  )
+  await run(
+    db,
+    `UPDATE ai_sessions
+        SET last_compacted_seq = 0, messages_since_compact = 0, updated_at = ?
+      WHERE conversation_id IN (
+        SELECT id FROM conversations WHERE type = 'ai' AND ai_owner_user_id = ?
+      )`,
+    [at, ownerId],
+  )
 }
