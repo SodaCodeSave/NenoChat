@@ -94,6 +94,20 @@ const canSend = computed(
 /** 胶囊样式只在正常聊天输入下启用，纯输入模式仍用经典布局 */
 const capsule = computed(() => ui.inputStyle === 'capsule' && !props.plain)
 
+/** 软键盘回车键：回车发送时显示"发送"，组合键发送时显示"换行" */
+const enterKeyHint = computed(() => (ui.sendKey === 'enter' ? 'send' : 'enter'))
+
+/** 提示文案跟发送方式与设备一起走，手机上不提物理键盘的 Shift / Ctrl */
+const inputPlaceholder = computed(() => {
+  if (props.placeholder) return props.placeholder
+  if (ui.isMobile) {
+    return ui.sendKey === 'enter' ? '输入消息，回车发送' : '输入消息，点发送按钮发送'
+  }
+  return ui.sendKey === 'enter'
+    ? '输入消息，Enter 发送，Shift+Enter 换行'
+    : '输入消息，Ctrl+Enter 发送，Enter 换行'
+})
+
 const activePack = computed(
   () => stickers.packs.find((entry) => entry.pack.id === panelTab.value) ?? null,
 )
@@ -795,7 +809,8 @@ onBeforeUnmount(() => {
           v-model="text"
           rows="1"
           :disabled="disabled || sending"
-          :placeholder="placeholder ?? '输入消息，Enter 发送，Shift+Enter 换行'"
+          :placeholder="inputPlaceholder"
+          :enterkeyhint="enterKeyHint"
           class="max-h-[168px] resize-none bg-transparent leading-[1.55] outline-none placeholder:text-muted"
           :class="[
             ui.isMobile ? 'text-[15px]' : 'text-[13.5px]',

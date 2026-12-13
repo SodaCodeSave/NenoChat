@@ -551,7 +551,8 @@ export const useUiStore = defineStore('ui', () => {
     accent.value = settings.accent
     density.value = settings.density
     fontScale.value = settings.fontScale
-    setSendKey(settings.sendKey)
+    // 手机上没有 Ctrl 键，发送方式只用本机选择，别被服务端的桌面偏好覆盖
+    if (!isMobile.value) setSendKey(settings.sendKey)
     setReduceMotion(settings.reduceMotion)
     // 老服务端可能没有这个字段：缺省按「开着」处理，别把功能误关
     mirrorRoleplayEnabled(settings.roleplayEnabled !== false)

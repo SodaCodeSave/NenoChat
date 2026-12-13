@@ -298,7 +298,7 @@ async function removeBackground(): Promise<void> {
         />
       </SettingRow>
 
-      <SettingRow label="头像位置" description="头像放底部后，点击显示账号信息小窗" stacked>
+      <SettingRow v-if="!ui.isMobile" label="头像位置" description="头像放底部后，点击显示账号信息小窗" stacked>
         <Segmented
           :model-value="ui.avatarPosition"
           full

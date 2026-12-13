@@ -72,3 +72,17 @@ describe('AppearanceSettings 样式预览', () => {
     expect(source).toContain(':value="accent.key"')
   })
 })
+
+describe('AppearanceSettings 设备适配', () => {
+  it('头像位置只在有侧边栏的设备显示', () => {
+    expect(source).toContain(
+      '<SettingRow v-if="!ui.isMobile" label="头像位置"',
+    )
+  })
+
+  it('发送方式设置项对所有设备保留', () => {
+    expect(source).toContain('label="发送方式"')
+    expect(source).toContain(':model-value="ui.sendKey"')
+    expect(source).toContain("@update:model-value=\"ui.setSendKey($event as 'enter' | 'ctrl+enter')\"")
+  })
+})

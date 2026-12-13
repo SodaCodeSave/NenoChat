@@ -49,3 +49,28 @@ describe('拖拽上传附件', () => {
     expect(viewSource).toContain("isAi ? 'AI 会话暂只支持图片' : '支持图片与文件，一次最多 9 个'")
   })
 })
+
+describe('发送方式与软键盘适配', () => {
+  it('回车键提示随发送方式切换：回车发送显示发送，组合键发送显示换行', () => {
+    expect(inputSource).toContain(
+      "const enterKeyHint = computed(() => (ui.sendKey === 'enter' ? 'send' : 'enter'))",
+    )
+    expect(inputSource).toContain(':enterkeyhint="enterKeyHint"')
+  })
+
+  it('占位文案按设备区分，手机上不提 Shift / Ctrl', () => {
+    expect(inputSource).toContain('const inputPlaceholder = computed(() => {')
+    expect(inputSource).toContain("if (props.placeholder) return props.placeholder")
+    expect(inputSource).toContain("ui.isMobile")
+    expect(inputSource).toContain("'输入消息，回车发送'")
+    expect(inputSource).toContain("'输入消息，点发送按钮发送'")
+    expect(inputSource).toContain("'输入消息，Enter 发送，Shift+Enter 换行'")
+    expect(inputSource).toContain("'输入消息，Ctrl+Enter 发送，Enter 换行'")
+    expect(inputSource).toContain(':placeholder="inputPlaceholder"')
+  })
+
+  it('桌面端底部仍显示快捷键提示，且按发送方式切换', () => {
+    expect(inputSource).toContain('v-if="!ui.isMobile"')
+    expect(inputSource).toContain("ui.sendKey === 'enter' ? 'Enter 发送' : 'Ctrl+Enter 发送'")
+  })
+})
