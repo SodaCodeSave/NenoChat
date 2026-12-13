@@ -22,7 +22,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'toggle-members'): void
-  (e: 'toggle-mode'): void
+  (e: 'change-mode', mode: ChatMode): void
   (e: 'open-settings'): void
   (e: 'open-world'): void
   (e: 'back'): void
@@ -32,6 +32,14 @@ const ui = useUiStore()
 const isGroup = computed(() => props.conversation.type === 'group')
 const isAi = computed(() => props.conversation.type === 'ai')
 const isRoleplay = computed(() => isAi.value && props.chatMode === ChatMode.Roleplay)
+const showModeSwitch = computed(() => isAi.value && ui.roleplayEnabled)
+
+// 模式选择器独占中间一列，保证胶囊始终水平居中
+const layoutClass = computed(() =>
+  showModeSwitch.value
+    ? 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+    : 'flex',
+)
 
 const titleOf = useConversationTitle()
 const title = computed(() => titleOf(props.conversation))
@@ -50,49 +58,88 @@ const subtitle = computed(() => {
 
 <template>
   <header
-    class="flex shrink-0 items-center gap-2 bg-surface px-3"
-    :class="
+    class="shrink-0 items-center gap-2 bg-surface px-3"
+    :class="[
+      layoutClass,
       ui.isMobile
         ? 'min-h-[calc(3.25rem+var(--safe-top))] pt-[var(--safe-top)]'
-        : 'h-14'
-    "
+        : 'h-14',
+    ]"
     data-tauri-drag-region
   >
-    <button
-      v-if="backable"
-      type="button"
-      class="rounded-md p-1.5 text-muted active:bg-surface-2"
-      title="返回"
-      @click="emit('back')"
-    >
-      <Icon name="arrowLeft" :size="20" />
-    </button>
+    <div class="flex min-w-0 flex-1 items-center gap-2">
+      <button
+        v-if="backable"
+        type="button"
+        class="shrink-0 rounded-md p-1.5 text-muted active:bg-surface-2"
+        title="返回"
+        @click="emit('back')"
+      >
+        <Icon name="arrowLeft" :size="20" />
+      </button>
 
-    <div class="min-w-0 flex-1">
-      <div class="flex items-center gap-1.5">
-        <h1 class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
-        <span
-          v-if="isAi && ui.showAiBadge"
-          class="rounded bg-mention-soft px-1.5 py-0.5 text-[10px] font-medium text-mention"
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5">
+          <h1 class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
+          <span
+            v-if="isAi && ui.showAiBadge"
+            class="rounded bg-mention-soft px-1.5 py-0.5 text-[10px] font-medium text-mention"
+          >
+            AI
+          </span>
+        </div>
+        <p v-if="subtitle" class="truncate text-[12px] text-muted">{{ subtitle }}</p>
+      </div>
+    </div>
+
+    <div v-if="isAi && ui.roleplayEnabled" class="flex justify-center">
+      <div
+        v-if="!ui.isMobile"
+        class="flex items-center rounded-full bg-surface-2 p-0.5"
+        role="group"
+        aria-label="对话模式"
+      >
+        <button
+          type="button"
+          class="rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
+          :class="
+            chatMode === ChatMode.Daily
+              ? 'bg-accent text-accent-text'
+              : 'text-muted hover:text-text'
+          "
+          :aria-pressed="chatMode === ChatMode.Daily"
+          aria-label="切换到日常对话"
+          @click="emit('change-mode', ChatMode.Daily)"
         >
-          AI
-        </span>
+          日常
+        </button>
+        <button
+          type="button"
+          class="rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
+          :class="isRoleplay ? 'bg-accent text-accent-text' : 'text-muted hover:text-text'"
+          :aria-pressed="isRoleplay"
+          aria-label="切换到场景扮演"
+          @click="emit('change-mode', ChatMode.Roleplay)"
+        >
+          场景
+        </button>
       </div>
       <button
-        v-if="isAi && ui.roleplayEnabled"
+        v-else
         type="button"
-        class="-mx-1 flex items-center gap-1 rounded px-1 py-0.5 text-[12px] transition-colors hover:bg-surface-2"
+        class="flex items-center gap-1 rounded-full bg-surface-2 px-2 py-1 text-[12px] transition-colors active:bg-accent-soft"
         :class="isRoleplay ? 'text-accent' : 'text-muted'"
-        :aria-label="isRoleplay ? '当前为场景扮演，切换到日常对话' : '当前为日常对话，切换到场景扮演'"
-        @click="emit('toggle-mode')"
+        :aria-label="
+          isRoleplay ? '当前为场景扮演，切换到日常对话' : '当前为日常对话，切换到场景扮演'
+        "
+        @click="emit('change-mode', isRoleplay ? ChatMode.Daily : ChatMode.Roleplay)"
       >
         <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current" />
         {{ isRoleplay ? '场景扮演' : '日常对话' }}
       </button>
-      <p v-else-if="subtitle" class="truncate text-[12px] text-muted">{{ subtitle }}</p>
     </div>
 
-    <div class="flex items-center gap-0.5">
+    <div class="flex items-center justify-end gap-0.5">
       <IconButton
         v-if="!ui.isMobile"
         icon="search"

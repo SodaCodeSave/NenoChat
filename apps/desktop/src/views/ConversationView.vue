@@ -73,15 +73,14 @@ watch(
   { immediate: true },
 )
 
-/** AI 会话当前的对话模式：头部那行状态文字兼切换入口 */
+/** AI 会话当前的对话模式：头部居中的胶囊选择器 */
 const chatMode = computed(() => ai.chatModeOf(conversationId.value))
 
-async function toggleChatMode(): Promise<void> {
-  if (!isAi.value) return
-  const next = chatMode.value === ChatMode.Roleplay ? ChatMode.Daily : ChatMode.Roleplay
+async function changeChatMode(mode: ChatMode): Promise<void> {
+  if (!isAi.value || mode === chatMode.value) return
   try {
-    await ai.setChatMode(conversationId.value, next)
-    showToast(next === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话')
+    await ai.setChatMode(conversationId.value, mode)
+    showToast(mode === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话')
   } catch (e) {
     showToast(e instanceof Error ? e.message : '切换失败')
   }
@@ -610,7 +609,7 @@ onBeforeUnmount(() => {
           :backable="ui.isMobile"
           :world-enabled="!!worldId"
           @toggle-members="toggleMembers"
-          @toggle-mode="toggleChatMode"
+          @change-mode="changeChatMode"
           @open-world="openWorld"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
