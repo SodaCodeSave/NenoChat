@@ -37,4 +37,25 @@ describe('ConnectorSettings', () => {
     expect(source).toContain('activeFeature.value')
     expect(source).toContain('清除筛选')
   })
+
+  it('服务端关闭外部连接器时隐藏整个导入区块', () => {
+    expect(source).toContain('<div v-if="importEnabled" class="mt-3 rounded-lg border border-dashed')
+    expect(source).not.toContain('服务端已关闭外部连接器：导入会被拒绝')
+  })
+
+  it('编辑表单在卡片内原地展开，底部不再弹独立窗口', () => {
+    expect(source).toContain('v-if="activePreset?.type === preset.type"')
+    expect(source).toContain("activePreset?.type === preset.type ? 'sm:col-span-2' : ''")
+    expect(source).not.toContain('v-if="activePreset"\n        class="mt-3 space-y-3 rounded-lg')
+  })
+
+  it('订阅源管理在 RSSHub 卡片的编辑表单里，订阅源表单在各卡片内展开', () => {
+    const rssTemplate = source.indexOf("String(activePreset.type) === 'rsshub'")
+    const feedComment = source.indexOf('订阅源：内容只在后台当话题')
+    expect(rssTemplate).toBeGreaterThan(-1)
+    expect(feedComment).toBeGreaterThan(rssTemplate)
+    expect(source).toContain('v-if="feedFormOpen && feedEditingId === feed.id"')
+    expect(source).toContain('v-if="feedFormOpen && !feedEditingId"')
+    expect(source).not.toContain('<div v-if="feedFormOpen" class="space-y-3 rounded-lg')
+  })
 })

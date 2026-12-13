@@ -712,6 +712,7 @@ onMounted(() => {
             v-for="preset in filteredPresets"
             :key="preset.id"
             class="flex flex-col rounded-lg border border-line bg-surface-2 p-3"
+            :class="activePreset?.type === preset.type ? 'sm:col-span-2' : ''"
           >
             <div class="flex items-start gap-2.5">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface">
@@ -821,11 +822,497 @@ onMounted(() => {
                 卸载插件
               </Button>
             </div>
+            <div
+              v-if="activePreset?.type === preset.type"
+              class="mt-3 space-y-3 border-t border-line pt-3"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <p class="text-[13px] font-medium text-text-strong">
+                  {{ editingConnector ? `编辑 ${activePreset.label}` : `配置 ${activePreset.label}` }}
+                </p>
+                <Button size="sm" variant="ghost" icon="close" @click="closeForm">收起</Button>
+              </div>
+
+              <Field label="名称" for-id="connector-name">
+                <TextInput id="connector-name" v-model="form.name" :placeholder="activePreset.name" />
+              </Field>
+
+              <Field
+                v-if="showModeField"
+                label="调用方式"
+                for-id="connector-mode"
+                :hint="MODE_HINTS[String(activePreset.type)]"
+              >
+                <Select id="connector-mode" v-model="form.mode" :options="MODE_OPTIONS" />
+              </Field>
+
+              <template v-if="activePreset.type === 'deepseek_search'">
+                <Field
+                  label="API Key"
+                  for-id="connector-key"
+                  :hint="
+                    editingConnector?.secretMasked.apiKey
+                      ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改`
+                      : '服务端加密保存，接口只回显掩码'
+                  "
+                >
+                  <TextInput
+                    id="connector-key"
+                    v-model="form.apiKey"
+                    type="password"
+                    placeholder="sk-..."
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </Field>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="Base URL" for-id="connector-base" optional hint="留空使用 api.deepseek.com">
+                    <TextInput
+                      id="connector-base"
+                      v-model="form.baseUrl"
+                      placeholder="https://api.deepseek.com"
+                      spellcheck="false"
+                    />
+                  </Field>
+                  <Field label="结果条数" for-id="connector-count" hint="1-20 条，默认 5">
+                    <NumberInput
+                      id="connector-count"
+                      v-model="form.count"
+                      :min="1"
+                      :max="20"
+                      suffix="条"
+                    />
+                  </Field>
+                </div>
+              </template>
+
+              <template v-if="activePreset && String(activePreset.type) === 'heweather'">
+                <Field label="和风天气 API Key" for-id="connector-key" :hint="editingConnector?.secretMasked.apiKey ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改` : '服务端加密保存，只返回掩码'">
+                  <TextInput id="connector-key" v-model="form.apiKey" type="password" placeholder="请输入 API Key" autocomplete="off" />
+                </Field>
+                <Field label="API 地址" for-id="connector-base" optional hint="留空使用 QWeather 官方 API；也可填自建代理的 /v7 基础地址">
+                  <TextInput id="connector-base" v-model="form.baseUrl" placeholder="https://api.qweather.com/v7" spellcheck="false" />
+                </Field>
+                <Field label="默认城市" for-id="connector-location" optional hint="城市名或和风天气 Location ID；填写经纬度时优先使用经纬度">
+                  <TextInput id="connector-location" v-model="form.location" placeholder="北京 或 101010100" />
+                </Field>
+                <div class="grid grid-cols-2 gap-3">
+                  <Field label="纬度" for-id="connector-latitude" optional><NumberInput id="connector-latitude" v-model="form.latitude" :integer="false" :min="-90" :max="90" /></Field>
+                  <Field label="经度" for-id="connector-longitude" optional><NumberInput id="connector-longitude" v-model="form.longitude" :integer="false" :min="-180" :max="180" /></Field>
+                </div>
+                <div v-if="form.mode === 'keyword'" class="space-y-2">
+                  <label v-for="setting in [
+                    { key: 'weatherAlways', label: '每次对话都注入天气' },
+                    { key: 'weatherOnUserMessage', label: 'AI 主动消息时注入天气' },
+                    { key: 'weatherOnMention', label: '用户提到天气时注入' },
+                  ]" :key="setting.key" class="flex items-center justify-between gap-3 text-[12px] text-text">
+                    {{ setting.label }}
+                    <Switch v-model="form[setting.key]" size="sm" />
+                  </label>
+                </div>
+              </template>
+              <template v-else-if="activePreset && String(activePreset.type) === 'mimo'">
+                <Field
+                  label="MiMo API Key"
+                  for-id="connector-key"
+                  :hint="
+                    editingConnector?.secretMasked.apiKey
+                      ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改`
+                      : '在 MiMo 开放平台获取，服务端加密保存，只返回掩码'
+                  "
+                >
+                  <TextInput
+                    id="connector-key"
+                    v-model="form.apiKey"
+                    type="password"
+                    placeholder="请输入 API Key"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </Field>
+                <Field label="API 地址" for-id="connector-base" optional hint="留空使用 api.xiaomimimo.com/v1；也可填自建代理地址">
+                  <TextInput
+                    id="connector-base"
+                    v-model="form.baseUrl"
+                    placeholder="https://api.xiaomimimo.com/v1"
+                    spellcheck="false"
+                  />
+                </Field>
+                <Field label="音色" for-id="connector-voice">
+                  <Select id="connector-voice" v-model="form.ttsVoice" :options="MIMO_VOICES" />
+                </Field>
+                <Field
+                  label="风格指令"
+                  for-id="connector-instruction"
+                  optional
+                  hint="自然语言描述语气与风格，如「温柔但带一点沙哑，语速偏慢」，每次合成都生效"
+                >
+                  <Textarea
+                    id="connector-instruction"
+                    v-model="form.ttsInstruction"
+                    :rows="3"
+                    placeholder="例：用轻快活泼的语气说话，语速稍快，像朋友聊天"
+                  />
+                </Field>
+                <template v-if="form.mode === 'keyword'">
+                  <Field label="自动发语音概率" for-id="connector-probability" hint="AI 每条回复按此概率转成语音，0 表示不启用">
+                    <NumberInput
+                      id="connector-probability"
+                      v-model="form.voiceProbability"
+                      :min="0"
+                      :max="100"
+                      suffix="%"
+                    />
+                  </Field>
+                  <label class="flex items-center justify-between gap-3 text-[12px] text-text">
+                    允许 AI 主动发语音（模型觉得合适时在回复里带 [[voice]] 标记）
+                    <Switch v-model="form.voiceTool" size="sm" />
+                  </label>
+                </template>
+
+                <div class="space-y-2 border-t border-line pt-3">
+                  <label class="flex items-center justify-between gap-3 text-[12px] text-text">
+                    语音转文字（输入框麦克风与语音消息转写）
+                    <Switch v-model="form.asrEnabled" size="sm" />
+                  </label>
+                  <Field
+                    v-if="form.asrEnabled"
+                    label="识别语种"
+                    for-id="connector-asr-language"
+                    hint="明确语种识别更准，中英混说交给自动识别"
+                  >
+                    <Select
+                      id="connector-asr-language"
+                      v-model="form.asrLanguage"
+                      :options="ASR_LANGUAGES"
+                    />
+                  </Field>
+                  <p class="text-[12px] leading-relaxed text-muted">
+                    {{
+                      form.asrEnabled
+                        ? '开启后输入框会出现麦克风：点一下开始说话，再点结束，识别结果直接写进输入框。'
+                        : '关闭后不显示语音按钮，语音消息也不会转写。'
+                    }}
+                  </p>
+                </div>
+              </template>
+              <template v-else-if="activePreset && String(activePreset.type) === 'rsshub'">
+                <Field
+                  label="RSSHub 实例"
+                  for-id="connector-base"
+                  optional
+                  hint="留空使用 rsshub.app；国内访问不畅时换成自建或镜像地址。配好之后订阅源可以只写路由，如 /zhihu/hotlist"
+                >
+                  <TextInput
+                    id="connector-base"
+                    v-model="form.baseUrl"
+                    placeholder="https://rsshub.app"
+                    spellcheck="false"
+                  />
+                </Field>
+                <p class="text-[12px] leading-relaxed text-muted">
+                  保存后到下方「订阅源」里添加具体地址。抓到的内容不会出现在聊天里，只会作为 AI
+                  主动开口时的话题素材，由它用自己的话讲出来。
+                </p>
+                <!-- 订阅源：内容只在后台当话题，界面里不展示任何条目正文 -->
+                <div
+                  v-if="rssConnector"
+                  class="mt-3 space-y-2 rounded-lg border border-line bg-surface-2 p-3"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-[13px] font-medium text-text-strong">
+                        订阅源 <span class="text-muted">· {{ rssFeeds.length }} 个</span>
+                      </p>
+                      <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
+                        抓取结果只进话题池，AI 会挑自己聊得来的讲给你听，不会把标题和链接丢过来
+                      </p>
+                    </div>
+                    <Button size="sm" variant="secondary" icon="plus" @click="openFeedForm()">添加</Button>
+                  </div>
+
+                  <p v-if="rssFeeds.length === 0" class="py-1.5 text-[12px] text-muted">
+                    还没有订阅源。加一个之后，角色主动找你时就有话可聊了。
+                  </p>
+
+                  <div v-if="feedFormOpen && !feedEditingId" class="space-y-3 rounded-lg border border-line bg-surface p-3">
+                    <p class="text-[13px] font-medium text-text-strong">
+                      {{ feedEditingId ? '编辑订阅源' : '添加订阅源' }}
+                    </p>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field label="名称" for-id="feed-name">
+                        <TextInput id="feed-name" v-model="feedForm.name" placeholder="科技新闻" />
+                      </Field>
+                      <Field label="绑定角色" for-id="feed-persona" hint="这条源的内容只给这个角色当话题">
+                        <Select id="feed-persona" v-model="feedForm.personaId" :options="personaOptions" />
+                      </Field>
+                    </div>
+                    <Field
+                      label="订阅地址"
+                      for-id="feed-url"
+                      hint="完整 RSS/Atom 地址，或 / 开头的 RSSHub 路由（如 /zhihu/hotlist）"
+                    >
+                      <TextInput
+                        id="feed-url"
+                        v-model="feedForm.url"
+                        placeholder="https://example.com/feed.xml"
+                        spellcheck="false"
+                      />
+                    </Field>
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field label="拉取间隔" for-id="feed-interval" hint="最小 5 分钟">
+                        <NumberInput
+                          id="feed-interval"
+                          v-model="feedForm.intervalMinutes"
+                          :min="5"
+                          :max="1440"
+                          suffix="分钟"
+                        />
+                      </Field>
+                      <Field
+                        label="关键词过滤"
+                        for-id="feed-keywords"
+                        optional
+                        hint="逗号分隔，标题或摘要命中任一才收；留空全收"
+                      >
+                        <TextInput
+                          id="feed-keywords"
+                          v-model="feedForm.keywords"
+                          placeholder="AI, 开源, 新番"
+                          spellcheck="false"
+                        />
+                      </Field>
+                    </div>
+                    <div class="flex items-center justify-end gap-2 border-t border-line pt-2.5">
+                      <Button icon="close" size="sm" variant="ghost" @click="feedFormOpen = false">取消</Button>
+                      <Button icon="check" size="sm" variant="primary" :loading="feedSaving" @click="saveFeed">
+                        保存订阅源
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div
+                    v-for="feed in rssFeeds"
+                    :key="feed.id"
+                    class="rounded-lg border border-line bg-surface p-2.5"
+                  >
+                    <div class="flex items-start gap-2">
+                      <div class="min-w-0 flex-1">
+                        <p class="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-text-strong">
+                          <span class="truncate">{{ feed.name }}</span>
+                          <span class="rounded bg-surface-3 px-1.5 text-[10px] font-normal text-muted">
+                            {{ personaNameOf(feed) }}
+                          </span>
+                          <span
+                            v-if="feed.pendingCount > 0"
+                            class="rounded bg-success/10 px-1.5 text-[10px] font-normal text-success"
+                          >
+                            {{ feed.pendingCount }} 条可聊
+                          </span>
+                        </p>
+                        <p class="mt-1 truncate text-[11px] text-muted" :title="feed.url">{{ feed.url }}</p>
+                        <p
+                          class="mt-0.5 truncate text-[11px]"
+                          :class="feed.lastPollOk === false ? 'text-danger' : 'text-muted'"
+                          :title="feedPollText(feed)"
+                        >
+                          {{ feedPollText(feed) }}
+                        </p>
+                      </div>
+                      <Switch
+                        :model-value="feed.enabled"
+                        size="sm"
+                        :aria-label="`启用 ${feed.name}`"
+                        @update:model-value="(value) => toggleFeed(feed, value)"
+                      />
+                    </div>
+
+                    <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                      <Button size="sm" variant="ghost" icon="refresh" :loading="feedPollingId === feed.id" @click="pollFeed(feed)">
+                        立即拉取
+                      </Button>
+                      <Button size="sm" variant="ghost" icon="edit" @click="openFeedForm(feed)">编辑</Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="trash"
+                        class="ml-auto hover:!bg-danger/10 hover:!text-danger"
+                        aria-label="删除订阅源"
+                        @click="pendingFeedRemove = feed"
+                      />
+                    </div>
+                    <div v-if="feedFormOpen && feedEditingId === feed.id" class="space-y-3 rounded-lg border border-line bg-surface p-3">
+                      <p class="text-[13px] font-medium text-text-strong">
+                        {{ feedEditingId ? '编辑订阅源' : '添加订阅源' }}
+                      </p>
+                      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Field label="名称" for-id="feed-name">
+                          <TextInput id="feed-name" v-model="feedForm.name" placeholder="科技新闻" />
+                        </Field>
+                        <Field label="绑定角色" for-id="feed-persona" hint="这条源的内容只给这个角色当话题">
+                          <Select id="feed-persona" v-model="feedForm.personaId" :options="personaOptions" />
+                        </Field>
+                      </div>
+                      <Field
+                        label="订阅地址"
+                        for-id="feed-url"
+                        hint="完整 RSS/Atom 地址，或 / 开头的 RSSHub 路由（如 /zhihu/hotlist）"
+                      >
+                        <TextInput
+                          id="feed-url"
+                          v-model="feedForm.url"
+                          placeholder="https://example.com/feed.xml"
+                          spellcheck="false"
+                        />
+                      </Field>
+                      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <Field label="拉取间隔" for-id="feed-interval" hint="最小 5 分钟">
+                          <NumberInput
+                            id="feed-interval"
+                            v-model="feedForm.intervalMinutes"
+                            :min="5"
+                            :max="1440"
+                            suffix="分钟"
+                          />
+                        </Field>
+                        <Field
+                          label="关键词过滤"
+                          for-id="feed-keywords"
+                          optional
+                          hint="逗号分隔，标题或摘要命中任一才收；留空全收"
+                        >
+                          <TextInput
+                            id="feed-keywords"
+                            v-model="feedForm.keywords"
+                            placeholder="AI, 开源, 新番"
+                            spellcheck="false"
+                          />
+                        </Field>
+                      </div>
+                      <div class="flex items-center justify-end gap-2 border-t border-line pt-2.5">
+                        <Button icon="close" size="sm" variant="ghost" @click="feedFormOpen = false">取消</Button>
+                        <Button icon="check" size="sm" variant="primary" :loading="feedSaving" @click="saveFeed">
+                          保存订阅源
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
+              </template>
+              <template v-else-if="activePlugin">
+                <Alert v-if="activePlugin.status !== 'ready'" tone="danger">
+                  {{ activePlugin.statusMessage || '插件当前不可用' }}
+                </Alert>
+                <p class="text-[12px] leading-relaxed text-muted">
+                  由外部插件「{{ activePlugin.name }}」v{{ activePlugin.version }} 提供。
+                  工具：{{ activePlugin.tools.length > 0 ? activePlugin.tools.map((tool) => tool.name).join('、') : '无' }}；
+                  网络权限：{{ activePlugin.permissions.network.length > 0 ? activePlugin.permissions.network.join('、') : '不访问外网' }}
+                </p>
+                <Field
+                  v-for="field in activePlugin.config"
+                  :key="field.key"
+                  :label="field.label"
+                  :for-id="`plugin-${field.key}`"
+                  :optional="!field.required"
+                  :hint="field.hint"
+                >
+                  <Switch
+                    v-if="field.type === 'boolean'"
+                    v-model="pluginForm[field.key]"
+                    size="sm"
+                  />
+                  <Select
+                    v-else-if="field.type === 'enum'"
+                    :id="`plugin-${field.key}`"
+                    v-model="pluginForm[field.key]"
+                    :options="field.options ?? []"
+                  />
+                  <NumberInput
+                    v-else-if="field.type === 'number'"
+                    :id="`plugin-${field.key}`"
+                    v-model="pluginForm[field.key]"
+                    :min="field.min"
+                    :max="field.max"
+                    :integer="false"
+                  />
+                  <Textarea
+                    v-else-if="field.type === 'text'"
+                    :id="`plugin-${field.key}`"
+                    v-model="pluginForm[field.key]"
+                    :rows="3"
+                    :placeholder="field.placeholder"
+                  />
+                  <TextInput
+                    v-else
+                    :id="`plugin-${field.key}`"
+                    v-model="pluginForm[field.key]"
+                    :placeholder="field.placeholder"
+                    spellcheck="false"
+                  />
+                </Field>
+                <Field
+                  v-for="field in activePlugin.secrets"
+                  :key="field.key"
+                  :label="field.label"
+                  :for-id="`plugin-secret-${field.key}`"
+                  :optional="!field.required"
+                  :hint="
+                    editingConnector?.secretMasked[field.key]
+                      ? `已保存：${editingConnector.secretMasked[field.key]}，留空表示不修改`
+                      : (field.hint ?? '服务端加密保存，接口只回显掩码')
+                  "
+                >
+                  <TextInput
+                    :id="`plugin-secret-${field.key}`"
+                    v-model="pluginSecrets[field.key]"
+                    type="password"
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </Field>
+              </template>
+              <template v-else>
+                <Field
+                  label="B 站 Cookie"
+                  for-id="connector-cookie"
+                  optional
+                  :hint="
+                    editingConnector?.secretMasked.cookie
+                      ? `已保存：${editingConnector.secretMasked.cookie}，留空表示不修改`
+                      : '登录 B 站后从浏览器开发者工具复制 Cookie；填了才能抓取字幕，否则只能读公开信息与热评'
+                  "
+                >
+                  <Textarea
+                    id="connector-cookie"
+                    v-model="form.cookie"
+                    :rows="3"
+                    mono
+                    placeholder="SESSDATA=...; bili_jct=...;"
+                    spellcheck="false"
+                  />
+                </Field>
+                <Field label="热评条数" for-id="connector-comments" hint="无字幕降级时取多少条热评，0 表示不取">
+                  <NumberInput
+                    id="connector-comments"
+                    v-model="form.maxComments"
+                    :min="0"
+                    :max="20"
+                    suffix="条"
+                  />
+                </Field>
+              </template>
+
+              <div class="flex items-center justify-end gap-2 border-t border-line pt-3">
+                <Button icon="close" size="sm" variant="ghost" @click="closeForm">取消</Button>
+                <Button icon="check" size="sm" variant="primary" :loading="saving" @click="save">保存连接器</Button>
+              </div>
+            </div>
           </div>
         </div>
       </template>
 
-      <div class="mt-3 rounded-lg border border-dashed border-line bg-surface-2 p-3">
+      <div v-if="importEnabled" class="mt-3 rounded-lg border border-dashed border-line bg-surface-2 p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
             <p class="text-[13px] font-medium text-text-strong">外部连接器</p>
@@ -837,16 +1324,12 @@ onMounted(() => {
             size="sm"
             variant="secondary"
             icon="plus"
-            :disabled="!importEnabled"
             :loading="importing"
             @click="importInput?.click()"
           >
             导入 .zip
           </Button>
         </div>
-        <Alert v-if="!importEnabled" tone="info" class="mt-2">
-          服务端已关闭外部连接器：导入会被拒绝，已安装的插件也不会运行。请联系服务器管理员在后台「服务器设置」中开启。
-        </Alert>
         <input
           ref="importInput"
           type="file"
@@ -856,437 +1339,6 @@ onMounted(() => {
         />
       </div>
 
-      <div
-        v-if="activePreset"
-        class="mt-3 space-y-3 rounded-lg border border-line bg-surface-2 p-3"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <p class="text-[13px] font-medium text-text-strong">
-            {{ editingConnector ? `编辑 ${activePreset.label}` : `配置 ${activePreset.label}` }}
-          </p>
-          <Button size="sm" variant="ghost" icon="close" @click="closeForm">收起</Button>
-        </div>
-
-        <Field label="名称" for-id="connector-name">
-          <TextInput id="connector-name" v-model="form.name" :placeholder="activePreset.name" />
-        </Field>
-
-        <Field
-          v-if="showModeField"
-          label="调用方式"
-          for-id="connector-mode"
-          :hint="MODE_HINTS[String(activePreset.type)]"
-        >
-          <Select id="connector-mode" v-model="form.mode" :options="MODE_OPTIONS" />
-        </Field>
-
-        <template v-if="activePreset.type === 'deepseek_search'">
-          <Field
-            label="API Key"
-            for-id="connector-key"
-            :hint="
-              editingConnector?.secretMasked.apiKey
-                ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改`
-                : '服务端加密保存，接口只回显掩码'
-            "
-          >
-            <TextInput
-              id="connector-key"
-              v-model="form.apiKey"
-              type="password"
-              placeholder="sk-..."
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </Field>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Base URL" for-id="connector-base" optional hint="留空使用 api.deepseek.com">
-              <TextInput
-                id="connector-base"
-                v-model="form.baseUrl"
-                placeholder="https://api.deepseek.com"
-                spellcheck="false"
-              />
-            </Field>
-            <Field label="结果条数" for-id="connector-count" hint="1-20 条，默认 5">
-              <NumberInput
-                id="connector-count"
-                v-model="form.count"
-                :min="1"
-                :max="20"
-                suffix="条"
-              />
-            </Field>
-          </div>
-        </template>
-
-        <template v-if="activePreset && String(activePreset.type) === 'heweather'">
-          <Field label="和风天气 API Key" for-id="connector-key" :hint="editingConnector?.secretMasked.apiKey ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改` : '服务端加密保存，只返回掩码'">
-            <TextInput id="connector-key" v-model="form.apiKey" type="password" placeholder="请输入 API Key" autocomplete="off" />
-          </Field>
-          <Field label="API 地址" for-id="connector-base" optional hint="留空使用 QWeather 官方 API；也可填自建代理的 /v7 基础地址">
-            <TextInput id="connector-base" v-model="form.baseUrl" placeholder="https://api.qweather.com/v7" spellcheck="false" />
-          </Field>
-          <Field label="默认城市" for-id="connector-location" optional hint="城市名或和风天气 Location ID；填写经纬度时优先使用经纬度">
-            <TextInput id="connector-location" v-model="form.location" placeholder="北京 或 101010100" />
-          </Field>
-          <div class="grid grid-cols-2 gap-3">
-            <Field label="纬度" for-id="connector-latitude" optional><NumberInput id="connector-latitude" v-model="form.latitude" :integer="false" :min="-90" :max="90" /></Field>
-            <Field label="经度" for-id="connector-longitude" optional><NumberInput id="connector-longitude" v-model="form.longitude" :integer="false" :min="-180" :max="180" /></Field>
-          </div>
-          <div v-if="form.mode === 'keyword'" class="space-y-2">
-            <label v-for="setting in [
-              { key: 'weatherAlways', label: '每次对话都注入天气' },
-              { key: 'weatherOnUserMessage', label: 'AI 主动消息时注入天气' },
-              { key: 'weatherOnMention', label: '用户提到天气时注入' },
-            ]" :key="setting.key" class="flex items-center justify-between gap-3 text-[12px] text-text">
-              {{ setting.label }}
-              <Switch v-model="form[setting.key]" size="sm" />
-            </label>
-          </div>
-        </template>
-        <template v-else-if="activePreset && String(activePreset.type) === 'mimo'">
-          <Field
-            label="MiMo API Key"
-            for-id="connector-key"
-            :hint="
-              editingConnector?.secretMasked.apiKey
-                ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改`
-                : '在 MiMo 开放平台获取，服务端加密保存，只返回掩码'
-            "
-          >
-            <TextInput
-              id="connector-key"
-              v-model="form.apiKey"
-              type="password"
-              placeholder="请输入 API Key"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </Field>
-          <Field label="API 地址" for-id="connector-base" optional hint="留空使用 api.xiaomimimo.com/v1；也可填自建代理地址">
-            <TextInput
-              id="connector-base"
-              v-model="form.baseUrl"
-              placeholder="https://api.xiaomimimo.com/v1"
-              spellcheck="false"
-            />
-          </Field>
-          <Field label="音色" for-id="connector-voice">
-            <Select id="connector-voice" v-model="form.ttsVoice" :options="MIMO_VOICES" />
-          </Field>
-          <Field
-            label="风格指令"
-            for-id="connector-instruction"
-            optional
-            hint="自然语言描述语气与风格，如「温柔但带一点沙哑，语速偏慢」，每次合成都生效"
-          >
-            <Textarea
-              id="connector-instruction"
-              v-model="form.ttsInstruction"
-              :rows="3"
-              placeholder="例：用轻快活泼的语气说话，语速稍快，像朋友聊天"
-            />
-          </Field>
-          <template v-if="form.mode === 'keyword'">
-            <Field label="自动发语音概率" for-id="connector-probability" hint="AI 每条回复按此概率转成语音，0 表示不启用">
-              <NumberInput
-                id="connector-probability"
-                v-model="form.voiceProbability"
-                :min="0"
-                :max="100"
-                suffix="%"
-              />
-            </Field>
-            <label class="flex items-center justify-between gap-3 text-[12px] text-text">
-              允许 AI 主动发语音（模型觉得合适时在回复里带 [[voice]] 标记）
-              <Switch v-model="form.voiceTool" size="sm" />
-            </label>
-          </template>
-
-          <div class="space-y-2 border-t border-line pt-3">
-            <label class="flex items-center justify-between gap-3 text-[12px] text-text">
-              语音转文字（输入框麦克风与语音消息转写）
-              <Switch v-model="form.asrEnabled" size="sm" />
-            </label>
-            <Field
-              v-if="form.asrEnabled"
-              label="识别语种"
-              for-id="connector-asr-language"
-              hint="明确语种识别更准，中英混说交给自动识别"
-            >
-              <Select
-                id="connector-asr-language"
-                v-model="form.asrLanguage"
-                :options="ASR_LANGUAGES"
-              />
-            </Field>
-            <p class="text-[12px] leading-relaxed text-muted">
-              {{
-                form.asrEnabled
-                  ? '开启后输入框会出现麦克风：点一下开始说话，再点结束，识别结果直接写进输入框。'
-                  : '关闭后不显示语音按钮，语音消息也不会转写。'
-              }}
-            </p>
-          </div>
-        </template>
-        <template v-else-if="activePreset && String(activePreset.type) === 'rsshub'">
-          <Field
-            label="RSSHub 实例"
-            for-id="connector-base"
-            optional
-            hint="留空使用 rsshub.app；国内访问不畅时换成自建或镜像地址。配好之后订阅源可以只写路由，如 /zhihu/hotlist"
-          >
-            <TextInput
-              id="connector-base"
-              v-model="form.baseUrl"
-              placeholder="https://rsshub.app"
-              spellcheck="false"
-            />
-          </Field>
-          <p class="text-[12px] leading-relaxed text-muted">
-            保存后到下方「订阅源」里添加具体地址。抓到的内容不会出现在聊天里，只会作为 AI
-            主动开口时的话题素材，由它用自己的话讲出来。
-          </p>
-        </template>
-        <template v-else-if="activePlugin">
-          <Alert v-if="activePlugin.status !== 'ready'" tone="danger">
-            {{ activePlugin.statusMessage || '插件当前不可用' }}
-          </Alert>
-          <p class="text-[12px] leading-relaxed text-muted">
-            由外部插件「{{ activePlugin.name }}」v{{ activePlugin.version }} 提供。
-            工具：{{ activePlugin.tools.length > 0 ? activePlugin.tools.map((tool) => tool.name).join('、') : '无' }}；
-            网络权限：{{ activePlugin.permissions.network.length > 0 ? activePlugin.permissions.network.join('、') : '不访问外网' }}
-          </p>
-          <Field
-            v-for="field in activePlugin.config"
-            :key="field.key"
-            :label="field.label"
-            :for-id="`plugin-${field.key}`"
-            :optional="!field.required"
-            :hint="field.hint"
-          >
-            <Switch
-              v-if="field.type === 'boolean'"
-              v-model="pluginForm[field.key]"
-              size="sm"
-            />
-            <Select
-              v-else-if="field.type === 'enum'"
-              :id="`plugin-${field.key}`"
-              v-model="pluginForm[field.key]"
-              :options="field.options ?? []"
-            />
-            <NumberInput
-              v-else-if="field.type === 'number'"
-              :id="`plugin-${field.key}`"
-              v-model="pluginForm[field.key]"
-              :min="field.min"
-              :max="field.max"
-              :integer="false"
-            />
-            <Textarea
-              v-else-if="field.type === 'text'"
-              :id="`plugin-${field.key}`"
-              v-model="pluginForm[field.key]"
-              :rows="3"
-              :placeholder="field.placeholder"
-            />
-            <TextInput
-              v-else
-              :id="`plugin-${field.key}`"
-              v-model="pluginForm[field.key]"
-              :placeholder="field.placeholder"
-              spellcheck="false"
-            />
-          </Field>
-          <Field
-            v-for="field in activePlugin.secrets"
-            :key="field.key"
-            :label="field.label"
-            :for-id="`plugin-secret-${field.key}`"
-            :optional="!field.required"
-            :hint="
-              editingConnector?.secretMasked[field.key]
-                ? `已保存：${editingConnector.secretMasked[field.key]}，留空表示不修改`
-                : (field.hint ?? '服务端加密保存，接口只回显掩码')
-            "
-          >
-            <TextInput
-              :id="`plugin-secret-${field.key}`"
-              v-model="pluginSecrets[field.key]"
-              type="password"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </Field>
-        </template>
-        <template v-else>
-          <Field
-            label="B 站 Cookie"
-            for-id="connector-cookie"
-            optional
-            :hint="
-              editingConnector?.secretMasked.cookie
-                ? `已保存：${editingConnector.secretMasked.cookie}，留空表示不修改`
-                : '登录 B 站后从浏览器开发者工具复制 Cookie；填了才能抓取字幕，否则只能读公开信息与热评'
-            "
-          >
-            <Textarea
-              id="connector-cookie"
-              v-model="form.cookie"
-              :rows="3"
-              mono
-              placeholder="SESSDATA=...; bili_jct=...;"
-              spellcheck="false"
-            />
-          </Field>
-          <Field label="热评条数" for-id="connector-comments" hint="无字幕降级时取多少条热评，0 表示不取">
-            <NumberInput
-              id="connector-comments"
-              v-model="form.maxComments"
-              :min="0"
-              :max="20"
-              suffix="条"
-            />
-          </Field>
-        </template>
-
-        <div class="flex items-center justify-end gap-2 border-t border-line pt-3">
-          <Button icon="close" size="sm" variant="ghost" @click="closeForm">取消</Button>
-          <Button icon="check" size="sm" variant="primary" :loading="saving" @click="save">保存连接器</Button>
-        </div>
-      </div>
-
-      <!-- 订阅源：内容只在后台当话题，界面里不展示任何条目正文 -->
-      <div
-        v-if="rssConnector"
-        class="mt-3 space-y-2 rounded-lg border border-line bg-surface-2 p-3"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <p class="text-[13px] font-medium text-text-strong">
-              订阅源 <span class="text-muted">· {{ rssFeeds.length }} 个</span>
-            </p>
-            <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
-              抓取结果只进话题池，AI 会挑自己聊得来的讲给你听，不会把标题和链接丢过来
-            </p>
-          </div>
-          <Button size="sm" variant="secondary" icon="plus" @click="openFeedForm()">添加</Button>
-        </div>
-
-        <p v-if="rssFeeds.length === 0" class="py-1.5 text-[12px] text-muted">
-          还没有订阅源。加一个之后，角色主动找你时就有话可聊了。
-        </p>
-
-        <div
-          v-for="feed in rssFeeds"
-          :key="feed.id"
-          class="rounded-lg border border-line bg-surface p-2.5"
-        >
-          <div class="flex items-start gap-2">
-            <div class="min-w-0 flex-1">
-              <p class="flex flex-wrap items-center gap-1.5 text-[13px] font-medium text-text-strong">
-                <span class="truncate">{{ feed.name }}</span>
-                <span class="rounded bg-surface-3 px-1.5 text-[10px] font-normal text-muted">
-                  {{ personaNameOf(feed) }}
-                </span>
-                <span
-                  v-if="feed.pendingCount > 0"
-                  class="rounded bg-success/10 px-1.5 text-[10px] font-normal text-success"
-                >
-                  {{ feed.pendingCount }} 条可聊
-                </span>
-              </p>
-              <p class="mt-1 truncate text-[11px] text-muted" :title="feed.url">{{ feed.url }}</p>
-              <p
-                class="mt-0.5 truncate text-[11px]"
-                :class="feed.lastPollOk === false ? 'text-danger' : 'text-muted'"
-                :title="feedPollText(feed)"
-              >
-                {{ feedPollText(feed) }}
-              </p>
-            </div>
-            <Switch
-              :model-value="feed.enabled"
-              size="sm"
-              :aria-label="`启用 ${feed.name}`"
-              @update:model-value="(value) => toggleFeed(feed, value)"
-            />
-          </div>
-
-          <div class="mt-2 flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="ghost" icon="refresh" :loading="feedPollingId === feed.id" @click="pollFeed(feed)">
-              立即拉取
-            </Button>
-            <Button size="sm" variant="ghost" icon="edit" @click="openFeedForm(feed)">编辑</Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon="trash"
-              class="ml-auto hover:!bg-danger/10 hover:!text-danger"
-              aria-label="删除订阅源"
-              @click="pendingFeedRemove = feed"
-            />
-          </div>
-        </div>
-
-        <div v-if="feedFormOpen" class="space-y-3 rounded-lg border border-line bg-surface p-3">
-          <p class="text-[13px] font-medium text-text-strong">
-            {{ feedEditingId ? '编辑订阅源' : '添加订阅源' }}
-          </p>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="名称" for-id="feed-name">
-              <TextInput id="feed-name" v-model="feedForm.name" placeholder="科技新闻" />
-            </Field>
-            <Field label="绑定角色" for-id="feed-persona" hint="这条源的内容只给这个角色当话题">
-              <Select id="feed-persona" v-model="feedForm.personaId" :options="personaOptions" />
-            </Field>
-          </div>
-          <Field
-            label="订阅地址"
-            for-id="feed-url"
-            hint="完整 RSS/Atom 地址，或 / 开头的 RSSHub 路由（如 /zhihu/hotlist）"
-          >
-            <TextInput
-              id="feed-url"
-              v-model="feedForm.url"
-              placeholder="https://example.com/feed.xml"
-              spellcheck="false"
-            />
-          </Field>
-          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="拉取间隔" for-id="feed-interval" hint="最小 5 分钟">
-              <NumberInput
-                id="feed-interval"
-                v-model="feedForm.intervalMinutes"
-                :min="5"
-                :max="1440"
-                suffix="分钟"
-              />
-            </Field>
-            <Field
-              label="关键词过滤"
-              for-id="feed-keywords"
-              optional
-              hint="逗号分隔，标题或摘要命中任一才收；留空全收"
-            >
-              <TextInput
-                id="feed-keywords"
-                v-model="feedForm.keywords"
-                placeholder="AI, 开源, 新番"
-                spellcheck="false"
-              />
-            </Field>
-          </div>
-          <div class="flex items-center justify-end gap-2 border-t border-line pt-2.5">
-            <Button icon="close" size="sm" variant="ghost" @click="feedFormOpen = false">取消</Button>
-            <Button icon="check" size="sm" variant="primary" :loading="feedSaving" @click="saveFeed">
-              保存订阅源
-            </Button>
-          </div>
-        </div>
-      </div>
     </SettingsCard>
 
     <ConfirmDialog
