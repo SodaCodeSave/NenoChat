@@ -20,6 +20,7 @@ import Button from '@/components/ui/form/Button.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import { imageGenerationApi } from '@/api/image-generation'
+import { imagePresetIcon, imageProviderIcon } from '@/config/image-generation'
 import { useImageReveal } from '@/composables/image-reveal'
 
 const reveal = useImageReveal()
@@ -64,9 +65,13 @@ const TRIGGER_MODE_OPTIONS = [
   { value: 'tool', label: '工具调用（推荐）' },
   { value: 'keyword', label: '伪工具标记（兼容不支持工具调用的模型）' },
 ]
-const PRESET_OPTIONS = IMAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))
+const PRESET_OPTIONS = IMAGE_PRESETS.map((preset) => ({
+  value: preset.id,
+  label: preset.label,
+  icon: imagePresetIcon(preset.id),
+}))
 const PROVIDER_OPTIONS = computed(() =>
-  providers.value.map((item) => ({ value: item.id, label: item.name })),
+  providers.value.map((item) => ({ value: item.id, label: item.name, icon: imageProviderIcon(item.name) })),
 )
 const QUALITY_OPTIONS = IMAGE_QUALITIES.map((value) => ({
   value,
@@ -405,6 +410,7 @@ onMounted(() => {
                 id="image-preset"
                 v-model="form.preset"
                 :options="PRESET_OPTIONS"
+                :trigger-icon="imagePresetIcon(form.preset)"
                 @update:model-value="onPresetChange"
               />
             </Field>
@@ -424,6 +430,7 @@ onMounted(() => {
                 id="image-provider"
                 v-model="form.providerId"
                 :options="PROVIDER_OPTIONS"
+                :trigger-icon="imageProviderIcon(providers.find((item) => item.id === form.providerId)?.name ?? '')"
                 placeholder="选择服务商"
               />
             </Field>

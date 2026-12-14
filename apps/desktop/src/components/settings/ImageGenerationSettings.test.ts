@@ -40,6 +40,13 @@ describe('ImageGenerationSettings', () => {
     expect(source).toContain('留空表示不修改')
   })
 
+  it('协议预设与服务商下拉框都带品牌图标', () => {
+    expect(source).toContain('imagePresetIcon(preset.id)')
+    expect(source).toContain('imageProviderIcon(item.name)')
+    expect(source).toContain(':trigger-icon="imagePresetIcon(form.preset)"')
+    expect(source).toContain(':trigger-icon="imageProviderIcon(')
+  })
+
   it('保存与测试连接是两个独立动作', () => {
     expect(source).toContain('@click="save"')
     expect(source).toContain('@click="test"')

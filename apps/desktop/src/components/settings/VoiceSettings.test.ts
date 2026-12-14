@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import source from './VoiceSettings.vue?raw'
 
 describe('VoiceSettings', () => {
-  it('三家服务商都在同一个设置区里配置', () => {
-    expect(source).toContain('VOICE_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))')
+  it('三家服务商以卡片形式展示，选中即切换', () => {
+    expect(source).toContain('VOICE_PROVIDER_CARDS')
+    expect(source).toContain('form.provider = card.id')
     expect(source).toContain('MIMO_ONLY')
     expect(source).toContain('VOLCENGINE_ONLY')
     expect(source).toContain('VOICE_OPTIONS')

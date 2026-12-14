@@ -3,11 +3,12 @@ import { computed, onMounted, ref, watch } from 'vue'
 import {
   MIMO_VOICES,
   VOICE_LANGUAGES,
-  VOICE_PRESETS,
   findVoicePreset,
   type VoiceProviderId,
   type VoiceSettings as VoiceSettingsView,
 } from '@nenochat/shared'
+import SvgIcon from '@/components/ui/SvgIcon.vue'
+import { VOICE_PROVIDER_CARDS } from '@/config/voice'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import Field from '@/components/ui/form/Field.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
@@ -49,7 +50,6 @@ const form = ref({
   asrLanguage: 'auto' as 'auto' | 'zh' | 'en',
 })
 
-const providerOptions = VOICE_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))
 const MODE_OPTIONS = [
   { value: 'tool', label: '工具模式（AI 按需调用）' },
   { value: 'keyword', label: '关键词模式（概率自动发语音）' },
@@ -215,9 +215,32 @@ onMounted(() => {
             {{ formatTestTime(saved.lastTestAt) }} · {{ saved.lastTestMessage }}
           </p>
 
-          <Field label="服务商" for-id="voice-provider">
-            <Select id="voice-provider" v-model="form.provider" :options="providerOptions" />
-          </Field>
+          <div id="voice-provider">
+            <p class="mb-2 text-[12px] font-medium text-text-strong">服务商</p>
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <button
+                v-for="card in VOICE_PROVIDER_CARDS"
+                :key="card.id"
+                type="button"
+                :aria-pressed="form.provider === card.id"
+                class="flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+                :class="
+                  form.provider === card.id
+                    ? 'border-accent bg-accent-soft/50'
+                    : 'border-line bg-surface-2 hover:border-accent/50'
+                "
+                @click="form.provider = card.id"
+              >
+                <span class="flex items-center gap-2">
+                  <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-surface">
+                    <SvgIcon :source="card.icon" :label="card.label" class="h-4 w-4" />
+                  </span>
+                  <SvgIcon :source="card.textIcon" :label="card.label" auto-width class="h-3.5 max-w-[72px]" />
+                </span>
+                <span class="text-[11px] leading-relaxed text-muted">{{ card.description }}</span>
+              </button>
+            </div>
+          </div>
 
           <Field label="API 地址" for-id="voice-base" optional hint="留空使用服务商默认地址；百炼需把 {WorkspaceId} 换成自己的业务空间 ID">
             <TextInput id="voice-base" v-model="form.baseUrl" spellcheck="false" />
