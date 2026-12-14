@@ -15,7 +15,7 @@ describe('置顶消息', () => {
   })
 
   it('列表复用服务端已有的 pins 接口，只在当前会话仍匹配时落值', () => {
-    expect(viewSource).toContain("import { messageApi } from '@/api/endpoints'")
+    expect(viewSource).toContain("import { messageApi, conversationApi } from '@/api/endpoints'")
     expect(viewSource).toMatch(/const result = await messageApi\.pins\(id\)/)
     expect(viewSource).toContain('if (id === conversationId.value) pinnedMessages.value = result.messages')
   })

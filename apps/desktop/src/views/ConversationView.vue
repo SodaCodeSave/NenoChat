@@ -2,12 +2,13 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
-import { messageApi } from '@/api/endpoints'
+import { messageApi, conversationApi } from '@/api/endpoints'
 import { useRoute, useRouter } from 'vue-router'
 import { ChatMode, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
 import { resolveGenerationPhase } from '@/components/chat/generation-phase'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
+import MemberProfileDialog from '@/components/chat/MemberProfileDialog.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import MessageInput from '@/components/chat/MessageInput.vue'
 import PinnedMessagesPanel from '@/components/chat/PinnedMessagesPanel.vue'
@@ -29,6 +30,7 @@ import { useAiStore } from '@/stores/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useDebugStore } from '@/stores/debug'
 import { useMembersStore } from '@/stores/members'
+import type { MemberWithUser } from '@/stores/members'
 import { useMessagesStore } from '@/stores/messages'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { useTypingStore } from '@/stores/typing'
@@ -257,6 +259,29 @@ async function loadPinned(): Promise<void> {
 
 function onPinnedUnpin(messageId: string): void {
   void handlePin(messageId)
+}
+
+/* ----------------------------- 成员资料 ----------------------------- */
+
+const profileTarget = ref<MemberWithUser | null>(null)
+const profileOpen = ref(false)
+
+/** 点成员头像/名字：打开资料卡；不在成员表里的人（如 AI 影子账号）静默忽略 */
+function openMemberProfile(userId: string): void {
+  const member = members.memberIndex(conversationId.value).get(userId)
+  if (!member) return
+  profileTarget.value = member
+  profileOpen.value = true
+}
+
+async function directWith(userId: string): Promise<void> {
+  try {
+    const created = await conversationApi.create({ type: 'direct', targetUserId: userId })
+    await conversations.refresh()
+    await router.push(`/c/${created.conversation.id}`)
+  } catch (e) {
+    showToast(errorText(e, '无法打开私聊'))
+  }
 }
 
 /** 发送失败的消息不进消息列表，也不参与选择与截图 */
@@ -788,7 +813,7 @@ onBeforeUnmount(() => {
     <MemberSidebar
       v-if="conversation && isGroup && showMembers && !ui.isMobile"
       :groups="memberGroups"
-      @open-profile="() => {}"
+      @open-profile="openMemberProfile"
       @mention="(userId: string, name: string) => messageInput?.insertMention(userId, name)"
     />
 
@@ -803,7 +828,7 @@ onBeforeUnmount(() => {
           mobile
           class="animate-sheet-side h-full w-[82vw] max-w-[320px] shadow-xl"
           :groups="memberGroups"
-          @open-profile="() => {}"
+          @open-profile="openMemberProfile"
           @mention="mentionFromMobile"
           @close="mobileMembersOpen = false"
         />
@@ -811,8 +836,7 @@ onBeforeUnmount(() => {
 
     </Teleport>
 
-    <MessageContextMenu
-      v-if="contextMenu"
+    <MessageContextMenu      v-if="contextMenu"
       :message="contextMenu.message"
       :x="contextMenu.x"
       :y="contextMenu.y"
@@ -839,6 +863,13 @@ onBeforeUnmount(() => {
       :avatar-of="senderAvatar"
       @jump="(id) => messageList?.jumpTo(id)"
       @unpin="onPinnedUnpin"
+    />
+
+    <MemberProfileDialog
+      v-model:open="profileOpen"
+      :member="profileTarget"
+      @mention="(userId, name) => messageInput?.insertMention(userId, name)"
+      @direct="directWith"
     />
 
     <ChatScreenshotSheet
