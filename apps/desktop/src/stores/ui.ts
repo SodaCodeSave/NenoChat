@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { ThemeMode, type UserSettings } from '@nenochat/shared'
+import { ThemeMode, type UserSettings, type UserSettingsPatch } from '@nenochat/shared'
 import { useMediaQuery } from '@vueuse/core'
 import { settingsApi } from '@/api/endpoints'
 import {
@@ -350,8 +350,22 @@ export const useUiStore = defineStore('ui', () => {
     theme.value === ThemeMode.System ? (prefersDark.value ? 'dark' : 'light') : theme.value,
   )
 
-  function applyTheme(): void {
-    const root = document.documentElement
+  /** 待回写的外观偏好；连点色板时只在最后一次之后发一条 PATCH */
+  let settingsPatchTimer: ReturnType<typeof setTimeout> | 0 = 0
+  let pendingSettingsPatch: UserSettingsPatch = {}
+
+  function queueSettingsPatch(patch: UserSettingsPatch): void {
+    pendingSettingsPatch = { ...pendingSettingsPatch, ...patch }
+    if (settingsPatchTimer) clearTimeout(settingsPatchTimer)
+    settingsPatchTimer = setTimeout(() => {
+      settingsPatchTimer = 0
+      const body = pendingSettingsPatch
+      pendingSettingsPatch = {}
+      void settingsApi.update(body).catch(() => undefined)
+    }, 300)
+  }
+
+  function applyTheme(): void {    const root = document.documentElement
     root.classList.toggle('dark', resolvedTheme.value === 'dark')
     // 派生变量每次全清，切档后不会残留上一个来源的色值
     for (const name of ALL_DERIVED_VARS) root.style.removeProperty(name)
@@ -386,6 +400,7 @@ export const useUiStore = defineStore('ui', () => {
     theme.value = next
     localStorage.setItem(THEME_KEY, next)
     applyTheme()
+    queueSettingsPatch({ theme: next })
   }
 
   function toggleTheme(): void {
@@ -401,6 +416,7 @@ export const useUiStore = defineStore('ui', () => {
       localStorage.setItem(ACCENT_FOLLOW_BG_KEY, 'false')
     }
     applyTheme()
+    queueSettingsPatch({ accent: next })
   }
 
   function setAccentManual(next: string): void {
@@ -439,12 +455,15 @@ export const useUiStore = defineStore('ui', () => {
   function setSendKey(next: 'enter' | 'ctrl+enter'): void {
     sendKey.value = next
     localStorage.setItem(SEND_KEY_KEY, next)
+    // 手机端没有 Ctrl 键，别用手机的选择覆盖桌面偏好
+    if (!isMobile.value) queueSettingsPatch({ sendKey: next })
   }
 
   function setReduceMotion(next: boolean): void {
     reduceMotion.value = next
     localStorage.setItem(REDUCE_MOTION_KEY, String(next))
     applyTheme()
+    queueSettingsPatch({ reduceMotion: next })
   }
 
   function setIconMotionAmount(next: IconMotionAmount): void {
@@ -608,15 +627,22 @@ export const useUiStore = defineStore('ui', () => {
     setConversationListCollapsed(!conversationListCollapsed.value)
   }
 
-  /** 服务端下发的用户设置覆盖本地默认值 */
+  /**
+   * 服务端下发的设置覆盖本地镜像。
+   * 这里一律直接赋值：服务端值再回写一次没有意义，还会多一次 PATCH。
+   */
   function applyServerSettings(settings: UserSettings): void {
     theme.value = settings.theme
     accent.value = settings.accent
     density.value = settings.density
     fontScale.value = settings.fontScale
     // 手机上没有 Ctrl 键，发送方式只用本机选择，别被服务端的桌面偏好覆盖
-    if (!isMobile.value) setSendKey(settings.sendKey)
-    setReduceMotion(settings.reduceMotion)
+    if (!isMobile.value) {
+      sendKey.value = settings.sendKey
+      localStorage.setItem(SEND_KEY_KEY, settings.sendKey)
+    }
+    reduceMotion.value = settings.reduceMotion
+    localStorage.setItem(REDUCE_MOTION_KEY, String(settings.reduceMotion))
     // 老服务端可能没有这个字段：缺省按「开着」处理，别把功能误关
     mirrorRoleplayEnabled(settings.roleplayEnabled !== false)
     mirrorNenoWorldEnabled(settings.nenoWorldEnabled !== false)

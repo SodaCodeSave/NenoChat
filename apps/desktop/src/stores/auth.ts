@@ -268,8 +268,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (me.user) user.value = me.user
     if (me.settings) {
       settings.value = me.settings
-      // 聊天背景跟账号走：登录后以服务端值为准覆盖本地镜像
-      useUiStore().applyServerBackground(me.settings)
+      // 外观偏好与聊天背景都跟账号走：登录后以服务端值为准覆盖本地镜像
+      const ui = useUiStore()
+      ui.applyServerSettings(me.settings)
+      ui.applyServerBackground(me.settings)
     }
     if (me.notificationSettings) notificationSettings.value = me.notificationSettings
   }

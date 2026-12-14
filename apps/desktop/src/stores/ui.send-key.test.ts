@@ -63,7 +63,7 @@ describe('发送方式按设备适配', () => {
 
   it('服务端下发时按设备分流：桌面接受，手机忽略', () => {
     expect(source).toContain('// 手机上没有 Ctrl 键，发送方式只用本机选择，别被服务端的桌面偏好覆盖')
-    expect(source).toContain('if (!isMobile.value) setSendKey(settings.sendKey)')
+    expect(source).toMatch(/if \(!isMobile\.value\) \{\s*sendKey\.value = settings\.sendKey/)
   })
 
   it('桌面端接受服务端下发的发送方式', async () => {

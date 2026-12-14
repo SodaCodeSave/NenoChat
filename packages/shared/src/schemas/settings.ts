@@ -2,10 +2,15 @@ import { z } from 'zod'
 
 /**
  * 用户设置增量更新；未传字段保持原值。
- * 目前只暴露聊天背景两字段：theme/accent 等仍为纯本地偏好，
- * 背景图与提取主色跟账号走（各设备展示一致，主色不必重复提取）。
+ * 外观类偏好（theme/accent/sendKey/reduceMotion）跟账号走：
+ * 客户端本地先生效再异步回写，换设备登录按服务端值覆盖本地镜像。
+ * fontScale / density 仍是纯本地字段：字号体系还按 px 写死，改这两个不会生效。
  */
 export const UserSettingsPatchSchema = z.object({
+  theme: z.enum(['light', 'dark', 'system']).optional(),
+  accent: z.string().max(32).optional(),
+  sendKey: z.enum(['enter', 'ctrl+enter']).optional(),
+  reduceMotion: z.boolean().optional(),
   chatBgUrl: z.string().max(512).nullable().optional(),
   chatBgAccent: z
     .string()
