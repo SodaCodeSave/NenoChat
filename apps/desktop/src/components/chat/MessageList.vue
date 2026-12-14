@@ -18,6 +18,8 @@ import { useDebugStore } from '@/stores/debug'
 import { useUiStore } from '@/stores/ui'
 import { resolveFileUrl } from '@/api/http'
 import { collapseAccidentalDuplicates } from '@/composables/message-merge'
+import { useImageReveal } from '@/composables/image-reveal'
+import GridReveal from './GridReveal.vue'
 
 const props = defineProps<{
   messages: Message[]
@@ -65,6 +67,20 @@ const auth = useAuthStore()
 const ai = useAiStore()
 const debug = useDebugStore()
 const ui = useUiStore()
+const reveal = useImageReveal()
+void reveal.ensureLoaded()
+
+/** 工具模式正在生成图像：在消息流里先显示网格等待动画 */
+const imageGenerating = computed(
+  () => Boolean(props.streaming) && ai.toolCategoryLive[props.conversationId] === 'image',
+)
+
+/** 本轮图像消息已到达时撤掉等待动画，避免与揭示中的图片重叠 */
+const generatedImageArrived = computed(() => {
+  const generationId = props.streaming?.generationId
+  if (!generationId) return false
+  return props.messages.some((m) => m.type === 'image' && m.aiGenerationId === generationId)
+})
 
 /**
  * 聊天背景：不动 DOM，直接在滚动容器上写双层背景——上层薄纱压住花图保证气泡外可读，
@@ -103,6 +119,7 @@ type Row =
   | { kind: 'decision'; key: string; decision: import('@nenochat/shared').AiGroupDecision }
   | { kind: 'generation-debug'; key: string; generationId: string }
   | { kind: 'image-prompt'; key: string; prompt: string }
+  | { kind: 'image-reveal-wait'; key: string }
 
 /** 生成中占位行的固定 id，模板里用它区分临时行与真实消息 */
 const STREAMING_MESSAGE_ID = '__ai_streaming__'
@@ -267,6 +284,10 @@ const rows = computed<Row[]>(() => {
     })
   }
 
+  if (reveal.enabled.value && imageGenerating.value && !generatedImageArrived.value) {
+    output.push({ kind: 'image-reveal-wait', key: 'image-reveal-wait' })
+  }
+
   return output
 })
 
@@ -284,6 +305,7 @@ const ESTIMATE = {
   decision: 22,
   'generation-debug': 22,
   'image-prompt': 22,
+  'image-reveal-wait': 240,
 }
 const OVERSCAN_PX = 600
 
@@ -759,6 +781,15 @@ defineExpose({ scrollToBottom, jumpTo })
         />
 
         <ImagePromptDebug v-else-if="row.kind === 'image-prompt'" :prompt="row.prompt" />
+
+        <div
+          v-else-if="row.kind === 'image-reveal-wait'"
+          class="my-2 flex justify-start px-4 pl-[3.25rem]"
+        >
+          <div class="w-full max-w-[240px]">
+            <GridReveal caption="正在生成图像" :aspect="1" />
+          </div>
+        </div>
 
         <ThinkingAnimation
           v-else-if="row.message.id === STREAMING_MESSAGE_ID && streaming?.pending"

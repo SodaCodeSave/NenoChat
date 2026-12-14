@@ -1,0 +1,1 @@
+ALTER TABLE ai_image_settings ADD COLUMN IF NOT EXISTS reveal_animation INTEGER NOT NULL DEFAULT 0;

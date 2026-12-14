@@ -66,4 +66,12 @@ describe('ImageGenerationSettings', () => {
     expect(source).toContain('角色外貌')
     expect(source).toContain('接口配置')
   })
+
+  it('网格揭示动画可开关，保存时写入设置并展示 Rare UI 署名', () => {
+    expect(source).toContain('v-model="form.revealAnimation"')
+    expect(source).toContain('revealAnimation: settings.revealAnimation')
+    expect(source).toContain('revealAnimation: form.value.revealAnimation')
+    expect(source).toContain('生成动画')
+    expect(source).toContain('https://www.rareui.com/components/gridreveal')
+  })
 })

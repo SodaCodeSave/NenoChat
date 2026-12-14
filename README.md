@@ -295,6 +295,10 @@ pnpm monorepo，四个工作区包：
 - Release Build 并行产出 Windows x64 联网版、Windows x64 一体版、Linux x64 AppImage / deb、Android arm64 APK，并上传更新签名文件与更新清单。
 - Release 说明会自动插入按真实资产生成的下载表格。
 
+## 致谢
+
+图像生成的网格揭示动画移植自 [Rare UI · Grid Reveal](https://www.rareui.com/components/gridreveal)，按其许可要求保留署名与链接。
+
 ## 许可证
 
 [Apache-2.0](LICENSE)

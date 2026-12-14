@@ -25,6 +25,8 @@ import { renderMarkdown, codeOfCopyButton } from '@/composables/markdown'
 import { charDelays, graphemes, revealAppendedText, takeAppended } from '@/composables/stream-reveal'
 import { useUiStore } from '@/stores/ui'
 import { copyToClipboard } from '@/api/error-display'
+import { useImageReveal } from '@/composables/image-reveal'
+import GridReveal from './GridReveal.vue'
 
 const props = defineProps<{
   message: Message
@@ -173,6 +175,19 @@ const markdownBody = ref<HTMLElement | null>(null)
 
 const isImage = computed(() => props.message.type === 'image')
 const isSticker = computed(() => props.message.type === 'sticker')
+
+const revealSettings = useImageReveal()
+void revealSettings.ensureLoaded()
+
+/** AI 生成的图片用网格动画揭示，用户自己发的图保持原样 */
+const useReveal = computed(
+  () => revealSettings.enabled.value && isImage.value && Boolean(props.message.aiGenerationId),
+)
+
+function revealWidth(attachment: { width?: number | null; height?: number | null }): string {
+  const aspect = attachment.width && attachment.height ? attachment.width / attachment.height : 1
+  return `min(100%, ${Math.round(Math.min(300, 300 * aspect))}px)`
+}
 
 /**
  * 图片附言的气泡：图片本体保持平铺，随图发出的文字在气泡样式下包进气泡。
@@ -457,7 +472,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
       mentionMe ? 'bg-mention-soft/50' : '',
       selectMode && selected ? 'bg-accent-soft/60' : '',
       selectMode && selectable ? 'pl-10 cursor-pointer' : '',
-      showHeader ? 'mt-2 pt-1' : 'py-0',
+      showHeader ? 'mt-[var(--msg-gap)] pt-1' : 'py-0',
       ui.isMobile ? 'active:bg-surface-2/70' : 'hover:bg-surface-2/70',
     ]"
     @click.capture="onSelectCapture"
@@ -599,7 +614,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
               <template v-if="useMarkdown">
                 <div
                   ref="markdownBody"
-                  class="ai-md text-[13.5px]"
+                  class="ai-md msg-text"
                   :class="[
                     ownSide ? 'text-accent-text' : 'text-text',
                     thinking ? (ownSide ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
@@ -611,7 +626,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
               </template>
               <p
                 v-else
-                class="text-pretty text-[13.5px] leading-[1.6] whitespace-pre-wrap break-words"
+                class="msg-text text-pretty leading-[1.6] whitespace-pre-wrap break-words"
                 :class="[
                   ownSide ? 'text-accent-text' : 'text-text',
                   thinking ? (ownSide ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
@@ -721,9 +736,22 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
               :key="attachment.id"
               type="button"
               class="block cursor-pointer overflow-hidden rounded-lg"
+              :style="useReveal ? { width: revealWidth(attachment) } : undefined"
               @click="emit('preview', attachment.displayUrl)"
             >
+              <GridReveal
+                v-if="useReveal"
+                :src="attachment.url"
+                :alt="attachment.filename"
+                :aspect="
+                  attachment.width && attachment.height
+                    ? attachment.width / attachment.height
+                    : 1
+                "
+                @error="markImageLoaded(attachment.id)"
+              />
               <img
+                v-else
                 :src="attachment.displayUrl"
                 :alt="attachment.filename"
                 class="img-fade max-h-[300px] w-auto max-w-full object-cover"

@@ -21,6 +21,7 @@ export interface ImageSettingsRow {
   trigger_mode: string
   keywords: string
   keyword_always: number
+  reveal_animation: number
   last_test_ok: number | null
   last_test_at: number | null
   last_test_message: string | null
@@ -49,6 +50,7 @@ export interface WriteImageSettingsInput {
   triggerMode: 'tool' | 'keyword'
   keywords: string[]
   keywordAlways: boolean
+  revealAnimation: boolean
 }
 
 /** 没有就用默认值建档，再整体覆盖写回；用户只有一套图像设置 */
@@ -68,7 +70,7 @@ export async function writeImageSettings(
     `UPDATE ai_image_settings
      SET preset = ?, provider_id = ?, base_url = ?, api_key_enc = ?, model = ?, size = ?, quality = ?,
          enabled = ?, appearance_enabled = ?, appearance_default = ?, trigger_mode = ?, keywords = ?,
-         keyword_always = ?, updated_at = ?
+         keyword_always = ?, reveal_animation = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
@@ -85,6 +87,7 @@ export async function writeImageSettings(
       input.triggerMode,
       JSON.stringify(input.keywords),
       input.keywordAlways ? 1 : 0,
+      input.revealAnimation ? 1 : 0,
       now(),
       input.userId,
     ],
@@ -140,6 +143,7 @@ export function mapImageSettings(
     triggerMode: row.trigger_mode === 'keyword' ? 'keyword' : 'tool',
     keywords: parseKeywords(row.keywords),
     keywordAlways: row.keyword_always !== 0,
+    revealAnimation: row.reveal_animation !== 0,
     lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
     lastTestAt: row.last_test_at,
     lastTestMessage: row.last_test_message,

@@ -113,6 +113,8 @@ export const ImageGenerationSettingsPatchSchema = z.object({
   keywords: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   /** 关键词非空时也强制每轮注入 */
   keywordAlways: z.boolean().optional(),
+  /** 图像生成时用网格动画揭示成图片 */
+  revealAnimation: z.boolean().optional(),
 })
 
 export type ImageGenerationSettingsPatch = z.infer<typeof ImageGenerationSettingsPatchSchema>
@@ -138,6 +140,8 @@ export interface ImageGenerationSettings {
   keywords: string[]
   /** 关键词非空时也强制每轮注入 */
   keywordAlways: boolean
+  /** 图像生成时用网格动画揭示成图片 */
+  revealAnimation: boolean
   lastTestOk: boolean | null
   lastTestAt: number | null
   lastTestMessage: string | null
@@ -158,6 +162,7 @@ export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
   triggerMode: 'tool',
   keywords: [...DEFAULT_IMAGE_KEYWORDS],
   keywordAlways: false,
+  revealAnimation: false,
   lastTestOk: null,
   lastTestAt: null,
   lastTestMessage: null,

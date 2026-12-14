@@ -20,6 +20,9 @@ import Button from '@/components/ui/form/Button.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import { imageGenerationApi } from '@/api/image-generation'
+import { useImageReveal } from '@/composables/image-reveal'
+
+const reveal = useImageReveal()
 
 const loading = ref(true)
 const saving = ref(false)
@@ -44,6 +47,7 @@ const form = ref({
   appearanceDefault: 'exclude' as 'include' | 'exclude',
   keywords: [...DEFAULT_IMAGE_KEYWORDS] as string[],
   keywordAlways: false,
+  revealAnimation: false,
 })
 const keywordText = ref(DEFAULT_IMAGE_KEYWORDS.join('\n'))
 const testResult = ref<{ ok: boolean; at: number | null; message: string | null }>({
@@ -94,6 +98,7 @@ function applySettings(settings: ImageSettings): void {
     appearanceDefault: settings.appearanceDefault,
     keywords: [...settings.keywords],
     keywordAlways: settings.keywordAlways,
+    revealAnimation: settings.revealAnimation,
   }
   keywordText.value = settings.keywords.join('\n')
   savedMaskedKey.value = settings.apiKeyMasked
@@ -102,6 +107,7 @@ function applySettings(settings: ImageSettings): void {
     at: settings.lastTestAt,
     message: settings.lastTestMessage,
   }
+  reveal.apply(settings.revealAnimation)
 }
 
 /** 输入框一行一个词，也兼容逗号与顿号分隔 */
@@ -174,6 +180,7 @@ async function save(): Promise<void> {
       triggerMode: form.value.triggerMode,
       keywords,
       keywordAlways: form.value.keywordAlways,
+      revealAnimation: form.value.revealAnimation,
       preset: form.value.preset,
       model: form.value.model.trim(),
       size: form.value.size.trim(),
@@ -348,6 +355,36 @@ onMounted(() => {
               :options="APPEARANCE_DEFAULT_OPTIONS"
             />
           </Field>
+        </section>
+
+        <!-- 生成动画 -->
+        <section class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+          <div class="flex items-center gap-2">
+            <span class="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
+              <Icon name="image" :size="14" />
+            </span>
+            <h3 class="text-[13px] font-semibold text-text-strong">生成动画</h3>
+          </div>
+
+          <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+            <span class="min-w-0">
+              <span class="block text-[13px] font-medium text-text-strong">网格揭示动画</span>
+              <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                开启后，生成图像时先在消息里显示网格动画，图片到达后逐步揭示成真实图片。
+              </span>
+            </span>
+            <Switch v-model="form.revealAnimation" size="sm" aria-label="网格揭示动画" />
+          </label>
+
+          <p class="text-[11px] leading-relaxed text-muted">
+            动画效果来自
+            <a
+              href="https://www.rareui.com/components/gridreveal"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-accent underline underline-offset-2"
+            >Rare UI · Grid Reveal</a>
+          </p>
         </section>
 
         <!-- 接口配置 -->

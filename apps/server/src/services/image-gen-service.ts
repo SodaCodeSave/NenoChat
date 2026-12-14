@@ -471,6 +471,8 @@ export async function saveImageSettings(
     keywords: patch.keywords ?? imageRepo.parseKeywords(current?.keywords),
     keywordAlways:
       patch.keywordAlways ?? (current ? current.keyword_always !== 0 : false),
+    revealAnimation:
+      patch.revealAnimation ?? (current ? current.reveal_animation !== 0 : false),
   })
   return getImageSettings(db, ownerId)
 }
