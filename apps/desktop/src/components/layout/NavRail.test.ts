@@ -113,3 +113,15 @@ describe('导航栏选中态', () => {
     }
   })
 })
+
+describe('窗口与侧边栏图标动效', () => {
+  it('最大化图标放大、还原图标缩小，符合各自行为', () => {
+    expect(titleBar).toContain(":name=\"maximized ? 'restore' : 'maximize'\"")
+    expect(titleBar).toContain(":motion=\"maximized ? 'shrink' : 'scale'\"")
+    expect(titleBar).toContain('<Icon name="minus" :size="16" motion="shrink" />')
+  })
+
+  it('收起会话列表的图标向左滑一下', () => {
+    expect(navRail).toContain('<Icon name="panelRight" :size="18" motion="slide-left" />')
+  })
+})

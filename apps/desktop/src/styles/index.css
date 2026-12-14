@@ -9,6 +9,12 @@
  * 底色不做纯黑与纯白，取略带暖调的近中性色。
  */
 :root {
+  /* 图标悬浮回弹：幅度与时长由设置页写入，这里是标准档默认值 */
+  --icon-pop: 1.18;
+  --icon-dip: 0.82;
+  --icon-turn: 10deg;
+  --icon-slide: 5px;
+  --icon-motion-time: 500ms;
   --surface: #fcfcfb;
   --surface-2: #f5f5f3;
   --surface-3: #eceae5;
@@ -757,10 +763,16 @@ a {
 
 /* 悬浮可点击图标时回弹一次：有方向的轻转，其余放大 */
 :where(button, a, [role='button']):hover .inline-icon.icon-motion-rotate {
-  animation: icon-nudge-rotate 500ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  animation: icon-nudge-rotate var(--icon-motion-time) cubic-bezier(0.34, 1.4, 0.64, 1) both;
 }
 :where(button, a, [role='button']):hover .inline-icon.icon-motion-scale {
-  animation: icon-nudge-scale 500ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  animation: icon-nudge-scale var(--icon-motion-time) cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+:where(button, a, [role='button']):hover .inline-icon.icon-motion-shrink {
+  animation: icon-nudge-shrink var(--icon-motion-time) cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+:where(button, a, [role='button']):hover .inline-icon.icon-motion-slide-left {
+  animation: icon-nudge-slide-left var(--icon-motion-time) cubic-bezier(0.34, 1.4, 0.64, 1) both;
 }
 
 @keyframes icon-nudge-rotate {
@@ -768,10 +780,10 @@ a {
     transform: rotate(0deg);
   }
   45% {
-    transform: rotate(10deg);
+    transform: rotate(var(--icon-turn));
   }
   75% {
-    transform: rotate(-4deg);
+    transform: rotate(calc(var(--icon-turn) * -0.4));
   }
   100% {
     transform: rotate(0deg);
@@ -783,19 +795,51 @@ a {
     transform: scale(1);
   }
   45% {
-    transform: scale(1.18);
+    transform: scale(var(--icon-pop));
   }
   75% {
-    transform: scale(0.96);
+    transform: scale(calc(1 + (1 - var(--icon-pop)) / 4.5));
   }
   100% {
     transform: scale(1);
   }
 }
 
+@keyframes icon-nudge-shrink {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(var(--icon-dip));
+  }
+  75% {
+    transform: scale(calc(1 + (1 - var(--icon-dip)) / 4));
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes icon-nudge-slide-left {
+  0% {
+    transform: translateX(0);
+  }
+  45% {
+    transform: translateX(calc(var(--icon-slide) * -1));
+  }
+  75% {
+    transform: translateX(calc(var(--icon-slide) / 2.5));
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :where(button, a, [role='button']):hover .inline-icon.icon-motion-rotate,
-  :where(button, a, [role='button']):hover .inline-icon.icon-motion-scale {
+  :where(button, a, [role='button']):hover .inline-icon.icon-motion-scale,
+  :where(button, a, [role='button']):hover .inline-icon.icon-motion-shrink,
+  :where(button, a, [role='button']):hover .inline-icon.icon-motion-slide-left {
     animation: none;
   }
 }

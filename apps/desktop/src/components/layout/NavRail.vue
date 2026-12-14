@@ -253,7 +253,7 @@ onBeforeUnmount(() => {
         :aria-pressed="ui.conversationListCollapsed"
         @click="ui.toggleConversationList()"
       >
-        <Icon name="panelRight" :size="18" />
+        <Icon name="panelRight" :size="18" motion="slide-left" />
       </button>
 
       <!-- 头像在顶部时保留底部工具区图标 -->

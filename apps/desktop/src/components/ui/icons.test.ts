@@ -98,7 +98,7 @@ describe('图标渲染', () => {
 
   it('方向图标走旋转回弹，其余走放大回弹', () => {
     expect(iconSource).toContain('directionalIcons.has(props.name)')
-    expect(iconSource).toContain("'icon-motion-rotate' : 'icon-motion-scale'")
+    expect(iconSource).toContain("`icon-motion-${motion}`")
     expect(iconSource).toContain(':class="motionClass"')
   })
 })

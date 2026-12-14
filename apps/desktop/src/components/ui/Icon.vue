@@ -8,15 +8,17 @@ const props = withDefaults(
     size?: number
     strokeWidth?: number
     filled?: boolean
+    motion?: 'rotate' | 'scale' | 'shrink' | 'slide-left'
   }>(),
   { size: 18, strokeWidth: 1.8, filled: false },
 )
 
 const component = computed(() => iconComponents[props.name])
 const weight = computed(() => (props.filled ? 'fill' : 'regular'))
-const motionClass = computed(() =>
-  directionalIcons.has(props.name) ? 'icon-motion-rotate' : 'icon-motion-scale',
-)
+const motionClass = computed(() => {
+  const motion = props.motion ?? (directionalIcons.has(props.name) ? 'rotate' : 'scale')
+  return `icon-motion-${motion}`
+})
 </script>
 
 <template>

@@ -19,6 +19,9 @@ const INPUT_STYLE_KEY = 'nenochat.inputStyle'
 const LINK_DISPLAY_KEY = 'nenochat.linkDisplay'
 const SEND_KEY_KEY = 'nenochat.sendKey'
 const REDUCE_MOTION_KEY = 'nenochat.reduceMotion'
+/** 图标悬浮回弹的幅度与时长，纯本地偏好 */
+const ICON_MOTION_AMOUNT_KEY = 'nenochat.iconMotionAmount'
+const ICON_MOTION_DURATION_KEY = 'nenochat.iconMotionDuration'
 const THINKING_ANIMATION_KEY = 'nenochat.showThinkingAnimation'
 const THINKING_ANIMATION_STYLE_KEY = 'nenochat.thinkingAnimationStyle'
 const CONVERSATION_LIST_KEY = 'nenochat.conversationListCollapsed'
@@ -159,6 +162,24 @@ export type AvatarPosition = 'top' | 'bottom'
 export type FontPreset = 'sans' | 'serif' | 'kai' | 'custom'
 /** AI 思考动画样式：波浪条、脉冲圆点、粒子汇聚、矩阵扫描 */
 export type ThinkingAnimationStyle = 'wave' | 'dots' | 'particles' | 'matrix'
+/** 图标悬浮回弹的强度档位 */
+export type IconMotionAmount = 'subtle' | 'normal' | 'bold'
+/** 图标悬浮回弹的时长档位 */
+export type IconMotionDuration = 'fast' | 'normal' | 'slow'
+
+/** 幅度档位对应的缩放与旋转倍率；时长档位对应的毫秒数 */
+const ICON_MOTION_AMOUNTS: readonly IconMotionAmount[] = ['subtle', 'normal', 'bold']
+const ICON_MOTION_DURATIONS: readonly IconMotionDuration[] = ['fast', 'normal', 'slow']
+const ICON_MOTION_AMOUNT_VARS: Record<IconMotionAmount, { pop: string; dip: string; turn: string; slide: string }> = {
+  subtle: { pop: '1.08', dip: '0.92', turn: '5deg', slide: '3px' },
+  normal: { pop: '1.18', dip: '0.82', turn: '10deg', slide: '5px' },
+  bold: { pop: '1.28', dip: '0.72', turn: '15deg', slide: '8px' },
+}
+const ICON_MOTION_DURATION_MS: Record<IconMotionDuration, number> = {
+  fast: 300,
+  normal: 500,
+  slow: 800,
+}
 
 const FONT_PRESETS: readonly FontPreset[] = ['sans', 'serif', 'kai', 'custom']
 const THINKING_ANIMATION_STYLES: readonly ThinkingAnimationStyle[] = [
@@ -226,6 +247,13 @@ export const useUiStore = defineStore('ui', () => {
   const density = ref<'cozy' | 'compact'>('cozy')
   const fontScale = ref(1)
   const reduceMotion = ref(localStorage.getItem(REDUCE_MOTION_KEY) === 'true')
+  /** 图标悬浮回弹的幅度与时长，纯本地偏好 */
+  const iconMotionAmount = ref<IconMotionAmount>(
+    readEnum(localStorage.getItem(ICON_MOTION_AMOUNT_KEY), ICON_MOTION_AMOUNTS, 'normal'),
+  )
+  const iconMotionDuration = ref<IconMotionDuration>(
+    readEnum(localStorage.getItem(ICON_MOTION_DURATION_KEY), ICON_MOTION_DURATIONS, 'normal'),
+  )
   /** 思考阶段是否显示动画，关闭后出字前不显示任何占位 */
   const showThinkingAnimation = ref(localStorage.getItem(THINKING_ANIMATION_KEY) !== 'false')
   /** 思考动画的样式，纯本地偏好 */
@@ -331,6 +359,12 @@ export const useUiStore = defineStore('ui', () => {
       root.dataset.accent = accent.value
     }
     root.dataset.reduceMotion = reduceMotion.value ? 'true' : 'false'
+    const motionVars = ICON_MOTION_AMOUNT_VARS[iconMotionAmount.value]
+    root.style.setProperty('--icon-pop', motionVars.pop)
+    root.style.setProperty('--icon-dip', motionVars.dip)
+    root.style.setProperty('--icon-turn', motionVars.turn)
+    root.style.setProperty('--icon-slide', motionVars.slide)
+    root.style.setProperty('--icon-motion-time', `${ICON_MOTION_DURATION_MS[iconMotionDuration.value]}ms`)
     root.dataset.font = fontPreset.value
     root.style.setProperty('--font-user', fontCustom.value)
     root.style.setProperty('--font-scale', String(fontScale.value))
@@ -393,6 +427,18 @@ export const useUiStore = defineStore('ui', () => {
   function setReduceMotion(next: boolean): void {
     reduceMotion.value = next
     localStorage.setItem(REDUCE_MOTION_KEY, String(next))
+    applyTheme()
+  }
+
+  function setIconMotionAmount(next: IconMotionAmount): void {
+    iconMotionAmount.value = next
+    localStorage.setItem(ICON_MOTION_AMOUNT_KEY, next)
+    applyTheme()
+  }
+
+  function setIconMotionDuration(next: IconMotionDuration): void {
+    iconMotionDuration.value = next
+    localStorage.setItem(ICON_MOTION_DURATION_KEY, next)
     applyTheme()
   }
 
@@ -583,6 +629,8 @@ export const useUiStore = defineStore('ui', () => {
     density,
     fontScale,
     reduceMotion,
+    iconMotionAmount,
+    iconMotionDuration,
     showThinkingAnimation,
     thinkingAnimationStyle,
     sendKey,
@@ -626,6 +674,8 @@ export const useUiStore = defineStore('ui', () => {
     setFontCustom,
     setSendKey,
     setReduceMotion,
+    setIconMotionAmount,
+    setIconMotionDuration,
     setShowThinkingAnimation,
     setThinkingAnimationStyle,
     setConversationListCollapsed,

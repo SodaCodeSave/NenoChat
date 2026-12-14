@@ -75,7 +75,7 @@ function toggleMaximize(): void {
       title="最小化"
       @click="appWindow?.minimize()"
     >
-      <Icon name="minus" :size="16" />
+      <Icon name="minus" :size="16" motion="shrink" />
     </button>
     <button
       type="button"
@@ -83,7 +83,11 @@ function toggleMaximize(): void {
       :title="maximized ? '向下还原' : '最大化'"
       @click="toggleMaximize"
     >
-      <Icon :name="maximized ? 'restore' : 'maximize'" :size="14" />
+      <Icon
+        :name="maximized ? 'restore' : 'maximize'"
+        :size="14"
+        :motion="maximized ? 'shrink' : 'scale'"
+      />
     </button>
     <button
       type="button"

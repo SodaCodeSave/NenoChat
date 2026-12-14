@@ -14,6 +14,8 @@ import {
   useUiStore,
   type AvatarPosition,
   type FontPreset,
+  type IconMotionAmount,
+  type IconMotionDuration,
   type InputStyle,
   type LinkDisplay,
   type MessageStyle,
@@ -489,6 +491,34 @@ async function removeBackground(): Promise<void> {
             <SettingOptionPreview kind="thinkingAnimation" :value="String(option.value)" />
           </template>
         </Segmented>
+      </SettingRow>
+
+      <SettingRow label="图标动效幅度" description="按钮内图标悬浮回弹的幅度，切换后立即生效" stacked>
+        <Segmented
+          :model-value="ui.iconMotionAmount"
+          full
+          :options="[
+            { value: 'subtle', label: '克制' },
+            { value: 'normal', label: '标准' },
+            { value: 'bold', label: '大胆' },
+          ]"
+          aria-label="图标动效幅度"
+          @update:model-value="ui.setIconMotionAmount($event as IconMotionAmount)"
+        />
+      </SettingRow>
+
+      <SettingRow label="图标动效时间" description="一次回弹的时长，切换后立即生效" stacked>
+        <Segmented
+          :model-value="ui.iconMotionDuration"
+          full
+          :options="[
+            { value: 'fast', label: '快' },
+            { value: 'normal', label: '标准' },
+            { value: 'slow', label: '慢' },
+          ]"
+          aria-label="图标动效时间"
+          @update:model-value="ui.setIconMotionDuration($event as IconMotionDuration)"
+        />
       </SettingRow>
 
       <SettingRow label="减少动效" description="关闭过渡与动画，适合容易眩晕或低性能设备">

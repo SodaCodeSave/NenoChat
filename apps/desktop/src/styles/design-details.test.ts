@@ -155,11 +155,24 @@ describe('排版细节', () => {
     expect(styles).toContain(
       ":where(button, a, [role='button']):hover .inline-icon.icon-motion-scale",
     )
-    expect(styles).toMatch(/@keyframes icon-nudge-rotate\s*\{[\s\S]*?rotate\(10deg\)/)
-    expect(styles).toMatch(/@keyframes icon-nudge-scale\s*\{[\s\S]*?scale\(1\.18\)/)
-    expect(styles).toContain('icon-nudge-rotate 500ms')
-    expect(styles).toContain('icon-nudge-scale 500ms')
+    expect(styles).toMatch(/@keyframes icon-nudge-rotate\s*\{[\s\S]*?rotate\(var\(--icon-turn\)\)/)
+    expect(styles).toMatch(/@keyframes icon-nudge-scale\s*\{[\s\S]*?scale\(var\(--icon-pop\)\)/)
+    expect(styles).toContain('icon-nudge-rotate var(--icon-motion-time)')
+    expect(styles).toContain('icon-nudge-scale var(--icon-motion-time)')
     expect(styles).toContain('prefers-reduced-motion: reduce')
+  })
+
+  it('缩小与左滑动效也纳入悬浮回弹并支持减少动态', () => {
+    expect(styles).toContain(
+      ":where(button, a, [role='button']):hover .inline-icon.icon-motion-shrink",
+    )
+    expect(styles).toContain(
+      ":where(button, a, [role='button']):hover .inline-icon.icon-motion-slide-left",
+    )
+    expect(styles).toMatch(/@keyframes icon-nudge-shrink\s*\{[\s\S]*?scale\(var\(--icon-dip\)\)/)
+    expect(styles).toMatch(/@keyframes icon-nudge-slide-left\s*\{[\s\S]*?translateX\(calc\(var\(--icon-slide\) \* -1\)\)/)
+    expect(icon).toContain("motion?: 'rotate' | 'scale' | 'shrink' | 'slide-left'")
+    expect(icon).toContain('props.motion ?? (directionalIcons.has(props.name)')
   })
 
   it('数字锁等宽，正文不留孤字', () => {
