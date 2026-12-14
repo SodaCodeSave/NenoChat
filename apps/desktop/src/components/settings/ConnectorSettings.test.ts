@@ -24,8 +24,9 @@ describe('ConnectorSettings', () => {
     expect(source).not.toContain('weatherTool')
   })
 
-  it('搜索与天气可自定义触发词，留空即每次触发，并可强制每次触发', () => {
-    expect(source).toContain('DEFAULT_SEARCH_KEYWORDS')
+  it('天气可自定义触发词，留空即每次触发，并可强制每次触发', () => {
+    // 网络搜索已独立到 WebSearchSettings，连接器里只剩天气触发词
+    expect(source).not.toContain('DEFAULT_SEARCH_KEYWORDS')
     expect(source).toContain('DEFAULT_WEATHER_KEYWORDS')
     expect(source).toContain('id="connector-keywords"')
     expect(source).toContain('v-model="form.keywordAlways"')

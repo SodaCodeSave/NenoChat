@@ -173,10 +173,10 @@ const allSections: SettingsSection[] = [
   {
     key: 'webSearch',
     label: '网络搜索',
-    icon: 'globe',
+    icon: 'compass',
     description: '配置联网搜索服务商，让 AI 检索最新网页资料',
     anchors: [
-      { id: 'web-search', label: '网络搜索', keywords: '搜索 联网 deepseek tavily searxng 网页 实时 最新', icon: 'globe' },
+      { id: 'web-search', label: '网络搜索', keywords: '搜索 联网 deepseek tavily searxng 网页 实时 最新', icon: 'compass' },
     ],
   },
   {

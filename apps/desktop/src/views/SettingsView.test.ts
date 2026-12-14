@@ -86,8 +86,11 @@ describe('设置页分组与统一保存反馈', () => {
 
   it('连接器、MCP 与图像生成收进「能力扩展」分组', () => {
     expect(source).toContain(
-      "{ label: '能力扩展', keys: ['connectors', 'voice', 'mcpSkill', 'imageGeneration'] }",
+      "{ label: '能力扩展', keys: ['connectors', 'webSearch', 'voice', 'mcpSkill', 'imageGeneration'] }",
     )
+    // 网络搜索作为独立设置区， icon 与右侧目录、卡片保持一致
+    expect(source).toContain("key: 'webSearch'")
+    expect(source).toContain("webSearch: WebSearchSettings")
     // 智能组不再直接挂这三个分区
     expect(source).toContain(
       "{ label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] }",

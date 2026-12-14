@@ -24,11 +24,11 @@ describe('连接器预置', () => {
     const featuresOf = (type: string): string[] =>
       CONNECTOR_PRESETS.find((preset) => preset.type === type)!.features
 
-    expect(featuresOf('deepseek_search')).toEqual(['外部信息获取', '工具调用'])
     expect(featuresOf('heweather')).toEqual(['外部信息获取', '工具调用'])
     expect(featuresOf('bilibili')).toEqual(['外部信息获取', '工具调用'])
-    // 语音服务已经独立到「语音生成与识别」设置区，不在连接器列表里
+    // 语音与网络搜索已经独立成设置区，不在连接器列表里
     expect(CONNECTOR_PRESETS.some((preset) => preset.type === 'mimo')).toBe(false)
+    expect(CONNECTOR_PRESETS.some((preset) => preset.type === 'deepseek_search')).toBe(false)
     // RSS 只供主动消息用，不注册 function calling 工具
     expect(featuresOf('rsshub')).toEqual(['外部信息获取'])
   })
@@ -55,8 +55,8 @@ describe('filterConnectorPresets', () => {
   })
 
   it('按名称与描述匹配', () => {
-    const byName = filterConnectorPresets(CONNECTOR_PRESETS, 'deepseek')
-    expect(byName.map((preset) => preset.type)).toEqual(['deepseek_search'])
+    // DeepSeek 搜索已移到「网络搜索」设置区，不再出现在连接器列表
+    expect(filterConnectorPresets(CONNECTOR_PRESETS, 'deepseek')).toEqual([])
     const byDescription = filterConnectorPresets(CONNECTOR_PRESETS, '天气')
     expect(byDescription.map((preset) => preset.type)).toEqual(['heweather'])
   })
@@ -73,13 +73,11 @@ describe('filterConnectorPresets', () => {
 
   it('按功能标签过滤，可与搜索词叠加', () => {
     const tools = filterConnectorPresets(CONNECTOR_PRESETS, '', '工具调用')
-    expect(tools.map((preset) => preset.type).sort()).toEqual(
-      ['bilibili', 'deepseek_search', 'heweather'].sort(),
-    )
+    expect(tools.map((preset) => preset.type).sort()).toEqual(['bilibili', 'heweather'].sort())
 
     const external = filterConnectorPresets(CONNECTOR_PRESETS, '', '外部信息获取')
     expect(external.map((preset) => preset.type).sort()).toEqual(
-      ['bilibili', 'deepseek_search', 'heweather', 'rsshub'].sort(),
+      ['bilibili', 'heweather', 'rsshub'].sort(),
     )
 
     // 功能标签 + 关键词同时生效
@@ -92,12 +90,12 @@ describe('filterConnectorPresets', () => {
     const hit = filterConnectorPresets(CONNECTOR_PRESETS, '文件操作')
     expect(hit).toEqual([])
     const toolHit = filterConnectorPresets(CONNECTOR_PRESETS, '工具调用')
-    expect(toolHit).toHaveLength(3)
+    expect(toolHit).toHaveLength(2)
   })
 
   it('多个关键词需要同时命中', () => {
-    expect(filterConnectorPresets(CONNECTOR_PRESETS, '搜索 正文')).toHaveLength(1)
-    expect(filterConnectorPresets(CONNECTOR_PRESETS, '搜索 天气')).toHaveLength(0)
+    expect(filterConnectorPresets(CONNECTOR_PRESETS, '视频 字幕')).toHaveLength(1)
+    expect(filterConnectorPresets(CONNECTOR_PRESETS, '视频 天气')).toHaveLength(0)
   })
 
   it('没有命中时返回空数组', () => {

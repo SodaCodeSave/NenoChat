@@ -18,6 +18,7 @@ import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireAdmin, requireUserId } from '../plugins/auth'
 import * as connectorService from '../../services/connector-service'
+import * as webSearchService from '../../services/web-search-service'
 import * as voiceSettingsService from '../../services/voice-provider-service'
 import * as bilibiliService from '../../services/bilibili-service'
 import * as linkPreviewService from '../../services/link-preview-service'
@@ -96,12 +97,11 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true }
   })
 
-  /** 用已启用的搜索连接器检索网页；本机密钥模式由客户端拿到结果后自行注入上下文 */
+  /** 兼容旧客户端：网页搜索已移到 /web-search，这里转发到新的设置 */
   app.post('/connectors/search', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(ConnectorSearchSchema, request.body)
-    const results = await connectorService.searchWithEnabledConnector(db, userId, input.query)
-    return { results }
+    return { results: await webSearchService.searchWeb(db, userId, input.query) }
   })
 
   /** 获取已启用的和风天气，供桌面端本机密钥模式注入上下文 */
@@ -129,14 +129,12 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
     },
   )
 
-  /** 用 DeepSeek fetch 抓取网页正文；客户端模式拿到正文后本地总结再注入 */
+  /** 兼容旧客户端：网页正文改走通用抓取，不再依赖任何搜索服务商 */
   app.post('/connectors/deepseek/fetch', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(ConnectorFetchSchema, request.body)
-    const row = await connectorService.enabledConnectorOfType(db, userId, 'deepseek_search')
-    if (!row) throw err.validation('还没有启用 DeepSeek 搜索连接器')
     await connectorService.takeRateLimit(`fetch:${userId}`, 20, 60_000)
-    return { page: await connectorService.fetchDeepSeekPage(row, input.url) }
+    return { page: await webSearchService.fetchWebPage(input.url) }
   })
 
   /** 抓取 B 站视频信息、字幕/热评与已缓存的总结 */

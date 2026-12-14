@@ -8,6 +8,7 @@ import type { DB } from '../db'
 import * as repo from '../db/repo/connectors'
 import { listRuntimes } from '../connectors/registry'
 import { invocationOf } from './connector-service'
+import { buildWebSearchToolset } from './web-search-bridge'
 import type { ToolCallContext } from '../connectors/types'
 
 export interface ConnectorToolsetOptions {
@@ -63,7 +64,10 @@ export async function buildConnectorToolset(
   ownerId: string,
   options: ConnectorToolsetOptions = {},
 ): Promise<ConnectorToolset> {
-  const rows = await repo.listEnabledConnectors(db, ownerId)
+  const [rows, webSearchTools] = await Promise.all([
+    repo.listEnabledConnectors(db, ownerId),
+    buildWebSearchToolset(db, ownerId),
+  ])
   const rowOfType = new Map<string, repo.ConnectorRow>()
   for (const row of rows) {
     if (!rowOfType.has(row.type)) rowOfType.set(row.type, row)
@@ -88,6 +92,14 @@ export async function buildConnectorToolset(
     }
   }
 
+  // 网络搜索是独立设置，工具名沿用 connector_web_search，合并后模型侧无需改动
+  for (const def of webSearchTools.tools) {
+    const name = def.function.name
+    if (routes.has(name)) continue
+    tools.push(def)
+    labels[name] = webSearchTools.labelOf(name)
+  }
+
   const record = (action: ConnectorActionMeta): void => {
     executed.push(action)
     options.onActionDone?.(action)
@@ -103,6 +115,13 @@ export async function buildConnectorToolset(
   }
 
   const call = async (name: string, argsJson: string): Promise<string> => {
+    if (webSearchTools.has(name)) {
+      try {
+        return await webSearchTools.call(name, argsJson, ctx)
+      } catch (e) {
+        return `工具执行失败：${e instanceof Error ? e.message : '未知错误'}`
+      }
+    }
     const route = routes.get(name)
     if (!route) return `没有名为「${name}」的工具。`
     if (!route.runtime.callTool) return `连接器「${route.runtime.manifest.name}」不支持工具调用。`

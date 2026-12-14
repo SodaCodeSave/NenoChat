@@ -80,7 +80,7 @@ export const connectorApi = {
   uninstallPlugin: (id: string) =>
     http.delete<{ ok: boolean }>(p(`/connectors/plugins/${id}`)),
 
-  /** 用已启用的 DeepSeek 搜索连接器检索网页 */
+  /** 兼容旧调用：网页搜索已独立到 webSearchApi，这里只是转发 */
   search: (query: string) =>
     http.post<{ results: ConnectorSearchResult[] }>(p('/connectors/search'), { query }),
 
@@ -90,7 +90,7 @@ export const connectorApi = {
 
   weather: () => http.get<{ weather: string }>(p('/connectors/heweather/current')),
 
-  /** 用 DeepSeek fetch 抓取网页正文，客户端本地总结后注入 */
+  /** 兼容旧调用：网页正文现在走通用抓取，不依赖任何搜索服务商 */
   fetchPage: (url: string) =>
     http.post<{ page: FetchedPage }>(p('/connectors/deepseek/fetch'), { url }),
 

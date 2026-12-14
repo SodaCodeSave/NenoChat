@@ -1,34 +1,22 @@
 import {
-  buildPageSummaryPrompt,
-  DEFAULT_SEARCH_KEYWORDS,
   DEFAULT_WEATHER_KEYWORDS,
   findBilibiliInput,
-  isBilibiliUrl,
   renderBilibiliContext,
-  renderFetchedPagesContext,
-  renderPageToolResult,
-  renderWebSearchContext,
-  renderWebSearchToolResult,
-  shouldSearchWeb,
-  extractUrls,
   matchesTriggerKeywords,
   type ChatToolDef,
   type ConnectorActionMeta,
   type ConnectorConfig,
   type ConnectorManifest,
-  type FetchedPageSummary,
 } from '@nenochat/shared'
 import type { DB } from '../db'
 import type { ConnectorRow } from '../db/repo/connectors'
 import {
   DEFAULTS,
-  fetchDeepSeekPage,
   fetchHeweather,
   mimoAsrEnabledOf,
   probeBilibili,
   probeRssHub,
   readConnectorSecret,
-  searchDeepSeek,
   synthesizeMimoTts,
   takeRateLimit,
   transcribeMimoAsr,
@@ -75,21 +63,17 @@ function normalizeBuiltinConfig(type: string, config: ConnectorConfig | undefine
     mode: config?.mode === 'keyword' ? 'keyword' : 'tool',
     baseUrl: config?.baseUrl?.trim() || base.baseUrl || null,
     count:
-      config?.count === undefined || config.count === null
-        ? type === 'deepseek_search'
-          ? base.count
-          : null
-        : Math.min(20, Math.max(1, Math.round(config.count))),
+      config?.count === undefined || config.count === null ? null : Math.min(20, Math.max(1, Math.round(config.count))),
     maxComments:
       config?.maxComments === undefined || config.maxComments === null
         ? base.maxComments
         : Math.min(20, Math.max(0, Math.round(config.maxComments))),
   }
   // 老配置没有 keywords 字段时用内置词补齐，首次配置即预填；用户清空数组后变成每次都触发
-  if (type === 'deepseek_search' || type === 'heweather') {
+  if (type === 'heweather') {
     merged.keywords =
       config?.keywords === undefined
-        ? [...(type === 'deepseek_search' ? DEFAULT_SEARCH_KEYWORDS : DEFAULT_WEATHER_KEYWORDS)]
+        ? [...DEFAULT_WEATHER_KEYWORDS]
         : config.keywords.filter((item) => typeof item === 'string' && item.trim().length > 0)
     merged.keywordAlways = config?.keywordAlways ?? false
   }
@@ -114,9 +98,6 @@ function normalizeBuiltinConfig(type: string, config: ConnectorConfig | undefine
 }
 
 function assertBuiltinSecret(type: string, secret: Record<string, string>): void {
-  if (type === 'deepseek_search' && !secret.apiKey?.trim()) {
-    throw err.validation('DeepSeek 搜索连接器需要填写 API Key')
-  }
   if (type === 'heweather' && !secret.apiKey?.trim()) {
     throw err.validation('和风天气连接器需要填写 API Key')
   }
@@ -135,38 +116,7 @@ function mergeSecret(next: Record<string, string>, current: Record<string, strin
 
 /* ------------------------------ 工具定义 ------------------------------ */
 
-const WEB_SEARCH_TOOL: ChatToolDef = {
-  type: 'function',
-  function: {
-    name: 'connector_web_search',
-    description:
-      '联网检索网页资料。遇到需要最新信息、具体事实、新闻、价格、人物近况、你不确定的知识时调用；' +
-      '一次只查一个明确主题，需要多个主题就多调几次。不要用它查你本来就会的常识。',
-    parameters: {
-      type: 'object',
-      properties: {
-        query: { type: 'string', description: '检索关键词，尽量具体，可以带时间范围' },
-      },
-      required: ['query'],
-    },
-  },
-}
-
-const OPEN_WEBPAGE_TOOL: ChatToolDef = {
-  type: 'function',
-  function: {
-    name: 'connector_open_webpage',
-    description:
-      '读取一个网页的正文。用户给了链接、或搜索结果里的某条需要看全文时调用；正文很长，只取你需要的信息。',
-    parameters: {
-      type: 'object',
-      properties: {
-        url: { type: 'string', description: '完整的 http(s) 链接' },
-      },
-      required: ['url'],
-    },
-  },
-}
+/* 网页搜索工具已移到 web-search-bridge，模型侧工具名保持不变 */
 
 const BILIBILI_TOOL: ChatToolDef = {
   type: 'function',
@@ -221,24 +171,6 @@ const VOICE_TOOL: ChatToolDef = {
 /* ------------------------------ 清单 ------------------------------ */
 
 const MANIFESTS: Record<string, ConnectorManifest> = {
-  deepseek_search: {
-    id: 'deepseek_search',
-    name: 'DeepSeek 搜索',
-    version: '1.0.0',
-    apiVersion: 1,
-    description: '接入 DeepSeek 网页搜索与正文抓取，让 AI 能检索最新资料',
-    modes: ['tool', 'keyword'],
-    permissions: { network: ['api.deepseek.com', '*.deepseek.com'], readMessage: true },
-    config: [
-      { key: 'baseUrl', label: '接口地址', type: 'url', default: 'https://api.deepseek.com' },
-      { key: 'count', label: '结果条数', type: 'number', default: 5, min: 1, max: 20 },
-    ],
-    secrets: [{ key: 'apiKey', label: 'API Key', required: true }],
-    tools: [
-      { name: 'web_search', description: '联网检索网页资料' },
-      { name: 'open_webpage', description: '读取网页正文' },
-    ],
-  },
   bilibili: {
     id: 'bilibili',
     name: '哔哩哔哩',
@@ -356,76 +288,6 @@ async function weatherKeyword(
   }
 }
 
-/** 搜索：抓取消息里的链接 + 明确检索意图两条路径 */
-async function searchKeyword(
-  inv: ConnectorInvocation,
-  input: {
-    db: DB
-    text: string
-    summarize?: (p: string) => Promise<{ text: string }>
-    onActionStart?: (k: ConnectorActionMeta['kind']) => void
-    onActionDone?: (a: ConnectorActionMeta) => void
-  },
-): Promise<KeywordContribution | null> {
-  const actions: ConnectorActionMeta[] = []
-  let context: string | null = null
-  let fetchContext: string | null = null
-
-  const pageUrls = extractUrls(input.text)
-    .filter((url) => !isBilibiliUrl(url))
-    .slice(0, 3)
-
-  if (pageUrls.length > 0 && input.summarize) {
-    try {
-      input.onActionStart?.('fetch')
-      takeRateLimit(`ai-fetch:${inv.ownerId}`, 20, 60_000)
-      const summaries: FetchedPageSummary[] = []
-      for (const url of pageUrls) {
-        try {
-          const page = await fetchDeepSeekPage(inv.row, url)
-          const summarized = await input.summarize(buildPageSummaryPrompt(page))
-          summaries.push({
-            url: page.url,
-            title: page.title,
-            summary: summarized.text.trim() || page.content,
-          })
-        } catch {
-          /* 单条抓取/总结失败不影响其他链接 */
-        }
-      }
-      fetchContext = renderFetchedPagesContext(summaries) || null
-      if (summaries.length > 0) {
-        const action: ConnectorActionMeta = { kind: 'fetch', detail: `${summaries.length} 个网页` }
-        actions.push(action)
-        input.onActionDone?.(action)
-      }
-    } catch {
-      /* 连接器不可用或限流时静默跳过 */
-    }
-  }
-
-  const searchConfig = normalizeBuiltinConfig('deepseek_search', parseConfig(inv.row))
-  if (shouldSearchWeb(input.text, searchConfig.keywords, searchConfig.keywordAlways)) {
-    try {
-      input.onActionStart?.('web_search')
-      takeRateLimit(`ai-search:${inv.ownerId}`, 20, 60_000)
-      const results = await searchDeepSeek(inv.row, input.text)
-      const block = renderWebSearchContext(input.text, results)
-      if (block) {
-        context = block
-        const action: ConnectorActionMeta = { kind: 'web_search' }
-        actions.push(action)
-        input.onActionDone?.(action)
-      }
-    } catch {
-      /* 搜索失败降级为不注入 */
-    }
-  }
-
-  if (!context && !fetchContext && actions.length === 0) return null
-  return { context, fetchContext, actions }
-}
-
 /* ------------------------------ 运行时 ------------------------------ */
 
 function baseRuntime(id: keyof typeof MANIFESTS): Pick<
@@ -440,43 +302,6 @@ function baseRuntime(id: keyof typeof MANIFESTS): Pick<
 }
 
 const BUILTINS: BuiltinRuntimeInput[] = [
-  {
-    id: 'deepseek_search',
-    manifest: MANIFESTS.deepseek_search!,
-    toolDefs: [WEB_SEARCH_TOOL, OPEN_WEBPAGE_TOOL],
-    toolMap: new Map([
-      ['connector_web_search', 'web_search'],
-      ['connector_open_webpage', 'open_webpage'],
-    ]),
-    toolLabels: { connector_web_search: '联网搜索', connector_open_webpage: '读取网页' },
-    toolOrder: 10,
-    keywordPriority: 30,
-    ...baseRuntime('deepseek_search'),
-    test: async (inv) => {
-      const results = await searchDeepSeek(inv.row, 'DeepSeek', 1)
-      return { ok: true, message: `连接成功，返回 ${results.length} 条结果` }
-    },
-    callTool: async (inv, toolName, args, ctx) => {
-      const read = (key: string): string => (typeof args[key] === 'string' ? String(args[key]).trim() : '')
-      if (toolName === 'connector_web_search') {
-        const query = read('query')
-        if (!query) return '缺少 query 参数，请用检索关键词重新调用。'
-        takeRateLimit(`tool-search:${ctx.ownerId}`, 12, 60_000)
-        ctx.onActionStart?.('web_search')
-        const results = await searchDeepSeek(inv.row, query)
-        ctx.record({ kind: 'web_search', detail: query.slice(0, 40) })
-        return renderWebSearchToolResult(query, results)
-      }
-      const url = read('url')
-      if (!/^https?:\/\//i.test(url)) return 'url 必须是完整的 http(s) 链接。'
-      takeRateLimit(`tool-fetch:${ctx.ownerId}`, 12, 60_000)
-      ctx.onActionStart?.('fetch')
-      const page = await fetchDeepSeekPage(inv.row, url)
-      ctx.record({ kind: 'fetch', detail: page.title.trim() || url })
-      return renderPageToolResult(page)
-    },
-    keyword: async (inv, input) => searchKeyword(inv, input),
-  },
   {
     id: 'bilibili',
     manifest: MANIFESTS.bilibili!,

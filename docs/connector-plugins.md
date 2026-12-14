@@ -34,7 +34,7 @@
 - **磁盘是唯一真相**。`connector.json` 决定一切，数据库里的 `connector_plugins` 只是索引（用于列目录、记录上次失败原因）。
 - **每次调用一个进程**。进程之间不共享内存，模块级变量不会跨调用保留；插件崩溃只会死掉那一次调用。
 - **单个插件加载失败不影响其他插件**，更不会影响服务启动。
-- 内置连接器（DeepSeek 搜索 / B 站 / 和风天气 / MiMo 语音 / RSS）走同一套接口，只是实现留在服务端代码里。它们是新接口的参照实现。
+- 内置连接器（B 站 / 和风天气 / MiMo 语音 / RSS）走同一套接口，只是实现留在服务端代码里。它们是新接口的参照实现。网页搜索已经独立成「网络搜索」设置区（`web_search_settings` 表 + `web-search-service`），不再属于连接器。
 
 ---
 
@@ -383,5 +383,5 @@ export default {
 | `apps/server/src/connectors/sandbox/runner-source.ts` | 沙箱内运行的 runner 源码（含 ctx 构造） |
 | `apps/server/src/connectors/loader.ts` | 解包、落盘、加载、卸载、目录视图 |
 | `apps/server/src/connectors/registry.ts` | 运行时注册表 |
-| `apps/server/src/services/connector-builtins.ts` | 5 个内置连接器的适配实现（最好的参照） |
+| `apps/server/src/services/connector-builtins.ts` | 4 个内置连接器的适配实现（最好的参照） |
 | `apps/server/test/connector-plugins.test.ts` | 端到端行为基准 |

@@ -943,8 +943,35 @@ export interface ServerInstance {
 
 /* ------------------------------ 连接器 ------------------------------ */
 
-/** 内置连接器类型：网页搜索 / B 站视频 / 天气 / MiMo 语音（合成 + 识别）/ RSS 订阅 */
-export type BuiltinConnectorType = 'deepseek_search' | 'bilibili' | 'heweather' | 'mimo' | 'rsshub'
+/** 内置连接器类型：B 站视频 / 天气 / MiMo 语音（合成 + 识别）/ RSS 订阅。网页搜索已独立成设置区 */
+export type BuiltinConnectorType = 'bilibili' | 'heweather' | 'mimo' | 'rsshub'
+
+/** 网络搜索服务商：DeepSeek / Tavily / SearXNG */
+export type WebSearchProvider = 'deepseek' | 'tavily' | 'searxng'
+
+/** 网络搜索配置：凭据单独加密，其余随配置明文存 */
+export interface WebSearchConfig {
+  provider: WebSearchProvider
+  mode: 'tool' | 'keyword'
+  baseUrl: string | null
+  count: number
+  keywords: string[]
+  keywordAlways: boolean
+}
+
+/** 单条网络搜索设置：每个用户一份，只启用一家服务商 */
+export interface WebSearchSetting {
+  ownerId: string
+  provider: WebSearchProvider
+  enabled: boolean
+  config: WebSearchConfig
+  secretMasked: { apiKey?: string | null }
+  lastTestAt?: number | null
+  lastTestOk?: boolean | null
+  lastTestMessage?: string | null
+  createdAt: number
+  updatedAt: number
+}
 
 /**
  * 连接器类型标识：内置类型 + 外部插件 id。
@@ -1018,7 +1045,7 @@ export interface Connector {
   updatedAt: number
 }
 
-/** DeepSeek 网页搜索的结果条目 */
+/** 网页搜索的结果条目，三家搜索服务商共用 */
 export interface ConnectorSearchResult {
   title: string
   url: string

@@ -180,8 +180,9 @@ describe('外部连接器', () => {
     expect(res.status).toBe(200)
     expect(res.json.importEnabled).toBe(false)
     const builtins = res.json.plugins.filter((item: any) => item.kind === 'builtin')
-    expect(builtins).toHaveLength(5)
-    expect(builtins.map((item: any) => item.id)).toContain('deepseek_search')
+    // 网页搜索已独立成 /web-search，连接器里只剩 B 站 / 天气 / MiMo / RSS
+    expect(builtins).toHaveLength(4)
+    expect(builtins.map((item: any) => item.id)).not.toContain('deepseek_search')
 
     const info = await api('GET', '/server/info')
     expect(info.json.features.externalConnectors).toBe(false)

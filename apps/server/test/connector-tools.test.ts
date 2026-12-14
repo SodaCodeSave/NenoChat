@@ -21,7 +21,6 @@ let deepseek: Server | null = null
 let upstreamPort = 0
 let deepseekPort = 0
 let conversationId = ''
-let connectorId = ''
 
 /** 上游收到的请求体：断言 tools 字段与回填的 tool 消息 */
 const capturedRequests: Array<{
@@ -181,22 +180,18 @@ afterAll(async () => {
   rmSync(dataDir, { recursive: true, force: true })
 })
 
-describe('连接器工具模式', () => {
-  it('新建连接器默认工具模式，并把检索工具注册进 tools', async () => {
-    const created = await api<{ connector: { id: string; config: { mode?: string } } }>(
-      'POST',
-      '/connectors',
-      {
-        type: 'deepseek_search',
-        name: 'DeepSeek 搜索',
-        config: { baseUrl: `http://127.0.0.1:${deepseekPort}/v1`, count: 5 },
-        secret: { apiKey: 'sk-deepseek' },
-      },
-    )
-    expect(created.status).toBe(200)
-    connectorId = created.json.connector.id
+describe('网络搜索工具模式', () => {
+  it('默认工具模式，并把检索工具注册进 tools', async () => {
+    const saved = await api<{ setting: { config: { mode?: string } } }>('PUT', '/web-search', {
+      provider: 'deepseek',
+      baseUrl: `http://127.0.0.1:${deepseekPort}/v1`,
+      count: 5,
+      mode: 'tool',
+      apiKey: 'sk-deepseek',
+    })
+    expect(saved.status).toBe(200)
     // 没有显式传 mode 时落库为工具模式
-    expect(created.json.connector.config.mode).toBe('tool')
+    expect(saved.json.setting.config.mode).toBe('tool')
 
     const before = capturedRequests.length
     const res = await api('POST', '/ai/generations', {
@@ -268,12 +263,13 @@ describe('连接器工具模式', () => {
   })
 
   it('切到关键词模式后不再注册工具，改为命中关键词时自动注入', async () => {
-    const patched = await api<{ connector: { config: { mode?: string } } }>(
-      'PATCH',
-      `/connectors/${connectorId}`,
-      { config: { mode: 'keyword' } },
-    )
-    expect(patched.json.connector.config.mode).toBe('keyword')
+    const patched = await api<{ setting: { config: { mode?: string } } }>('PUT', '/web-search', {
+      provider: 'deepseek',
+      mode: 'keyword',
+      apiKey: 'sk-deepseek',
+    })
+    expect(patched.status).toBe(200)
+    expect(patched.json.setting.config.mode).toBe('keyword')
 
     const before = capturedRequests.length
     const res = await api('POST', '/ai/generations', {

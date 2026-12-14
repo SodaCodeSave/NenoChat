@@ -2,7 +2,6 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
-  DEFAULT_SEARCH_KEYWORDS,
   DEFAULT_WEATHER_KEYWORDS,
   describeTriggerKeywords,
   type Connector,
@@ -81,7 +80,6 @@ const form = ref({
 const keywordText = ref('')
 
 function defaultKeywordsFor(type: string): string[] {
-  if (type === 'deepseek_search') return [...DEFAULT_SEARCH_KEYWORDS]
   if (type === 'heweather') return [...DEFAULT_WEATHER_KEYWORDS]
   return []
 }
@@ -109,8 +107,6 @@ const MODE_OPTIONS = [
 ]
 
 const MODE_HINTS: Record<string, string> = {
-  deepseek_search:
-    '工具模式：AI 自己决定什么时候联网搜索、读网页。关键词模式：你说「搜索 / 查一下 / 最新」时才自动联网。',
   heweather: '工具模式：AI 觉得需要天气时调用。关键词模式：按下面的开关自动注入天气。',
   bilibili: '工具模式：AI 需要时才读视频。关键词模式：消息里带 B 站链接就自动抓取。',
   rsshub: '',
@@ -457,10 +453,6 @@ async function save(): Promise<void> {
     error.value = '给连接器起个名字'
     return
   }
-  if (preset.type === 'deepseek_search' && !editingId.value && !form.value.apiKey.trim()) {
-    error.value = 'DeepSeek 搜索需要填写 API Key'
-    return
-  }
   if (preset.type === 'heweather' && !editingId.value && !form.value.apiKey.trim()) {
     error.value = '和风天气需要填写 API Key'
     return
@@ -522,15 +514,7 @@ async function save(): Promise<void> {
   }
 
   let config: Record<string, unknown>
-  if (preset.type === 'deepseek_search') {
-    config = {
-      mode: form.value.mode,
-      baseUrl: form.value.baseUrl.trim() || null,
-      count: form.value.count ?? 5,
-      keywords: parseKeywords(keywordText.value),
-      keywordAlways: form.value.keywordAlways,
-    }
-  } else if (preset.type === 'bilibili') {
+  if (preset.type === 'bilibili') {
     config = { mode: form.value.mode, maxComments: form.value.maxComments ?? 8 }
   } else if (preset.type === 'rsshub') {
     config = { baseUrl: form.value.baseUrl.trim() || null }
@@ -551,10 +535,7 @@ async function save(): Promise<void> {
 
   // 编辑时留空表示保持原凭据不变，避免误清空
   const secret: { apiKey?: string; cookie?: string } = {}
-  if (
-    (preset.type === 'deepseek_search' || preset.type === 'heweather') &&
-    form.value.apiKey.trim()
-  ) {
+  if (preset.type === 'heweather' && form.value.apiKey.trim()) {
     secret.apiKey = form.value.apiKey.trim()
   }
   if (preset.type === 'bilibili' && form.value.cookie.trim()) {
@@ -839,7 +820,7 @@ onMounted(() => {
               </Field>
 
               <div
-                v-if="form.mode === 'keyword' && (activePreset.type === 'deepseek_search' || activePreset.type === 'heweather')"
+                v-if="form.mode === 'keyword' && activePreset.type === 'heweather'"
                 class="space-y-3 rounded-lg border border-line bg-surface-2 p-3"
               >
                 <div class="flex items-center justify-between gap-2">
@@ -864,46 +845,6 @@ onMounted(() => {
                   <Switch v-model="form.keywordAlways" size="sm" aria-label="每次都触发" />
                 </label>
               </div>
-
-              <template v-if="activePreset.type === 'deepseek_search'">
-                <Field
-                  label="API Key"
-                  for-id="connector-key"
-                  :hint="
-                    editingConnector?.secretMasked.apiKey
-                      ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改`
-                      : '服务端加密保存，接口只回显掩码'
-                  "
-                >
-                  <TextInput
-                    id="connector-key"
-                    v-model="form.apiKey"
-                    type="password"
-                    placeholder="sk-..."
-                    autocomplete="off"
-                    spellcheck="false"
-                  />
-                </Field>
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="Base URL" for-id="connector-base" optional hint="留空使用 api.deepseek.com">
-                    <TextInput
-                      id="connector-base"
-                      v-model="form.baseUrl"
-                      placeholder="https://api.deepseek.com"
-                      spellcheck="false"
-                    />
-                  </Field>
-                  <Field label="结果条数" for-id="connector-count" hint="1-20 条，默认 5">
-                    <NumberInput
-                      id="connector-count"
-                      v-model="form.count"
-                      :min="1"
-                      :max="20"
-                      suffix="条"
-                    />
-                  </Field>
-                </div>
-              </template>
 
               <template v-if="activePreset && String(activePreset.type) === 'heweather'">
                 <Field label="和风天气 API Key" for-id="connector-key" :hint="editingConnector?.secretMasked.apiKey ? `已保存：${editingConnector.secretMasked.apiKey}，留空表示不修改` : '服务端加密保存，只返回掩码'">

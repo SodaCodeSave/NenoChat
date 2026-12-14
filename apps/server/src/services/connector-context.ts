@@ -7,6 +7,7 @@ import type { DB } from '../db'
 import * as repo from '../db/repo/connectors'
 import { listKeywordRuntimes } from '../connectors/registry'
 import { invocationOf } from './connector-service'
+import { buildWebSearchContext } from './web-search-bridge'
 import type * as bilibiliService from './bilibili-service'
 
 export interface ConnectorContextOptions {
@@ -76,6 +77,22 @@ export async function buildConnectorContext(
     } catch {
       /* 单个连接器失败不阻断对话 */
     }
+  }
+
+  // 网络搜索已从连接器独立出来，关键词模式在这里并入同一份上下文
+  try {
+    const webSearch = await buildWebSearchContext(db, ownerId, {
+      db,
+      text,
+      summarize: options.summarize,
+      onActionStart: options.onActionStart,
+      onActionDone: options.onActionDone,
+    })
+    if (webSearch?.context) blocks.push(webSearch.context)
+    if (webSearch?.fetchContext) fetchContext = webSearch.fetchContext
+    if (webSearch?.actions) actions.push(...webSearch.actions)
+  } catch {
+    /* 网络搜索失败不影响其他连接器 */
   }
 
   return {

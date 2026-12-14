@@ -2,10 +2,8 @@ import type {
   Connector,
   ConnectorConfig,
   ConnectorPluginView,
-  ConnectorSearchResult,
   ConnectorSecretMask,
   ConnectorType,
-  FetchedPage,
 } from '@nenochat/shared'
 import type { DB } from '../db'
 import * as repo from '../db/repo/connectors'
@@ -27,7 +25,6 @@ export { ConnectorRequestError, fetchConnectorJson }
 
 /** 各类连接器的默认端点与默认值，供上游封装函数与内置适配器共用 */
 export const DEFAULTS = {
-  deepseek_search: { baseUrl: 'https://api.deepseek.com', count: 5, maxComments: 8 },
   bilibili: { baseUrl: '', count: 0, maxComments: 8 },
   heweather: { baseUrl: 'https://api.qweather.com/v7', count: 0, maxComments: 0 },
   mimo: { baseUrl: 'https://api.xiaomimimo.com/v1', count: 0, maxComments: 0 },
@@ -235,101 +232,8 @@ export function takeRateLimit(key: string, limit: number, windowMs: number): voi
 /* --------------------------- 外部请求工具 --------------------------- */
 
 // 通用 HTTP 工具下沉到 connectors/http，这里重新导出以保持既有调用方不变
+// 网页搜索已独立成 web-search-service，搜索引擎请求与正文抓取都在那里
 /* ------------------------------ 测试连接 ------------------------------ */
-
-interface DeepSeekSearchPayload {
-  results?: Array<{
-    title?: string
-    url?: string
-    snippet?: string
-    summary?: string
-    site_name?: string | null
-    site_icon?: string | null
-    date?: string | null
-    rerank_score?: number
-  }>
-}
-
-export function normalizeSearchResults(payload: DeepSeekSearchPayload): ConnectorSearchResult[] {
-  return (payload.results ?? [])
-    .filter((item) => typeof item.title === 'string' && typeof item.url === 'string')
-    .map((item) => ({
-      title: item.title!.trim(),
-      url: item.url!,
-      snippet: item.snippet ?? '',
-      summary: item.summary ?? '',
-      siteName: item.site_name ?? null,
-      siteIcon: item.site_icon ?? null,
-      date: item.date ?? null,
-      score: item.rerank_score ?? null,
-    }))
-}
-
-/** 兼容用户填 api.deepseek.com、/v1 或完整 tools 路径 */
-function deepseekUrl(config: ConnectorConfig, endpoint: 'tools/search' | 'tools/fetch'): string {
-  const base = (config.baseUrl || DEFAULTS.deepseek_search.baseUrl).replace(/\/$/, '')
-  if (base.endsWith(`/${endpoint}`)) return base
-  if (base.endsWith('/v1')) return `${base}/${endpoint}`
-  return `${base}/v1/${endpoint}`
-}
-
-export async function searchDeepSeek(
-  row: repo.ConnectorRow,
-  query: string,
-  count?: number,
-): Promise<ConnectorSearchResult[]> {
-  const config = parseConfig(row)
-  const secret = readConnectorSecret(row)
-  if (!secret.apiKey) throw err.validation('该连接器没有保存 API Key')
-  const url = deepseekUrl(config, 'tools/search')
-
-  const payload = await fetchConnectorJson<DeepSeekSearchPayload>(url, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${secret.apiKey}`,
-    },
-    body: JSON.stringify({
-      query: query.slice(0, 128),
-      count: Math.min(20, Math.max(1, count ?? config.count ?? 5)),
-      need_content: false,
-    }),
-  })
-  return normalizeSearchResults(payload)
-}
-
-interface DeepSeekFetchPayload {
-  title?: string
-  content?: string
-}
-
-/** 复用 DeepSeek 连接器抓取网页正文（Markdown） */
-export async function fetchDeepSeekPage(
-  row: repo.ConnectorRow,
-  url: string,
-): Promise<FetchedPage> {
-  const config = parseConfig(row)
-  const secret = readConnectorSecret(row)
-  if (!secret.apiKey) throw err.validation('该连接器没有保存 API Key')
-
-  const payload = await fetchConnectorJson<DeepSeekFetchPayload>(
-    deepseekUrl(config, 'tools/fetch'),
-    {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${secret.apiKey}`,
-      },
-      body: JSON.stringify({ url }),
-      timeoutMs: 20_000,
-      maxBytes: 8 * 1024 * 1024,
-    },
-  )
-  if (typeof payload.content !== 'string') {
-    throw new ConnectorRequestError('网页抓取失败：上游没有返回正文')
-  }
-  return { url, title: payload.title ?? '', content: payload.content }
-}
 
 interface BilibiliViewPayload {
   code?: number
@@ -715,16 +619,4 @@ export async function transcribeWithEnabledAsr(
   const row = await enabledConnectorOfType(db, ownerId, 'mimo')
   if (!mimoAsrEnabledOf(row)) return null
   return transcribeMimoAsr(row!, audio)
-}
-
-/** 用用户已启用的 DeepSeek 搜索连接器检索网页 */
-export async function searchWithEnabledConnector(
-  db: DB,
-  ownerId: string,
-  query: string,
-): Promise<ConnectorSearchResult[]> {
-  const row = await enabledConnectorOfType(db, ownerId, 'deepseek_search')
-  if (!row) throw err.validation('还没有启用 DeepSeek 搜索连接器')
-  takeRateLimit(`search:${ownerId}`, 30, 60_000)
-  return searchDeepSeek(row, query)
 }

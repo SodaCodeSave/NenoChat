@@ -1,5 +1,3 @@
-import deepseekIcon from '@lobehub/icons-static-svg/icons/deepseek-color.svg?raw'
-import deepseekTextIcon from '@lobehub/icons-static-svg/icons/deepseek-text.svg?raw'
 import bilibiliIcon from '@lobehub/icons-static-svg/icons/bilibili-color.svg?raw'
 import bilibiliTextIcon from '@lobehub/icons-static-svg/icons/bilibili-text.svg?raw'
 import heweatherIcon from '@/assets/heweather-icon.svg?raw'
@@ -44,17 +42,6 @@ export interface ConnectorPreset {
 
 /** 连接器预置：一张卡片对应一种数据源，凭据全部存在服务端 */
 export const CONNECTOR_PRESETS: ConnectorPreset[] = [
-  {
-    id: 'deepseek-search',
-    type: 'deepseek_search',
-    label: 'DeepSeek 搜索',
-    name: 'DeepSeek 搜索',
-    description: '接入 DeepSeek 网页搜索，让 AI 能检索最新网页资料',
-    features: ['外部信息获取', '工具调用'],
-    tags: ['网页搜索', '正文抓取', '实时资料'],
-    icon: deepseekIcon,
-    textIcon: deepseekTextIcon,
-  },
   {
     id: 'heweather',
     type: 'heweather',
