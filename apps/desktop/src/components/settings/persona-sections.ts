@@ -23,7 +23,7 @@ export const PERSONA_SECTIONS = {
     hint: '风格、规则、示例对话',
   },
   greeting: { id: 'persona-greeting', label: '开场白', icon: 'reply', hint: '新会话的第一句' },
-  card: { id: 'persona-card', label: '角色卡', icon: 'folder', hint: '导入导出、标签与旧版正文' },
+  card: { id: 'persona-card', label: '角色卡', icon: 'folder', hint: '标签、备注与旧版正文' },
   model: {
     id: 'persona-model',
     label: '模型与回复',

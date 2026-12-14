@@ -25,10 +25,11 @@ import Switch from '@/components/ui/form/Switch.vue'
 import NumberInput from '@/components/ui/form/NumberInput.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
+import Dialog from '@/components/ui/form/Dialog.vue'
 import PersonaPromptPreview from './PersonaPromptPreview.vue'
 import PersonaSection from './PersonaSection.vue'
 import { PERSONA_SECTIONS } from './persona-sections'
-import { aiApi, type PersonaInput } from '@/api/ai'
+import { aiApi, type PersonaInput, type PersonaUpgradeResult } from '@/api/ai'
 import { uploadFile } from '@/api/files'
 import { useAiStore } from '@/stores/ai'
 import { useStickersStore } from '@/stores/stickers'
@@ -98,7 +99,7 @@ function emptyForm(): PersonaInput {
     creatorNotes: null,
     tags: [],
     systemPromptMode: 'append',
-    promptFormat: null,
+    promptFormat: 'structured',
     speechStyle: null,
     behaviorRules: null,
     exampleMessages: null,
@@ -236,7 +237,7 @@ const basicSectionMeta = computed(() => ({
 /** 新版格式下不显示旧版正文，标题提示也不再提它 */
 const cardSectionMeta = computed(() => ({
   ...PERSONA_SECTIONS.card,
-  hint: promptFormat.value === 'legacy' ? '导入导出、标签与旧版正文' : '导入导出、标签与备注',
+  hint: promptFormat.value === 'legacy' ? '标签、备注与旧版正文' : '标签与备注',
 }))
 
 /** 旧版正文或提示词里有可迁移的内容，才允许点「用 AI 迁移」 */
@@ -262,6 +263,35 @@ function setPromptFormat(next: 'legacy' | 'structured'): void {
 const upgrading = ref(false)
 
 /**
+ * 把 AI 拆出来的字段写进表单：只覆盖模型确实给了内容的字段，
+ * 避免把用户已经写好的东西清空。原文一律留着，保存前都能改。
+ */
+function applyUpgradeDraft(draft: PersonaUpgradeResult['draft']): void {
+  form.value.description = draft.description || form.value.description
+  form.value.personality = draft.personality || form.value.personality
+  form.value.scenario = draft.scenario || form.value.scenario
+  form.value.systemPrompt = draft.systemPrompt || form.value.systemPrompt
+  form.value.speechStyle = draft.speechStyle || form.value.speechStyle
+  form.value.behaviorRules = draft.behaviorRules || form.value.behaviorRules
+  form.value.postHistoryInstructions =
+    draft.postHistoryInstructions || form.value.postHistoryInstructions
+  form.value.exampleMessages = draft.exampleMessages || form.value.exampleMessages
+  form.value.promptFormat = 'structured'
+}
+
+/** 拆出来的字段里非空的数量，用来告诉用户实际拿到了什么 */
+function filledCount(draft: PersonaUpgradeResult['draft']): number {
+  return [
+    draft.description,
+    draft.personality,
+    draft.scenario,
+    draft.systemPrompt,
+    draft.speechStyle,
+    draft.behaviorRules,
+  ].filter((item) => item.trim().length > 0).length
+}
+
+/**
  * 用 AI 把旧版内容拆成结构化字段。
  * 只回填表单、不落库，原文在保存前一直留在原字段里，用户核对后自己保存。
  */
@@ -275,29 +305,9 @@ async function upgradeWithAi(): Promise<void> {
       personaId: props.persona?.id,
       persona: { ...form.value, cardRaw: undefined },
     })
-    const draft = result.draft
-    // 只覆盖模型确实给了内容的字段，避免把用户已经写好的东西清空
-    form.value.description = draft.description || form.value.description
-    form.value.personality = draft.personality || form.value.personality
-    form.value.scenario = draft.scenario || form.value.scenario
-    form.value.systemPrompt = draft.systemPrompt || form.value.systemPrompt
-    form.value.speechStyle = draft.speechStyle || form.value.speechStyle
-    form.value.behaviorRules = draft.behaviorRules || form.value.behaviorRules
-    form.value.postHistoryInstructions =
-      draft.postHistoryInstructions || form.value.postHistoryInstructions
-    form.value.exampleMessages = draft.exampleMessages || form.value.exampleMessages
-    form.value.promptFormat = 'structured'
-
-    const count = [
-      draft.description,
-      draft.personality,
-      draft.scenario,
-      draft.systemPrompt,
-      draft.speechStyle,
-      draft.behaviorRules,
-    ].filter((item) => item.trim().length > 0).length
+    applyUpgradeDraft(result.draft)
     notice.value =
-      `已用 ${result.model} 拆出 ${count} 个字段，旧版正文仍保留，核对后保存生效。` +
+      `已用 ${result.model} 拆出 ${filledCount(result.draft)} 个字段，旧版正文仍保留，核对后保存生效。` +
       (result.notes ? ` 模型备注：${result.notes}` : '')
   } catch (e) {
     error.value = e instanceof Error ? e : '迁移失败'
@@ -305,6 +315,58 @@ async function upgradeWithAi(): Promise<void> {
     upgrading.value = false
   }
 }
+
+/* --------------------------- 粘贴长文拆分 --------------------------- */
+
+const splitOpen = ref(false)
+const splitText = ref('')
+const splitBusy = ref(false)
+const splitError = ref<unknown>(null)
+
+function openSplit(): void {
+  splitText.value = ''
+  splitError.value = null
+  splitOpen.value = true
+}
+
+/**
+ * 把粘贴进来的一整段人设交给 AI 拆成新版字段。
+ * 用一个只带原文的草稿去拆，不把表单里已有的内容当输入，避免旧值混进拆分结果。
+ */
+async function splitWithAi(): Promise<void> {
+  if (splitBusy.value) return
+  const text = splitText.value.trim()
+  if (!text) {
+    splitError.value = '先粘贴一段角色设定'
+    return
+  }
+  splitBusy.value = true
+  splitError.value = null
+  error.value = null
+  notice.value = null
+  try {
+    const result = await aiApi.upgradePrompt({
+      persona: {
+        name: form.value.name.trim() || '角色',
+        systemPrompt: '',
+        card: text,
+        interests: [],
+      },
+    })
+    applyUpgradeDraft(result.draft)
+    // 原文留档：新版格式不注入旧版正文，但切回旧版还能看到拆之前的文字
+    if (!(form.value.card ?? '').trim()) form.value.card = text
+    splitOpen.value = false
+    notice.value =
+      `已用 ${result.model} 拆出 ${filledCount(result.draft)} 个字段，原文存进了旧版正文，核对后保存生效。` +
+      (result.notes ? ` 模型备注：${result.notes}` : '')
+  } catch (e) {
+    splitError.value = e instanceof Error ? e : '拆分失败'
+  } finally {
+    splitBusy.value = false
+  }
+}
+
 
 const dirty = computed(() => snapshot() !== initialSnapshot.value)
 const canSave = computed(() => !saving.value && form.value.name.trim().length > 0)
@@ -545,8 +607,12 @@ async function importCard(event: Event): Promise<void> {
     form.value.cardFilename = file.name
     form.value.cardSpec = null
     form.value.cardRaw = null
-    // 新版格式下这段正文是收起的，明确说一声，别让人以为文件没导进来
-    if (promptFormat.value === 'structured') {
+    // 整段正文只在旧版格式下参与注入：还没填过结构化字段就自动切过去，
+    // 已经写过新版内容时保持原格式，并说清楚正文收在哪
+    if (!hasStructuredDefinition.value) {
+      form.value.promptFormat = 'legacy'
+      notice.value = '已存成旧版正文并切到旧版格式；想拆成新版字段，点下面的「用 AI 迁移」按钮。'
+    } else if (promptFormat.value === 'structured') {
       notice.value = '已存成旧版正文；当前是新版格式，切到旧版可以查看和编辑。'
     }
     try {
@@ -638,6 +704,38 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
   <div class="space-y-8">
     <Alert v-if="error" tone="danger"><ErrorText :error="error" /></Alert>
     <Alert v-if="notice" tone="info">{{ notice }}</Alert>
+
+    <div class="space-y-2 rounded-xl border border-line bg-surface-2/50 px-3 py-2.5">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          icon="image"
+          size="sm"
+          :loading="cardBusy"
+          :disabled="cardBusy"
+          @click="cardInput?.click()"
+        >
+          {{ cardBusy ? '导入中…' : '导入角色卡' }}
+        </Button>
+        <Button icon="sparkles" size="sm" variant="ghost" :disabled="cardBusy" @click="openSplit">
+          粘贴长文拆分
+        </Button>
+        <Button icon="copy" size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
+        <span v-if="form.cardFilename" class="min-w-0 max-w-[220px] truncate text-[11px] text-muted">
+          {{ form.cardFilename }}
+        </span>
+        <input
+          ref="cardInput"
+          type="file"
+          accept=".json,.png,.md,.txt"
+          class="hidden"
+          @change="importCard"
+        />
+      </div>
+      <p class="text-[11px] leading-relaxed text-muted">
+        .json / .png 角色卡按字段直接填进新版设定；.md / .txt 原文存成旧版正文。
+        手上只有一大段人设文字时，用「粘贴长文拆分」交给 AI 分好类再核对。
+      </p>
+    </div>
 
     <PersonaSection :meta="basicSectionMeta">
       <div class="flex items-start gap-3.5">
@@ -934,31 +1032,6 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
     </PersonaSection>
 
     <PersonaSection :meta="cardSectionMeta">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <Button icon="image" size="sm" :loading="cardBusy" :disabled="cardBusy" @click="cardInput?.click()">
-          {{ cardBusy ? '导入中…' : '导入角色卡' }}
-        </Button>
-        <Button icon="copy" size="sm" variant="ghost" @click="exportCard">导出角色卡</Button>
-        <span v-if="form.cardFilename" class="min-w-0 max-w-[220px] truncate text-[11px] text-muted">
-          {{ form.cardFilename }}
-        </span>
-        <input
-          ref="cardInput"
-          type="file"
-          accept=".json,.png,.md,.txt"
-          class="hidden"
-          @change="importCard"
-        />
-      </div>
-      <p class="text-[11px] leading-relaxed text-muted">
-        <template v-if="promptFormat === 'legacy'">
-          .json / .png 角色卡会按字段填好并切到新版；.md / .txt 原文直接放进下面的旧版正文。
-        </template>
-        <template v-else>
-          .json / .png 角色卡按字段填进上面的结构化设定；.md / .txt 会存成旧版正文，切到旧版可查看。
-        </template>
-      </p>
-
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="角色标签" for-id="persona-tags" hint="仅作分类，不注入模型">
           <TextInput id="persona-tags" v-model="tagsText" placeholder="治愈、日常" />
@@ -1300,5 +1373,38 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
       :persona="form"
       :persona-id="props.persona?.id ?? null"
     />
+
+    <Dialog
+      v-model:open="splitOpen"
+      title="粘贴角色设定，交给 AI 拆分"
+      description="把整段人设文字丢进来，AI 会按简介 / 性格 / 场景 / 提示词等字段分好类，填进表单后你再核对。"
+      width="lg"
+      :dismissible="!splitBusy"
+    >
+      <Textarea
+        v-model="splitText"
+        :rows="12"
+        :maxlength="MAX_CARD_CHARS"
+        placeholder="例如：名字叫小禾，二十岁出头的花店主理人。性格慢热，话不多，习惯先观察再说……（世界观、经历、说话习惯一起贴进来也行）"
+      />
+      <p class="mt-1.5 text-[11px] leading-relaxed text-muted">
+        最多 {{ MAX_CARD_CHARS }} 字，原文会存进旧版正文留档，新版字段由 AI 填。
+      </p>
+      <p v-if="splitError" class="mt-2 text-[12px] text-danger"><ErrorText :error="splitError" /></p>
+
+      <template #footer>
+        <Button variant="ghost" icon="close" :disabled="splitBusy" @click="splitOpen = false">
+          取消
+        </Button>
+        <Button
+          icon="sparkles"
+          :loading="splitBusy"
+          :disabled="splitBusy || !splitText.trim()"
+          @click="splitWithAi"
+        >
+          {{ splitBusy ? '拆分中…' : 'AI 拆分' }}
+        </Button>
+      </template>
+    </Dialog>
   </div>
 </template>

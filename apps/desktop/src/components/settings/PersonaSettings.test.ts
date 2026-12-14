@@ -155,3 +155,35 @@ describe('角色设定格式：旧版与新版互不干扰', () => {
     expect(block).not.toContain('form.value.description = null')
   })
 })
+
+describe('新建角色与角色卡入口', () => {
+  it('新建角色默认就是新版格式', () => {
+    const empty = editorSource.slice(
+      editorSource.indexOf('function emptyForm'),
+      editorSource.indexOf('function fromPersona'),
+    )
+    expect(empty).toContain("promptFormat: 'structured'")
+  })
+
+  it('导入与导出放在表单最上面，角色卡分组不再重复放按钮', () => {
+    const top = editorSource.indexOf('粘贴长文拆分')
+    const firstSection = editorSource.indexOf('<PersonaSection')
+    expect(top).toBeGreaterThan(-1)
+    expect(top).toBeLessThan(firstSection)
+
+    const cardSection = editorSource.indexOf(':meta="cardSectionMeta"')
+    expect(editorSource.indexOf('导入角色卡', cardSection)).toBe(-1)
+    expect(editorSource.indexOf('导出角色卡', cardSection)).toBe(-1)
+  })
+
+  it('粘贴长文弹窗交给 AI 拆成新版字段，原文留档进旧版正文', () => {
+    expect(editorSource).toContain('粘贴角色设定，交给 AI 拆分')
+    expect(editorSource).toContain('function openSplit')
+    expect(editorSource).toContain('async function splitWithAi')
+    expect(editorSource).toContain('applyUpgradeDraft(result.draft)')
+    expect(editorSource).toContain('form.value.card = text')
+    // 拆分只带原文，不把表单里已有的内容当输入
+    expect(editorSource).toContain("systemPrompt: '',")
+    expect(editorSource).toContain('v-model:open="splitOpen"')
+  })
+})
