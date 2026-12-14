@@ -26,8 +26,8 @@ const props = defineProps<{
   streamingId?: string | null
   /** AI 生成中的占位行状态：pending 表示还没出字 */
   streaming?: { generationId: string; text: string; pending: boolean } | null
-  /** 未读分隔线插入位置（该 seq 之后） */
-  unreadAfterSeq?: number
+  /** 未读分隔线插入位置（该 seq 之后）；null 表示本次不画 */
+  unreadAfterSeq?: number | null
   /** 从搜索结果跳转过来时要定位的消息 id */
   highlightId?: string | null
   /** 多选模式：行内显示勾选框，点击切换选中 */
@@ -83,6 +83,7 @@ const debugOn = computed(() => ai.globalSettings?.debugMode ?? false)
 
 type Row =
   | { kind: 'day'; key: string; ts: number }
+  | { kind: 'unread'; key: string }
   | {
       kind: 'message'
       key: string
@@ -172,6 +173,9 @@ const rows = computed<Row[]>(() => {
   let prev: Message | null = null
   /** 已出现过的 AI 生成 id：组首行显示连接器提示 */
   const seenGenerations = new Set<string>()
+  /** 未读分隔线只插一次：锚点是进入会话时的已读位置 */
+  const unreadAfter = props.unreadAfterSeq ?? null
+  let unreadPlaced = unreadAfter === null
 
   for (const message of collapseAccidentalDuplicates(props.messages)) {
 
@@ -180,6 +184,12 @@ const rows = computed<Row[]>(() => {
       output.push({ kind: 'day', key: `day-${key}`, ts: message.createdAt })
       lastDay = key
       prev = null
+    }
+
+    // 第一条晚于进入时会话已读位置的消息之前画线，之后不再画
+    if (!unreadPlaced && message.seq > unreadAfter!) {
+      output.push({ kind: 'unread', key: 'unread-divider' })
+      unreadPlaced = true
     }
 
     /*
@@ -259,7 +269,14 @@ const rows = computed<Row[]>(() => {
  * 高度靠 ResizeObserver 实测缓存，未测量的行用估值，
  * 因此滚动条总量会随滚动逐步收敛到真实值。
  */
-const ESTIMATE = { message: 56, day: 34, decision: 22, 'generation-debug': 22, 'image-prompt': 22 }
+const ESTIMATE = {
+  message: 56,
+  day: 34,
+  unread: 32,
+  decision: 22,
+  'generation-debug': 22,
+  'image-prompt': 22,
+}
 const OVERSCAN_PX = 600
 
 const heights = ref<Record<string, number>>({})
@@ -681,6 +698,15 @@ defineExpose({ scrollToBottom })
           <span class="h-px flex-1 bg-line" />
           <span class="text-[11px] text-muted">{{ dayLabel(row.ts) }}</span>
           <span class="h-px flex-1 bg-line" />
+        </div>
+
+        <!-- 未读起点：进入本轮会话前最后一次读到的位置 -->
+        <div v-else-if="row.kind === 'unread'" class="my-2 flex items-center gap-3 px-4">
+          <span class="h-px flex-1 bg-accent/40" />
+          <span class="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent">
+            以下为新消息
+          </span>
+          <span class="h-px flex-1 bg-accent/40" />
         </div>
 
         <DecisionStrip v-else-if="row.kind === 'decision'" :decision="row.decision" />

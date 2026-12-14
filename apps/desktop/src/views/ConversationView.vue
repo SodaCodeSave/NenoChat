@@ -222,6 +222,9 @@ watch(previewUrl, (url) => {
   else window.removeEventListener('keydown', onPreviewKeydown)
 })
 
+/** 进入会话时的已读位置：未读分隔线画在它之后 */
+const unreadAfterSeq = ref<number | null>(null)
+
 /** 发送失败的消息不进消息列表，也不参与选择与截图 */
 const allMessages = computed(() =>
   messages.messagesOf(conversationId.value).filter((message) => message.localStatus !== 'failed'),
@@ -351,7 +354,12 @@ async function loadConversation(): Promise<void> {
     await messages.loadAround(id, focusId).catch(() => undefined)
   }
 
-  // 打开会话即把已读推进到最新一条，不必等用户滚动
+  // 打开会话即把已读推进到最新一条，不必等用户滚动。
+  // 先快照已读位置：markRead 会把它清零，之后就没有「从哪开始是新的」可画了
+  const before = conversations.byId.get(id)
+  unreadAfterSeq.value =
+    before && (before.unreadCount ?? 0) > 0 ? (before.myLastReadSeq ?? 0) : null
+
   const list = messages.messagesOf(id)
   const last = list[list.length - 1]
   if (last) await conversations.markRead(id, last.seq)
@@ -370,6 +378,7 @@ watch(
     activeConversationId = next
     replyTo.value = null
     editing.value = null
+    unreadAfterSeq.value = null
     exitSelectionMode()
     if (prev && prev !== next) ai.clearSuggestions(prev)
     await loadConversation()
@@ -650,6 +659,7 @@ onBeforeUnmount(() => {
           :loading="messagesLoading"
           :has-more-older="hasMoreOlder"
           :highlight-id="highlightId"
+          :unread-after-seq="unreadAfterSeq"
           :streaming="aiStreamRow"
           :select-mode="selectionMode"
           :selected-ids="selectedIds"
