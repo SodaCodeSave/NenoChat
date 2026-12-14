@@ -7,6 +7,7 @@ import DecisionStrip from './DecisionStrip.vue'
 import GenerationDebugRow from './GenerationDebugRow.vue'
 import ImagePromptDebug from './ImagePromptDebug.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
+import Icon from '@/components/ui/Icon.vue'
 import { prefersReducedMotion } from '@/composables/motion'
 import { createCurveScroller } from '@/composables/curve-scroll'
 import { dayKey, dayLabel, useMessageDisplay } from '@/composables/message-display'
@@ -286,7 +287,13 @@ const highlighted = ref<string | null>(null)
 let highlightTimer = 0
 
 /** 是否贴着底部；曲线滚动的中间帧也按贴底处理，避免被误判成翻历史 */
-let stickBottom = true
+const stickBottom = ref(true)
+
+/** 翻历史期间积累的「下方还有几条新消息」 */
+const newBelow = ref(0)
+
+/** 上一次看到的末条消息 id：用来区分「末尾追加」与「向上补历史」 */
+let lastTailId: string | null = null
 
 /**
  * 贴底曲线：自己插值，不用原生 behavior:'smooth'——那时长不可控，
@@ -385,7 +392,7 @@ function scheduleMeasure(): void {
     if (!changed) return
     heights.value = next
     // 高度收敛后重新贴底，否则「贴底」状态会被测量误差顶开
-    if (stickBottom && !curve.isActive()) {
+    if (stickBottom.value && !curve.isActive()) {
       requestAnimationFrame(() => {
         const el = scroller.value
         if (el) el.scrollTop = el.scrollHeight
@@ -454,13 +461,13 @@ function onViewportResize(): void {
   const changed = Math.abs(height - viewportHeight.value) > 1
   viewportHeight.value = height
   scheduleMeasure()
-  if (changed && stickBottom) requestAnimationFrame(pinToBottom)
+  if (changed && stickBottom.value) requestAnimationFrame(pinToBottom)
 }
 
 watch(
   () => layout.value.total,
   () => {
-    if (stickBottom) requestAnimationFrame(pinToBottom)
+    if (stickBottom.value) requestAnimationFrame(pinToBottom)
   },
 )
 
@@ -472,7 +479,7 @@ function focusMessage(id: string): boolean {
 
   // 跳转是用户主动发起的，贴底曲线必须让位，否则下一帧就被它拽回去
   cancelEasing()
-  stickBottom = false
+  stickBottom.value = false
   el.scrollTop = Math.max(0, layout.value.offsets[index]! - 80)
   scrollTop.value = el.scrollTop
   window.clearTimeout(highlightTimer)
@@ -492,6 +499,13 @@ function jumpTo(id: string): void {
   emit('load-around', id)
 }
 
+/** 点悬浮按钮：平滑回到底部并清掉新消息计数 */
+function backToBottom(): void {
+  stickBottom.value = true
+  newBelow.value = 0
+  scrollToBottom(true)
+}
+
 let lastScrollTop = 0
 function onScroll(): void {
   const el = scroller.value
@@ -503,13 +517,14 @@ function onScroll(): void {
 
   scrollTop.value = el.scrollTop
   viewportHeight.value = el.clientHeight
-  stickBottom = isNearBottom() || curve.isActive()
+  stickBottom.value = isNearBottom() || curve.isActive()
 
   if (el.scrollTop < 80 && props.hasMoreOlder && !props.loading) {
     emit('load-older')
   }
 
-  if (stickBottom) {
+  if (stickBottom.value) {
+    newBelow.value = 0
     const last = props.messages[props.messages.length - 1]
     if (last) emit('visible-last', last.seq)
   }
@@ -520,15 +535,32 @@ function onScroll(): void {
 /** 更早的历史插入后，把滚动位置补偿回去，避免视野被顶走 */
 let pendingAnchor: number | null = null
 
+/** 接在上次末条之后新追加了几条；找不到旧末条（切会话/整段替换）时返回 0 */
+function countAppended(prevTailId: string | null): number {
+  if (!prevTailId) return 0
+  const index = props.messages.findIndex((message) => message.id === prevTailId)
+  if (index < 0) return 0
+  return props.messages.length - index - 1
+}
+
 watch(
   () => props.messages.length,
   async (next, prev) => {
     const el = scroller.value
     const added = next - (prev ?? 0)
-    // 不在底部时新增消息只可能是向上翻历史，需要补偿滚动位置
-    if (el && added > 0 && !stickBottom) pendingAnchor = el.scrollHeight
 
-    const wasStick = stickBottom
+    const appended = countAppended(lastTailId)
+    lastTailId = props.messages[props.messages.length - 1]?.id ?? null
+
+    // 末尾追加且用户没贴底：只累加提醒，别把视野拽走
+    if (appended > 0 && !stickBottom.value && !pendingJump.value) {
+      newBelow.value += appended
+    }
+
+    // 不在底部时新增消息只可能是向上翻历史，需要补偿滚动位置
+    if (el && added > 0 && !stickBottom.value) pendingAnchor = el.scrollHeight
+
+    const wasStick = stickBottom.value
 
     // 贴底时新到的消息是能感知到的「到达」，给一段入场；翻历史补进来的不播
     if (added > 0 && (prev ?? 0) > 0 && wasStick && !pendingJump.value) {
@@ -565,7 +597,7 @@ watch(
   async () => {
     await nextTick()
     scheduleMeasure()
-    if (stickBottom) followBottom()
+    if (stickBottom.value) followBottom()
   },
 )
 
@@ -575,7 +607,7 @@ watch(
   async () => {
     await nextTick()
     scheduleMeasure()
-    if (stickBottom) followBottom()
+    if (stickBottom.value) followBottom()
   },
 )
 
@@ -614,7 +646,9 @@ watch(
   async () => {
     cancelEasing()
     heights.value = {}
-    stickBottom = true
+    stickBottom.value = true
+    newBelow.value = 0
+    lastTailId = null
     await nextTick()
     scrollToBottom(false)
     scheduleMeasure()
@@ -648,14 +682,15 @@ defineExpose({ scrollToBottom, jumpTo })
 </script>
 
 <template>
-  <div
-    ref="scroller"
-    class="scroll-area relative flex-1 touch-pan-y px-0 py-2"
-    :style="chatBgStyle"
-    @scroll.passive="onScroll"
-    @wheel.passive="cancelEasing"
-    @touchstart.passive="cancelEasing"
-  >
+  <div class="relative flex min-h-0 flex-1 flex-col">
+    <div
+      ref="scroller"
+      class="scroll-area relative min-h-0 flex-1 touch-pan-y px-0 py-2"
+      :style="chatBgStyle"
+      @scroll.passive="onScroll"
+      @wheel.passive="cancelEasing"
+      @touchstart.passive="cancelEasing"
+    >
     <!-- 阅读列：宽屏居中收窄，气泡百分比宽度才不会把一行拉成上千像素 -->
     <div class="mx-auto w-full max-w-[var(--chat-col)]">
       <div
@@ -775,5 +810,20 @@ defineExpose({ scrollToBottom, jumpTo })
         <p class="text-[13px] text-muted">还没有消息，说点什么吧</p>
       </div>
     </div>
+    </div>
+
+    <!-- 翻历史时新消息只在底部提示，不抢视野 -->
+    <Transition name="fade">
+      <button
+        v-if="!stickBottom || newBelow > 0"
+        type="button"
+        class="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-raised/95 px-3 py-1.5 text-[12px] text-text shadow-lg backdrop-blur transition hover:bg-surface-2 active:scale-95"
+        :aria-label="newBelow > 0 ? `${newBelow} 条新消息，点击回到底部` : '回到底部'"
+        @click="backToBottom"
+      >
+        <Icon name="chevronDown" :size="15" />
+        <span>{{ newBelow > 0 ? `${newBelow} 条新消息` : '回到底部' }}</span>
+      </button>
+    </Transition>
   </div>
 </template>

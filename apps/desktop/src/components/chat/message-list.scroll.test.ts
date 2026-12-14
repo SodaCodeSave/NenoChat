@@ -18,14 +18,14 @@ describe('新消息曲线贴底', () => {
   })
 
   it('曲线期间挡住测量补偿的硬跳', () => {
-    expect(listSource).toContain('if (stickBottom && !curve.isActive())')
+    expect(listSource).toContain('if (stickBottom.value && !curve.isActive())')
     expect(listSource).toContain('if (curve.isActive()) return')
-    expect(listSource).toContain('stickBottom = isNearBottom() || curve.isActive()')
+    expect(listSource).toContain('stickBottom.value = isNearBottom() || curve.isActive()')
   })
 
   it('内容自己在长高时只挪落点，不重启曲线', () => {
     expect(listSource).toContain('curve.update(() => el.scrollHeight)')
-    expect(listSource).toContain('if (stickBottom) followBottom()')
+    expect(listSource).toContain('if (stickBottom.value) followBottom()')
   })
 
   it('用户主动滚动时立刻交还控制权', () => {
@@ -53,7 +53,7 @@ describe('可视区尺寸变化后保持贴底', () => {
 
   it('贴着底部时把被键盘挤下去的消息拉回来', () => {
     expect(listSource).toMatch(
-      /function onViewportResize[\s\S]*?if \(changed && stickBottom\) requestAnimationFrame\(pinToBottom\)/,
+      /function onViewportResize[\s\S]*?if \(changed && stickBottom\.value\) requestAnimationFrame\(pinToBottom\)/,
     )
   })
 
