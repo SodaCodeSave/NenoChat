@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { renderMarkdown } from './markdown'
+import { highlightCode, renderMarkdown } from './markdown'
 import source from './markdown.ts?raw'
 
 describe('AI 消息 Markdown 渲染', () => {
@@ -37,3 +37,38 @@ describe('AI 消息 Markdown 渲染', () => {
     expect(source).toContain('DOMPurify.sanitize(html)')
   })
 })
+
+describe('代码块高亮与复制', () => {
+  it('认识的语法产出 hljs 标记', () => {
+    const html = highlightCode('const a = 1', 'js')
+    expect(html).toContain('<span class="hljs-keyword">const</span>')
+    expect(html).toContain('<span class="hljs-number">1</span>')
+  })
+
+  it('语言未知时按纯文本转义，尖括号不外泄', () => {
+    const html = highlightCode('a < b && c > d', 'not-a-language')
+    expect(html).not.toContain('<')
+    expect(html).toContain('&lt;')
+    expect(html).toContain('&amp;&amp;')
+  })
+
+  it('没有语言标记的代码块也能复制', () => {
+    const html = renderMarkdown('```\nplain text\n```')
+    expect(html).toContain('data-copy-code')
+    expect(html).toContain('<span class="code-block-lang">代码</span>')
+  })
+
+  it('代码块带语言标签与复制按钮，外框包住整块', () => {
+    const html = renderMarkdown('```ts\nconst a: number = 1\n```')
+    expect(html).toContain('<div class="code-block">')
+    expect(html).toContain('<span class="code-block-lang">ts</span>')
+    expect(html).toContain('<button type="button" class="code-block-copy" data-copy-code')
+    expect(html).toContain('<pre><code class="language-ts">')
+  })
+
+  it('复制按钮不绑事件，交给正文容器做委托', () => {
+    expect(source).not.toContain('onclick')
+    expect(source).toContain('data-copy-code')
+  })
+})
+

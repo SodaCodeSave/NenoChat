@@ -1384,6 +1384,108 @@ a {
   background: transparent;
   font-size: 0.88em;
 }
+
+/*
+ * 代码块外框：语言标签 + 复制按钮固定在顶栏，
+ * 正文用 pre 单独滚动，长命令不会把气泡撑宽。
+ */
+.ai-md .code-block {
+  margin: 0.5em 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-bubble);
+  background: var(--surface-2);
+}
+.ai-md .code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding: 0.25em 0.5em 0.25em 0.75em;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-3);
+  font-size: 11px;
+  color: var(--muted);
+}
+.ai-md .code-block-lang {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.ai-md .code-block-copy {
+  padding: 0.15em 0.5em;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.ai-md .code-block-copy:hover {
+  background: var(--selected);
+  color: var(--text);
+}
+.ai-md .code-block-copy.is-copied {
+  color: var(--success);
+}
+.ai-md .code-block pre {
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+/*
+ * 高亮配色只用语义色变量：明暗主题各自换色，不额外引一套 hljs 主题。
+ */
+.ai-md .hljs-comment,
+.ai-md .hljs-quote {
+  color: var(--muted);
+  font-style: italic;
+}
+.ai-md .hljs-keyword,
+.ai-md .hljs-selector-tag,
+.ai-md .hljs-built_in,
+.ai-md .hljs-name,
+.ai-md .hljs-doctag,
+.ai-md .hljs-meta {
+  color: var(--accent);
+}
+.ai-md .hljs-string,
+.ai-md .hljs-attr,
+.ai-md .hljs-template-variable,
+.ai-md .hljs-selector-attr,
+.ai-md .hljs-selector-pseudo {
+  color: var(--success);
+}
+.ai-md .hljs-number,
+.ai-md .hljs-literal,
+.ai-md .hljs-symbol,
+.ai-md .hljs-bullet {
+  color: var(--mention);
+}
+.ai-md .hljs-title,
+.ai-md .hljs-section,
+.ai-md .hljs-function .hljs-title,
+.ai-md .hljs-title.function_ {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.ai-md .hljs-variable,
+.ai-md .hljs-params,
+.ai-md .hljs-property,
+.ai-md .hljs-attribute {
+  color: var(--text);
+}
+.ai-md .hljs-addition {
+  color: var(--success);
+}
+.ai-md .hljs-deletion {
+  color: var(--danger);
+}
+.ai-md .hljs-emphasis { font-style: italic; }
+.ai-md .hljs-strong { font-weight: 600; }
 .ai-md hr {
   margin: 0.7em 0;
   border: 0;

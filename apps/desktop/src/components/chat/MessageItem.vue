@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   type ConnectorActionMeta,
   type Message,
@@ -21,9 +21,10 @@ import { resolveAttachmentUrl } from '@/platform/file-cache'
 import { formatMessageTime } from '@/composables/conversation'
 import { useLongPress } from '@/composables/use-long-press'
 import { useVoicePlayer } from '@/composables/use-voice-player'
-import { renderMarkdown } from '@/composables/markdown'
+import { renderMarkdown, codeOfCopyButton } from '@/composables/markdown'
 import { charDelays, graphemes, revealAppendedText, takeAppended } from '@/composables/stream-reveal'
 import { useUiStore } from '@/stores/ui'
+import { copyToClipboard } from '@/api/error-display'
 
 const props = defineProps<{
   message: Message
@@ -416,6 +417,37 @@ onMounted(() => {
   const el = markdownBody.value
   if (el) takeAppended(el, el.textContent ?? '')
 })
+
+/* --------------------------- 代码块复制 --------------------------- */
+
+/** 复制反馈计时器：正文重写会把按钮换掉，定时器只需认元素还在不在 */
+let copyTimer = 0
+
+/**
+ * 代码块复制走事件委托：正文是 v-html 整段重写的，
+ * 按钮上挂监听活不过一帧，只能从容器统一收。
+ */
+async function onMarkdownClick(event: MouseEvent): Promise<void> {
+  const button = (event.target as HTMLElement | null)?.closest('[data-copy-code]')
+  if (!button) return
+  event.preventDefault()
+  event.stopPropagation()
+
+  const code = codeOfCopyButton(button)
+  if (code === null) return
+
+  const ok = await copyToClipboard(code)
+  button.textContent = ok ? '已复制' : '复制失败'
+  button.classList.add('is-copied')
+  window.clearTimeout(copyTimer)
+  copyTimer = window.setTimeout(() => {
+    if (!button.isConnected) return
+    button.textContent = '复制'
+    button.classList.remove('is-copied')
+  }, 1500)
+}
+
+onBeforeUnmount(() => window.clearTimeout(copyTimer))
 </script>
 
 <template>
@@ -572,6 +604,7 @@ onMounted(() => {
                     ownSide ? 'text-accent-text' : 'text-text',
                     thinking ? (ownSide ? 'text-accent-text/70 italic' : 'text-muted italic') : '',
                   ]"
+                  @click="onMarkdownClick"
                   v-html="renderedMarkdown"
                 />
                 <span v-if="streaming" class="typing-caret ml-0.5" />
