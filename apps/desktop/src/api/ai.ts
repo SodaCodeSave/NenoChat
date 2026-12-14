@@ -275,6 +275,8 @@ export const aiApi = {
     clientNonce: string
     providerId: string
     tzOffset?: number
+    mode?: 'reply' | 'regenerate' | 'continue'
+    regenerateMessageId?: string
   }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations'), body),
   /** 回查这一轮生成是否已经在服务端开跑：请求回执丢了时靠它判断 */
   findGeneration: (conversationId: string, clientNonce: string) =>

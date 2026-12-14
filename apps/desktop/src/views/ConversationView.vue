@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
 import { messageApi, conversationApi } from '@/api/endpoints'
 import { useRoute, useRouter } from 'vue-router'
-import { ChatMode, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
+import { ChatMode, SenderType, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
 import { resolveGenerationPhase } from '@/components/chat/generation-phase'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
@@ -256,6 +256,74 @@ function onSearchJump(messageId: string): void {
 
 /* ----------------------------- 置顶消息 ----------------------------- */
 
+/* --------------------------- 重生成与分支 --------------------------- */
+
+/** 最后一条可见的 AI 回复：重新生成与接着写只对它开放 */
+const lastReplyId = computed<string | null>(() => {
+  const list = allMessages.value
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    const message = list[index]!
+    if (message.senderType === SenderType.System) continue
+    return message.senderType === SenderType.Ai ? message.id : null
+  }
+  return null
+})
+
+/** 同槽位的候选回复：只有重生成过才会多于一条 */
+const branchInfo = ref<{ ids: string[]; index: number } | null>(null)
+
+async function loadBranches(messageId: string | null): Promise<void> {
+  if (!messageId) {
+    branchInfo.value = null
+    return
+  }
+  try {
+    const { branches, activeId } = await messageApi.branches(messageId)
+    if (branches.length < 2) {
+      branchInfo.value = null
+      return
+    }
+    const index = branches.findIndex((branch) => branch.id === activeId)
+    branchInfo.value = { ids: branches.map((branch) => branch.id), index: index < 0 ? 0 : index }
+  } catch {
+    // 分支只是附加信息，取不到就不显示切换器，别影响正常阅读
+    branchInfo.value = null
+  }
+}
+
+watch(lastReplyId, (id) => void loadBranches(id), { immediate: true })
+
+/** 切到上一条/下一条候选回复：服务端挪 replaced_at，本端重新拉最近的记录 */
+async function switchBranch(delta: number): Promise<void> {
+  const info = branchInfo.value
+  if (!info) return
+  const next = info.index + delta
+  const target = info.ids[next]
+  if (!target) return
+  try {
+    await messageApi.activateBranch(target)
+    await messages.loadInitial(conversationId.value, { force: true })
+  } catch (e) {
+    showToast(errorText(e, '切换回复失败'))
+  }
+}
+
+async function handleRegenerate(messageId: string): Promise<void> {
+  try {
+    await ai.regenerate(conversationId.value, messageId)
+  } catch (e) {
+    showToast(errorText(e, '重新生成失败'))
+  }
+}
+
+async function handleContinueWriting(): Promise<void> {
+  try {
+    await ai.continueTurn(conversationId.value)
+  } catch (e) {
+    showToast(errorText(e, '继续生成失败'))
+  }
+}
+
 const pinnedMessages = ref<Message[]>([])
 const pinsOpen = ref(false)
 const pinsLoading = ref(false)
@@ -305,7 +373,10 @@ async function directWith(userId: string): Promise<void> {
 
 /** 发送失败的消息不进消息列表，也不参与选择与截图 */
 const allMessages = computed(() =>
-  messages.messagesOf(conversationId.value).filter((message) => message.localStatus !== 'failed'),
+  messages
+    .messagesOf(conversationId.value)
+    // 被重生成替换掉的旧回复只是留在库里供分支切换，聊天记录里不该出现
+    .filter((message) => message.localStatus !== 'failed' && !message.replacedAt),
 )
 const messageBucket = computed(() => messages.buckets[conversationId.value])
 const hasMoreOlder = computed(() => messageBucket.value?.hasMoreOlder ?? false)
@@ -771,6 +842,8 @@ onBeforeUnmount(() => {
           :select-mode="selectionMode"
           :selected-ids="selectedIds"
           :is-group="isGroup"
+          :last-reply-id="lastReplyId"
+          :branch-info="branchInfo"
           @load-older="loadOlder"
           @load-around="handleLoadAround"
           @visible-last="handleVisibleLast"
@@ -781,6 +854,7 @@ onBeforeUnmount(() => {
           @context="handleContext"
           @preview="openPreview"
           @toggle-select="toggleSelect"
+          @branch="switchBranch"
         />
 
         <p v-if="aiError" class="border-t border-line bg-danger/10 px-4 py-2 text-[12px] text-danger">
@@ -873,6 +947,7 @@ onBeforeUnmount(() => {
       :y="contextMenu.y"
       :is-own="contextMenu.message.senderId === auth.user?.id"
       :can-pin="!contextMenu.message.deletedAt"
+      :can-regenerate="contextMenu.message.id === lastReplyId"
       @close="contextMenu = null"
       @reply="handleReply(contextMenu!.message.id)"
       @edit="handleEdit(contextMenu!.message.id)"
@@ -882,6 +957,8 @@ onBeforeUnmount(() => {
       @forward="openForward([contextMenu!.message.id])"
       @select="enterSelectionMode(contextMenu!.message.id)"
       @screenshot="openScreenshot([contextMenu!.message.id])"
+      @regenerate="handleRegenerate(contextMenu!.message.id)"
+      @continue-writing="handleContinueWriting"
     />
 
     <ForwardDialog v-model:open="forwardOpen" :message-count="forwardMessageIds.length" :perform="performForward" />

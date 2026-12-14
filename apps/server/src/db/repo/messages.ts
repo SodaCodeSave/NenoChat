@@ -19,6 +19,8 @@ export interface MessageRow {
   edited_at: number | null
   deleted_at: number | null
   deleted_by: string | null
+  branch_key: string | null
+  replaced_at: number | null
   created_at: number
   updated_at: number
   updated_by_device: string | null
@@ -50,6 +52,8 @@ export function mapMessage(row: MessageRow): Message {
     editedAt: row.edited_at,
     deletedAt: row.deleted_at,
     deletedBy: row.deleted_by,
+    branchKey: row.branch_key,
+    replacedAt: row.replaced_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     updatedByDevice: row.updated_by_device,
@@ -186,6 +190,9 @@ export async function page(db: Executor, query: PageQuery): Promise<MessageRow[]
     params.push(query.after)
   }
 
+  // 被重生成替换掉的旧回复只有分支接口会读，聊天记录与提示词都不该看见
+  where += ' AND replaced_at IS NULL'
+
   const order = query.after != null && query.before == null ? 'ASC' : 'DESC'
   params.push(query.limit)
 
@@ -217,6 +224,63 @@ export async function softDelete(db: Executor, id: string, deletedBy: string, at
   )
   if (!row) throw new Error('撤回消息后回读失败')
   return row
+}
+
+/** 一次生成落下的全部消息，按分段顺序 */
+export function listByGeneration(
+  db: Executor,
+  conversationId: string,
+  generationId: string,
+): Promise<MessageRow[]> {
+  return all<MessageRow>(
+    db,
+    `SELECT * FROM messages WHERE conversation_id = ? AND ai_generation_id = ? AND deleted_at IS NULL
+       ORDER BY seq ASC`,
+    [conversationId, generationId],
+  )
+}
+
+/** 槽位 key：首条回复用自身 id，重生成出来的回复继承同一条 */
+export function branchKeyOf(row: MessageRow): string {
+  return row.branch_key ?? row.id
+}
+
+/** 同一槽位的全部候选回复，按写入顺序排；含被替换掉的旧版本 */
+export function listBranches(db: Executor, branchKey: string): Promise<MessageRow[]> {
+  return all<MessageRow>(
+    db,
+    'SELECT * FROM messages WHERE (branch_key = ? OR id = ?) AND deleted_at IS NULL ORDER BY seq ASC',
+    [branchKey, branchKey],
+  )
+}
+
+/** 标记旧回复被替换：只写时间戳，正文留着供分支切换回看 */
+export async function markReplaced(
+  db: Executor,
+  ids: string[],
+  branchKey: string,
+  replacedAt: number | null,
+): Promise<MessageRow[]> {
+  if (ids.length === 0) return []
+  const placeholders = ids.map(() => '?').join(', ')
+  return all<MessageRow>(
+    db,
+    `UPDATE messages SET branch_key = ?, replaced_at = ?, updated_at = ? WHERE id IN (${placeholders}) RETURNING *`,
+    [branchKey, replacedAt, Date.now(), ...ids],
+  )
+}
+
+/** 一轮生成落下的分段统一挂到槽位上（生成前拿不到 id，只能事后补） */
+export async function attachBranch(
+  db: Executor,
+  generationId: string,
+  branchKey: string,
+): Promise<void> {
+  await run(
+    db,
+    'UPDATE messages SET branch_key = ?, updated_at = ? WHERE ai_generation_id = ?',
+    [branchKey, Date.now(), generationId],
+  )
 }
 
 export async function setPinned(db: Executor, id: string, pinnedAt: number | null): Promise<MessageRow> {

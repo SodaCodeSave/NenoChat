@@ -12,8 +12,10 @@ describe('未读分隔线', () => {
     expect(viewSource).toMatch(
       /unreadAfterSeq\.value =\s*before && \(before\.unreadCount \?\? 0\) > 0 \? \(before\.myLastReadSeq \?\? 0\) : null/,
     )
-    const snapshotAt = viewSource.indexOf('unreadAfterSeq.value =\n    before &&')
-    const markReadAt = viewSource.indexOf('await conversations.markRead(id, last.seq)')
+    // 源码可能是 CRLF，比对前统一换行符，否则 indexOf 找不到
+    const flat = viewSource.replace(/\r\n/g, '\n')
+    const snapshotAt = flat.indexOf('unreadAfterSeq.value =\n    before &&')
+    const markReadAt = flat.indexOf('await conversations.markRead(id, last.seq)')
     expect(snapshotAt).toBeGreaterThan(-1)
     expect(markReadAt).toBeGreaterThan(snapshotAt)
   })

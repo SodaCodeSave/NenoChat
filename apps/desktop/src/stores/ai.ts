@@ -29,6 +29,12 @@ import { useMessagesStore } from './messages'
 import { useServersStore } from './servers'
 
 
+/** 一次生成请求的形态：普通一轮 / 重生成 / 接着写 */
+export type GenerationMode = 'reply' | 'regenerate' | 'continue'
+
+/** 接着写时交给模型的临时指令：不落成用户消息，只作为本轮输入 */
+const CONTINUE_INSTRUCTION = '（接着你上一条回复继续往下写，不要重复已经说过的话，也不要重新开场。）'
+
 /**
  * rAF 合帧：把逐 token 的流式增量收敛到每帧最多一次响应式写入。
  * 每个 token 都重建消息对象会让消息列表对着 ~300 行重算一遍布局；
@@ -435,11 +441,16 @@ export const useAiStore = defineStore('ai', () => {
     provider: AiProvider,
     content: string,
     clientNonce: string,
+    mode: GenerationMode = 'reply',
+    regenerateMessageId?: string,
   ): Promise<void> {
     generating.value[conversationId] = true
     armServerWatchdog(conversationId)
     try {
-      const existing = await requestGeneration(conversationId, provider, content, clientNonce)
+      const existing = await requestGeneration(conversationId, provider, content, clientNonce, {
+        mode,
+        regenerateMessageId,
+      })
       // 回查到的这一轮早就跑完了：本端的 ai.done 是在断线期间错过的，
       // 直接按终态收尾，否则「生成中」要挂到看门狗超时才散
       if (existing && existing.status !== 'streaming') {
@@ -482,6 +493,7 @@ export const useAiStore = defineStore('ai', () => {
     provider: AiProvider,
     content: string,
     clientNonce: string,
+    extra: { mode: GenerationMode; regenerateMessageId?: string },
   ): Promise<{ id: string; status: string } | null> {
     const body = {
       conversationId,
@@ -490,6 +502,9 @@ export const useAiStore = defineStore('ai', () => {
       providerId: provider.id,
       // 时间按本机时区渲染，服务端容器时区不可信
       tzOffset: -new Date().getTimezoneOffset(),
+      // 重生成 / 接着写都由服务端决定要不要落用户消息，模式必须显式带上
+      mode: extra.mode,
+      ...(extra.regenerateMessageId ? { regenerateMessageId: extra.regenerateMessageId } : {}),
     }
     try {
       await aiApi.startGeneration(body)
@@ -692,6 +707,34 @@ export const useAiStore = defineStore('ai', () => {
    * replyTo 让「引用某条消息再提问」成立：消息带上 replyToId，提示词里也带上被引原文。
    * attachments 是随本轮一起发出的图片，由服务端识图后交给模型。
    */
+  /** 这个会话绑定的角色与服务商；缺任一项就没法发起生成 */
+  function generationTarget(conversationId: string): { persona: AiPersona; provider: AiProvider } {
+    const persona = personaOf(conversationId)
+    if (!persona) throw new Error('这个会话没有绑定 AI 角色')
+    const provider = providerOf(persona)
+    if (!provider) throw new Error('还没有配置 AI 服务商')
+    return { persona, provider }
+  }
+
+  /**
+   * 重新生成一条 AI 回复：服务端把旧回复标成被替换的分支并沿用同一句用户输入，
+   * 所以这里既不用重发用户消息，也不用客户端先删旧回复。
+   */
+  async function regenerate(conversationId: string, messageId: string): Promise<void> {
+    const { persona, provider } = generationTarget(conversationId)
+    lastError.value = null
+    clearSuggestions(conversationId)
+    await generateOnServer(conversationId, persona, provider, '', ulid(), 'regenerate', messageId)
+  }
+
+  /** 接着上一条回复往下写：不新增用户消息，只把续写指令交给模型 */
+  async function continueTurn(conversationId: string): Promise<void> {
+    const { persona, provider } = generationTarget(conversationId)
+    lastError.value = null
+    clearSuggestions(conversationId)
+    await generateOnServer(conversationId, persona, provider, CONTINUE_INSTRUCTION, ulid(), 'continue')
+  }
+
   async function sendTurn(
     conversationId: string,
     content: string,
@@ -799,6 +842,8 @@ export const useAiStore = defineStore('ai', () => {
     isGenerating,
     sendTurn,
     sendVoiceTurn,
+    regenerate,
+    continueTurn,
     markServerTurn,
     applyServerDelta,
     applyServerSegment,

@@ -238,6 +238,10 @@ export interface Message {
   editedAt?: number | null
   deletedAt?: number | null
   deletedBy?: string | null
+  /** 重生成分组：同一个槽位的多条候选回复共用一个 key（首条回复自己的 id） */
+  branchKey?: string | null
+  /** 被重生成替换掉的旧回复：有值即不进聊天记录与提示词 */
+  replacedAt?: number | null
   createdAt: number
   updatedAt: number
   updatedByDevice?: string | null

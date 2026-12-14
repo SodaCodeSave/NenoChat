@@ -398,6 +398,59 @@ export async function recall(db: Executor, input: { messageId: string; userId: s
   return message
 }
 
+/** 同一槽位的候选回复：重生成后的旧版本靠它回看与切换 */
+export async function branches(
+  db: Executor,
+  input: { messageId: string; userId: string },
+): Promise<{ branches: Message[]; activeId: string }> {
+  const row = await messagesRepo.findById(db, input.messageId)
+  if (!row) throw err.notFound('消息不存在')
+  await assertMember(db, row.conversation_id, input.userId)
+
+  const rows = await messagesRepo.listBranches(db, messagesRepo.branchKeyOf(row))
+  const active = rows.find((item) => item.replaced_at === null) ?? row
+  return { branches: rows.map(messagesRepo.mapMessage), activeId: active.id }
+}
+
+/** 切到同槽位的另一条回复：把 replaced_at 在两条之间挪一次 */
+export async function activateBranch(
+  db: Executor,
+  input: { messageId: string; userId: string },
+): Promise<Message[]> {
+  const row = await messagesRepo.findById(db, input.messageId)
+  if (!row || row.deleted_at !== null) throw err.notFound('消息不存在')
+  await assertMember(db, row.conversation_id, input.userId)
+
+  const key = messagesRepo.branchKeyOf(row)
+  const siblings = await messagesRepo.listBranches(db, key)
+  const others = siblings.filter((item) => item.id !== row.id && item.replaced_at === null)
+
+  const updated = await withTx(db, async (tx) => {
+    const hidden = await messagesRepo.markReplaced(
+      tx,
+      others.map((item) => item.id),
+      key,
+      now(),
+    )
+    const shown = await messagesRepo.markReplaced(tx, [row.id], key, null)
+    return [...hidden, ...shown]
+  })
+
+  const mapped = updated.map(messagesRepo.mapMessage)
+  for (const message of mapped) {
+    await writeChange(db, {
+      entity: 'message',
+      entityId: message.id,
+      op: 'upsert',
+      conversationId: message.conversationId,
+      payload: message,
+      actorId: input.userId,
+    })
+    await emitMessageUpdated(db, message)
+  }
+  return mapped
+}
+
 export async function pin(db: Executor, input: { messageId: string; userId: string; pinned: boolean }): Promise<Message> {
   const message = await withTx(db, async (tx) => {
     const row = await messagesRepo.findById(tx, input.messageId)

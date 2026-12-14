@@ -73,15 +73,15 @@ describe('输入框发送中 / 失败态', () => {
   })
 
   it('失败消息不显示在消息列表，也不进入 AI 上下文', () => {
-    expect(conversationSource).toContain(
-      "messages.messagesOf(conversationId.value).filter((message) => message.localStatus !== 'failed')",
-    )
+    expect(conversationSource).toContain("message.localStatus !== 'failed'")
+    // 同一层过滤还顺手挡掉被重生成替换掉的旧回复
+    expect(conversationSource).toContain('&& !message.replacedAt')
     expect(aiSource).not.toContain('messagesOf(')
-    expect(aiSource).toContain('await generateOnServer(')
     expect(aiSource).toContain('messages.send({')
-    expect(aiSource.indexOf('await generateOnServer(')).toBeGreaterThan(
-      aiSource.indexOf('composerSend: true'),
-    )
+    // 只有 sendTurn 里那句「先发消息再生成」才是这条规则说的顺序，
+    // 重生成 / 接着写也有自己的 generateOnServer 调用，不能按首个匹配去比
+    const composerSendAt = aiSource.indexOf('composerSend: true')
+    expect(aiSource.indexOf('await generateOnServer(', composerSendAt)).toBeGreaterThan(composerSendAt)
   })
 
   it('用户消息已发出后生成失败只提示，不回填输入框', () => {

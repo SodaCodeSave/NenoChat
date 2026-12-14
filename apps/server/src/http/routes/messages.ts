@@ -152,6 +152,18 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     return { message: await messageService.pin(db, { messageId: request.params.id, userId, pinned: input.pinned }) }
   })
 
+  /** 同一槽位的候选回复：重生成留下了旧版本，客户端据此显示 N/M 并左右切 */
+  app.get<{ Params: { id: string } }>('/messages/:id/branches', async (request) => {
+    const userId = await requireUserId(request)
+    return await messageService.branches(db, { messageId: request.params.id, userId })
+  })
+
+  /** 切到另一条候选回复 */
+  app.post<{ Params: { id: string } }>('/messages/:id/branches/activate', async (request) => {
+    const userId = await requireUserId(request)
+    return { messages: await messageService.activateBranch(db, { messageId: request.params.id, userId }) }
+  })
+
   app.get<{ Params: { id: string } }>('/conversations/:id/pins', async (request) => {
     const userId = await requireUserId(request)
     await assertMember(db, request.params.id, userId)

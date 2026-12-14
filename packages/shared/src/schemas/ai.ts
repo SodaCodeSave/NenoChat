@@ -292,6 +292,14 @@ export const StartGenerationSchema = z.object({
   providerId: z.string().min(1).optional(),
   /** 客户端时区偏移（分钟，东八区 480）：提示词里的时间必须按它渲染 */
   tzOffset: z.coerce.number().int().min(-840).max(840).optional(),
+  /**
+   * reply：普通一轮，先落用户消息再生成。
+   * regenerate：不落用户消息，替换掉 regenerateMessageId 那条回复后重跑。
+   * continue：不落用户消息，只让模型接着上一条往下写。
+   */
+  mode: z.enum(['reply', 'regenerate', 'continue']).default('reply'),
+  /** 重生成要替换的那条 AI 回复 id；mode 为 regenerate 时必填 */
+  regenerateMessageId: z.string().min(1).optional(),
 })
 
 /** 按幂等键回查生成记录：客户端用它确认「回执丢了」还是「没开工」 */

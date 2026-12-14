@@ -159,6 +159,11 @@ export const messageApi = {
     http.post<{ message: Message }>(p(`/messages/${messageId}/pin`), { pinned }),
   pins: (conversationId: string) =>
     http.get<{ messages: Message[] }>(p(`/conversations/${conversationId}/pins`)),
+  /** 同一槽位的候选回复（重生成留下的旧版本） */
+  branches: (messageId: string) =>
+    http.get<{ branches: Message[]; activeId: string }>(p(`/messages/${messageId}/branches`)),
+  activateBranch: (messageId: string) =>
+    http.post<{ messages: Message[] }>(p(`/messages/${messageId}/branches/activate`)),
   markRead: (conversationId: string, messageSeq: number, messageId?: string) =>
     http.post<{ advanced: boolean; lastReadSeq: number }>(p(`/conversations/${conversationId}/read`), {
       messageSeq,

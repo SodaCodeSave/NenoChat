@@ -8,6 +8,7 @@ import GenerationDebugRow from './GenerationDebugRow.vue'
 import ImagePromptDebug from './ImagePromptDebug.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import Icon from '@/components/ui/Icon.vue'
+import IconButton from '@/components/ui/IconButton.vue'
 import { prefersReducedMotion } from '@/composables/motion'
 import { createCurveScroller } from '@/composables/curve-scroll'
 import { dayKey, dayLabel, useMessageDisplay } from '@/composables/message-display'
@@ -37,6 +38,10 @@ const props = defineProps<{
   selectedIds?: Set<string>
   /** 群聊会话：简洁样式下发送者名字只在这里显示 */
   isGroup?: boolean
+  /** 本会话最后一条 AI 回复的 id：分支切换器挂在它下面 */
+  lastReplyId?: string | null
+  /** 候选回复数量与当前位置；不足两条时为 null */
+  branchInfo?: { ids: string[]; index: number } | null
 }>()
 
 const emit = defineEmits<{
@@ -51,6 +56,8 @@ const emit = defineEmits<{
   (e: 'toggle-select', id: string): void
   /** 引用块指向的消息不在已加载范围时，请求补拉上下文 */
   (e: 'load-around', id: string): void
+  /** 切换同槽位的候选回复：-1 上一条，1 下一条 */
+  (e: 'branch', delta: number): void
 }>()
 
 const scroller = ref<HTMLElement | null>(null)
@@ -801,6 +808,32 @@ defineExpose({ scrollToBottom, jumpTo })
           @preview="(url) => emit('preview', url)"
           @toggle-select="(id) => emit('toggle-select', id)"
         />
+
+        <!-- 重生成留下了多条候选：N/M 就显示在这条回复下面 -->
+        <div
+          v-if="branchInfo && row.kind === 'message' && row.message.id === lastReplyId"
+          class="mt-0.5 flex items-center gap-1 px-4 pl-[3.25rem]"
+        >
+          <IconButton
+            icon="arrowLeft"
+            label="上一条回复"
+            :size="13"
+            :disabled="branchInfo.index <= 0"
+            class="disabled:opacity-35"
+            @click="emit('branch', -1)"
+          />
+          <span class="min-w-8 text-center text-[11px] tabular-nums text-muted">
+            {{ branchInfo.index + 1 }}/{{ branchInfo.ids.length }}
+          </span>
+          <IconButton
+            icon="chevronRight"
+            label="下一条回复"
+            :size="13"
+            :disabled="branchInfo.index >= branchInfo.ids.length - 1"
+            class="disabled:opacity-35"
+            @click="emit('branch', 1)"
+          />
+        </div>
       </div>
 
       <!-- 下方留白 -->

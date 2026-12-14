@@ -58,7 +58,7 @@ import {
   type ResolvedSystemPromptMode,
   type ReplyStyle,
   type SegmentRule,
-  type SenderType,
+  SenderType,
   type TurnImage,
 } from '@nenochat/shared'
 import fs from 'node:fs'
@@ -116,6 +116,7 @@ import {
   emitConversationUpdated,
   emitMemberRemoved,
   emitMessageCreated,
+  emitMessageUpdated,
 } from '../ws/emitter'
 
 /** 与服务端定时任务保持同一套时区口径 */
@@ -1874,6 +1875,10 @@ export interface ServerGenerationInput {
    * 设置后不落用户消息：这段文本只作为本轮输入交给模型，聊天气泡里不会多出一条假消息。
    */
   systemNote?: string
+  /** reply：普通一轮；regenerate：替换掉指定回复重跑；continue：接着上一条往下写 */
+  mode?: 'reply' | 'regenerate' | 'continue'
+  /** 重生成要替换的那条 AI 回复 */
+  regenerateMessageId?: string
 }
 
 export interface ServerGenerationResult {
@@ -1903,6 +1908,62 @@ function enqueueGeneration<T>(conversationId: string, task: () => Promise<T>): P
 }
 
 /**
+ * 重生成：把要替换的那条回复标成「被替换的分支」，但不删。
+ * 必须在读历史之前完成——提示词是从库里捞最近消息的，旧回复不清掉，
+ * 模型会在自己上一版的基础上改稿，而不是重新回答。
+ */
+async function replaceReplyForRegeneration(
+  db: DB,
+  input: ServerGenerationInput,
+): Promise<{ content: string; userRow: messagesRepo.MessageRow; branchKey: string }> {
+  const targetId = input.regenerateMessageId
+  if (!targetId) throw err.validation('缺少要重新生成的消息')
+
+  const target = await messagesRepo.findById(db, targetId)
+  if (!target || target.conversation_id !== input.conversationId) {
+    throw err.notFound('要重新生成的消息不存在')
+  }
+  if (target.deleted_at !== null) throw err.validation('这条消息已经撤回，无法重新生成')
+  if (target.sender_type !== SenderType.Ai) throw err.validation('只能重新生成 AI 的回复')
+
+  // 本条回复所回应的那句用户消息：重生成沿用它，不再新增一条
+  const userRow = await one<messagesRepo.MessageRow>(
+    db,
+    `SELECT * FROM messages WHERE conversation_id = ? AND seq < ? AND deleted_at IS NULL
+       AND sender_type = ? ORDER BY seq DESC LIMIT 1`,
+    [input.conversationId, target.seq, SenderType.User],
+  )
+  if (!userRow) throw err.validation('这条回复之前没有用户消息，无法重新生成')
+
+  // 一次生成可能切成多条分段，只藏一条会留下半截旧回答
+  const siblings = target.ai_generation_id
+    ? await messagesRepo.listByGeneration(db, input.conversationId, target.ai_generation_id)
+    : [target]
+
+  const branchKey = messagesRepo.branchKeyOf(target)
+  const replaced = await messagesRepo.markReplaced(
+    db,
+    siblings.map((row) => row.id),
+    branchKey,
+    Date.now(),
+  )
+  for (const row of replaced) {
+    const mapped = messagesRepo.mapMessage(row)
+    await writeChange(db, {
+      entity: 'message',
+      entityId: row.id,
+      op: 'upsert',
+      conversationId: row.conversation_id,
+      payload: mapped,
+      actorId: input.userId,
+    })
+    await emitMessageUpdated(db, mapped)
+  }
+
+  return { content: userRow.content, userRow, branchKey }
+}
+
+/**
  * 密钥托管在服务端时由服务端调用上游。
  * 开了流式或自动分段时走 SSE 流式上游：逐字推送 ai.delta，
  * 分段切好一段就落库一条，客户端靠 message.created 实时看到每一段；
@@ -1913,7 +1974,18 @@ export function generateOnServer(
   input: ServerGenerationInput,
 ): Promise<ServerGenerationResult> {
   // 同一会话串行生成：请求先排队，前一轮跑完（成败都算）才轮到下一轮
-  return enqueueGeneration(input.conversationId, () => runGenerationOnServer(db, input))
+  return enqueueGeneration(input.conversationId, async () => {
+    const result = await runGenerationOnServer(db, input)
+    // 重生成出来的分段挂到旧回复的槽位上，分支切换才有得挑；
+    // 生成 id 只有任务内部才知道，只能事后补这一笔
+    if (input.mode === 'regenerate' && input.regenerateMessageId) {
+      const target = await messagesRepo.findById(db, input.regenerateMessageId)
+      if (target?.branch_key) {
+        await messagesRepo.attachBranch(db, result.generationId, target.branch_key).catch(() => undefined)
+      }
+    }
+    return result
+  })
 }
 
 /** 多轮对话列表里全是「新对话」就没法挑，用用户的第一句话当标题 */
@@ -1952,6 +2024,18 @@ async function runGenerationOnServer(
   let conversation = await ownedConversation(db, input.userId, input.conversationId)
   // 占位标题的新对话在第一句话发出后换成这句本身，列表里才分得清谁是谁
   conversation = await nameNewConversation(db, input.userId, conversation, input.content)
+
+  // 重生成 / 接着写都不新增用户消息：前者沿用被替换回复之前那句，后者正文本身就是指令
+  const regenerating = input.mode === 'regenerate'
+  const continuing = input.mode === 'continue'
+  let regeneratedContent: string | null = null
+  if (regenerating) {
+    const replaced = await replaceReplyForRegeneration(db, input)
+    regeneratedContent = replaced.content
+  }
+  const skipUserMessage = regenerating || continuing
+  // 本轮真正交给模型的用户输入：重生成用库里那句原文，别用客户端可能传空的 content
+  const userText = regeneratedContent ?? input.content
 
   // 生成幂等：客户端超时重发、断线重放或浏览器重试都可能把同一轮请求再送一次，
   // 同一 nonce 只跑一轮，否则用户会收到两份一模一样的回复。
@@ -2019,9 +2103,10 @@ async function runGenerationOnServer(
 
   // 先落用户消息，保证即使上游失败用户输入也不丢；
   // 回传工具结果时没有用户输入，跳过落库，模型仍能在本轮看到结果文本
-  const userMessageId = input.systemNote
-    ? null
-    : await appendUserMessage(db, input.conversationId, input.userId, input.content, input.clientNonce)
+  const userMessageId =
+    input.systemNote || skipUserMessage
+      ? null
+      : await appendUserMessage(db, input.conversationId, input.userId, input.content, input.clientNonce)
 
   // 用户是在引用某条历史消息后发问时，把被引原文一并交给模型
   const userRow = userMessageId ? await messagesRepo.findById(db, userMessageId) : undefined
@@ -2055,7 +2140,7 @@ async function runGenerationOnServer(
   /** 生成结束后把「这里刚聊过什么」落成世界事件；没接世界时为空 */
   let recordTalk: (() => Promise<void>) | null = null
 
-  if (nenoWorldOn && worldId && worldActorId && !input.systemNote) {
+  if (nenoWorldOn && worldId && worldActorId && !input.systemNote && !skipUserMessage) {
     try {
       const ownerRow = await one<{ display_name: string }>(
         db,
@@ -2243,7 +2328,7 @@ async function runGenerationOnServer(
           ownerId: input.userId,
           personaId: persona.id,
           conversationId: input.conversationId,
-          query: input.content,
+          query: userText,
           embedding: await resolveEmbeddingTarget(db, input.userId, provider),
         }))()
 
@@ -2265,7 +2350,7 @@ async function runGenerationOnServer(
 
   // 连接器资料（网页搜索 / B 站视频 / 消息内链接正文）只进提示词，失败不影响回复
   const summaryModel = persona.model_override ?? provider.model
-  const connectorPromise = buildConnectorContext(db, input.userId, input.content, {
+  const connectorPromise = buildConnectorContext(db, input.userId, userText, {
     onActionStart: (kind) => {
       emitAiConnectorStatus(db, { conversationId: input.conversationId, kind, phase: 'start' })
     },
@@ -2376,8 +2461,8 @@ async function runGenerationOnServer(
   const keywordUserText =
     input.systemNote ??
     (userRow?.type === 'voice'
-      ? input.content.trim() || userRow.content.trim()
-      : input.content)
+      ? userText.trim() || userRow.content.trim()
+      : userText)
   const imageBlock = imageKeywordBlock(imageSettings, keywordUserText)
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
@@ -2388,10 +2473,10 @@ async function runGenerationOnServer(
     userInput:
       input.systemNote ??
       (userRow?.type === 'voice'
-        ? input.content.trim() ||
+        ? userText.trim() ||
           userRow.content.trim() ||
           '[语音]（暂无转写，用户刚发来一条语音消息）'
-        : input.content),
+        : userText),
     userName: owner?.display_name ?? '用户',
     quoted,
     userImages: imageInput.userImages,

@@ -10,6 +10,8 @@ const props = defineProps<{
   y: number
   isOwn: boolean
   canPin: boolean
+  /** 这是本会话最后一条 AI 回复：可以重新生成或接着往下写 */
+  canRegenerate?: boolean
 }>()
 
 const ui = useUiStore()
@@ -24,6 +26,8 @@ const emit = defineEmits<{
   (e: 'forward'): void
   (e: 'select'): void
   (e: 'screenshot'): void
+  (e: 'regenerate'): void
+  (e: 'continue-writing'): void
 }>()
 
 const menu = ref<HTMLElement | null>(null)
@@ -153,6 +157,22 @@ onBeforeUnmount(() => {
         >
           <Icon name="pin" :size="ui.isMobile ? 17 : 14" />
           {{ message.pinnedAt ? '取消置顶' : '置顶' }}
+        </button>
+        <button
+          v-if="canRegenerate"
+          type="button"
+          :class="itemClass"
+          @click="emit('regenerate'); emit('close')"
+        >
+          <Icon name="refresh" :size="ui.isMobile ? 17 : 14" /> 重新生成
+        </button>
+        <button
+          v-if="canRegenerate"
+          type="button"
+          :class="itemClass"
+          @click="emit('continue-writing'); emit('close')"
+        >
+          <Icon name="forward" :size="ui.isMobile ? 17 : 14" /> 接着写
         </button>
         <div class="my-1 h-px bg-line" />
         <button v-if="isOwn" type="button" :class="dangerClass" @click="confirming = true">

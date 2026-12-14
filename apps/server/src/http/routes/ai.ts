@@ -419,6 +419,8 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
         clientNonce: input.clientNonce,
         providerId: input.providerId,
         tzOffset: input.tzOffset,
+        mode: input.mode,
+        regenerateMessageId: input.regenerateMessageId,
       })
       return { generation: result }
     },
