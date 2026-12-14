@@ -4,6 +4,7 @@ import { ChatMode } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import type { ConversationSummary } from '@/api/endpoints'
+import { PHASE_LABEL, type GenerationPhase } from '@/components/chat/generation-phase'
 
 import { useConversationTitle } from '@/composables/conversation'
 import { useUiStore } from '@/stores/ui'
@@ -19,6 +20,8 @@ const props = defineProps<{
   worldEnabled?: boolean
   /** AI 正在生成回复：标题下方显示输入中提示 */
   aiGenerating?: boolean
+  /** 生成阶段：决定输入中动画与文案 */
+  generationPhase?: GenerationPhase | null
 }>()
 
 const emit = defineEmits<{
@@ -46,13 +49,18 @@ const titleOf = useConversationTitle()
 const title = computed(() => titleOf(props.conversation))
 
 const subtitle = computed(() => {
-  if (props.aiGenerating) return '对方正在输入中'
+  if (props.aiGenerating) return props.generationPhase ? PHASE_LABEL[props.generationPhase] : '对方正在输入中'
   if (props.typingNames && props.typingNames.length > 0) {
     const names = props.typingNames.slice(0, 3).join('、')
     return `${names} 正在输入…`
   }
   return ''
 })
+
+/** 三个点按生成阶段切换动画；没有阶段时用默认跳动 */
+const phaseClass = computed(() =>
+  props.generationPhase ? `header-typing--${props.generationPhase}` : '',
+)
 </script>
 
 <template>
@@ -96,12 +104,13 @@ const subtitle = computed(() => {
               v-if="subtitle"
               class="absolute right-0 left-0 top-full flex items-center gap-1 overflow-hidden text-[12px] leading-4 text-muted"
               role="status"
-              :aria-label="aiGenerating ? '对方正在输入中' : undefined"
+              :aria-label="aiGenerating ? subtitle : undefined"
             >
               <span class="truncate">{{ subtitle }}</span>
               <span
                 v-if="aiGenerating"
                 class="flex shrink-0 items-center gap-[3px]"
+                :class="phaseClass"
                 aria-hidden="true"
               >
                 <span class="header-typing-dot" style="animation-delay: 0ms" />

@@ -71,6 +71,8 @@ export const useAiStore = defineStore('ai', () => {
   const connectorLive = ref<Record<string, ConnectorActionMeta['kind'] | null>>({})
   /** 生成中正在调用的 MCP / 技能工具（人类可读名），占位气泡实时提示 */
   const toolLive = ref<Record<string, string | null>>({})
+  /** 生成中工具类别（语音/图像/普通），头部输入中动画据此切换 */
+  const toolCategoryLive = ref<Record<string, 'voice' | 'image' | 'tool' | null>>({})
   /** GalGame 模式的快捷回复候选：按会话保存，AI 完成一轮回复后刷新 */
   const suggestions = ref<Record<string, string[]>>({})
   /** 候选生成中：界面显示占位胶囊 */
@@ -103,9 +105,18 @@ export const useAiStore = defineStore('ai', () => {
   }
 
   /** 记录/清除某会话正在调用的工具；tool 传 null 表示结束 */
-  function setToolLive(conversationId: string, tool: string | null): void {
-    if (tool) toolLive.value = { ...toolLive.value, [conversationId]: tool }
-    else delete toolLive.value[conversationId]
+  function setToolLive(
+    conversationId: string,
+    tool: string | null,
+    category: 'voice' | 'image' | 'tool' = 'tool',
+  ): void {
+    if (tool) {
+      toolLive.value = { ...toolLive.value, [conversationId]: tool }
+      toolCategoryLive.value = { ...toolCategoryLive.value, [conversationId]: category }
+    } else {
+      delete toolLive.value[conversationId]
+      delete toolCategoryLive.value[conversationId]
+    }
   }
 
   /** 从服务端拉取并缓存某个服务商的模型列表；失败时保留旧列表 */
@@ -293,6 +304,7 @@ export const useAiStore = defineStore('ai', () => {
     generating.value = {}
     connectorLive.value = {}
     toolLive.value = {}
+    toolCategoryLive.value = {}
     suggestions.value = {}
     suggestionLoading.value = {}
     suggestionSeq.clear()
@@ -766,6 +778,7 @@ export const useAiStore = defineStore('ai', () => {
     connectorLive,
     setConnectorLive,
     toolLive,
+    toolCategoryLive,
     setToolLive,
     suggestions,
     suggestionLoading,

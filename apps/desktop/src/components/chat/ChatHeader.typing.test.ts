@@ -19,12 +19,24 @@ describe('聊天头部输入中提示', () => {
 
   it('AI 生成时副标题切成对方正在输入中', () => {
     expect(headerSource).toContain('aiGenerating?: boolean')
-    expect(headerSource).toContain("if (props.aiGenerating) return '对方正在输入中'")
+    expect(headerSource).toContain('PHASE_LABEL[props.generationPhase]')
+    expect(headerSource).toContain("'对方正在输入中'")
     expect(conversationSource).toContain(
       'const aiGenerating = computed(() => isAi.value && ai.isGenerating(conversationId.value))',
     )
     expect(conversationSource).toContain(':ai-generating="aiGenerating"')
     expect(conversationSource).not.toContain(':member-count=')
+  })
+
+  it('头部按生成阶段切换动画与文案', () => {
+    expect(headerSource).toContain('generationPhase?: GenerationPhase | null')
+    expect(headerSource).toContain("`header-typing--${props.generationPhase}`")
+    expect(conversationSource).toContain(':generation-phase="generationPhase"')
+    for (const phase of ['waiting', 'tool', 'voice', 'image']) {
+      expect(indexCssSource).toContain(`.header-typing--${phase}`)
+    }
+    expect(indexCssSource).toContain('@keyframes neno-header-typing')
+    expect(indexCssSource).toContain('@keyframes neno-header-diffuse')
   })
 
   it('提示文字从标题下方滑入，标题与提示整体上移', () => {

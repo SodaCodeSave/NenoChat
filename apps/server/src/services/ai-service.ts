@@ -2426,7 +2426,12 @@ async function runGenerationOnServer(
             : connectorToolNames.has(tool)
               ? connectorTools.labelOf(tool)
               : mcpToolset.labelOf(tool)
-    void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase }).catch(() => {})
+    const category = voiceToolNames.has(tool)
+      ? 'voice'
+      : imageToolNames.has(tool)
+        ? 'image'
+        : 'tool'
+    void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase, category }).catch(() => {})
   }
 
   /** 关键词模式与工具模式执行过的连接器动作，统一挂到消息 meta */

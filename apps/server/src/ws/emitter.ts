@@ -155,6 +155,7 @@ export async function emitAiToolStatus(
     conversationId: AiConversationId
     tool: string
     phase: 'start' | 'done'
+    category?: 'voice' | 'image' | 'tool'
   },
 ): Promise<void> {
   hub().sendToUsers(await memberIds(db, payload.conversationId), 'ai.tool.status', payload)

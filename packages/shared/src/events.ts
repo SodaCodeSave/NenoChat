@@ -126,11 +126,13 @@ export interface ServerEventPayloads {
     kind: ConnectorActionMeta['kind']
     phase: 'start' | 'done'
   }
-  /** 工具调用（MCP / read_skill）的实时进度：生成中的每一轮推送 */
+  /** 工具调用（MCP / read_skill / 生图 / 语音）的实时进度：生成中的每一轮推送 */
   'ai.tool.status': {
     conversationId: string
     tool: string
     phase: 'start' | 'done'
+    /** 工具类别，供头部输入中动画区分语音/图像/普通工具 */
+    category?: 'voice' | 'image' | 'tool'
   }
   'ai.done': {
     generationId: string

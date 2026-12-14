@@ -5,6 +5,7 @@ import { errorText } from '@/api/error-display'
 import { useRoute, useRouter } from 'vue-router'
 import { ChatMode, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
+import { resolveGenerationPhase } from '@/components/chat/generation-phase'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import MessageInput from '@/components/chat/MessageInput.vue'
@@ -284,6 +285,17 @@ const aiStreamRow = computed(() => {
 
 /** AI 正在生成：头部显示输入中提示 */
 const aiGenerating = computed(() => isAi.value && ai.isGenerating(conversationId.value))
+
+/** 生成阶段：驱动头部输入中动画与文案 */
+const generationPhase = computed(() => {
+  const id = conversationId.value
+  return resolveGenerationPhase({
+    generating: ai.isGenerating(id),
+    hasText: (ai.streaming[id]?.text ?? '').length > 0,
+    toolCategory: ai.toolCategoryLive[id] ?? null,
+    hasAction: Boolean(ai.toolLive[id] || ai.connectorLive[id]),
+  })
+})
 
 const typingNames = computed(() => {
   const ids = typing.activeIn(conversationId.value).filter((id) => id !== auth.user?.id)
@@ -619,6 +631,7 @@ onBeforeUnmount(() => {
           :conversation="conversation"
           :typing-names="typingNames"
           :ai-generating="aiGenerating"
+          :generation-phase="generationPhase"
           :show-members="membersPanelActive"
           :chat-mode="chatMode"
           :backable="ui.isMobile"
