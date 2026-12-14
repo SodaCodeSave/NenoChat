@@ -24,6 +24,8 @@ const props = defineProps<{
   generationPhase?: GenerationPhase | null
   /** 置顶消息数量；为 0 时不显示入口 */
   pinnedCount?: number
+  /** 会话内搜索面板是否打开，决定搜索按钮的按下态 */
+  searchOpen?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +34,7 @@ const emit = defineEmits<{
   (e: 'open-settings'): void
   (e: 'open-world'): void
   (e: 'open-pins'): void
+  (e: 'open-search'): void
   (e: 'back'): void
 }>()
 
@@ -175,11 +178,11 @@ const phaseClass = computed(() =>
 
     <div class="flex items-center justify-end gap-0.5">
       <IconButton
-        v-if="!ui.isMobile"
         icon="search"
-        label="搜索会话（Ctrl+K）"
+        label="在此会话中搜索（Ctrl+F）"
         :size="17"
-        @click="ui.commandOpen = true"
+        :active="searchOpen"
+        @click="emit('open-search')"
       />
       <IconButton
         v-if="isGroup"

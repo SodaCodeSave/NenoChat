@@ -9,6 +9,7 @@ import ChatHeader from '@/components/chat/ChatHeader.vue'
 import { resolveGenerationPhase } from '@/components/chat/generation-phase'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
 import MemberProfileDialog from '@/components/chat/MemberProfileDialog.vue'
+import ConversationSearchPanel from '@/components/chat/ConversationSearchPanel.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import MessageInput from '@/components/chat/MessageInput.vue'
 import PinnedMessagesPanel from '@/components/chat/PinnedMessagesPanel.vue'
@@ -235,6 +236,24 @@ watch(previewUrl, (url) => {
 /** 进入会话时的已读位置：未读分隔线画在它之后 */
 const unreadAfterSeq = ref<number | null>(null)
 
+/* ----------------------------- 会话内搜索 ----------------------------- */
+
+const searchOpen = ref(false)
+
+/** Ctrl/Cmd+F 打开会话内搜索；浏览器自带的页内查找在这里没有意义 */
+function onSearchShortcut(event: KeyboardEvent): void {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+  if (event.key.toLowerCase() !== 'f') return
+  if (!conversation.value) return
+  event.preventDefault()
+  searchOpen.value = true
+}
+
+/** 命中项直接落到消息列表：loaded 范围内就地滚过去，不在则补拉上下文 */
+function onSearchJump(messageId: string): void {
+  messageList.value?.jumpTo(messageId)
+}
+
 /* ----------------------------- 置顶消息 ----------------------------- */
 
 const pinnedMessages = ref<Message[]>([])
@@ -443,6 +462,7 @@ watch(
     unreadAfterSeq.value = null
     pinnedMessages.value = []
     pinsOpen.value = false
+    searchOpen.value = false
     exitSelectionMode()
     if (prev && prev !== next) ai.clearSuggestions(prev)
     await loadConversation()
@@ -680,10 +700,12 @@ function preventFileNavigation(event: DragEvent): void {
 
 window.addEventListener('dragover', preventFileNavigation)
 window.addEventListener('drop', preventFileNavigation)
+window.addEventListener('keydown', onSearchShortcut)
 
 onBeforeUnmount(() => {
   // 预览开着直接关页时 watch 来不及摘监听，这里兜底
   window.removeEventListener('keydown', onPreviewKeydown)
+  window.removeEventListener('keydown', onSearchShortcut)
   window.removeEventListener('dragover', preventFileNavigation)
   window.removeEventListener('drop', preventFileNavigation)
   window.clearTimeout(toastTimer)
@@ -720,12 +742,21 @@ onBeforeUnmount(() => {
           :backable="ui.isMobile"
           :world-enabled="!!worldId"
           :pinned-count="pinnedMessages.length"
+          :search-open="searchOpen"
           @toggle-members="toggleMembers"
           @change-mode="changeChatMode"
           @open-world="openWorld"
           @open-pins="pinsOpen = true"
+          @open-search="searchOpen = true"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
+        />
+
+        <ConversationSearchPanel
+          :open="searchOpen"
+          :conversation-id="conversationId"
+          @jump="onSearchJump"
+          @close="searchOpen = false"
         />
 
         <MessageList

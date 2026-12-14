@@ -73,8 +73,9 @@ describe('键盘可达性', () => {
 })
 
 describe('聊天头部搜索入口', () => {
-  it('按钮真的能打开命令面板，不再是占位', () => {
-    expect(chatHeader).toContain('@click="ui.commandOpen = true"')
+  it('按钮真的能打开搜索，不再是占位', () => {
+    // 头部搜索键已改为「本会话搜索」，全局搜索在侧栏与 Ctrl+K
+    expect(chatHeader).toContain('@click="emit(\'open-search\')"')
     expect(chatHeader).not.toContain('即将开放')
   })
 })

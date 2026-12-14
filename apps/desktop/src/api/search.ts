@@ -4,6 +4,14 @@ import { http } from './http'
 const p = (path: string): string => `${API_PREFIX}${path}`
 
 export const searchApi = {
-  query: (q: string, scope: 'all' | 'messages' | 'users' | 'conversations' = 'all', limit = 20) =>
-    http.get<SearchResponse>(p('/search'), { query: { q, scope, limit } }),
+  /** 传 conversationId 即限定在单个会话内搜索，短关键词也允许 */
+  query: (
+    q: string,
+    scope: 'all' | 'messages' | 'users' | 'conversations' = 'all',
+    limit = 20,
+    conversationId?: string,
+  ) =>
+    http.get<SearchResponse>(p('/search'), {
+      query: conversationId ? { q, scope, limit, conversationId } : { q, scope, limit },
+    }),
 }
