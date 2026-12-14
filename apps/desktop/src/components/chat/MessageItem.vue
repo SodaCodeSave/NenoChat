@@ -687,7 +687,7 @@ onMounted(() => {
               v-for="attachment in attachments"
               :key="attachment.id"
               type="button"
-              class="block overflow-hidden rounded-lg"
+              class="block cursor-pointer overflow-hidden rounded-lg"
               @click="emit('preview', attachment.displayUrl)"
             >
               <img

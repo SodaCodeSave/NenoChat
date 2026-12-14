@@ -18,6 +18,7 @@ import NenoGuide from '@/components/ai/NenoGuide.vue'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useConversationTitle } from '@/composables/conversation'
+import { useImageZoom } from '@/composables/use-image-zoom'
 import { useAuthStore } from '@/stores/auth'
 import { useAgentStore } from '@/stores/agent'
 import { useAiStore } from '@/stores/ai'
@@ -118,7 +119,16 @@ const messageList = ref<{ scrollToBottom: (smooth?: boolean) => void } | null>(n
 const messageInput = ref<InstanceType<typeof MessageInput> | null>(null)
 const contextMenu = ref<{ message: Message; x: number; y: number } | null>(null)
 const previewUrl = ref<string | null>(null)
+const previewImage = ref<HTMLImageElement | null>(null)
+const zoom = useImageZoom({ imageRef: previewImage })
+const zoomStyle = zoom.style
 const toast = ref<{ text: string; icon?: IconName } | null>(null)
+
+/** 打开图片预览并复位缩放状态 */
+function openPreview(url: string): void {
+  zoom.reset()
+  previewUrl.value = url
+}
 let toastTimer = 0
 
 /* --------------------------- 多选 / 转发 / 截图 --------------------------- */
@@ -639,7 +649,7 @@ onBeforeUnmount(() => {
           @edit="handleEdit"
           @pin="handlePin"
           @context="handleContext"
-          @preview="(url) => (previewUrl = url)"
+          @preview="openPreview"
           @toggle-select="toggleSelect"
         />
 
@@ -762,7 +772,20 @@ onBeforeUnmount(() => {
         class="animate-fade-in fixed inset-0 z-40 grid place-items-center bg-[#0b0b0a]/70 p-6"
         @click="previewUrl = null"
       >
-        <img :src="previewUrl" alt="图片预览" class="max-h-[88vh] max-w-[92vw] rounded-lg object-contain" />
+        <img
+          ref="previewImage"
+          :src="previewUrl"
+          alt="图片预览"
+          class="max-h-[88vh] max-w-[92vw] rounded-lg object-contain"
+          :style="zoomStyle"
+          @click.stop
+          @dblclick.stop="zoom.reset"
+          @wheel="zoom.onWheel"
+          @pointerdown="zoom.onPointerDown"
+          @pointermove="zoom.onPointerMove"
+          @pointerup="zoom.onPointerUp"
+          @pointercancel="zoom.onPointerUp"
+        />
         <button
           type="button"
           class="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
