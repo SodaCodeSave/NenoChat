@@ -495,6 +495,8 @@ onMounted(() => {
           >
           <span v-if="isOwn && !isSimple" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
           <span v-if="!isSimple" class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
+          <!-- 置顶标记：不点开置顶列表也要看得出来这条被钉住了 -->
+          <Icon v-if="message.pinnedAt && !isSimple" name="pin" :size="11" class="text-muted" />
           <span v-if="message.editedAt && !deleted && !isSimple" class="text-[11px] text-muted">（已编辑）</span>
         </div>
 

@@ -644,7 +644,7 @@ onBeforeUnmount(() => {
   window.clearTimeout(freshTimer)
 })
 
-defineExpose({ scrollToBottom })
+defineExpose({ scrollToBottom, jumpTo })
 </script>
 
 <template>

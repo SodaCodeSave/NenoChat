@@ -22,6 +22,8 @@ const props = defineProps<{
   aiGenerating?: boolean
   /** 生成阶段：决定输入中动画与文案 */
   generationPhase?: GenerationPhase | null
+  /** 置顶消息数量；为 0 时不显示入口 */
+  pinnedCount?: number
 }>()
 
 const emit = defineEmits<{
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   (e: 'change-mode', mode: ChatMode): void
   (e: 'open-settings'): void
   (e: 'open-world'): void
+  (e: 'open-pins'): void
   (e: 'back'): void
 }>()
 
@@ -185,6 +188,13 @@ const phaseClass = computed(() =>
         :size="17"
         :active="showMembers"
         @click="emit('toggle-members')"
+      />
+      <IconButton
+        v-if="pinnedCount"
+        icon="pin"
+        :label="`置顶消息（${pinnedCount}）`"
+        :size="17"
+        @click="emit('open-pins')"
       />
       <IconButton
         v-if="worldEnabled"

@@ -2,6 +2,7 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
+import { messageApi } from '@/api/endpoints'
 import { useRoute, useRouter } from 'vue-router'
 import { ChatMode, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
@@ -9,6 +10,7 @@ import { resolveGenerationPhase } from '@/components/chat/generation-phase'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import MessageInput from '@/components/chat/MessageInput.vue'
+import PinnedMessagesPanel from '@/components/chat/PinnedMessagesPanel.vue'
 import ReplySuggestions from '@/components/chat/ReplySuggestions.vue'
 import MessageContextMenu from '@/components/chat/MessageContextMenu.vue'
 import MessageSelectionBar from '@/components/chat/MessageSelectionBar.vue'
@@ -19,6 +21,7 @@ import NenoGuide from '@/components/ai/NenoGuide.vue'
 import Icon from '@/components/ui/Icon.vue'
 import type { IconName } from '@/components/ui/icons'
 import { useConversationTitle } from '@/composables/conversation'
+import { useMessageDisplay } from '@/composables/message-display'
 import { useImageZoom } from '@/composables/use-image-zoom'
 import { useAuthStore } from '@/stores/auth'
 import { useAgentStore } from '@/stores/agent'
@@ -116,7 +119,10 @@ const membersPanelActive = computed(() =>
 )
 const aiError = ref<unknown>(null)
 
-const messageList = ref<{ scrollToBottom: (smooth?: boolean) => void } | null>(null)
+const messageList = ref<{
+  scrollToBottom: (smooth?: boolean) => void
+  jumpTo: (id: string) => void
+} | null>(null)
 const messageInput = ref<InstanceType<typeof MessageInput> | null>(null)
 const contextMenu = ref<{ message: Message; x: number; y: number } | null>(null)
 const previewUrl = ref<string | null>(null)
@@ -145,6 +151,8 @@ const screenshotOpen = ref(false)
 const screenshotIds = ref<Set<string>>(new Set())
 
 const titleOf = useConversationTitle()
+/** 置顶列表要显示发送者，复用消息列表同一套解析 */
+const { senderName, senderAvatar } = useMessageDisplay(() => allMessages.value)
 const conversationTitle = computed(() =>
   conversation.value ? titleOf(conversation.value) : '聊天记录',
 )
@@ -224,6 +232,32 @@ watch(previewUrl, (url) => {
 
 /** 进入会话时的已读位置：未读分隔线画在它之后 */
 const unreadAfterSeq = ref<number | null>(null)
+
+/* ----------------------------- 置顶消息 ----------------------------- */
+
+const pinnedMessages = ref<Message[]>([])
+const pinsOpen = ref(false)
+const pinsLoading = ref(false)
+
+/** 拉一次本会话的置顶消息：服务端早已支持，头部入口按数量显隐 */
+async function loadPinned(): Promise<void> {
+  const id = conversationId.value
+  if (!id) return
+  pinsLoading.value = true
+  try {
+    const result = await messageApi.pins(id)
+    // 会话已经切走就丢掉这份结果，别把别的会话的置顶写进来
+    if (id === conversationId.value) pinnedMessages.value = result.messages
+  } catch {
+    if (id === conversationId.value) pinnedMessages.value = []
+  } finally {
+    pinsLoading.value = false
+  }
+}
+
+function onPinnedUnpin(messageId: string): void {
+  void handlePin(messageId)
+}
 
 /** 发送失败的消息不进消息列表，也不参与选择与截图 */
 const allMessages = computed(() =>
@@ -360,6 +394,9 @@ async function loadConversation(): Promise<void> {
   unreadAfterSeq.value =
     before && (before.unreadCount ?? 0) > 0 ? (before.myLastReadSeq ?? 0) : null
 
+  // 置顶消息与消息流并行拉：列表为空时头部入口自动不出现
+  void loadPinned()
+
   const list = messages.messagesOf(id)
   const last = list[list.length - 1]
   if (last) await conversations.markRead(id, last.seq)
@@ -379,6 +416,8 @@ watch(
     replyTo.value = null
     editing.value = null
     unreadAfterSeq.value = null
+    pinnedMessages.value = []
+    pinsOpen.value = false
     exitSelectionMode()
     if (prev && prev !== next) ai.clearSuggestions(prev)
     await loadConversation()
@@ -550,7 +589,17 @@ async function handleRecall(messageId: string): Promise<void> {
 
 async function handlePin(messageId: string): Promise<void> {
   const target = allMessages.value.find((m) => m.id === messageId)
-  await messages.pin(messageId, !target?.pinnedAt)
+  const next = !target?.pinnedAt
+  await messages.pin(messageId, next)
+  // 置顶列表跟着就地增删，不必为一次点击再拉一遍接口
+  if (next) {
+    const updated = allMessages.value.find((m) => m.id === messageId)
+    if (updated && !pinnedMessages.value.some((m) => m.id === messageId)) {
+      pinnedMessages.value = [updated, ...pinnedMessages.value]
+    }
+  } else {
+    pinnedMessages.value = pinnedMessages.value.filter((m) => m.id !== messageId)
+  }
 }
 
 function goBack(): void {
@@ -645,9 +694,11 @@ onBeforeUnmount(() => {
           :chat-mode="chatMode"
           :backable="ui.isMobile"
           :world-enabled="!!worldId"
+          :pinned-count="pinnedMessages.length"
           @toggle-members="toggleMembers"
           @change-mode="changeChatMode"
           @open-world="openWorld"
+          @open-pins="pinsOpen = true"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
         />
@@ -779,6 +830,16 @@ onBeforeUnmount(() => {
     />
 
     <ForwardDialog v-model:open="forwardOpen" :message-count="forwardMessageIds.length" :perform="performForward" />
+
+    <PinnedMessagesPanel
+      v-model:open="pinsOpen"
+      :messages="pinnedMessages"
+      :loading="pinsLoading"
+      :sender-of="senderName"
+      :avatar-of="senderAvatar"
+      @jump="(id) => messageList?.jumpTo(id)"
+      @unpin="onPinnedUnpin"
+    />
 
     <ChatScreenshotSheet
       v-model:open="screenshotOpen"
