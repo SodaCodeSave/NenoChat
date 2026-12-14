@@ -14,6 +14,7 @@ import {
   stringifyCharacterCard,
 } from '@nenochat/shared'
 import AvatarUploader from './AvatarUploader.vue'
+import ReferenceImageField from './ReferenceImageField.vue'
 import Icon from '@/components/ui/Icon.vue'
 import Field from '@/components/ui/form/Field.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
@@ -93,6 +94,7 @@ function emptyForm(): PersonaInput {
     personality: null,
     scenario: null,
     appearance: null,
+    referenceImageUrl: null,
     creatorNotes: null,
     tags: [],
     systemPromptMode: 'append',
@@ -131,6 +133,7 @@ function fromPersona(persona: AiPersona | null | undefined): PersonaInput {
     personality: persona.personality ?? null,
     scenario: persona.scenario ?? null,
     appearance: persona.appearance ?? null,
+    referenceImageUrl: persona.referenceImageUrl ?? null,
     creatorNotes: persona.creatorNotes ?? null,
     tags: [...(persona.tags ?? [])],
     systemPromptMode: persona.systemPromptMode ?? 'append',
@@ -731,6 +734,17 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
             :rows="3"
             placeholder="发色、瞳色、发型、身形、常穿的衣服……"
             @update:model-value="form.appearance = $event"
+          />
+        </Field>
+
+        <Field
+          label="参考图"
+          for-id="persona-reference-image"
+          hint="生图方式同时受「设置 · 图像生成 · 允许生图携带角色外貌」控制"
+        >
+          <ReferenceImageField
+            :src="form.referenceImageUrl ?? null"
+            @change="form.referenceImageUrl = $event"
           />
         </Field>
 

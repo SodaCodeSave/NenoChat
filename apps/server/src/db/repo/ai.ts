@@ -432,6 +432,8 @@ export interface PersonaRow {
   scenario: string
   /** 外貌特征：只供生图工具按需注入 */
   appearance: string
+  /** 参考图附件地址：生图时作为图生图的输入图 */
+  reference_image_url: string
   /** 只给人看，不注入模型 */
   creator_notes: string
   /** 角色标签 JSON 数组，元数据 */
@@ -567,6 +569,7 @@ export function mapPersona(row: PersonaRow): AiPersona {
     personality: row.personality || null,
     scenario: row.scenario || null,
     appearance: row.appearance || null,
+    referenceImageUrl: row.reference_image_url || null,
     creatorNotes: row.creator_notes || null,
     tags: parseStringList(row.tags),
     systemPromptMode: row.system_prompt_mode === 'replace' ? 'replace' : 'append',
@@ -633,6 +636,8 @@ export interface CreatePersonaInput {
   scenario?: string | null
   /** 外貌特征：只供生图工具按需注入 */
   appearance?: string | null
+  /** 参考图附件地址：生图时作为图生图的输入图 */
+  referenceImageUrl?: string | null
   /** 元数据：只给人看，不注入模型 */
   creatorNotes?: string | null
   tags?: string[]
@@ -706,12 +711,13 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
         card_filename, in_contacts, provider_id, model_override, temperature, reply_style,
         sticker_pack_ids, relationship_stage, relationship_description,
         proactive_enabled, proactive_config, proactive_mode,
-        description, personality, scenario, appearance, creator_notes, tags, system_prompt_mode,
+        description, personality, scenario, appearance, reference_image_url,
+        creator_notes, tags, system_prompt_mode,
         prompt_format, speech_style, behavior_rules, example_messages, post_history_instructions,
         alternate_greetings, card_spec, card_raw,
         last_proactive_at, default_chat_mode, created_at, updated_at, deleted_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, NULL)
      RETURNING *`,
     [
       id,
@@ -739,6 +745,7 @@ export async function createPersona(db: Executor, input: CreatePersonaInput): Pr
       textOrEmpty(input.personality),
       textOrEmpty(input.scenario),
       textOrEmpty(input.appearance),
+      textOrEmpty(input.referenceImageUrl),
       textOrEmpty(input.creatorNotes),
       jsonList(input.tags),
       input.systemPromptMode === 'replace' ? 'replace' : 'append',
@@ -768,6 +775,7 @@ export interface UpdatePersonaInput {
   personality?: string | null
   scenario?: string | null
   appearance?: string | null
+  referenceImageUrl?: string | null
   creatorNotes?: string | null
   tags?: string[]
   systemPromptMode?: PersonaSystemPromptMode
@@ -829,7 +837,8 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
          model_override = ?, temperature = ?, reply_style = ?, sticker_pack_ids = ?,
          relationship_stage = ?, relationship_description = ?,
          proactive_enabled = ?, proactive_config = ?, proactive_mode = ?,
-         description = ?, personality = ?, scenario = ?, appearance = ?, creator_notes = ?, tags = ?,
+         description = ?, personality = ?, scenario = ?, appearance = ?,
+         reference_image_url = ?, creator_notes = ?, tags = ?,
          system_prompt_mode = ?, speech_style = ?, behavior_rules = ?, example_messages = ?,
          post_history_instructions = ?, alternate_greetings = ?, card_spec = ?, card_raw = ?,
          prompt_format = ?, default_chat_mode = ?, updated_at = ?
@@ -866,6 +875,9 @@ export async function updatePersona(db: Executor, id: string, patch: UpdatePerso
       patch.personality === undefined ? current.personality : textOrEmpty(patch.personality),
       patch.scenario === undefined ? current.scenario : textOrEmpty(patch.scenario),
       patch.appearance === undefined ? current.appearance : textOrEmpty(patch.appearance),
+      patch.referenceImageUrl === undefined
+        ? current.reference_image_url
+        : textOrEmpty(patch.referenceImageUrl),
       patch.creatorNotes === undefined ? current.creator_notes : textOrEmpty(patch.creatorNotes),
       patch.tags === undefined ? current.tags : jsonList(patch.tags),
       patch.systemPromptMode === undefined

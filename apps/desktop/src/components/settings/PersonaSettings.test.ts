@@ -107,6 +107,18 @@ describe('角色设定格式：旧版与新版互不干扰', () => {
     expect(editorSource).toContain('appearance: persona.appearance ?? null')
   })
 
+  it('参考图字段跟外貌摆在一起，地址随人设一起存取', () => {
+    const block = editorSource.slice(
+      editorSource.indexOf(`<template v-if="promptFormat === 'structured'">`),
+      editorSource.indexOf('</template>', editorSource.indexOf(`<template v-if="promptFormat === 'structured'">`)),
+    )
+    expect(block).toContain('persona-reference-image')
+    expect(block).toContain('<ReferenceImageField')
+    expect(block).toContain('@change="form.referenceImageUrl = $event"')
+    expect(editorSource).toContain('referenceImageUrl: persona.referenceImageUrl ?? null')
+    expect(editorSource).toContain('referenceImageUrl: null')
+  })
+
   it('旧版正文只在旧版格式下渲染，新版格式只留一行状态提示', () => {
     const comment = editorSource.indexOf('旧版正文只在旧版格式下出现')
     const legacyBranch = editorSource.indexOf(`v-if="promptFormat === 'legacy'"`, comment)

@@ -71,6 +71,8 @@ export interface PersonaInput {
   scenario?: string | null
   /** 外貌特征：只供生图工具按需注入，不参与日常聊天提示词 */
   appearance?: string | null
+  /** 参考图附件地址：生图时作为图生图的输入图，与外貌设定共用同一开关 */
+  referenceImageUrl?: string | null
   /** 元数据，不注入模型 */
   creatorNotes?: string | null
   tags?: string[]

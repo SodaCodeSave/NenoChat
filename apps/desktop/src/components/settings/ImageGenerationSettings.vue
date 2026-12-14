@@ -342,11 +342,15 @@ onMounted(() => {
             <span class="min-w-0">
               <span class="block text-[13px] font-medium text-text-strong">允许生图携带角色外貌</span>
               <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
-                开启后画角色本人时会带入人设卡里的外貌设定；关闭后完全不带。
+                开启后画角色本人时会带入人设卡里的外貌设定与参考图；关闭后完全不带。
               </span>
             </span>
             <Switch v-model="form.appearanceEnabled" size="sm" aria-label="允许生图携带角色外貌" />
           </label>
+
+          <p v-if="form.appearanceEnabled" class="text-[11px] leading-relaxed text-muted">
+            参考图只在 OpenAI、Azure、Gemini、Stability 这几套协议下走图生图；其他预设会忽略参考图，按文字描述生成。
+          </p>
 
           <Field
             v-if="form.appearanceEnabled"

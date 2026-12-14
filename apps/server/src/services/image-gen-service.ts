@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import {
   ulid,
   SenderType,
@@ -13,7 +15,7 @@ import type {
   ImageGenerationSettingsPatch,
   ImagePreset,
 } from '@nenochat/shared'
-import type { DB } from '../db'
+import { dataDir, type DB } from '../db'
 import * as aiRepo from '../db/repo/ai'
 import * as imageRepo from '../db/repo/image-generation'
 import { decryptSecret, encryptSecret, maskSecret } from '../util/crypto'
@@ -30,7 +32,7 @@ function buildImageToolDef(appearanceEnabled: boolean): ChatToolDef {
     function: {
       name: GENERATE_IMAGE_TOOL,
       description: appearanceEnabled
-        ? '按用户的描述生成一张图片并直接发到当前对话里。用户要求画图、生成图片、配图、插图、海报、写真时调用；传入清晰的画面描述 prompt。画当前角色本人、立绘或写真时includeAppearance传 true，画风景、物品或无关内容时传 false；不传则按设置里的默认策略。'
+        ? '按用户的描述生成一张图片并直接发到当前对话里。用户要求画图、生成图片、配图、插图、海报、写真时调用；传入清晰的画面描述 prompt。画当前角色本人、立绘或写真时includeAppearance传 true（会把角色外貌设定与参考图一起用上），画风景、物品或无关内容时传 false；不传则按设置里的默认策略。'
         : '按用户的描述生成一张图片并直接发到当前对话里。用户要求画图、生成图片、配图、插图、海报、写真时调用；传入清晰的画面描述 prompt。',
       parameters: {
         type: 'object',
@@ -43,7 +45,8 @@ function buildImageToolDef(appearanceEnabled: boolean): ChatToolDef {
             ? {
                 includeAppearance: {
                   type: 'boolean',
-                  description: '是否把当前角色的外貌设定拼进画面描述；只在画角色本人或写真时需要',
+                  description:
+                    '是否把当前角色的外貌设定与参考图用进画面；只在画角色本人、立绘或写真时需要',
                 },
               }
             : {}),
@@ -187,7 +190,13 @@ async function bufferFromDataPayload(payload: unknown): Promise<Buffer> {
 }
 
 /** OpenAI 兼容接口，同时覆盖火山方舟与阿里百炼的 compatible-mode */
-async function requestOpenAiCompatible(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+async function requestOpenAiCompatible(
+  endpoint: Endpoint,
+  prompt: string,
+  reference: ReferenceImage | null,
+): Promise<Buffer> {
+  // 只有 OpenAI / Azure 的 edits 接受参考图；其余兼容端忽略参考图，走纯文字生成
+  if (reference && endpoint.preset === 'openai') return requestOpenAiEdit(endpoint, prompt, reference)
   const payload = await postJson(
     `${baseOf(endpoint)}/images/generations`,
     endpoint.apiKey ? { Authorization: `Bearer ${endpoint.apiKey}` } : {},
@@ -203,10 +212,54 @@ async function requestOpenAiCompatible(endpoint: Endpoint, prompt: string): Prom
   return bufferFromDataPayload(payload)
 }
 
+/** gpt-image-1 的图生图入口：multipart，参考图放在 image 字段里 */
+async function requestOpenAiEdit(
+  endpoint: Endpoint,
+  prompt: string,
+  reference: ReferenceImage,
+): Promise<Buffer> {
+  const form = new FormData()
+  form.append('model', endpoint.model)
+  form.append('prompt', prompt)
+  form.append('image', imageBlob(reference), `reference.${extOfMime(reference.mime)}`)
+  form.append('size', endpoint.size)
+  form.append('n', '1')
+  form.append('quality', endpoint.quality)
+  const response = await fetch(`${baseOf(endpoint)}/images/edits`, {
+    method: 'POST',
+    headers: endpoint.apiKey ? { Authorization: `Bearer ${endpoint.apiKey}` } : {},
+    body: form,
+  })
+  await ensureOk(response)
+  return bufferFromDataPayload(await response.json())
+}
+
 /** Azure 把模型名放进部署路径，鉴权用 api-key 头 */
-async function requestAzure(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+async function requestAzure(
+  endpoint: Endpoint,
+  prompt: string,
+  reference: ReferenceImage | null,
+): Promise<Buffer> {
   const version = '2025-04-01-preview'
-  const url = `${baseOf(endpoint)}/openai/deployments/${encodeURIComponent(endpoint.model)}/images/generations?api-version=${version}`
+  const action = reference ? 'edits' : 'generations'
+  const url = `${baseOf(endpoint)}/openai/deployments/${encodeURIComponent(endpoint.model)}/images/${action}?api-version=${version}`
+
+  if (reference) {
+    const form = new FormData()
+    form.append('prompt', prompt)
+    form.append('image', imageBlob(reference), `reference.${extOfMime(reference.mime)}`)
+    form.append('size', endpoint.size)
+    form.append('n', '1')
+    form.append('quality', endpoint.quality)
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'api-key': endpoint.apiKey },
+      body: form,
+    })
+    await ensureOk(response)
+    return bufferFromDataPayload(await response.json())
+  }
+
   const payload = await postJson(
     url,
     { 'api-key': endpoint.apiKey },
@@ -222,24 +275,35 @@ async function requestAzure(endpoint: Endpoint, prompt: string): Promise<Buffer>
 }
 
 /** Gemini Nano Banana 走 generateContent，尺寸用画面比例，图片在 inlineData 里 */
-async function requestGemini(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+async function requestGemini(
+  endpoint: Endpoint,
+  prompt: string,
+  reference: ReferenceImage | null,
+): Promise<Buffer> {
   const url = `${baseOf(endpoint)}/models/${encodeURIComponent(endpoint.model)}:generateContent`
+  // 参考图与文字同属一轮输入：模型会把原图当素材改画，而不是从零编一张
+  const parts: Array<Record<string, unknown>> = reference
+    ? [
+        { inline_data: { mime_type: reference.mime, data: reference.buffer.toString('base64') } },
+        { text: prompt },
+      ]
+    : [{ text: prompt }]
   const payload = await postJson(
     url,
     endpoint.apiKey ? { 'x-goog-api-key': endpoint.apiKey } : {},
     {
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      contents: [{ role: 'user', parts }],
       generationConfig: {
         responseModalities: ['IMAGE'],
         imageConfig: { aspectRatio: endpoint.size },
       },
     },
   )
-  const parts =
+  const responseParts =
     (payload as {
       candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string }; inline_data?: { data?: string } }> } }>
     })?.candidates?.[0]?.content?.parts ?? []
-  for (const part of parts) {
+  for (const part of responseParts) {
     const data = part?.inlineData?.data ?? part?.inline_data?.data
     if (data) return Buffer.from(data, 'base64')
   }
@@ -258,12 +322,23 @@ async function requestHunyuan(endpoint: Endpoint, prompt: string): Promise<Buffe
 }
 
 /** Stability 用 multipart 提交，响应可能是 JSON 内联图片，也可能是图片二进制 */
-async function requestStability(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+async function requestStability(
+  endpoint: Endpoint,
+  prompt: string,
+  reference: ReferenceImage | null,
+): Promise<Buffer> {
   const url = `${baseOf(endpoint)}/v2beta/stable-image/generate/${encodeURIComponent(endpoint.model || 'core')}`
   const form = new FormData()
   form.append('prompt', prompt)
   form.append('output_format', 'png')
-  form.append('aspect_ratio', endpoint.size)
+  if (reference) {
+    // 图生图模式：比例跟原图走，再指定 aspect_ratio 会和输入尺寸打架
+    form.append('mode', 'image-to-image')
+    form.append('image', imageBlob(reference), `reference.${extOfMime(reference.mime)}`)
+    form.append('strength', '0.6')
+  } else {
+    form.append('aspect_ratio', endpoint.size)
+  }
   const response = await fetch(url, {
     method: 'POST',
     headers: {
@@ -283,20 +358,31 @@ async function requestStability(endpoint: Endpoint, prompt: string): Promise<Buf
   throw new Error('上游没有返回图片数据')
 }
 
-/** 按协议预设把请求分派到对应的实现 */
-async function requestImage(endpoint: Endpoint, prompt: string): Promise<Buffer> {
+/** 按协议预设把请求分派到对应的实现；不支持的预设直接忽略参考图 */
+async function requestImage(
+  endpoint: Endpoint,
+  prompt: string,
+  reference: ReferenceImage | null,
+): Promise<Buffer> {
   switch (endpoint.preset) {
     case 'azure':
-      return requestAzure(endpoint, prompt)
+      return requestAzure(endpoint, prompt, reference)
     case 'gemini':
-      return requestGemini(endpoint, prompt)
+      return requestGemini(endpoint, prompt, reference)
     case 'hunyuan':
       return requestHunyuan(endpoint, prompt)
     case 'stability':
-      return requestStability(endpoint, prompt)
+      return requestStability(endpoint, prompt, reference)
     default:
-      return requestOpenAiCompatible(endpoint, prompt)
+      return requestOpenAiCompatible(endpoint, prompt, reference)
   }
+}
+
+
+/** 参考图：原图的字节与类型，图生图接口直接拿它当输入 */
+interface ReferenceImage {
+  buffer: Buffer
+  mime: string
 }
 
 function detectImageMime(buffer: Buffer): string {
@@ -314,6 +400,38 @@ function extOfMime(mime: string): string {
   return 'png'
 }
 
+/**
+ * 读角色参考图。库里存的是附件相对路径（/files/...），直接读盘；
+ * 也放行 http(s) 直链，方便手工填外部图。读不到时返回 null，
+ * 让生图退回纯文字描述，而不是因为一张参考图把整次生成搞挂。
+ */
+async function loadReferenceImage(url: string): Promise<ReferenceImage | null> {
+  const trimmed = url.trim()
+  if (!trimmed) return null
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      const response = await fetch(trimmed)
+      await ensureOk(response)
+      const buffer = Buffer.from(await response.arrayBuffer())
+      const headerMime = response.headers.get('content-type')?.split(';')[0]?.trim() ?? ''
+      return { buffer, mime: headerMime.startsWith('image/') ? headerMime : detectImageMime(buffer) }
+    }
+    const prefix = '/files/'
+    if (!trimmed.startsWith(prefix)) return null
+    const storageKey = decodeURIComponent(trimmed.slice(prefix.length))
+    if (!storageKey || storageKey.includes('..')) return null
+    const buffer = await fs.promises.readFile(path.join(dataDir(), 'files', storageKey))
+    return { buffer, mime: detectImageMime(buffer) }
+  } catch {
+    return null
+  }
+}
+
+function imageBlob(reference: ReferenceImage): Blob {
+  return new Blob([new Uint8Array(reference.buffer)], { type: reference.mime })
+}
+
+
 /** 工具模式与标记模式共用的落库实现：出图、存附件、发一条 image 消息 */
 async function deliverImage(
   db: DB,
@@ -328,18 +446,26 @@ async function deliverImage(
 
   const endpoint = await resolveEndpoint(db, ctx.ownerId)
   let finalPrompt = prompt
+  let reference: ReferenceImage | null = null
   if (appearanceEnabled && ctx.personaId) {
     const wants =
       typeof includeAppearance === 'boolean' ? includeAppearance : appearanceDefault === 'include'
     if (wants) {
       const persona = await aiRepo.findPersona(db, ctx.personaId)
       const appearance = persona?.appearance?.trim() ?? ''
+      // 参考图取不到（文件被删、外部链接失效）时不阻断生成，只退回文字描述
+      if (persona?.reference_image_url) {
+        reference = await loadReferenceImage(persona.reference_image_url)
+      }
       if (appearance) {
         finalPrompt = `${prompt}\n\n角色外貌设定（作画时严格遵循）：${appearance}`
       }
+      if (reference) {
+        finalPrompt = `${finalPrompt}\n\n附带的参考图是这个角色的外貌基准：五官、发型、配色、体型保持一致，只按描述调整表情、动作与场景。`
+      }
     }
   }
-  const buffer = await requestImage(endpoint, finalPrompt)
+  const buffer = await requestImage(endpoint, finalPrompt, reference)
   const mime = detectImageMime(buffer)
   const attachment = await saveUpload(db, {
     userId: ctx.ownerId,
@@ -483,7 +609,7 @@ export async function testImageSettings(db: DB, ownerId: string): Promise<ImageG
   let ok = true
   try {
     const endpoint = await resolveEndpoint(db, ownerId)
-    await requestImage(endpoint, 'a small red circle on white background')
+    await requestImage(endpoint, 'a small red circle on white background', null)
   } catch (e) {
     ok = false
     message = e instanceof Error ? e.message : '未知错误'

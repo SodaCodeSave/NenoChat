@@ -492,6 +492,8 @@ export interface PersonaPayload {
   scenario?: string | null
   /** 外貌特征：只供生图工具按需注入 */
   appearance?: string | null
+  /** 参考图附件地址：生图时作为图生图的输入图 */
+  referenceImageUrl?: string | null
   /** 元数据，不注入模型 */
   creatorNotes?: string | null
   tags?: string[]
@@ -630,6 +632,7 @@ export async function createPersona(db: DB, ownerId: string, input: PersonaPaylo
       personality: input.personality ?? null,
       scenario: input.scenario ?? null,
       appearance: input.appearance ?? null,
+      referenceImageUrl: input.referenceImageUrl ?? null,
       creatorNotes: input.creatorNotes ?? null,
       tags: input.tags,
       systemPromptMode: input.systemPromptMode,
