@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
+import ContextMenu from '@/components/ui/ContextMenu.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '@/layouts/MainLayout.vue'
@@ -160,6 +161,7 @@ onMounted(async () => {
     </component>
   </Transition>
   <UpdateDialog />
+  <ContextMenu />
 </template>
 
 <style scoped>

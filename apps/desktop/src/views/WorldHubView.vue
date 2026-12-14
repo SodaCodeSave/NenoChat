@@ -9,6 +9,7 @@ import WorldDeleteDialog from '@/components/world/WorldDeleteDialog.vue'
 import WorldIntroDialog from '@/components/world/WorldIntroDialog.vue'
 import { useLongPress } from '@/composables/use-long-press'
 import { NENO_WORLD_NAME } from '@/components/world/branding'
+import { copyToClipboard } from '@/api/error-display'
 import { useUiStore } from '@/stores/ui'
 import { useWorldStore } from '@/stores/world'
 
@@ -100,6 +101,13 @@ function onContext(event: MouseEvent, row: WorldSummary): void {
   if (ui.isMobile) return
   event.preventDefault()
   openMenu({ id: row.id, x: event.clientX, y: event.clientY })
+}
+
+function copyName(): void {
+  const target = menuTarget.value
+  if (!target) return
+  void copyToClipboard(target.name)
+  menu.value = null
 }
 
 const press = useLongPress((x, y) => {
@@ -272,6 +280,14 @@ onBeforeUnmount(() => {
           </p>
           <button
             type="button"
+            class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+            @click="copyName"
+          >
+            <Icon name="copy" :size="17" />
+            复制世界名称
+          </button>
+          <button
+            type="button"
             class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-danger active:bg-surface-2"
             @click="askDelete"
           >
@@ -294,6 +310,14 @@ onBeforeUnmount(() => {
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
         @click.stop
       >
+        <button
+          type="button"
+          class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-surface-2"
+          @click="copyName"
+        >
+          <Icon name="copy" :size="14" />
+          复制世界名称
+        </button>
         <button
           type="button"
           class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-danger hover:bg-surface-2"

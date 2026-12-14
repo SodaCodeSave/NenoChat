@@ -105,7 +105,7 @@ describe('图标渲染', () => {
 
 describe('悬浮动效分类', () => {
   it('有指向的图标都归到旋转组', () => {
-    for (const name of ['arrowUp', 'arrowLeft', 'chevronDown', 'chevronRight', 'send', 'reply', 'forward'] as IconName[]) {
+    for (const name of ['arrowUp', 'arrowLeft', 'chevronDown', 'chevronRight', 'send', 'reply', 'undo', 'forward'] as IconName[]) {
       expect(directionalIcons.has(name), name).toBe(true)
     }
   })

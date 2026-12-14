@@ -3,6 +3,7 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import { router } from './app/router'
 import { markNativeInsets } from './platform/device'
+import { installContextMenuCapture } from './composables/use-context-menu'
 import './styles/index.css'
 
 /**
@@ -80,6 +81,7 @@ function installMobileGuards(): void {
 }
 
 installMobileGuards()
+installContextMenuCapture()
 markNativeInsets()
 
 const app = createApp(App)

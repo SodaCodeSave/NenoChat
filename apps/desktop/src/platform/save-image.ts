@@ -71,13 +71,25 @@ async function saveToAndroid(fileName: string, blob: Blob): Promise<SaveImageRes
 
 /** 保存 PNG 图片；用户取消返回 null，失败抛错由调用方展示 */
 export async function savePngImage(fileName: string, blob: Blob): Promise<SaveImageResult | null> {
+  return saveImageFile(fileName, blob)
+}
+
+/**
+ * 保存图片到系统相册 / 本地文件 / 浏览器下载。
+ * 扩展名沿用传入文件名，不强制 PNG，供右键另存为任意格式使用。
+ */
+export async function saveImageFile(fileName: string, blob: Blob): Promise<SaveImageResult | null> {
   if (isTauri() && nativeMediaBridgeAvailable()) {
     const android = await saveToAndroid(fileName, blob)
     if (android) return android
   }
 
   if (isTauri()) {
-    const path = await save({ defaultPath: fileName, filters: [FILTER] })
+    const extension = fileName.split('.').pop()?.toLowerCase() ?? ''
+    const filter = extension
+      ? { name: '图片', extensions: [extension] }
+      : FILTER
+    const path = await save({ defaultPath: fileName, filters: [filter] })
     if (!path) return null
     await writeFile(path, new Uint8Array(await blob.arrayBuffer()))
     return { target: 'desktop', location: path, bytes: blob.size }

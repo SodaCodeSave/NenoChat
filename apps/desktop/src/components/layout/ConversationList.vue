@@ -13,6 +13,7 @@ import { useMessagesStore } from '@/stores/messages'
 import { useUiStore } from '@/stores/ui'
 import { useConversationTitle } from '@/composables/conversation'
 import { conversationApi, type ConversationSummary } from '@/api/endpoints'
+import { copyToClipboard } from '@/api/error-display'
 
 const router = useRouter()
 const conversations = useConversationsStore()
@@ -80,6 +81,13 @@ async function handleMarkRead(): Promise<void> {
   if (!target) return
   const last = messages.lastMessageOf(target.id)
   await conversations.markRead(target.id, last?.seq ?? 0)
+  menu.value = null
+}
+
+function copyName(): void {
+  const target = menuTarget.value
+  if (!target) return
+  void copyToClipboard(titleOf(target))
   menu.value = null
 }
 
@@ -352,6 +360,14 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              @click="copyName"
+            >
+              <Icon name="copy" :size="17" />
+              复制会话名称
+            </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
               @click="handleMarkRead"
             >
               <Icon name="check" :size="17" />
@@ -389,6 +405,14 @@ onBeforeUnmount(() => {
           >
             <Icon name="pin" :size="14" />
             {{ menuTarget?.pinnedAt ? '取消置顶' : '置顶会话' }}
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] hover:bg-surface-2"
+            @click="copyName"
+          >
+            <Icon name="copy" :size="14" />
+            复制会话名称
           </button>
           <button
             type="button"
