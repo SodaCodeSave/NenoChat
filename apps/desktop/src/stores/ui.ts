@@ -25,6 +25,7 @@ const ICON_MOTION_DURATION_KEY = 'nenochat.iconMotionDuration'
 const THINKING_ANIMATION_KEY = 'nenochat.showThinkingAnimation'
 const THINKING_ANIMATION_STYLE_KEY = 'nenochat.thinkingAnimationStyle'
 const CONVERSATION_LIST_KEY = 'nenochat.conversationListCollapsed'
+const CONVERSATION_ACTIVE_STYLE_KEY = 'nenochat.conversationActiveStyle'
 const NAV_LABELS_KEY = 'nenochat.showNavLabels'
 const NAV_VISIBILITY_KEY = 'nenochat.visibleNav'
 const FONT_PRESET_KEY = 'nenochat.fontPreset'
@@ -152,6 +153,8 @@ const PRIMARY_NAV_KEYS: readonly PrimaryNavKey[] = ['messages', 'contacts', 'mom
 export type RightPanel = 'none' | 'members' | 'memory' | 'detail'
 /** 消息排版风格：discord 扁平流式，qq 气泡式（自己靠右），simple 简洁对话（无头像无名字） */
 export type MessageStyle = 'discord' | 'qq' | 'simple'
+/** 会话列表选中项的高亮方式：mask 灰底遮罩，accent 实心主题色底 */
+export type ConversationActiveStyle = 'mask' | 'accent'
 /** 输入样式：classic 多行工具条，capsule 胶囊单行并收起工具入口 */
 export type InputStyle = 'classic' | 'capsule'
 /** 链接展示样式：card 正文后追加信息卡片，logo 正文链接替换为 LOGO + 标题 */
@@ -225,6 +228,7 @@ function readEnum<T extends string>(raw: string | null, candidates: readonly T[]
 }
 
 const MESSAGE_STYLES: readonly MessageStyle[] = ['discord', 'qq', 'simple']
+const CONVERSATION_ACTIVE_STYLES: readonly ConversationActiveStyle[] = ['mask', 'accent']
 
 /** 自定义字族只剥掉会打断声明的字符，引号是合法写法（带空格的字体名必须加引号） */
 function sanitizeFontFamily(raw: string): string {
@@ -270,6 +274,14 @@ export const useUiStore = defineStore('ui', () => {
   /** 消息排版风格，纯本地偏好不进服务器设置 */
   const messageStyle = ref<MessageStyle>(
     readEnum(localStorage.getItem(MESSAGE_STYLE_KEY), MESSAGE_STYLES, 'discord'),
+  )
+  /** 会话列表选中态样式，纯本地偏好 */
+  const conversationActiveStyle = ref<ConversationActiveStyle>(
+    readEnum(
+      localStorage.getItem(CONVERSATION_ACTIVE_STYLE_KEY),
+      CONVERSATION_ACTIVE_STYLES,
+      'mask',
+    ),
   )
   /** 输入样式，纯本地偏好不进服务器设置 */
   const inputStyle = ref<InputStyle>(readInputStyle(localStorage.getItem(INPUT_STYLE_KEY)))
@@ -407,6 +419,11 @@ export const useUiStore = defineStore('ui', () => {
   function setMessageStyle(next: MessageStyle): void {
     messageStyle.value = next
     localStorage.setItem(MESSAGE_STYLE_KEY, next)
+  }
+
+  function setConversationActiveStyle(next: ConversationActiveStyle): void {
+    conversationActiveStyle.value = next
+    localStorage.setItem(CONVERSATION_ACTIVE_STYLE_KEY, next)
   }
 
   function setInputStyle(next: InputStyle): void {
@@ -635,6 +652,7 @@ export const useUiStore = defineStore('ui', () => {
     thinkingAnimationStyle,
     sendKey,
     messageStyle,
+    conversationActiveStyle,
     inputStyle,
     linkDisplay,
     fontPreset,
@@ -668,6 +686,7 @@ export const useUiStore = defineStore('ui', () => {
     setAccent,
     setAccentManual,
     setMessageStyle,
+    setConversationActiveStyle,
     setInputStyle,
     setLinkDisplay,
     setFontPreset,

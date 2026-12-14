@@ -5,6 +5,7 @@ export type SettingPreviewKind =
   | 'font'
   | 'navLabels'
   | 'avatarPosition'
+  | 'conversationActive'
   | 'messageStyle'
   | 'inputStyle'
   | 'linkDisplay'
@@ -136,6 +137,18 @@ const fonts: Record<string, string> = {
       <rect x="19" y="7" width="24" height="2.5" rx="1.25" fill="var(--selected)" />
       <rect x="19" y="14" width="17" height="2.5" rx="1.25" fill="var(--selected)" />
       <rect x="19" y="21" width="21" height="2.5" rx="1.25" fill="var(--selected)" />
+    </template>
+
+    <template v-else-if="kind === 'conversationActive'">
+      <rect x="0.5" y="0.5" width="47" height="29" fill="var(--surface)" stroke="var(--border)" />
+      <rect x="3" y="4" width="42" height="9" rx="2" :fill="value === 'accent' ? 'var(--accent)' : 'var(--selected)'" />
+      <circle cx="8" cy="8.5" r="2.5" :fill="value === 'accent' ? 'var(--accent-text)' : 'var(--muted)'" />
+      <rect x="13" y="6.5" width="16" height="1.8" rx="0.9" :fill="value === 'accent' ? 'var(--accent-text)' : 'var(--text-strong)'" opacity="0.85" />
+      <rect x="13" y="9.8" width="11" height="1.4" rx="0.7" :fill="value === 'accent' ? 'var(--accent-text)' : 'var(--muted)'" opacity="0.7" />
+      <rect x="3" y="15" width="42" height="9" rx="2" fill="var(--surface-2)" />
+      <circle cx="8" cy="19.5" r="2.5" fill="var(--muted)" opacity="0.6" />
+      <rect x="13" y="17.5" width="18" height="1.8" rx="0.9" fill="var(--selected)" />
+      <rect x="13" y="20.8" width="12" height="1.4" rx="0.7" fill="var(--selected)" opacity="0.7" />
     </template>
 
     <template v-else-if="kind === 'messageStyle'">

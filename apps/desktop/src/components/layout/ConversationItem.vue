@@ -39,6 +39,8 @@ const isAi = computed(() => props.conversation.type === 'ai')
 const pinned = computed(() => Boolean(props.conversation.pinnedAt))
 const unread = computed(() => props.conversation.unreadCount ?? 0)
 const mentions = computed(() => props.conversation.mentionCount ?? 0)
+/** 选中态是否用实心主题色底，决定内部文字与角标要反色 */
+const activeAccent = computed(() => props.active && ui.conversationActiveStyle === 'accent')
 
 function openContextMenu(event: MouseEvent): void {
   if (ui.isMobile) return
@@ -74,7 +76,7 @@ async function togglePin(event: MouseEvent): Promise<void> {
     :aria-current="props.active ? 'true' : undefined"
     :aria-label="title"
     class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors active:bg-surface-3"
-    :class="props.active ? 'bg-selected' : 'hover:bg-surface-2'"
+    :class="props.active ? (activeAccent ? 'bg-accent' : 'bg-selected') : 'hover:bg-surface-2'"
     @click="onTap"
     @keydown.enter.self.prevent="onTap"
     @keydown.space.self.prevent="onTap"
@@ -94,18 +96,29 @@ async function togglePin(event: MouseEvent): Promise<void> {
 
     <div class="min-w-0 flex-1">
       <div class="flex items-center gap-1">
-        <span class="truncate text-[13.5px] font-medium text-text-strong">{{ title }}</span>
-        <Icon v-if="isAi && ui.showAiBadge" name="sparkles" :size="12" class="text-mention" />
-        <Icon v-if="pinned" name="pin" :size="12" class="text-muted" />
-        <span class="ml-auto shrink-0 text-[11px] text-muted">
+        <span
+          class="truncate text-[13.5px] font-medium"
+          :class="activeAccent ? 'text-accent-text' : 'text-text-strong'"
+        >{{ title }}</span>
+        <Icon
+          v-if="isAi && ui.showAiBadge"
+          name="sparkles"
+          :size="12"
+          :class="activeAccent ? 'text-accent-text' : 'text-mention'"
+        />
+        <Icon v-if="pinned" name="pin" :size="12" :class="activeAccent ? 'text-accent-text' : 'text-muted'" />
+        <span
+          class="ml-auto shrink-0 text-[11px]"
+          :class="activeAccent ? 'text-accent-text' : 'text-muted'"
+        >
           {{ formatListTime(props.conversation.lastMessageAt ?? props.conversation.updatedAt) }}
         </span>
       </div>
       <div class="mt-0.5 flex items-center gap-1">
-        <span class="truncate text-[12px] text-muted">{{ preview }}</span>
+        <span class="truncate text-[12px]" :class="activeAccent ? 'text-accent-text' : 'text-muted'">{{ preview }}</span>
         <span class="ml-auto flex shrink-0 items-center gap-1">
-          <Badge v-if="mentions > 0" :count="mentions" tone="mention" />
-          <Badge v-else-if="unread > 0" :count="unread" />
+          <Badge v-if="mentions > 0" :count="mentions" :tone="activeAccent ? 'muted' : 'mention'" />
+          <Badge v-else-if="unread > 0" :count="unread" :tone="activeAccent ? 'muted' : 'accent'" />
         </span>
       </div>
     </div>

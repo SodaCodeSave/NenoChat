@@ -22,11 +22,12 @@ describe('AppearanceSettings 聊天背景', () => {
 })
 
 describe('AppearanceSettings 样式预览', () => {
-  it('六组分段控件都带缩略图', () => {
+  it('七组分段控件都带缩略图', () => {
     for (const kind of [
       'theme',
       'font',
       'avatarPosition',
+      'conversationActive',
       'messageStyle',
       'inputStyle',
       'linkDisplay',

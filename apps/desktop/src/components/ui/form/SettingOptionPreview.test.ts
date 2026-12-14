@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import source from './SettingOptionPreview.vue?raw'
 
 describe('SettingOptionPreview', () => {
-  it('九种样式项各有独立预览分支', () => {
+  it('十种样式项各有独立预览分支', () => {
     for (const kind of [
       'theme',
       'accent',
       'font',
       'navLabels',
       'avatarPosition',
+      'conversationActive',
       'messageStyle',
       'inputStyle',
       'linkDisplay',

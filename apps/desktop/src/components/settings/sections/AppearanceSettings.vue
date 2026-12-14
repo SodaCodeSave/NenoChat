@@ -13,6 +13,7 @@ import TextInput from '@/components/ui/form/TextInput.vue'
 import {
   useUiStore,
   type AvatarPosition,
+  type ConversationActiveStyle,
   type FontPreset,
   type IconMotionAmount,
   type IconMotionDuration,
@@ -228,6 +229,27 @@ async function removeBackground(): Promise<void> {
           </div>
           <span class="text-[11px] text-muted">输入 HEX 色值，主色、气泡与浅色背景一起变</span>
         </div>
+      </SettingRow>
+
+      <SettingRow
+        label="会话选中样式"
+        description="会话列表中当前会话的高亮方式，切换后立即生效"
+        stacked
+      >
+        <Segmented
+          :model-value="ui.conversationActiveStyle"
+          full
+          :options="[
+            { value: 'mask', label: '灰底遮罩' },
+            { value: 'accent', label: '主题色' },
+          ]"
+          aria-label="会话选中样式"
+          @update:model-value="ui.setConversationActiveStyle($event as ConversationActiveStyle)"
+        >
+          <template #preview="{ option }">
+            <SettingOptionPreview kind="conversationActive" :value="String(option.value)" />
+          </template>
+        </Segmented>
       </SettingRow>
     </SettingsCard>
 
