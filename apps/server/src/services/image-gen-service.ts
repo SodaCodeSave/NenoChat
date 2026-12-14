@@ -1,4 +1,12 @@
-import { ulid, SenderType, MessageType, findImagePreset } from '@nenochat/shared'
+import {
+  ulid,
+  SenderType,
+  MessageType,
+  findImagePreset,
+  extractImageMarkers,
+  matchesTriggerKeywords,
+  renderImageBlock,
+} from '@nenochat/shared'
 import type {
   ChatToolDef,
   ImageGenerationSettings,
@@ -63,6 +71,34 @@ export interface ImageToolset {
   call: (name: string, argsJson: string, ctx: ImageGenCallContext) => Promise<string>
   labelOf: (name: string) => string
   enabled: boolean
+  triggerMode: 'tool' | 'keyword'
+}
+
+/** 关键词模式且命中触发词（或强制每次）时，返回要注入提示词的生图说明块 */
+export function imageKeywordBlock(settings: ImageGenerationSettings, userText: string): string {
+  if (!settings.enabled || settings.triggerMode !== 'keyword') return ''
+  if (!matchesTriggerKeywords(userText, settings.keywords, settings.keywordAlways)) return ''
+  return renderImageBlock(settings.keywords, settings.keywordAlways)
+}
+
+/** 供落库时调用：解析正文里的生图标记，逐条生成图片消息，返回剥离标记后的正文 */
+export async function deliverTaggedImages(
+  db: DB,
+  ctx: ImageGenCallContext,
+  content: string,
+): Promise<{ text: string; count: number }> {
+  const { prompts, text } = extractImageMarkers(content)
+  if (prompts.length === 0) return { text, count: 0 }
+  let count = 0
+  for (const prompt of prompts) {
+    try {
+      await deliverImage(db, ctx, prompt, undefined, count)
+      count += 1
+    } catch {
+      /* 单张失败不影响其余标记与正文 */
+    }
+  }
+  return { text, count }
 }
 
 /** provider 模式：绑定该图像模型的 Key 优先，兜底 Key 垫后，同优先级按最久未用轮转 */
@@ -278,12 +314,78 @@ function extOfMime(mime: string): string {
   return 'png'
 }
 
-/** 供 runToolLoop 挂到 genTools：未配置或停用时返回空工具集，模型看不到这个工具 */
+/** 工具模式与标记模式共用的落库实现：出图、存附件、发一条 image 消息 */
+async function deliverImage(
+  db: DB,
+  ctx: ImageGenCallContext,
+  prompt: string,
+  includeAppearance: unknown,
+  indexOffset = 0,
+): Promise<void> {
+  const settingsRow = await imageRepo.readImageSettings(db, ctx.ownerId)
+  const appearanceEnabled = Boolean(settingsRow && settingsRow.enabled === 1 && settingsRow.appearance_enabled === 1)
+  const appearanceDefault = settingsRow?.appearance_default === 'include' ? 'include' : 'exclude'
+
+  const endpoint = await resolveEndpoint(db, ctx.ownerId)
+  let finalPrompt = prompt
+  if (appearanceEnabled && ctx.personaId) {
+    const wants =
+      typeof includeAppearance === 'boolean' ? includeAppearance : appearanceDefault === 'include'
+    if (wants) {
+      const persona = await aiRepo.findPersona(db, ctx.personaId)
+      const appearance = persona?.appearance?.trim() ?? ''
+      if (appearance) {
+        finalPrompt = `${prompt}\n\n角色外貌设定（作画时严格遵循）：${appearance}`
+      }
+    }
+  }
+  const buffer = await requestImage(endpoint, finalPrompt)
+  const mime = detectImageMime(buffer)
+  const attachment = await saveUpload(db, {
+    userId: ctx.ownerId,
+    buffer,
+    filename: `generated-${ulid()}.${extOfMime(mime)}`,
+    mime,
+    kind: 'file',
+  })
+  const index = ctx.itemIndex + indexOffset
+  await appendSystemMessage(db, {
+    conversationId: ctx.conversationId,
+    senderType: SenderType.Ai,
+    type: MessageType.Image,
+    content: '',
+    meta: {
+      ai: {
+        generationId: ctx.generationId,
+        index,
+        model: ctx.model,
+        personaId: ctx.personaId,
+        totalSegments: ctx.totalSegments,
+      },
+      attachments: [
+        {
+          id: attachment.id,
+          kind: 'image',
+          filename: attachment.filename,
+          mime: attachment.mime,
+          size: attachment.size,
+          width: attachment.width,
+          height: attachment.height,
+          url: attachment.url,
+        },
+      ],
+    },
+    aiGenerationId: ctx.generationId,
+    aiIndex: index,
+  })
+}
+
+/** 供 runToolLoop 挂到 genTools：未配置、停用或伪工具模式下返回空工具集，模型看不到这个工具 */
 export async function buildImageToolset(db: DB, ownerId: string): Promise<ImageToolset> {
   const row = await imageRepo.readImageSettings(db, ownerId)
   const enabled = Boolean(row && row.enabled === 1)
+  const triggerMode: 'tool' | 'keyword' = row?.trigger_mode === 'keyword' ? 'keyword' : 'tool'
   const appearanceEnabled = enabled && row?.appearance_enabled === 1
-  const appearanceDefault = row?.appearance_default === 'include' ? 'include' : 'exclude'
   const toolDef = buildImageToolDef(appearanceEnabled)
 
   const call = async (name: string, argsJson: string, ctx: ImageGenCallContext): Promise<string> => {
@@ -300,59 +402,7 @@ export async function buildImageToolset(db: DB, ownerId: string): Promise<ImageT
     if (!prompt) return '图像生成失败：缺少画面描述 prompt。'
 
     try {
-      const endpoint = await resolveEndpoint(db, ctx.ownerId)
-      let finalPrompt = prompt
-      if (appearanceEnabled && ctx.personaId) {
-        const wants =
-          typeof includeAppearance === 'boolean'
-            ? includeAppearance
-            : appearanceDefault === 'include'
-        if (wants) {
-          const persona = await aiRepo.findPersona(db, ctx.personaId)
-          const appearance = persona?.appearance?.trim() ?? ''
-          if (appearance) {
-            finalPrompt = `${prompt}\n\n角色外貌设定（作画时严格遵循）：${appearance}`
-          }
-        }
-      }
-      const buffer = await requestImage(endpoint, finalPrompt)
-      const mime = detectImageMime(buffer)
-      const attachment = await saveUpload(db, {
-        userId: ctx.ownerId,
-        buffer,
-        filename: `generated-${ulid()}.${extOfMime(mime)}`,
-        mime,
-        kind: 'file',
-      })
-      await appendSystemMessage(db, {
-        conversationId: ctx.conversationId,
-        senderType: SenderType.Ai,
-        type: MessageType.Image,
-        content: '',
-        meta: {
-          ai: {
-            generationId: ctx.generationId,
-            index: ctx.itemIndex,
-            model: ctx.model,
-            personaId: ctx.personaId,
-            totalSegments: ctx.totalSegments,
-          },
-          attachments: [
-            {
-              id: attachment.id,
-              kind: 'image',
-              filename: attachment.filename,
-              mime: attachment.mime,
-              size: attachment.size,
-              width: attachment.width,
-              height: attachment.height,
-              url: attachment.url,
-            },
-          ],
-        },
-        aiGenerationId: ctx.generationId,
-        aiIndex: ctx.itemIndex,
-      })
+      await deliverImage(db, ctx, prompt, includeAppearance)
       return '图片已生成并发送到对话里。简短告诉用户图片已画好即可，不要复述画面描述。'
     } catch (e) {
       return `图像生成失败：${e instanceof Error ? e.message : '未知错误'}`
@@ -360,10 +410,11 @@ export async function buildImageToolset(db: DB, ownerId: string): Promise<ImageT
   }
 
   return {
-    tools: enabled ? [toolDef] : [],
+    tools: enabled && triggerMode === 'tool' ? [toolDef] : [],
     call,
     labelOf: (name) => (name === GENERATE_IMAGE_TOOL ? '生成图片' : name),
     enabled,
+    triggerMode,
   }
 }
 
@@ -416,6 +467,10 @@ export async function saveImageSettings(
     appearanceDefault:
       patch.appearanceDefault ??
       (current?.appearance_default === 'include' ? 'include' : 'exclude'),
+    triggerMode: patch.triggerMode ?? (current?.trigger_mode === 'keyword' ? 'keyword' : 'tool'),
+    keywords: patch.keywords ?? imageRepo.parseKeywords(current?.keywords),
+    keywordAlways:
+      patch.keywordAlways ?? (current ? current.keyword_always !== 0 : false),
   })
   return getImageSettings(db, ownerId)
 }

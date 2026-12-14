@@ -18,6 +18,9 @@ export interface ImageSettingsRow {
   enabled: number
   appearance_enabled: number
   appearance_default: string
+  trigger_mode: string
+  keywords: string
+  keyword_always: number
   last_test_ok: number | null
   last_test_at: number | null
   last_test_message: string | null
@@ -43,6 +46,9 @@ export interface WriteImageSettingsInput {
   enabled: boolean
   appearanceEnabled: boolean
   appearanceDefault: 'include' | 'exclude'
+  triggerMode: 'tool' | 'keyword'
+  keywords: string[]
+  keywordAlways: boolean
 }
 
 /** 没有就用默认值建档，再整体覆盖写回；用户只有一套图像设置 */
@@ -61,7 +67,8 @@ export async function writeImageSettings(
     db,
     `UPDATE ai_image_settings
      SET preset = ?, provider_id = ?, base_url = ?, api_key_enc = ?, model = ?, size = ?, quality = ?,
-         enabled = ?, appearance_enabled = ?, appearance_default = ?, updated_at = ?
+         enabled = ?, appearance_enabled = ?, appearance_default = ?, trigger_mode = ?, keywords = ?,
+         keyword_always = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
@@ -75,6 +82,9 @@ export async function writeImageSettings(
       input.enabled ? 1 : 0,
       input.appearanceEnabled ? 1 : 0,
       input.appearanceDefault,
+      input.triggerMode,
+      JSON.stringify(input.keywords),
+      input.keywordAlways ? 1 : 0,
       now(),
       input.userId,
     ],
@@ -99,6 +109,17 @@ export async function recordImageTest(
   )
 }
 
+export function parseKeywords(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  } catch {
+    return []
+  }
+}
+
 export function mapImageSettings(
   row: ImageSettingsRow | undefined,
   maskApiKey: (enc: string | null) => string | null,
@@ -116,6 +137,9 @@ export function mapImageSettings(
     quality: (row.quality as ImageGenerationSettings['quality']) || 'medium',
     appearanceEnabled: row.appearance_enabled !== 0,
     appearanceDefault: row.appearance_default === 'include' ? 'include' : 'exclude',
+    triggerMode: row.trigger_mode === 'keyword' ? 'keyword' : 'tool',
+    keywords: parseKeywords(row.keywords),
+    keywordAlways: row.keyword_always !== 0,
     lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
     lastTestAt: row.last_test_at,
     lastTestMessage: row.last_test_message,

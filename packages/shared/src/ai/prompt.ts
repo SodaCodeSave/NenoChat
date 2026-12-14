@@ -98,6 +98,8 @@ export interface BuildContextInput {
   stickers?: StickerOption[]
   /** 语音标记说明：关键词模式下才传，属于跨轮稳定的附加块 */
   voiceBlock?: string | null
+  /** 伪工具生图标记说明：图像生成关键词模式命中时传入，紧跟语音块 */
+  imageBlock?: string | null
   /** 技能目录：名字与描述，属于跨轮稳定的附加块 */
   skillCatalog?: string | null
   /** 角色当天的日程：让回复自然贴合「此刻在做什么」 */
@@ -820,6 +822,11 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   if (voiceBlock) {
     messages.push({ role: 'system', content: voiceBlock })
     parts.push({ label: '语音消息', source: 'voice', tokens: estimateTokens(voiceBlock) })
+  }
+  const imageBlock = input.imageBlock?.trim()
+  if (imageBlock) {
+    messages.push({ role: 'system', content: imageBlock })
+    parts.push({ label: '生成图片', source: 'image', tokens: estimateTokens(imageBlock) })
   }
   const skillCatalog = input.skillCatalog?.trim()
   if (skillCatalog) {

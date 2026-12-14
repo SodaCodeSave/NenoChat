@@ -16,6 +16,10 @@ export const ConnectorConfigSchema = z.looseObject({
   weatherAlways: z.boolean().optional(),
   weatherOnUserMessage: z.boolean().optional(),
   weatherOnMention: z.boolean().optional(),
+  /** 关键词模式触发词，留空表示每次都注入 */
+  keywords: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
+  /** 关键词非空时也强制每次注入 */
+  keywordAlways: z.boolean().optional(),
   /** MiMo TTS 预置音色 ID */
   ttsVoice: z.string().trim().max(64).nullable().optional(),
   /** MiMo TTS 风格指令（自然语言） */

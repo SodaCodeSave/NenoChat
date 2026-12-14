@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
-import type { Connector, ConnectorPluginView, ConnectorType, RssFeed } from '@nenochat/shared'
+import {
+  DEFAULT_SEARCH_KEYWORDS,
+  DEFAULT_WEATHER_KEYWORDS,
+  describeTriggerKeywords,
+  type Connector,
+  type ConnectorPluginView,
+  type ConnectorType,
+  type RssFeed,
+} from '@nenochat/shared'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
 import Icon from '@/components/ui/Icon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -67,7 +75,32 @@ const form = ref({
   weatherAlways: false,
   weatherOnUserMessage: false,
   weatherOnMention: true,
+  keywords: [] as string[],
+  keywordAlways: false,
 })
+const keywordText = ref('')
+
+function defaultKeywordsFor(type: string): string[] {
+  if (type === 'deepseek_search') return [...DEFAULT_SEARCH_KEYWORDS]
+  if (type === 'heweather') return [...DEFAULT_WEATHER_KEYWORDS]
+  return []
+}
+
+/** 触发词输入：一行一个，也兼容逗号与顿号分隔 */
+function parseKeywords(raw: string): string[] {
+  return [...new Set(raw.split(/[\n,，、]+/).map((item) => item.trim()).filter(Boolean))].slice(0, 30)
+}
+
+const keywordSummary = computed(() =>
+  describeTriggerKeywords(parseKeywords(keywordText.value), form.value.keywordAlways),
+)
+
+function restoreKeywords(): void {
+  form.value.keywords = defaultKeywordsFor(activePreset.value?.type ?? '')
+  keywordText.value = form.value.keywords.join('\n')
+  notice.value = '已填入内置触发词，可继续修改'
+  error.value = null
+}
 
 /** 调用方式二选一：工具模式交给 AI 的 function calling，关键词模式由服务端按命中自动触发 */
 const MODE_OPTIONS = [
@@ -377,7 +410,16 @@ function openForm(preset: ConnectorPreset): void {
     weatherAlways: existing?.config.weatherAlways ?? false,
     weatherOnUserMessage: existing?.config.weatherOnUserMessage ?? false,
     weatherOnMention: existing?.config.weatherOnMention ?? true,
+    keywords: [...(existing?.config.keywords ?? defaultKeywordsFor(preset.type))],
+    // 老配置的「每次对话都注入天气」并到统一的每次触发开关，避免保存后无法关掉
+    keywordAlways:
+      existing?.config.keywordAlways ??
+      (existing?.config.keywords === undefined && existing?.config.weatherAlways === true),
   }
+  if (existing?.config.keywords === undefined && existing?.config.weatherAlways === true) {
+    form.value.weatherAlways = false
+  }
+  keywordText.value = form.value.keywords.join('\n')
 
   // 外部插件：按清单声明初始化动态表单
   pluginForm.value = {}
@@ -485,6 +527,8 @@ async function save(): Promise<void> {
       mode: form.value.mode,
       baseUrl: form.value.baseUrl.trim() || null,
       count: form.value.count ?? 5,
+      keywords: parseKeywords(keywordText.value),
+      keywordAlways: form.value.keywordAlways,
     }
   } else if (preset.type === 'bilibili') {
     config = { mode: form.value.mode, maxComments: form.value.maxComments ?? 8 }
@@ -500,6 +544,8 @@ async function save(): Promise<void> {
       weatherAlways: form.value.weatherAlways,
       weatherOnUserMessage: form.value.weatherOnUserMessage,
       weatherOnMention: form.value.weatherOnMention,
+      keywords: parseKeywords(keywordText.value),
+      keywordAlways: form.value.keywordAlways,
     }
   }
 
@@ -792,6 +838,33 @@ onMounted(() => {
                 <Select id="connector-mode" v-model="form.mode" :options="MODE_OPTIONS" />
               </Field>
 
+              <div
+                v-if="form.mode === 'keyword' && (activePreset.type === 'deepseek_search' || activePreset.type === 'heweather')"
+                class="space-y-3 rounded-lg border border-line bg-surface-2 p-3"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-[12px] font-medium text-text-strong">关键词触发</p>
+                  <Button size="sm" variant="ghost" icon="refresh" @click="restoreKeywords">
+                    恢复内置词
+                  </Button>
+                </div>
+                <p class="text-[11px] leading-relaxed text-muted">
+                  {{ keywordSummary }}。一行一个词，也可用逗号分隔；留空就是每次对话都触发，会增加 token 与接口调用消耗。
+                </p>
+                <Field for-id="connector-keywords" label="触发词" optional hint="包含其中一个词即触发，无需完全匹配">
+                  <Textarea
+                    id="connector-keywords"
+                    v-model="keywordText"
+                    :rows="3"
+                    placeholder="搜索&#10;查一下&#10;最新"
+                  />
+                </Field>
+                <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+                  <span class="text-[12px] text-text">关键词非空时也每次都触发</span>
+                  <Switch v-model="form.keywordAlways" size="sm" aria-label="每次都触发" />
+                </label>
+              </div>
+
               <template v-if="activePreset.type === 'deepseek_search'">
                 <Field
                   label="API Key"
@@ -847,13 +920,9 @@ onMounted(() => {
                   <Field label="经度" for-id="connector-longitude" optional><NumberInput id="connector-longitude" v-model="form.longitude" :integer="false" :min="-180" :max="180" /></Field>
                 </div>
                 <div v-if="form.mode === 'keyword'" class="space-y-2">
-                  <label v-for="setting in [
-                    { key: 'weatherAlways', label: '每次对话都注入天气' },
-                    { key: 'weatherOnUserMessage', label: 'AI 主动消息时注入天气' },
-                    { key: 'weatherOnMention', label: '用户提到天气时注入' },
-                  ]" :key="setting.key" class="flex items-center justify-between gap-3 text-[12px] text-text">
-                    {{ setting.label }}
-                    <Switch v-model="form[setting.key]" size="sm" />
+                  <label class="flex items-center justify-between gap-3 text-[12px] text-text">
+                    AI 主动消息时注入天气
+                    <Switch v-model="form.weatherOnUserMessage" size="sm" />
                   </label>
                 </div>
               </template>

@@ -1,5 +1,7 @@
 import {
   buildPageSummaryPrompt,
+  DEFAULT_SEARCH_KEYWORDS,
+  DEFAULT_WEATHER_KEYWORDS,
   findBilibiliInput,
   isBilibiliUrl,
   renderBilibiliContext,
@@ -9,6 +11,7 @@ import {
   renderWebSearchToolResult,
   shouldSearchWeb,
   extractUrls,
+  matchesTriggerKeywords,
   type ChatToolDef,
   type ConnectorActionMeta,
   type ConnectorConfig,
@@ -81,6 +84,14 @@ function normalizeBuiltinConfig(type: string, config: ConnectorConfig | undefine
       config?.maxComments === undefined || config.maxComments === null
         ? base.maxComments
         : Math.min(20, Math.max(0, Math.round(config.maxComments))),
+  }
+  // 老配置没有 keywords 字段时用内置词补齐，首次配置即预填；用户清空数组后变成每次都触发
+  if (type === 'deepseek_search' || type === 'heweather') {
+    merged.keywords =
+      config?.keywords === undefined
+        ? [...(type === 'deepseek_search' ? DEFAULT_SEARCH_KEYWORDS : DEFAULT_WEATHER_KEYWORDS)]
+        : config.keywords.filter((item) => typeof item === 'string' && item.trim().length > 0)
+    merged.keywordAlways = config?.keywordAlways ?? false
   }
   if (type === 'heweather') {
     merged.location = config?.location?.trim() || null
@@ -322,9 +333,16 @@ async function weatherKeyword(
   inv: ConnectorInvocation,
   input: { text: string; onActionStart?: (k: ConnectorActionMeta['kind']) => void; onActionDone?: (a: ConnectorActionMeta) => void },
 ): Promise<KeywordContribution | null> {
-  const config = parseConfig(inv.row)
-  const mentioned = /天气|气温|温度|下雨|降雨|晴天|阴天|预报|几度|穿什么/.test(input.text)
-  if (!(config.weatherAlways || (config.weatherOnMention && mentioned))) return null
+  const rawConfig = parseConfig(inv.row)
+  const config = normalizeBuiltinConfig('heweather', rawConfig)
+  const mentioned = matchesTriggerKeywords(
+    input.text,
+    config.keywords ?? DEFAULT_WEATHER_KEYWORDS,
+    config.keywordAlways,
+  )
+  // 老配置关掉过「提到天气时注入」且没设置关键词时，保持不注入
+  const legacyMentionOff = rawConfig.keywords === undefined && rawConfig.weatherOnMention === false
+  if (!(config.weatherAlways || (mentioned && !legacyMentionOff))) return null
   const action: ConnectorActionMeta = { kind: 'weather' }
   input.onActionStart?.('weather')
   try {
@@ -386,7 +404,8 @@ async function searchKeyword(
     }
   }
 
-  if (shouldSearchWeb(input.text)) {
+  const searchConfig = normalizeBuiltinConfig('deepseek_search', parseConfig(inv.row))
+  if (shouldSearchWeb(input.text, searchConfig.keywords, searchConfig.keywordAlways)) {
     try {
       input.onActionStart?.('web_search')
       takeRateLimit(`ai-search:${inv.ownerId}`, 20, 60_000)

@@ -75,6 +75,17 @@ describe('shouldSearchWeb', () => {
     expect(shouldSearchWeb('https://example.com/article')).toBe(false)
     expect(shouldSearchWeb('晚安')).toBe(false)
   })
+
+  it('自定义关键词替换内置词，留空时每次都触发', () => {
+    expect(shouldSearchWeb('今天有点累', ['有点累'])).toBe(true)
+    expect(shouldSearchWeb('帮我搜索一下', ['天气'])).toBe(false)
+    expect(shouldSearchWeb('今天有点累', [])).toBe(true)
+  })
+
+  it('强制每次触发时连纯链接也不拦', () => {
+    expect(shouldSearchWeb('https://example.com/article', undefined, true)).toBe(true)
+    expect(shouldSearchWeb('晚安', ['天气'], true)).toBe(true)
+  })
 })
 
 describe('renderWebSearchContext', () => {

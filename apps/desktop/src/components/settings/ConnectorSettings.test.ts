@@ -24,6 +24,15 @@ describe('ConnectorSettings', () => {
     expect(source).not.toContain('weatherTool')
   })
 
+  it('搜索与天气可自定义触发词，留空即每次触发，并可强制每次触发', () => {
+    expect(source).toContain('DEFAULT_SEARCH_KEYWORDS')
+    expect(source).toContain('DEFAULT_WEATHER_KEYWORDS')
+    expect(source).toContain('id="connector-keywords"')
+    expect(source).toContain('v-model="form.keywordAlways"')
+    expect(source).toContain('keywords: parseKeywords(keywordText.value)')
+    expect(source).toContain('留空就是每次对话都触发')
+  })
+
   it('列表支持搜索，卡片用能力标签替代长句说明', () => {
     expect(source).toContain('v-model="connectorQuery"')
     expect(source).toContain('v-for="preset in filteredPresets"')

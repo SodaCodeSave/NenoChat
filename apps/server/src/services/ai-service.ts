@@ -15,6 +15,7 @@ import {
   estimateTokens,
   extractNenoActions,
   extractStickerMarker,
+  stripImageMarkers,
   prepareStickerOptions,
   PLATFORM_RULES_ROLEPLAY,
   stickerIdOfNumber,
@@ -84,7 +85,13 @@ import { localDayKey, minutesOfDay, serverTzOffsetMinutes } from './proactive-ru
 import { buildConnectorContext } from './connector-context'
 import * as connectorService from './connector-service'
 import { buildConnectorToolset } from './connector-tools'
-import { buildImageToolset, GENERATE_IMAGE_TOOL } from './image-gen-service'
+import {
+  buildImageToolset,
+  deliverTaggedImages,
+  getImageSettings,
+  imageKeywordBlock,
+  GENERATE_IMAGE_TOOL,
+} from './image-gen-service'
 import * as mcpService from './mcp-service'
 import * as skillsRepo from '../db/repo/skills'
 import * as skillService from './skill-service'
@@ -1408,7 +1415,29 @@ export async function appendAiSegment(
   const personaRow = personaId ? await aiRepo.findPersona(db, personaId) : undefined
   // 助手回复里的客户端指令先剥出来：正文不留指令块，指令随消息 meta 下发给客户端
   const agentActions = personaRow?.is_system === 1 ? extractNenoActions(input.content) : null
-  const body = stripPlaceholderNotes(agentActions ? agentActions.text : input.content)
+  let body = stripPlaceholderNotes(agentActions ? agentActions.text : input.content)
+  // 伪工具生图：正文里的 [[image:提示词]] 在落库前换成真正的图片消息，标记不留在正文里
+  if (ownerId && body.includes('[[image:')) {
+    const imgSettings = await getImageSettings(db, ownerId)
+    if (imgSettings.enabled && imgSettings.triggerMode === 'keyword') {
+      const delivered = await deliverTaggedImages(
+        db,
+        {
+          conversationId,
+          ownerId,
+          generationId: input.generationId,
+          personaId,
+          model: input.model,
+          itemIndex: input.index,
+          totalSegments: input.totalSegments ?? 1,
+        },
+        body,
+      )
+      body = delivered.text
+    } else {
+      body = stripImageMarkers(body)
+    }
+  }
   const stickerOptions = ownerId
     ? personaRow
       ? await aiStickerOptionsForPersona(db, personaRow)
@@ -2301,6 +2330,7 @@ async function runGenerationOnServer(
   })
   // 图像生成工具：所有会话统一注册，未配置时工具集为空，模型看不到它
   const imageToolsPromise = buildImageToolset(db, input.userId)
+  const imageSettingsPromise = getImageSettings(db, input.userId)
   // 技能目录只注入名字+描述，正文留给 read_skill 按需读取
   const skillsPromise = skillsRepo.listEnabledSkills(db, input.userId)
 
@@ -2317,6 +2347,7 @@ async function runGenerationOnServer(
     connectorTools,
     voiceToolset,
     imageToolset,
+    imageSettings,
     enabledSkills,
   ] = await Promise.all([
     recentPromise,
@@ -2331,6 +2362,7 @@ async function runGenerationOnServer(
     connectorToolsPromise,
     voiceToolsPromise,
     imageToolsPromise,
+    imageSettingsPromise,
     skillsPromise,
   ])
 
@@ -2339,6 +2371,13 @@ async function runGenerationOnServer(
   const tzOffset = input.tzOffset ?? TZ_OFFSET_MIN
 
   const voiceBlock = keywordVoiceBlock(voiceRuntime)
+  // 关键词匹配的原文：语音用转写文本，系统备注（主动消息等）没有用户输入
+  const keywordUserText =
+    input.systemNote ??
+    (userRow?.type === 'voice'
+      ? input.content.trim() || userRow.content.trim()
+      : input.content)
+  const imageBlock = imageKeywordBlock(imageSettings, keywordUserText)
   const chatMessages = buildChatMessages({
     persona: aiRepo.mapPersona(persona),
     memory,
@@ -2358,6 +2397,7 @@ async function runGenerationOnServer(
     includeImages: imageInput.includeImages,
     stickers,
     voiceBlock,
+    imageBlock,
     skillCatalog: enabledSkills.length > 0 ? skillService.renderSkillCatalog(enabledSkills) : null,
     schedule: scheduleRow ? scheduleRepo.mapSchedule(scheduleRow) : null,
     scheduleNowMinutes: minutesOfDay(Date.now(), tzOffset),
@@ -2662,8 +2702,8 @@ async function runGenerationOnServer(
           generationId,
           conversationId: input.conversationId,
           index: startIndex + i,
-          // 表情与语音标记都在落库时才拆成真正的消息，实时气泡里不能露出原始标记
-          text: stripVoiceMarkers(stripStickerMarkers(stripPlaceholderNotes(ready[i]!))),
+          // 表情、语音与生图标记都在落库时才拆成真正的消息，实时气泡里不能露出原始标记
+          text: stripVoiceMarkers(stripStickerMarkers(stripImageMarkers(stripPlaceholderNotes(ready[i]!)))),
         })
       })().catch(() => {})
     }

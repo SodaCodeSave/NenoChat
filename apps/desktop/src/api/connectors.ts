@@ -30,6 +30,8 @@ export interface ConnectorInput {
     weatherAlways?: boolean
     weatherOnUserMessage?: boolean
     weatherOnMention?: boolean
+    keywords?: string[]
+    keywordAlways?: boolean
     ttsVoice?: string | null
     ttsInstruction?: string | null
     voiceProbability?: number | null

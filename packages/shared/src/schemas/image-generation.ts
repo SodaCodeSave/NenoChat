@@ -3,6 +3,9 @@ import { z } from 'zod'
 export const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'] as const
 export const IMAGE_QUALITIES = ['low', 'medium', 'high'] as const
 
+/** 伪工具模式首次启用的预填触发词；用户清空后变成每轮都注入生图说明 */
+export const DEFAULT_IMAGE_KEYWORDS = ['画一张', '画图', '生成图片', '画一幅', '来一张图']
+
 /**
  * 图像生成协议预设。每项自带默认地址、模型与尺寸候选，
  * 切换预设时前端会把这些默认值填进表单，用户仍可自行修改。
@@ -104,6 +107,12 @@ export const ImageGenerationSettingsPatchSchema = z.object({
   quality: z.enum(['low', 'medium', 'high']).optional(),
   appearanceEnabled: z.boolean().optional(),
   appearanceDefault: z.enum(['include', 'exclude']).optional(),
+  /** 生图方式：tool = 工具调用，keyword = 伪工具标记 */
+  triggerMode: z.enum(['tool', 'keyword']).optional(),
+  /** 伪工具触发关键词，留空表示每轮都注入生图说明 */
+  keywords: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
+  /** 关键词非空时也强制每轮注入 */
+  keywordAlways: z.boolean().optional(),
 })
 
 export type ImageGenerationSettingsPatch = z.infer<typeof ImageGenerationSettingsPatchSchema>
@@ -123,6 +132,12 @@ export interface ImageGenerationSettings {
   appearanceEnabled: boolean
   /** 模型未指定 includeAppearance 时的默认策略 */
   appearanceDefault: 'include' | 'exclude'
+  /** 生图方式：tool = 工具调用，keyword = 伪工具标记（不依赖工具调用） */
+  triggerMode: 'tool' | 'keyword'
+  /** 伪工具触发关键词，留空表示每轮都注入生图说明 */
+  keywords: string[]
+  /** 关键词非空时也强制每轮注入 */
+  keywordAlways: boolean
   lastTestOk: boolean | null
   lastTestAt: number | null
   lastTestMessage: string | null
@@ -140,6 +155,9 @@ export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
   quality: 'medium',
   appearanceEnabled: false,
   appearanceDefault: 'exclude',
+  triggerMode: 'tool',
+  keywords: [...DEFAULT_IMAGE_KEYWORDS],
+  keywordAlways: false,
   lastTestOk: null,
   lastTestAt: null,
   lastTestMessage: null,

@@ -2,8 +2,10 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
 import {
+  DEFAULT_IMAGE_KEYWORDS,
   IMAGE_PRESETS,
   IMAGE_QUALITIES,
+  describeTriggerKeywords,
   findImagePreset,
   type ImageGenerationSettings as ImageSettings,
   type ImagePreset,
@@ -12,6 +14,7 @@ import Icon from '@/components/ui/Icon.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import Field from '@/components/ui/form/Field.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
+import Textarea from '@/components/ui/form/Textarea.vue'
 import Select from '@/components/ui/form/Select.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Switch from '@/components/ui/form/Switch.vue'
@@ -29,6 +32,7 @@ const savedMaskedKey = ref<string | null>(null)
 const form = ref({
   enabled: false,
   mode: 'provider' as 'provider' | 'custom',
+  triggerMode: 'tool' as 'tool' | 'keyword',
   preset: 'openai' as ImagePreset,
   providerId: '',
   baseUrl: '',
@@ -38,7 +42,10 @@ const form = ref({
   quality: 'medium' as (typeof IMAGE_QUALITIES)[number],
   appearanceEnabled: false,
   appearanceDefault: 'exclude' as 'include' | 'exclude',
+  keywords: [...DEFAULT_IMAGE_KEYWORDS] as string[],
+  keywordAlways: false,
 })
+const keywordText = ref(DEFAULT_IMAGE_KEYWORDS.join('\n'))
 const testResult = ref<{ ok: boolean; at: number | null; message: string | null }>({
   ok: false,
   at: null,
@@ -48,6 +55,10 @@ const testResult = ref<{ ok: boolean; at: number | null; message: string | null 
 const MODE_OPTIONS = [
   { value: 'provider', label: '使用现有 AI 服务商' },
   { value: 'custom', label: '自定义 API 地址与密钥' },
+]
+const TRIGGER_MODE_OPTIONS = [
+  { value: 'tool', label: '工具调用（推荐）' },
+  { value: 'keyword', label: '伪工具标记（兼容不支持工具调用的模型）' },
 ]
 const PRESET_OPTIONS = IMAGE_PRESETS.map((preset) => ({ value: preset.id, label: preset.label }))
 const PROVIDER_OPTIONS = computed(() =>
@@ -63,11 +74,15 @@ const APPEARANCE_DEFAULT_OPTIONS = [
 ]
 const currentPreset = computed(() => findImagePreset(form.value.preset))
 const canUseProvider = computed(() => providers.value.length > 0)
+const keywordSummary = computed(() =>
+  describeTriggerKeywords(form.value.keywords, form.value.keywordAlways),
+)
 
 function applySettings(settings: ImageSettings): void {
   form.value = {
     enabled: settings.enabled,
     mode: settings.mode,
+    triggerMode: settings.triggerMode,
     preset: settings.preset,
     providerId: settings.providerId ?? '',
     baseUrl: settings.baseUrl,
@@ -77,13 +92,28 @@ function applySettings(settings: ImageSettings): void {
     quality: settings.quality,
     appearanceEnabled: settings.appearanceEnabled,
     appearanceDefault: settings.appearanceDefault,
+    keywords: [...settings.keywords],
+    keywordAlways: settings.keywordAlways,
   }
+  keywordText.value = settings.keywords.join('\n')
   savedMaskedKey.value = settings.apiKeyMasked
   testResult.value = {
     ok: settings.lastTestOk === true,
     at: settings.lastTestAt,
     message: settings.lastTestMessage,
   }
+}
+
+/** 输入框一行一个词，也兼容逗号与顿号分隔 */
+function parseKeywords(raw: string): string[] {
+  return [...new Set(raw.split(/[\n,，、]+/).map((item) => item.trim()).filter(Boolean))].slice(0, 30)
+}
+
+function restoreDefaultKeywords(): void {
+  form.value.keywords = [...DEFAULT_IMAGE_KEYWORDS]
+  keywordText.value = DEFAULT_IMAGE_KEYWORDS.join('\n')
+  notice.value = '已填入内置触发词，可继续修改'
+  error.value = null
 }
 
 function onPresetChange(value: string | number | null): void {
@@ -135,11 +165,15 @@ async function save(): Promise<void> {
     return
   }
 
+  const keywords = parseKeywords(keywordText.value)
   saving.value = true
   try {
     const payload = {
       enabled: form.value.enabled,
       mode: form.value.mode,
+      triggerMode: form.value.triggerMode,
+      keywords,
+      keywordAlways: form.value.keywordAlways,
       preset: form.value.preset,
       model: form.value.model.trim(),
       size: form.value.size.trim(),
@@ -199,46 +233,132 @@ onMounted(() => {
     <SettingsCard
       id="imageGeneration"
       title="图像生成"
-      description="配置一个图像生成接口，模型就能在对话里调用工具直接画图。支持 OpenAI、Google Nano Banana、火山方舟、通义万相、腾讯混元与 Stability。密钥加密保存在服务端。"
+      description="配置一个图像生成接口，模型就能在对话里画图。支持 OpenAI、Google Nano Banana、火山方舟、通义万相、腾讯混元与 Stability。密钥加密保存在服务端。"
       icon="image"
     >
       <p v-if="loading" class="py-2 text-[12px] text-muted">读取中…</p>
 
       <template v-else>
-        <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
-          <span class="min-w-0">
-            <span class="block text-[13px] font-medium text-text-strong">启用图像生成工具</span>
-            <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
-              关闭后模型看不到这个工具；开启后所有对话都可用。
+        <!-- 总开关与生成方式 -->
+        <section class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+          <div class="flex items-center gap-2">
+            <span class="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
+              <Icon name="sparkles" :size="14" />
             </span>
-          </span>
-          <Switch v-model="form.enabled" size="sm" aria-label="启用图像生成" />
-        </label>
+            <h3 class="text-[13px] font-semibold text-text-strong">基本设置</h3>
+          </div>
 
-        <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
-          <span class="min-w-0">
-            <span class="block text-[13px] font-medium text-text-strong">允许生图携带角色外貌</span>
-            <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
-              开启后工具多一个可选参数，画角色本人时带入人设卡里的外貌；关闭后模型看不到这个参数。
+          <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+            <span class="min-w-0">
+              <span class="block text-[13px] font-medium text-text-strong">启用图像生成</span>
+              <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                关闭后模型看不到生图能力；开启后所有对话都可用。
+              </span>
             </span>
-          </span>
-          <Switch v-model="form.appearanceEnabled" size="sm" aria-label="允许生图携带角色外貌" />
-        </label>
+            <Switch v-model="form.enabled" size="sm" aria-label="启用图像生成" />
+          </label>
 
-        <Field
-          v-if="form.appearanceEnabled"
-          label="默认策略"
-          for-id="image-appearance-default"
-          hint="模型没有明确指定是否携带外貌时，按这里的选择处理"
-        >
-          <Select
-            id="image-appearance-default"
-            v-model="form.appearanceDefault"
-            :options="APPEARANCE_DEFAULT_OPTIONS"
-          />
-        </Field>
+          <Field
+            label="生成方式"
+            for-id="image-trigger-mode"
+            hint="工具调用需要模型支持 function calling；伪工具标记用普通文本通讯，任何模型都能用"
+          >
+            <Select
+              id="image-trigger-mode"
+              v-model="form.triggerMode"
+              :options="TRIGGER_MODE_OPTIONS"
+            />
+          </Field>
 
-        <div class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+          <Alert v-if="form.triggerMode === 'keyword'" tone="info">
+            伪工具模式不调用任何工具：命中触发词时给模型一段说明，模型在正文里写
+            <code class="rounded bg-surface-2 px-1">[[image:画面描述]]</code>，服务端解析后自动出图并隐藏标记。
+          </Alert>
+        </section>
+
+        <!-- 伪工具触发词 -->
+        <section v-if="form.triggerMode === 'keyword'" class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
+                <Icon name="search" :size="14" />
+              </span>
+              <h3 class="text-[13px] font-semibold text-text-strong">触发词</h3>
+            </div>
+            <Button size="sm" variant="ghost" icon="refresh" @click="restoreDefaultKeywords">恢复内置词</Button>
+          </div>
+
+          <p class="text-[11px] leading-relaxed text-muted">
+            {{ keywordSummary }}。一行一个词，也可用逗号分隔；留空就是每次对话都注入生图说明，token 消耗会明显增加。
+          </p>
+
+          <Field
+            for-id="image-keywords"
+            label="关键词列表"
+            optional
+            hint="无需完全匹配，包含其中一个词即可"
+          >
+            <Textarea
+              id="image-keywords"
+              v-model="keywordText"
+              :rows="3"
+              placeholder="画一张&#10;画图&#10;生成图片"
+            />
+          </Field>
+
+          <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+            <span class="min-w-0">
+              <span class="block text-[13px] font-medium text-text-strong">每次对话都注入生图说明</span>
+              <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                关键词非空时也忽略触发词，每轮都让模型可以生图。
+              </span>
+            </span>
+            <Switch v-model="form.keywordAlways" size="sm" aria-label="每次对话都注入生图说明" />
+          </label>
+        </section>
+
+        <!-- 角色外貌 -->
+        <section class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+          <div class="flex items-center gap-2">
+            <span class="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
+              <Icon name="user" :size="14" />
+            </span>
+            <h3 class="text-[13px] font-semibold text-text-strong">角色外貌</h3>
+          </div>
+
+          <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+            <span class="min-w-0">
+              <span class="block text-[13px] font-medium text-text-strong">允许生图携带角色外貌</span>
+              <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
+                开启后画角色本人时会带入人设卡里的外貌设定；关闭后完全不带。
+              </span>
+            </span>
+            <Switch v-model="form.appearanceEnabled" size="sm" aria-label="允许生图携带角色外貌" />
+          </label>
+
+          <Field
+            v-if="form.appearanceEnabled"
+            label="默认策略"
+            for-id="image-appearance-default"
+            hint="模型没有明确指定是否携带外貌时，按这里的选择处理"
+          >
+            <Select
+              id="image-appearance-default"
+              v-model="form.appearanceDefault"
+              :options="APPEARANCE_DEFAULT_OPTIONS"
+            />
+          </Field>
+        </section>
+
+        <!-- 接口配置 -->
+        <section class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+          <div class="flex items-center gap-2">
+            <span class="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
+              <Icon name="plug" :size="14" />
+            </span>
+            <h3 class="text-[13px] font-semibold text-text-strong">接口配置</h3>
+          </div>
+
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="接口来源" for-id="image-mode">
               <Select id="image-mode" v-model="form.mode" :options="MODE_OPTIONS" />
@@ -333,7 +453,7 @@ onMounted(() => {
           <p class="text-[11px] leading-relaxed text-muted">
             工具默认只让模型传画面描述（prompt），开启外貌开关后会多一个可选参数；尺寸和质量始终从这里固定，避免模型乱填把额度花光。不同预设的参数格式由服务端适配，可用「测试连接」验证。
           </p>
-        </div>
+        </section>
 
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
           <p class="text-[11px]" :class="testResult.ok ? 'text-success' : 'text-muted'">
@@ -349,7 +469,7 @@ onMounted(() => {
 
         <p class="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
           <Icon name="sparkles" :size="13" class="mt-0.5 shrink-0" />
-          测试连接会用当前配置真发一张最小图片，可能产生一次调用费用。
+          测试连接会用当前配置真发一张最小图片，可能产生一次调用费用。生成方式、触发词等改动需要点「保存设置」才会生效。
         </p>
       </template>
     </SettingsCard>

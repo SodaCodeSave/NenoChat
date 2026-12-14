@@ -6,6 +6,7 @@ import type {
   ConnectorType,
   FetchedPage,
 } from '../entities'
+import { matchesTriggerKeywords } from './keyword-trigger'
 
 /** 从一段文本里挑出 http(s) 链接，去掉末尾的中英文标点 */
 const URL_PATTERN = /https?:\/\/[^\s<>"'`，。；！？、）】」》]+/g
@@ -88,8 +89,9 @@ export function isBilibiliUrl(url: string): boolean {
 /**
  * 搜索触发词：只在用户明确表达「要查外部信息」时联网。
  * 不做全量搜索，避免每条消息都产生费用与额外延迟。
+ * 设置页首次配置时把这些词填进自定义列表，用户清空后变成每条消息都搜。
  */
-const SEARCH_KEYWORDS = [
+export const DEFAULT_SEARCH_KEYWORDS = [
   '搜索',
   '搜一下',
   '搜搜',
@@ -108,14 +110,36 @@ const SEARCH_KEYWORDS = [
   'look up',
 ]
 
-export function shouldSearchWeb(text: string): boolean {
+/** 天气触发词：首次配置时预填，用户清空后每条消息都注入天气 */
+export const DEFAULT_WEATHER_KEYWORDS = [
+  '天气',
+  '气温',
+  '温度',
+  '下雨',
+  '降雨',
+  '晴天',
+  '阴天',
+  '预报',
+  '几度',
+  '穿什么',
+]
+
+export function shouldSearchWeb(
+  text: string,
+  keywords?: readonly string[],
+  always = false,
+): boolean {
+  if (always) return true
   const trimmed = text.trim()
   if (trimmed.length < 2) return false
   // 纯链接消息不触发搜索，交给链接卡片
   const withoutUrls = trimmed.replace(URL_PATTERN, '').trim()
   if (withoutUrls.length < 2) return false
-  const haystack = withoutUrls.toLowerCase()
-  return SEARCH_KEYWORDS.some((keyword) => haystack.includes(keyword.toLowerCase()))
+  return matchesTriggerKeywords(
+    withoutUrls,
+    keywords === undefined ? DEFAULT_SEARCH_KEYWORDS : keywords,
+    always,
+  )
 }
 
 function clip(text: string, limit: number): string {

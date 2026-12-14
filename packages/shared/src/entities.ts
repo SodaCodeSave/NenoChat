@@ -937,6 +937,10 @@ export interface ConnectorConfig {
   weatherAlways?: boolean
   weatherOnUserMessage?: boolean
   weatherOnMention?: boolean
+  /** 关键词模式触发词，留空表示每次都注入 */
+  keywords?: string[]
+  /** 关键词非空时也强制每次注入 */
+  keywordAlways?: boolean
   /** MiMo TTS 预置音色 ID，如 mimo_default / 冰糖 / Mia */
   ttsVoice?: string | null
   /** MiMo TTS 风格指令（自然语言），传给 user 消息控制语气 */
