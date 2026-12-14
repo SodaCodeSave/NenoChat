@@ -10,6 +10,7 @@ import type { WorldMentionCandidate } from '@/api/world'
 import { uploadFile } from '@/api/files'
 import { resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
+import { readDraft, writeDraft } from '@/composables/drafts'
 import { blobToBase64 } from '@/platform/voice-recorder'
 import { useAuthStore } from '@/stores/auth'
 import { useVoiceStore } from '@/stores/voice'
@@ -625,6 +626,18 @@ function onPaste(event: ClipboardEvent): void {
   }
 }
 
+/** 最后一次非编辑态输入的内容：切会话时用它落盘，不受编辑态清空影响 */
+let lastDraft = ''
+/** 回填草稿或退出编辑态时置位：这段时间的 text 变化不算用户输入 */
+let suppressDraft = false
+let draftTimer = 0
+
+function flushDraft(conversationId: string): void {
+  window.clearTimeout(draftTimer)
+  if (props.editing) return
+  writeDraft(conversationId, lastDraft)
+}
+
 watch(
   () => props.editing,
   async (message) => {
@@ -635,15 +648,22 @@ watch(
       textarea.value?.focus()
       autoGrow()
     } else {
+      // 退出编辑态清空的是编辑内容，不该覆盖用户原本的草稿
+      suppressDraft = true
       text.value = ''
-      void nextTick(autoGrow)
+      void nextTick(() => {
+        suppressDraft = false
+        autoGrow()
+      })
     }
   },
 )
 
 watch(
   () => props.conversationId,
-  () => {
+  (next, prev) => {
+    // 先把旧会话的稿子存下来，再把新会话的稿子填回去：否则 A 的半句话会发进 B
+    if (prev && prev !== next) flushDraft(prev)
     closeMention()
     pendingAttachments.value = []
     plusOpen.value = false
@@ -651,6 +671,13 @@ watch(
     sending.value = false
     sendError.value = null
     shaking.value = false
+    lastDraft = readDraft(next)
+    suppressDraft = true
+    text.value = lastDraft
+    void nextTick(() => {
+      suppressDraft = false
+      autoGrow()
+    })
   },
 )
 
@@ -667,17 +694,36 @@ watch(text, (next) => {
     sendError.value = null
     failedMentions.value = null
   }
-  if (next.length > 0) emit('typing')
+  if (next.length > 0 && !suppressDraft) emit('typing')
+  // 编辑态的内容不进草稿：那是要改的消息，不是下一次要发的话
+  if (suppressDraft || props.editing) return
+  lastDraft = next
+  window.clearTimeout(draftTimer)
+  const conversationId = props.conversationId
+  draftTimer = window.setTimeout(() => writeDraft(conversationId, next), 400)
 })
 
 onMounted(() => {
   void stickers.load()
   // 语音按钮的显隐取决于语音服务与识别开关，进页面时拉一次
   void voice.load()
+  // 首次挂载不算「切会话」，草稿要在这里补一次
+  if (!props.editing) {
+    lastDraft = readDraft(props.conversationId)
+    if (lastDraft) {
+      suppressDraft = true
+      text.value = lastDraft
+      void nextTick(() => {
+        suppressDraft = false
+        autoGrow()
+      })
+    }
+  }
 })
 
 onBeforeUnmount(() => {
   window.clearTimeout(shakeTimer)
+  flushDraft(props.conversationId)
   void recorderCancel()
 })
 </script>
