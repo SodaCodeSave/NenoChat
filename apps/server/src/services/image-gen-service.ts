@@ -159,7 +159,7 @@ function baseOf(endpoint: Endpoint): string {
 async function ensureOk(response: Response): Promise<void> {
   if (response.ok) return
   const detail = await response.text().catch(() => '')
-  throw new Error(`上游 ${response.status}：${detail.slice(0, 300) || response.statusText}`)
+  throw new Error(`上游 ${response.status}：${detail.slice(0, 4000) || response.statusText}`)
 }
 
 async function postJson(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {

@@ -502,6 +502,8 @@ export async function listDecisions(db: Executor, conversationId: string, limit:
 
 /** 工具调用参数摘要的保存上限，避免长 prompt 把库撑爆 */
 const TOOL_ARGS_LIMIT = 4000
+/** 工具返回原文（尤其是错误信息）的保存上限 */
+const TOOL_DETAIL_LIMIT = 8000
 
 /** 从工具参数里取生图提示词：完整 JSON 直接解析，被截断时用正则兜底 */
 export function extractImagePrompt(args: string): string | null {
@@ -539,15 +541,18 @@ export async function insertToolCall(
     name: string
     args: string | null
     status: 'done' | 'error'
+    detail?: string | null
   },
 ): Promise<void> {
   const args = input.args && input.args.length > TOOL_ARGS_LIMIT ? `${input.args.slice(0, TOOL_ARGS_LIMIT)}…` : input.args
+  const raw = input.detail ?? null
+  const detail = raw && raw.length > TOOL_DETAIL_LIMIT ? `${raw.slice(0, TOOL_DETAIL_LIMIT)}…` : raw
   await run(
     db,
     `INSERT INTO ai_generation_tool_calls
-       (id, generation_id, owner_id, name, args, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [ulid(), input.generationId, input.ownerId, input.name, args ?? null, input.status, now()],
+       (id, generation_id, owner_id, name, args, status, detail, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [ulid(), input.generationId, input.ownerId, input.name, args ?? null, input.status, detail, now()],
   )
 }
 
@@ -569,6 +574,7 @@ interface ToolCallRow {
   name: string
   args: string | null
   status: string
+  detail: string | null
   created_at: number
 }
 
@@ -606,7 +612,7 @@ export async function generationDebug(
     one<{ name: string }>(db, 'SELECT name FROM ai_personas WHERE id = ?', [gen.persona_id]),
     all<ToolCallRow>(
       db,
-      'SELECT name, args, status, created_at FROM ai_generation_tool_calls WHERE generation_id = ? AND owner_id = ? ORDER BY created_at',
+      'SELECT name, args, status, detail, created_at FROM ai_generation_tool_calls WHERE generation_id = ? AND owner_id = ? ORDER BY created_at',
       [generationId, ownerId],
     ),
   ])
@@ -615,6 +621,7 @@ export async function generationDebug(
     name: row.name,
     args: row.args,
     status: row.status === 'error' ? 'error' : 'done',
+    detail: row.detail,
     createdAt: row.created_at,
   }))
 

@@ -16,6 +16,7 @@ import {
   markGenerationFirstToken,
 } from '../src/db/repo/ai'
 import { insertUsage } from '../src/db/repo/debug'
+import { toolErrorText } from '../src/services/ai-service'
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'nenochat-gendebug-'))
 process.env.NODE_ENV = 'test'
@@ -70,6 +71,16 @@ beforeAll(async () => {
 
 afterAll(() => {
   rmSync(dataDir, { recursive: true, force: true })
+})
+
+describe('toolErrorText', () => {
+  it('识别工具以文本返回的错误，不误判正常输出', () => {
+    expect(toolErrorText('图像生成失败：上游 500：服务异常')).toBe('图像生成失败：上游 500：服务异常')
+    expect(toolErrorText('没有找到名为「x」的技能')).toContain('没有找到')
+    expect(toolErrorText('Error: connection reset')).toBe('Error: connection reset')
+    expect(toolErrorText('  图片已生成并发送到对话里。\n')).toBeNull()
+    expect(toolErrorText('   ')).toBeNull()
+  })
 })
 
 describe('generationDebug', () => {
@@ -142,6 +153,7 @@ describe('generationDebug', () => {
       name: 'web_search',
       args: JSON.stringify({ q: '天气' }),
       status: 'error',
+      detail: '上游 429：请求过于频繁\n请稍后重试',
     })
     await finishGeneration(db, gid, { status: 'done', messageIds: [] })
 
@@ -149,6 +161,7 @@ describe('generationDebug', () => {
     expect(debug!.status).toBe('done')
     expect(debug!.toolCalls).toHaveLength(2)
     expect(debug!.toolCalls[1]!.status).toBe('error')
+    expect(debug!.toolCalls[1]!.detail).toBe('上游 429：请求过于频繁\n请稍后重试')
     expect(debug!.imagePrompts).toEqual(['一只猫'])
     expect(await generationDebug(db, OTHER, gid)).toBeNull()
   })

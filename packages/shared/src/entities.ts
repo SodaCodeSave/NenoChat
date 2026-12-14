@@ -158,6 +158,8 @@ export interface AiGenerationToolCall {
   /** 截断后的参数摘要，生图调用即提示词 */
   args: string | null
   status: 'done' | 'error'
+  /** 工具返回的原文，失败时为完整错误信息 */
+  detail: string | null
   createdAt: number
 }
 

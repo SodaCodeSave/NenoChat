@@ -2474,13 +2474,19 @@ async function runGenerationOnServer(
         : 'tool'
     void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase, category }).catch(() => {})
   }
-  const onToolCall = (tool: string, argsJson: string, status: 'done' | 'error'): void => {
+  const onToolCall = (
+    tool: string,
+    argsJson: string,
+    status: 'done' | 'error',
+    detail?: string | null,
+  ): void => {
     void debugRepo.insertToolCall(db, {
       generationId,
       ownerId: input.userId,
       name: tool,
       args: argsJson || null,
       status,
+      detail: detail ?? null,
     }).catch(() => {})
   }
 
@@ -3583,7 +3589,7 @@ export interface ToolLoopInput {
   /** 工具调用的实时进度回调（WS 推送用） */
   onToolStatus?: (tool: string, phase: 'start' | 'done') => void
   /** 工具调用落库回调，调试模式展开详情用；不传则不记录 */
-  onToolCall?: (tool: string, argsJson: string, status: 'done' | 'error') => void
+  onToolCall?: (tool: string, argsJson: string, status: 'done' | 'error', detail?: string | null) => void
   /** 流式模式：每轮增量走这里；不传则整轮非流式 */
   onDelta?: (delta: string) => void
   record?: UpstreamRecordContext
@@ -3594,6 +3600,27 @@ export interface ToolLoopInput {
  * 达到轮数上限后去掉工具再要一次，强制收口；各轮 usage 由底层逐轮落库，
  * 汇总后挂在最终结果上供 finishGeneration 记总账。
  */
+/** 识别工具以文本形式返回的错误：部分工具不抛异常，把错误塞进 tool result 交给模型 */
+export function toolErrorText(output: string): string | null {
+  const text = output.trim()
+  if (!text) return null
+  const lower = text.toLowerCase()
+  const prefixes = [
+    '图像生成失败：',
+    '图片生成失败：',
+    '生成失败：',
+    '没有找到',
+    '没有名为',
+    '未启用',
+    '请先',
+    '失败：',
+    '错误：',
+    'error:',
+    'failed:',
+  ]
+  return prefixes.some((prefix) => lower.startsWith(prefix.toLowerCase())) ? text : null
+}
+
 export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult> {
   const tools = input.tools && input.tools.length > 0 ? input.tools : undefined
 
@@ -3675,10 +3702,17 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
       try {
         output = await input.executeTool(call.function.name, call.function.arguments)
       } catch (e) {
-        input.onToolCall?.(call.function.name, call.function.arguments, 'error')
+        const detail = e instanceof Error ? e.message : String(e)
+        input.onToolCall?.(call.function.name, call.function.arguments, 'error', detail)
         throw e
       }
-      input.onToolCall?.(call.function.name, call.function.arguments, 'done')
+      const errorText = toolErrorText(output)
+      input.onToolCall?.(
+        call.function.name,
+        call.function.arguments,
+        errorText ? 'error' : 'done',
+        errorText ?? undefined,
+      )
       input.onToolStatus?.(call.function.name, 'done')
       messages.push({ role: 'tool', tool_call_id: call.id, content: output })
     }

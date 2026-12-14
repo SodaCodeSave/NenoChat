@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AiGenerationDebug } from '@nenochat/shared'
-import { formatDuration, generationDebugText } from './debug-labels'
+import { formatDuration, generationDebugText, oneLineError } from './debug-labels'
 
 const base: AiGenerationDebug = {
   generationId: 'g1',
@@ -20,8 +20,20 @@ const base: AiGenerationDebug = {
   cachedTokens: 600,
   hitRate: 0.5,
   toolCalls: [
-    { name: 'generate_image', args: '{"prompt":"一只猫"}', status: 'done', createdAt: 1100 },
-    { name: 'web_search', args: '{"q":"天气"}', status: 'error', createdAt: 1200 },
+    {
+      name: 'generate_image',
+      args: '{"prompt":"一只猫"}',
+      status: 'done',
+      detail: null,
+      createdAt: 1100,
+    },
+    {
+      name: 'web_search',
+      args: '{"q":"天气"}',
+      status: 'error',
+      detail: '上游 500：\n服务不可用，请稍后再试',
+      createdAt: 1200,
+    },
   ],
   imagePrompts: ['一只猫'],
 }
@@ -32,6 +44,14 @@ describe('formatDuration', () => {
     expect(formatDuration(4200)).toBe('4.2s')
     expect(formatDuration(65000)).toBe('1m5s')
     expect(formatDuration(null)).toBe('-')
+  })
+})
+
+describe('oneLineError', () => {
+  it('取首行并按字数截断', () => {
+    expect(oneLineError('上游 500：\n服务不可用')).toBe('上游 500：')
+    expect(oneLineError('abcdefghijklmnop', 8)).toBe('abcdefgh…')
+    expect(oneLineError(null)).toBe('')
   })
 })
 
@@ -50,6 +70,7 @@ describe('generationDebugText', () => {
     const text = generationDebugText(base)
     expect(text).toContain('generate_image (done) {"prompt":"一只猫"}')
     expect(text).toContain('web_search (error)')
+    expect(text).toContain('服务不可用，请稍后再试')
     expect(text).toContain('生图提示词：')
     expect(text).toContain('  - 一只猫')
   })

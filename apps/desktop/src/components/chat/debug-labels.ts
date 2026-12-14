@@ -72,6 +72,13 @@ export function formatDuration(ms: number | null | undefined): string {
   return `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s`
 }
 
+/** 错误信息压成单行摘要：取首行，过长再按字数截断 */
+export function oneLineError(text: string | null | undefined, max = 80): string {
+  if (!text) return ''
+  const line = text.split(/\r?\n/, 1)[0]!.trim()
+  return line.length > max ? `${line.slice(0, max)}…` : line
+}
+
 /** 把一轮调试信息拼成可复制的纯文本，方便贴给他人排查 */
 export function generationDebugText(debug: AiGenerationDebug): string {
   const lines = [
@@ -83,7 +90,10 @@ export function generationDebugText(debug: AiGenerationDebug): string {
   if (debug.toolCalls.length > 0) {
     lines.push('工具调用：')
     for (const call of debug.toolCalls) {
-      lines.push(`  - ${call.name} (${call.status})${call.args ? ` ${call.args}` : ''}`)
+      lines.push(
+        `  - ${call.name} (${call.status})${call.args ? ` ${call.args}` : ''}` +
+          (call.detail ? `\n      ${call.detail}` : ''),
+      )
     }
   }
   if (debug.imagePrompts.length > 0) {

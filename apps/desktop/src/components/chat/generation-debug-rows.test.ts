@@ -48,4 +48,17 @@ describe('调试行组件能力', () => {
     expect(imagePromptSource).toContain('navigator.clipboard.writeText(props.prompt)')
     expect(imagePromptSource).toContain('expanded ? \'break-all\' : \'truncate\'')
   })
+
+  it('折叠时显示错误摘要，展开后保留错误全文换行', () => {
+    expect(generationRowSource).toContain('errorSummary')
+    expect(generationRowSource).toContain('oneLineError(failed?.detail ?? props.debug.error, 60)')
+    expect(generationRowSource).toContain('whitespace-pre-wrap')
+    expect(generationRowSource).toContain('{{ call.detail }}')
+  })
+
+  it('失败的工具仍显示参数，错误另起一行不挤掉参数', () => {
+    expect(generationRowSource).toContain('<span v-if="call.args" class="min-w-0 text-muted/60">')
+    expect(generationRowSource).not.toContain('v-else-if="call.args"')
+    expect(generationRowSource).not.toContain('v-if="call.status === \'error\' && call.detail"')
+  })
 })

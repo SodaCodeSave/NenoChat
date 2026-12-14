@@ -2,7 +2,13 @@
 import { computed, ref } from 'vue'
 import type { AiGenerationDebug } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
-import { formatDuration, formatPercent, formatTokens, generationDebugText } from './debug-labels'
+import {
+  formatDuration,
+  formatPercent,
+  formatTokens,
+  generationDebugText,
+  oneLineError,
+} from './debug-labels'
 
 /**
  * 整轮 AI 回复的调试行：一个 generationId 只渲染一条，挂在最后一个分条之后。
@@ -29,7 +35,11 @@ const summary = computed(() => {
   return parts.join(' · ')
 })
 
-const statusTone = computed(() => (props.debug.status === 'error' ? 'text-danger' : 'text-muted/70'))
+/** 折叠时优先显示错误摘要：工具失败原文优先，其次整轮错误 */
+const errorSummary = computed(() => {
+  const failed = props.debug.toolCalls.find((call) => call.status === 'error' && call.detail)
+  return oneLineError(failed?.detail ?? props.debug.error, 60)
+})
 
 async function copy(): Promise<void> {
   try {
@@ -53,8 +63,8 @@ async function copy(): Promise<void> {
         :title="expanded ? '收起' : '展开调试详情'"
         @click="expanded = !expanded"
       >
+        <span v-if="errorSummary" class="text-danger">{{ errorSummary }} · </span>
         <span class="truncate">{{ summary }}</span>
-        <span v-if="debug.error" class="ml-1" :class="statusTone">· {{ debug.error }}</span>
         <Icon
           :name="expanded ? 'chevronDown' : 'chevronRight'"
           :size="12"
@@ -91,13 +101,21 @@ async function copy(): Promise<void> {
           <li
             v-for="(call, i) in debug.toolCalls"
             :key="`${call.name}-${i}`"
-            class="flex items-start gap-1 break-all font-mono text-[10px]"
+            class="space-y-0.5 break-all font-mono text-[10px]"
           >
-            <Icon name="wrench" :size="11" class="mt-0.5 shrink-0" />
-            <span class="shrink-0" :class="call.status === 'error' ? 'text-danger' : ''">
-              {{ call.name }}{{ call.status === 'error' ? '（失败）' : '' }}
-            </span>
-            <span v-if="call.args" class="min-w-0 text-muted/60">{{ call.args }}</span>
+            <div class="flex items-start gap-1">
+              <Icon name="wrench" :size="11" class="mt-0.5 shrink-0" />
+              <span class="shrink-0" :class="call.status === 'error' ? 'text-danger' : ''">
+                {{ call.name }}{{ call.status === 'error' ? '（失败）' : '' }}
+              </span>
+              <span v-if="call.args" class="min-w-0 text-muted/60">{{ call.args }}</span>
+            </div>
+            <div
+              v-if="call.detail"
+              class="ml-4 whitespace-pre-wrap break-all rounded bg-surface-2/60 px-1.5 py-1 text-danger/90"
+            >
+              {{ call.detail }}
+            </div>
           </li>
         </ul>
       </template>
