@@ -13,6 +13,8 @@ import TextInput from '@/components/ui/form/TextInput.vue'
 import {
   useUiStore,
   type AvatarPosition,
+  type ChatColWidth,
+  type ChatFontScale,
   type ConversationActiveStyle,
   type FontPreset,
   type IconMotionAmount,
@@ -21,6 +23,7 @@ import {
   type LinkDisplay,
   type MessageStyle,
   type ThinkingAnimationStyle,
+  type TimeFormat,
 } from '@/stores/ui'
 import { uploadFile } from '@/api/files'
 import { settingsApi } from '@/api/endpoints'
@@ -68,6 +71,24 @@ const themeOptions = [
   { value: ThemeMode.Dark, label: '深色', icon: 'moon' as const },
   { value: ThemeMode.System, label: '跟随系统', icon: 'settings' as const },
 ]
+
+/**
+ * 快捷键总览：这里的每一条都对应真实实现，别写「将来会有」的键。
+ * 发送/换行跟着「发送方式」变，避免设置改了这里还写着旧键。
+ */
+const shortcuts = computed(() => {
+  const mod = 'Ctrl / ⌘'
+  const sendOnEnter = ui.sendKey === 'enter'
+  return [
+    { label: '全局搜索', keys: [mod, 'K'] },
+    { label: '当前会话内搜索', keys: [mod, 'F'] },
+    { label: '上一条 / 下一条会话', keys: ['Alt', '↑ / ↓'] },
+    { label: '发送消息', keys: sendOnEnter ? ['Enter'] : [mod, 'Enter'] },
+    { label: '换行', keys: sendOnEnter ? ['Shift', 'Enter'] : ['Enter'] },
+    { label: '取消回复 / 编辑，或关闭弹层', keys: ['Esc'] },
+    { label: '图片预览左右翻页', keys: ['← / →'] },
+  ]
+})
 
 const input = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -294,6 +315,84 @@ async function removeBackground(): Promise<void> {
     </SettingsCard>
 
     <SettingsCard
+      id="reading"
+      title="阅读与时间"
+      description="消息正文字号、聊天列宽与时间显示，切换后立即生效"
+      icon="clock"
+    >
+      <SettingRow
+        label="消息字号"
+        description="只缩放消息正文，侧栏与按钮字号保持不变；字号随账号同步到其它设备"
+        stacked
+      >
+        <Segmented
+          :model-value="String(ui.fontScale)"
+          full
+          :options="[
+            { value: '0.9', label: '小' },
+            { value: '1', label: '标准' },
+            { value: '1.12', label: '大' },
+            { value: '1.25', label: '特大' },
+          ]"
+          aria-label="消息字号"
+          @update:model-value="ui.setFontScale(Number($event) as ChatFontScale)"
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="界面密度"
+        description="紧凑档收窄消息之间的间隔与会话列表的行高，一屏能多看几条；随账号同步"
+        stacked
+      >
+        <Segmented
+          :model-value="ui.density"
+          full
+          :options="[
+            { value: 'cozy', label: '舒适' },
+            { value: 'compact', label: '紧凑' },
+          ]"
+          aria-label="界面密度"
+          @update:model-value="ui.setDensity($event as 'cozy' | 'compact')"
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="聊天列宽"
+        description="宽屏下消息与输入框的最大宽度：窄档适合长文逐行读，宽档适合表格与代码"
+        stacked
+      >
+        <Segmented
+          :model-value="ui.chatColWidth"
+          full
+          :options="[
+            { value: 'narrow', label: '窄' },
+            { value: 'normal', label: '标准' },
+            { value: 'wide', label: '宽' },
+          ]"
+          aria-label="聊天列宽"
+          @update:model-value="ui.setChatColWidth($event as ChatColWidth)"
+        />
+      </SettingRow>
+
+      <SettingRow
+        label="时间格式"
+        description="会话列表与消息时间戳的显示方式，仅影响本机"
+        stacked
+      >
+        <Segmented
+          :model-value="ui.timeFormat"
+          full
+          :options="[
+            { value: '24h', label: '24 小时制（14:05）' },
+            { value: '12h', label: '12 小时制（下午 2:05）' },
+          ]"
+          aria-label="时间格式"
+          @update:model-value="ui.setTimeFormat($event as TimeFormat)"
+        />
+      </SettingRow>
+    </SettingsCard>
+
+    <SettingsCard
       id="sidebar"
       title="侧边栏"
       description="桌面端左侧导航栏与手机端底部标签栏的显示方式，切换后立即生效"
@@ -485,6 +584,27 @@ async function removeBackground(): Promise<void> {
           @update:model-value="ui.setSendKey($event as 'enter' | 'ctrl+enter')"
         />
       </SettingRow>
+    </SettingsCard>
+
+    <SettingsCard id="shortcuts" title="键盘快捷键" description="常用操作不用记；发送键可在上面「聊天与输入」里改" icon="command">
+      <div>
+        <div
+          v-for="item in shortcuts"
+          :key="item.label"
+          class="flex items-center justify-between gap-3 border-t border-line py-2.5 first:border-t-0 first:pt-0 last:pb-0"
+        >
+          <span class="min-w-0 text-[13px] text-text">{{ item.label }}</span>
+          <span class="flex shrink-0 items-center gap-1">
+            <kbd
+              v-for="key in item.keys"
+              :key="key"
+              class="rounded border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted"
+            >
+              {{ key }}
+            </kbd>
+          </span>
+        </div>
+      </div>
     </SettingsCard>
 
     <SettingsCard id="motion" title="动效" icon="sparkles">

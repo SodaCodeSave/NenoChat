@@ -17,6 +17,7 @@ import AiSettings from '@/components/settings/AiSettings.vue'
 import UsageStatsSettings from '@/components/settings/UsageStatsSettings.vue'
 import PersonaSettings from '@/components/settings/PersonaSettings.vue'
 import ConnectorSettings from '@/components/settings/ConnectorSettings.vue'
+import WebSearchSettings from '@/components/settings/WebSearchSettings.vue'
 import VoiceSettings from '@/components/settings/VoiceSettings.vue'
 import McpSkillSettings from '@/components/settings/McpSkillSettings.vue'
 import ImageGenerationSettings from '@/components/settings/ImageGenerationSettings.vue'
@@ -39,6 +40,7 @@ type SectionKey =
   | 'usage-stats'
   | 'persona'
   | 'connectors'
+  | 'webSearch'
   | 'voice'
   | 'mcpSkill'
   | 'imageGeneration'
@@ -93,9 +95,11 @@ const allSections: SettingsSection[] = [
     anchors: [
       { id: 'theme', label: '主题', keywords: '深色 浅色 系统 主题色 颜色 claude', icon: 'sun' },
       { id: 'font', label: '字体', keywords: '衬线 宋体 楷体 无衬线 自定义 字族', icon: 'textAa' },
+      { id: 'reading', label: '阅读与时间', keywords: '字号 大小 密度 紧凑 间距 行距 列宽 宽度 时间 24小时 12小时 上午 下午', icon: 'clock' },
       { id: 'sidebar', label: '侧边栏', keywords: '导航栏 菜单 文字 图标 收窄 隐藏', icon: 'panelRight' },
       { id: 'background', label: '聊天背景', keywords: '背景 壁纸 背景图 主题色 随背景', icon: 'palette' },
       { id: 'input', label: '聊天与输入', keywords: '发送 快捷键 enter', icon: 'comment' },
+      { id: 'shortcuts', label: '键盘快捷键', keywords: '快捷键 键盘 组合键 搜索 esc enter', icon: 'command' },
       { id: 'motion', label: '动效', keywords: '动画 减少动效', icon: 'sparkles' },
     ],
   },
@@ -161,9 +165,18 @@ const allSections: SettingsSection[] = [
     key: 'connectors',
     label: '连接器',
     icon: 'plug',
-    description: '连接第三方数据源，让 AI 能搜索网页、总结视频',
+    description: '连接第三方数据源，让 AI 能总结视频、查询天气',
     anchors: [
-      { id: 'connectors', label: '连接器', keywords: '搜索 b站 bilibili deepseek 第三方 数据源 网页', icon: 'plug' },
+      { id: 'connectors', label: '连接器', keywords: 'b站 bilibili 天气 第三方 数据源', icon: 'plug' },
+    ],
+  },
+  {
+    key: 'webSearch',
+    label: '网络搜索',
+    icon: 'globe',
+    description: '配置联网搜索服务商，让 AI 检索最新网页资料',
+    anchors: [
+      { id: 'web-search', label: '网络搜索', keywords: '搜索 联网 deepseek tavily searxng 网页 实时 最新', icon: 'globe' },
     ],
   },
   {
@@ -243,7 +256,7 @@ const allSections: SettingsSection[] = [
 const groups: { label: string; keys: SectionKey[] }[] = [
   { label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] },
   { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] },
-  { label: '能力扩展', keys: ['connectors', 'voice', 'mcpSkill', 'imageGeneration'] },
+  { label: '能力扩展', keys: ['connectors', 'webSearch', 'voice', 'mcpSkill', 'imageGeneration'] },
   { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
 
@@ -257,6 +270,7 @@ const sectionComponents = {
   'usage-stats': UsageStatsSettings,
   persona: PersonaSettings,
   connectors: ConnectorSettings,
+  webSearch: WebSearchSettings,
   voice: VoiceSettings,
   mcpSkill: McpSkillSettings,
   imageGeneration: ImageGenerationSettings,

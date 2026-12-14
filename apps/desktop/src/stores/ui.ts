@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { ThemeMode, type UserSettings, type UserSettingsPatch } from '@nenochat/shared'
 import { useMediaQuery } from '@vueuse/core'
 import { settingsApi } from '@/api/endpoints'
+import { configureTimeFormat } from '@/composables/time-format'
 import {
   accentVariants,
   normalizeHex,
@@ -30,6 +31,20 @@ const NAV_LABELS_KEY = 'nenochat.showNavLabels'
 const NAV_VISIBILITY_KEY = 'nenochat.visibleNav'
 const FONT_PRESET_KEY = 'nenochat.fontPreset'
 const FONT_CUSTOM_KEY = 'nenochat.fontCustom'
+/** 消息正文字号倍率（真值跟账号走，本地只做镜像） */
+const FONT_SCALE_KEY = 'nenochat.fontScale'
+/** 界面密度（真值跟账号走，本地只做镜像） */
+const DENSITY_KEY = 'nenochat.density'
+/** 聊天阅读列宽，纯本地偏好 */
+const CHAT_COL_WIDTH_KEY = 'nenochat.chatColWidth'
+/** 时间显示格式，纯本地偏好 */
+const TIME_FORMAT_KEY = 'nenochat.timeFormat'
+/** 桌面端成员栏的开合状态，跨会话记住 */
+const MEMBERS_PANEL_KEY = 'nenochat.membersPanelOpen'
+/** 会话列表筛选：全部 / 仅未读 */
+const CONVERSATION_FILTER_KEY = 'nenochat.conversationFilter'
+/** 会话列表被折叠的分组标题 */
+const LIST_SECTIONS_KEY = 'nenochat.collapsedListSections'
 const CONNECTOR_HINTS_KEY = 'nenochat.showConnectorHints'
 const AI_BADGE_KEY = 'nenochat.showAiBadge'
 const AI_MARKDOWN_KEY = 'nenochat.aiMarkdown'
@@ -165,6 +180,14 @@ export type AvatarPosition = 'top' | 'bottom'
 export type FontPreset = 'sans' | 'serif' | 'kai' | 'custom'
 /** AI 思考动画样式：波浪条、脉冲圆点、粒子汇聚、矩阵扫描 */
 export type ThinkingAnimationStyle = 'wave' | 'dots' | 'particles' | 'matrix'
+/** 消息正文字号档位：小 / 标准 / 大 / 特大，倍率写入 --chat-font-scale */
+export type ChatFontScale = 0.9 | 1 | 1.12 | 1.25
+/** 聊天阅读列宽：窄 640 / 标准 820 / 宽 1040 */
+export type ChatColWidth = 'narrow' | 'normal' | 'wide'
+/** 时间显示：24 小时制或中文 12 小时制 */
+export type TimeFormat = '24h' | '12h'
+/** 会话列表筛选：全部或只看未读 */
+export type ConversationFilter = 'all' | 'unread'
 /** 图标悬浮回弹的强度档位 */
 export type IconMotionAmount = 'subtle' | 'normal' | 'bold'
 /** 图标悬浮回弹的时长档位 */
@@ -229,6 +252,39 @@ function readEnum<T extends string>(raw: string | null, candidates: readonly T[]
 
 const MESSAGE_STYLES: readonly MessageStyle[] = ['discord', 'qq', 'simple']
 const CONVERSATION_ACTIVE_STYLES: readonly ConversationActiveStyle[] = ['mask', 'accent']
+const CHAT_FONT_SCALES: readonly ChatFontScale[] = [0.9, 1, 1.12, 1.25]
+const CHAT_COL_WIDTHS: readonly ChatColWidth[] = ['narrow', 'normal', 'wide']
+/** 列宽档位对应的像素值；写进 --chat-col 由聊天页消费 */
+const CHAT_COL_PX: Record<ChatColWidth, string> = {
+  narrow: '640px',
+  normal: '820px',
+  wide: '1040px',
+}
+const DENSITIES = ['cozy', 'compact'] as const
+
+/** 字号从 localStorage 读回：只认档位内的值，其余按标准 1 处理 */
+function readFontScale(raw: string | null): ChatFontScale {
+  const value = Number(raw)
+  return (CHAT_FONT_SCALES as readonly number[]).includes(value) ? (value as ChatFontScale) : 1
+}
+
+/** 服务端倍率吸附到最近的档位：老数据可能是 1.0 / 1.1 这类任意值 */
+function nearestFontScale(value: number): ChatFontScale {
+  if (!Number.isFinite(value)) return 1
+  return CHAT_FONT_SCALES.reduce((best, candidate) =>
+    Math.abs(candidate - value) < Math.abs(best - value) ? candidate : best,
+  )
+}
+
+/** 会话列表被折叠的分组标题：坏数据一律当作全展开 */
+function readCollapsedSections(raw: string | null): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '')
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 /** 自定义字族只剥掉会打断声明的字符，引号是合法写法（带空格的字体名必须加引号） */
 function sanitizeFontFamily(raw: string): string {
@@ -248,8 +304,30 @@ export const useUiStore = defineStore('ui', () => {
   const accentManual = ref<string>(
     normalizeHex(localStorage.getItem(ACCENT_MANUAL_KEY) ?? '') ?? '#2f6bff',
   )
-  const density = ref<'cozy' | 'compact'>('cozy')
-  const fontScale = ref(1)
+  /** 界面密度：cozy 舒适，compact 紧凑（收窄消息与会话列表行距） */
+  const density = ref<'cozy' | 'compact'>(
+    readEnum(localStorage.getItem(DENSITY_KEY), DENSITIES, 'cozy'),
+  )
+  /** 消息正文字号倍率，写进 --chat-font-scale 由 .msg-text 消费 */
+  const fontScale = ref<ChatFontScale>(readFontScale(localStorage.getItem(FONT_SCALE_KEY)))
+  /** 聊天阅读列宽，纯本地偏好 */
+  const chatColWidth = ref<ChatColWidth>(
+    readEnum(localStorage.getItem(CHAT_COL_WIDTH_KEY), CHAT_COL_WIDTHS, 'normal'),
+  )
+  /** 时间显示格式，纯本地偏好：聊天与列表的时间都跟着变 */
+  const timeFormat = ref<TimeFormat>(
+    localStorage.getItem(TIME_FORMAT_KEY) === '12h' ? '12h' : '24h',
+  )
+  /** 桌面端成员栏是否展开，跨会话记住 */
+  const membersPanelOpen = ref(localStorage.getItem(MEMBERS_PANEL_KEY) !== 'false')
+  /** 会话列表筛选：全部或只看未读 */
+  const conversationFilter = ref<ConversationFilter>(
+    localStorage.getItem(CONVERSATION_FILTER_KEY) === 'unread' ? 'unread' : 'all',
+  )
+  /** 会话列表被折叠的分组标题（置顶 / AI 角色 / 群聊 / 私聊） */
+  const collapsedListSections = ref<string[]>(
+    readCollapsedSections(localStorage.getItem(LIST_SECTIONS_KEY)),
+  )
   const reduceMotion = ref(localStorage.getItem(REDUCE_MOTION_KEY) === 'true')
   /** 图标悬浮回弹的幅度与时长，纯本地偏好 */
   const iconMotionAmount = ref<IconMotionAmount>(
@@ -394,6 +472,11 @@ export const useUiStore = defineStore('ui', () => {
     root.dataset.font = fontPreset.value
     root.style.setProperty('--font-user', fontCustom.value)
     root.style.setProperty('--font-scale', String(fontScale.value))
+    // 消息字号与密度：变量再由 index.css 的 .msg-text / [data-density] 消费
+    root.style.setProperty('--chat-font-scale', String(fontScale.value))
+    root.dataset.density = density.value
+    root.style.setProperty('--chat-col', CHAT_COL_PX[chatColWidth.value])
+    configureTimeFormat(timeFormat.value)
   }
 
   function setTheme(next: ThemeMode): void {
@@ -457,6 +540,61 @@ export const useUiStore = defineStore('ui', () => {
     localStorage.setItem(SEND_KEY_KEY, next)
     // 手机端没有 Ctrl 键，别用手机的选择覆盖桌面偏好
     if (!isMobile.value) queueSettingsPatch({ sendKey: next })
+  }
+
+  /** 界面密度：先本地生效再回写服务端，换设备登录跟着账号走 */
+  function setDensity(next: 'cozy' | 'compact'): void {
+    density.value = next
+    localStorage.setItem(DENSITY_KEY, next)
+    applyTheme()
+    queueSettingsPatch({ density: next })
+  }
+
+  /** 消息字号：只影响正文阅读区，不改按钮与标签的字号 */
+  function setFontScale(next: ChatFontScale): void {
+    fontScale.value = next
+    localStorage.setItem(FONT_SCALE_KEY, String(next))
+    applyTheme()
+    queueSettingsPatch({ fontScale: next })
+  }
+
+  function setChatColWidth(next: ChatColWidth): void {
+    chatColWidth.value = next
+    localStorage.setItem(CHAT_COL_WIDTH_KEY, next)
+    applyTheme()
+  }
+
+  function setTimeFormat(next: TimeFormat): void {
+    timeFormat.value = next
+    localStorage.setItem(TIME_FORMAT_KEY, next)
+    applyTheme()
+  }
+
+  function setConversationFilter(next: ConversationFilter): void {
+    conversationFilter.value = next
+    localStorage.setItem(CONVERSATION_FILTER_KEY, next)
+  }
+
+  function setMembersPanelOpen(next: boolean): void {
+    membersPanelOpen.value = next
+    localStorage.setItem(MEMBERS_PANEL_KEY, String(next))
+  }
+
+  function toggleMembersPanel(): void {
+    setMembersPanelOpen(!membersPanelOpen.value)
+  }
+
+  /** 会话列表分组折叠：按标题记，没有分组的会话不受影响 */
+  function toggleListSection(label: string): void {
+    const picked = new Set(collapsedListSections.value)
+    if (picked.has(label)) picked.delete(label)
+    else picked.add(label)
+    collapsedListSections.value = [...picked]
+    localStorage.setItem(LIST_SECTIONS_KEY, JSON.stringify(collapsedListSections.value))
+  }
+
+  function isListSectionCollapsed(label: string): boolean {
+    return collapsedListSections.value.includes(label)
   }
 
   function setReduceMotion(next: boolean): void {
@@ -634,8 +772,11 @@ export const useUiStore = defineStore('ui', () => {
   function applyServerSettings(settings: UserSettings): void {
     theme.value = settings.theme
     accent.value = settings.accent
-    density.value = settings.density
-    fontScale.value = settings.fontScale
+    density.value = settings.density === 'compact' ? 'compact' : 'cozy'
+    // 服务端的倍率可能是任意历史值：吸附到最近的档位，别把字号渲染成 1.03 这种半档
+    fontScale.value = nearestFontScale(settings.fontScale)
+    localStorage.setItem(DENSITY_KEY, density.value)
+    localStorage.setItem(FONT_SCALE_KEY, String(fontScale.value))
     // 手机上没有 Ctrl 键，发送方式只用本机选择，别被服务端的桌面偏好覆盖
     if (!isMobile.value) {
       sendKey.value = settings.sendKey
@@ -671,6 +812,11 @@ export const useUiStore = defineStore('ui', () => {
     accentManual,
     density,
     fontScale,
+    chatColWidth,
+    timeFormat,
+    membersPanelOpen,
+    conversationFilter,
+    collapsedListSections,
     reduceMotion,
     iconMotionAmount,
     iconMotionDuration,
@@ -718,6 +864,15 @@ export const useUiStore = defineStore('ui', () => {
     setFontPreset,
     setFontCustom,
     setSendKey,
+    setDensity,
+    setFontScale,
+    setChatColWidth,
+    setTimeFormat,
+    setConversationFilter,
+    setMembersPanelOpen,
+    toggleMembersPanel,
+    toggleListSection,
+    isListSectionCollapsed,
     setReduceMotion,
     setIconMotionAmount,
     setIconMotionDuration,

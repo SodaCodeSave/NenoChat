@@ -43,6 +43,11 @@
   --radius-bubble: 10px;
   /* 聊天阅读列宽：宽屏下消息与输入框居中限制在这个宽度，避免长文一行横跨整块屏幕 */
   --chat-col: 820px;
+  /* 消息正文字号倍率：设置里的「消息字号」写 --chat-font-scale，正文类 .msg-text 消费 */
+  --chat-font-scale: 1;
+  /* 密集度：消息组分隔与列表行内边距，紧凑档在 [data-density='compact'] 里压小 */
+  --msg-gap: 0.5rem;
+  --conv-row-gap: 0.5rem;
   /* 输入框是高一层的前景，用比画布更亮的白面，靠软投影浮起来而不是描边 */
   --raised: #ffffff;
   --field-bg: var(--raised);
@@ -1291,6 +1296,20 @@ a {
 }
 
 /* ---------------------------- Markdown 正文 ---------------------------- */
+
+/*
+ * 消息正文字号：设置页的「消息字号」写 --chat-font-scale，
+ * 正文类统一挂 .msg-text 取这个基准；markdown 内部字号都是 em，会一起缩放。
+ */
+.msg-text {
+  font-size: calc(13.5px * var(--chat-font-scale));
+}
+
+/* 紧凑档：消息组之间与会话列表的行距各收一半，信息密度上来但不至于挤在一起 */
+html[data-density='compact'] {
+  --msg-gap: 0.25rem;
+  --conv-row-gap: 0.25rem;
+}
 
 /*
  * AI 回复的 Markdown 排版：颜色继承消息正文变量，深浅色自动跟随。

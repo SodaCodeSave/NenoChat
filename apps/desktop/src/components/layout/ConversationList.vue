@@ -10,7 +10,7 @@ import ConversationItem from './ConversationItem.vue'
 import { aiApi } from '@/api/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useMessagesStore } from '@/stores/messages'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, type ConversationFilter } from '@/stores/ui'
 import { useConversationTitle } from '@/composables/conversation'
 import { conversationApi, type ConversationSummary } from '@/api/endpoints'
 import { copyToClipboard } from '@/api/error-display'
@@ -28,6 +28,12 @@ function unreadOf(items: Array<{ unreadCount?: number | null }>): number {
 
 const props = defineProps<{ mobile?: boolean }>()
 
+/** 列表筛选：全部 / 只看未读，跟着本机记忆 */
+const filterOptions: { value: ConversationFilter; label: string }[] = [
+  { value: 'all', label: '全部' },
+  { value: 'unread', label: '未读' },
+]
+
 const keyword = ref('')
 const menu = ref<{ id: string; x: number; y: number } | null>(null)
 const pendingDelete = ref<ConversationSummary | null>(null)
@@ -43,16 +49,44 @@ let menuOpenedAt = 0
 
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
-  if (!q) return conversations.ordered
-  return conversations.ordered.filter((c) => titleOf(c).toLowerCase().includes(q))
+  const unreadOnly = ui.conversationFilter === 'unread'
+  return conversations.ordered.filter((c) => {
+    // 只看未读时先过一遍未读，再按关键词收窄，两段条件互不干扰
+    if (unreadOnly && !(c.unreadCount ?? 0)) return false
+    if (!q) return true
+    return titleOf(c).toLowerCase().includes(q)
+  })
 })
+
+/** 全部未读数：筛选条上的角标，0 时不显示 */
+const unreadTotal = computed(() => unreadOf(conversations.ordered))
 
 const pinnedAi = computed(() => filtered.value.filter((c) => c.type === 'ai' && c.pinnedAt))
 const aiRest = computed(() => filtered.value.filter((c) => c.type === 'ai' && !c.pinnedAt))
 const groups = computed(() => filtered.value.filter((c) => c.type === 'group'))
 const directs = computed(() => filtered.value.filter((c) => c.type === 'direct'))
 
+/**
+ * 列表分组：顺序固定为置顶 → AI → 群聊 → 私聊，空组不渲染。
+ * 折叠状态按 key 记在偏好里，换设备前先跟着本机走（分组习惯是设备级的）。
+ */
+const listSections = computed(() =>
+  [
+    { key: 'pinned', label: '置顶', items: pinnedAi.value },
+    { key: 'ai', label: ui.roleplayEnabled ? 'AI 角色' : '最近对话', items: aiRest.value },
+    { key: 'groups', label: '群聊', items: groups.value },
+    { key: 'directs', label: '私聊', items: directs.value },
+  ].filter((section) => section.items.length > 0),
+)
+
 const menuTarget = computed(() => (menu.value ? conversations.byId.get(menu.value.id) : null))
+
+/** 空列表文案：区分「搜不到」「没有未读」与「真的一条都没有」 */
+const emptyText = computed(() => {
+  if (keyword.value.trim()) return '没有匹配的会话'
+  if (ui.conversationFilter === 'unread') return '没有未读会话'
+  return ui.roleplayEnabled ? '还没有会话，创建 AI 角色开始聊天吧' : '还没有会话，点上面的「新对话」开始'
+})
 
 function open(id: string): void {
   void router.push(`/c/${id}`)
@@ -204,6 +238,32 @@ onBeforeUnmount(() => {
           class="field-shell h-10 w-full rounded-xl pl-9 pr-2 text-[14px] outline-none placeholder:text-muted"
         />
       </div>
+
+      <div class="mt-2 flex items-center gap-1" role="tablist" aria-label="会话筛选">
+        <button
+          v-for="option in filterOptions"
+          :key="option.value"
+          type="button"
+          role="tab"
+          :aria-selected="ui.conversationFilter === option.value"
+          class="flex h-7 items-center gap-1 rounded-full px-3 text-[12.5px] transition-colors"
+          :class="
+            ui.conversationFilter === option.value
+              ? 'bg-accent text-accent-text'
+              : 'bg-surface-3 text-muted active:bg-surface-2'
+          "
+          @click="ui.setConversationFilter(option.value)"
+        >
+          {{ option.label }}
+          <span
+            v-if="option.value === 'unread' && unreadTotal > 0"
+            class="rounded-full px-1 text-[10px] leading-4"
+            :class="ui.conversationFilter === 'unread' ? 'bg-accent-text/20' : 'bg-accent text-accent-text'"
+          >
+            {{ unreadTotal > 99 ? '99+' : unreadTotal }}
+          </span>
+        </button>
+      </div>
     </header>
 
     <!-- 桌面端：搜索栏与新建 -->
@@ -239,6 +299,31 @@ onBeforeUnmount(() => {
         <Icon name="plus" :size="14" />
         新对话
       </button>
+
+      <div class="mt-1.5 flex items-center gap-0.5 rounded-lg bg-surface p-0.5" role="tablist" aria-label="会话筛选">
+        <button
+          v-for="option in filterOptions"
+          :key="option.value"
+          type="button"
+          role="tab"
+          :aria-selected="ui.conversationFilter === option.value"
+          class="flex h-6 flex-1 items-center justify-center gap-1 rounded-md text-[11.5px] transition-colors"
+          :class="
+            ui.conversationFilter === option.value
+              ? 'bg-surface-3 font-medium text-text-strong'
+              : 'text-muted hover:text-text'
+          "
+          @click="ui.setConversationFilter(option.value)"
+        >
+          {{ option.label }}
+          <span
+            v-if="option.value === 'unread' && unreadTotal > 0"
+            class="rounded-full bg-accent px-1 text-[10px] leading-4 text-accent-text"
+          >
+            {{ unreadTotal > 99 ? '99+' : unreadTotal }}
+          </span>
+        </button>
+      </div>
     </header>
 
     <div
@@ -260,72 +345,34 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <section v-if="pinnedAi.length > 0" class="mb-1">
-        <p class="flex items-center gap-1 px-2 py-1 text-[11px] font-medium tracking-wide text-muted">
-          置顶
-          <span v-if="unreadOf(pinnedAi) > 0" class="ml-auto">
-            <Badge :count="unreadOf(pinnedAi)" tone="muted" />
+      <section v-for="section in listSections" :key="section.key" class="mb-1">
+        <button
+          type="button"
+          class="flex w-full items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium tracking-wide text-muted transition-colors hover:text-text"
+          :aria-expanded="!ui.isListSectionCollapsed(section.key)"
+          @click="ui.toggleListSection(section.key)"
+        >
+          <Icon
+            name="chevronRight"
+            :size="10"
+            class="shrink-0 transition-transform"
+            :class="ui.isListSectionCollapsed(section.key) ? '' : 'rotate-90'"
+          />
+          {{ section.label }}
+          <span v-if="unreadOf(section.items) > 0" class="ml-auto">
+            <Badge :count="unreadOf(section.items)" tone="muted" />
           </span>
-        </p>
-        <ConversationItem
-          v-for="item in pinnedAi"
-          :key="item.id"
-          :conversation="item"
-          :active="item.id === conversations.activeId"
-          @select="open"
-          @context="openMenu"
-        />
-      </section>
-
-      <section v-if="aiRest.length > 0" class="mb-1">
-        <p class="flex items-center gap-1 px-2 py-1 text-[11px] font-medium tracking-wide text-muted">
-          {{ ui.roleplayEnabled ? 'AI 角色' : '最近对话' }}
-          <span v-if="unreadOf(aiRest) > 0" class="ml-auto">
-            <Badge :count="unreadOf(aiRest)" tone="muted" />
-          </span>
-        </p>
-        <ConversationItem
-          v-for="item in aiRest"
-          :key="item.id"
-          :conversation="item"
-          :active="item.id === conversations.activeId"
-          @select="open"
-          @context="openMenu"
-        />
-      </section>
-
-      <section v-if="groups.length > 0" class="mb-1">
-        <p class="flex items-center gap-1 px-2 py-1 text-[11px] font-medium tracking-wide text-muted">
-          群聊
-          <span v-if="unreadOf(groups) > 0" class="ml-auto">
-            <Badge :count="unreadOf(groups)" tone="muted" />
-          </span>
-        </p>
-        <ConversationItem
-          v-for="item in groups"
-          :key="item.id"
-          :conversation="item"
-          :active="item.id === conversations.activeId"
-          @select="open"
-          @context="openMenu"
-        />
-      </section>
-
-      <section v-if="directs.length > 0" class="mb-1">
-        <p class="flex items-center gap-1 px-2 py-1 text-[11px] font-medium tracking-wide text-muted">
-          私聊
-          <span v-if="unreadOf(directs) > 0" class="ml-auto">
-            <Badge :count="unreadOf(directs)" tone="muted" />
-          </span>
-        </p>
-        <ConversationItem
-          v-for="item in directs"
-          :key="item.id"
-          :conversation="item"
-          :active="item.id === conversations.activeId"
-          @select="open"
-          @context="openMenu"
-        />
+        </button>
+        <div v-show="!ui.isListSectionCollapsed(section.key)">
+          <ConversationItem
+            v-for="item in section.items"
+            :key="item.id"
+            :conversation="item"
+            :active="item.id === conversations.activeId"
+            @select="open"
+            @context="openMenu"
+          />
+        </div>
       </section>
 
       <div
@@ -333,7 +380,7 @@ onBeforeUnmount(() => {
         class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[13px] text-muted"
       >
         <Icon name="message" :size="28" class="opacity-40" />
-        <p>{{ keyword ? '没有匹配的会话' : ui.roleplayEnabled ? '还没有会话，创建 AI 角色开始聊天吧' : '还没有会话，点上面的「新对话」开始' }}</p>
+        <p>{{ emptyText }}</p>
       </div>
     </div>
 

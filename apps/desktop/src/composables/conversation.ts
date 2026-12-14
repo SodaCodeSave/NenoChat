@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import type { ConversationSummary } from '@/api/endpoints'
 import { type LastMessageSummary, type Message, momentSharePreview } from '@nenochat/shared'
 import { useContactsStore } from '@/stores/contacts'
+import { formatClock } from '@/composables/time-format'
 
 /**
  * 会话展示信息的统一推导：标题、头像、最后一条消息摘要。
@@ -91,7 +92,7 @@ export function formatListTime(ts: number | null | undefined): string {
     date.getDate() === now.getDate()
 
   if (sameDay) {
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+    return formatClock(date)
   }
   const sameYear = date.getFullYear() === now.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -106,7 +107,7 @@ export function formatMessageTime(ts: number): string {
     date.getFullYear() === now.getFullYear() &&
     date.getMonth() === now.getMonth() &&
     date.getDate() === now.getDate()
-  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  const time = formatClock(date)
   if (sameDay) return `今天 ${time}`
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')

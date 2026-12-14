@@ -75,7 +75,7 @@ async function togglePin(event: MouseEvent): Promise<void> {
     tabindex="0"
     :aria-current="props.active ? 'true' : undefined"
     :aria-label="title"
-    class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 transition-colors active:bg-surface-3"
+    class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-[var(--conv-row-gap)] transition-colors active:bg-surface-3"
     :class="props.active ? (activeAccent ? 'bg-accent' : 'bg-selected') : 'hover:bg-surface-2'"
     @click="onTap"
     @keydown.enter.self.prevent="onTap"

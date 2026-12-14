@@ -34,6 +34,15 @@ describe('重新生成与接着写', () => {
     expect(body).toContain('CONTINUE_INSTRUCTION')
   })
 
+  it('最后一条回复由 allMessages 推导，且 allMessages 必须先声明', () => {
+    // lastReplyId 挂的是 immediate watch，setup 阶段就会读 allMessages；
+    // 两者声明顺序反了会抛 TDZ 的 ReferenceError，整个会话页直接白屏。
+    const declared = viewSource.indexOf('const allMessages = computed(')
+    expect(declared).toBeGreaterThan(-1)
+    expect(viewSource.indexOf('allMessages.value')).toBeGreaterThan(declared)
+    expect(viewSource.indexOf('const lastReplyId = computed')).toBeGreaterThan(declared)
+  })
+
   it('只有最后一条 AI 回复能重生成', () => {
     expect(viewSource).toContain('const lastReplyId = computed<string | null>(()')
     expect(viewSource).toContain(':can-regenerate="contextMenu.message.id === lastReplyId"')

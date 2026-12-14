@@ -73,6 +73,7 @@ import {
   PhClipboard,
   PhSelectionAll,
   PhArrowSquareOut,
+  PhCommand,
 } from '@phosphor-icons/vue'
 
 /** 界面语义名到 Phosphor 图标的对应关系，调用方只依赖语义名 */
@@ -151,6 +152,7 @@ export const iconComponents = {
   paste: PhClipboard,
   selectAll: PhSelectionAll,
   openExternal: PhArrowSquareOut,
+  command: PhCommand,
 } as const satisfies Record<string, Component>
 
 export type IconName = keyof typeof iconComponents

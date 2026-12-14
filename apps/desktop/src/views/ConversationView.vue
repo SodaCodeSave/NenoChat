@@ -2,6 +2,7 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
+import { resolveFileUrl } from '@/api/http'
 import { messageApi, conversationApi } from '@/api/endpoints'
 import { useRoute, useRouter } from 'vue-router'
 import { ChatMode, SenderType, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
@@ -25,6 +26,7 @@ import type { IconName } from '@/components/ui/icons'
 import { useConversationTitle } from '@/composables/conversation'
 import { useMessageDisplay } from '@/composables/message-display'
 import { useImageZoom } from '@/composables/use-image-zoom'
+import { collectGalleryUrls } from '@/composables/gallery'
 import { useAuthStore } from '@/stores/auth'
 import { useAgentStore } from '@/stores/agent'
 import { useAiStore } from '@/stores/ai'
@@ -61,6 +63,14 @@ const conversationId = computed(() => String(route.params.conversationId ?? ''))
 const conversation = computed(() => conversations.byId.get(conversationId.value) ?? null)
 const isGroup = computed(() => conversation.value?.type === 'group')
 const isAi = computed(() => conversation.value?.type === 'ai')
+
+/** 发送失败的消息不进消息列表，也不参与选择与截图 */
+const allMessages = computed(() =>
+  messages
+    .messagesOf(conversationId.value)
+    // 被重生成替换掉的旧回复只是留在库里供分支切换，聊天记录里不该出现
+    .filter((message) => message.localStatus !== 'failed' && !message.replacedAt),
+)
 
 /** 当前会话接入的 World；为空表示这条会话不接世界 */
 const worldId = computed(() => (isAi.value ? (world.sessionWorld[conversationId.value] ?? null) : null))
@@ -113,7 +123,14 @@ const composerPlaceholder = computed(() => {
 
 const replyTo = ref<Message | null>(null)
 const editing = ref<Message | null>(null)
-const showMembers = ref(true)
+/**
+ * 桌面端成员栏开合：跟着本机偏好走，换会话不会自己弹回来。
+ * 手机端没有常驻侧栏，用下面的抽屉开关。
+ */
+const showMembers = computed({
+  get: () => ui.membersPanelOpen,
+  set: (value: boolean) => ui.setMembersPanelOpen(value),
+})
 /** 手机端用抽屉承载成员面板 */
 const mobileMembersOpen = ref(false)
 
@@ -134,10 +151,38 @@ const zoom = useImageZoom({ imageRef: previewImage })
 const zoomStyle = zoom.style
 const toast = ref<{ text: string; icon?: IconName } | null>(null)
 
-/** 打开图片预览并复位缩放状态 */
+/**
+ * 预览能翻页的图集：当前会话里全部图片附件，按消息顺序去重。
+ * 从缩略图点开时定位到它本身，再左右翻到同会话的其它图。
+ */
+const previewList = ref<string[]>([])
+const previewIndex = ref(0)
+const previewTotal = computed(() => previewList.value.length)
+const previewLabel = computed(() =>
+  previewTotal.value > 1 ? `${previewIndex.value + 1}/${previewTotal.value}` : '',
+)
+
+const galleryUrls = computed(() =>
+  collectGalleryUrls(allMessages.value, (url) => resolveFileUrl(url) ?? url),
+)
+
+/** 打开图片预览并复位缩放状态；不在图集里的图（表情包原图等）退化成单张 */
 function openPreview(url: string): void {
+  const gallery = galleryUrls.value
+  const index = gallery.indexOf(url)
+  previewList.value = index >= 0 ? gallery : [url]
+  previewIndex.value = index >= 0 ? index : 0
   zoom.reset()
   previewUrl.value = url
+}
+
+/** 左右翻页：到头循环，翻页时缩放与手指状态一起复位，避免上一张的放大量带到下一张 */
+function stepPreview(delta: number): void {
+  if (previewTotal.value <= 1) return
+  const next = (previewIndex.value + delta + previewTotal.value) % previewTotal.value
+  previewIndex.value = next
+  zoom.reset()
+  previewUrl.value = previewList.value[next] ?? null
 }
 let toastTimer = 0
 
@@ -223,9 +268,20 @@ function showToast(text: string, options?: { icon?: IconName; duration?: number 
   }, options?.duration ?? 1800)
 }
 
-/** 预览打开期间按 Esc 直接关闭；监听随预览开关挂卸，不常驻 */
+/** 预览打开期间：Esc 关闭，← → 翻页；监听随预览开关挂卸，不常驻 */
 function onPreviewKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') previewUrl.value = null
+  if (event.key === 'Escape') {
+    previewUrl.value = null
+    return
+  }
+  if (previewTotal.value <= 1) return
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    stepPreview(-1)
+  } else if (event.key === 'ArrowRight') {
+    event.preventDefault()
+    stepPreview(1)
+  }
 }
 
 watch(previewUrl, (url) => {
@@ -371,13 +427,6 @@ async function directWith(userId: string): Promise<void> {
   }
 }
 
-/** 发送失败的消息不进消息列表，也不参与选择与截图 */
-const allMessages = computed(() =>
-  messages
-    .messagesOf(conversationId.value)
-    // 被重生成替换掉的旧回复只是留在库里供分支切换，聊天记录里不该出现
-    .filter((message) => message.localStatus !== 'failed' && !message.replacedAt),
-)
 const messageBucket = computed(() => messages.buckets[conversationId.value])
 const hasMoreOlder = computed(() => messageBucket.value?.hasMoreOlder ?? false)
 const messagesLoading = computed(() => messageBucket.value?.loading ?? false)
@@ -547,7 +596,7 @@ function toggleMembers(): void {
     mobileMembersOpen.value = !mobileMembersOpen.value
     return
   }
-  showMembers.value = !showMembers.value
+  ui.toggleMembersPanel()
 }
 
 /** AI 一轮生成可能跑十几秒，期间的重复提交直接丢掉，避免同一条被发两次 */
@@ -988,7 +1037,7 @@ onBeforeUnmount(() => {
       @saved="onScreenshotSaved"
     />
 
-    <!-- 图片预览 -->
+    <!-- 图片预览：同会话内的图片可以左右翻看 -->
     <Teleport to="body">
       <div
         v-if="previewUrl"
@@ -998,7 +1047,7 @@ onBeforeUnmount(() => {
         <img
           ref="previewImage"
           :src="previewUrl"
-          alt="图片预览"
+          :alt="previewLabel ? `图片预览 ${previewLabel}` : '图片预览'"
           class="max-h-[88vh] max-w-[92vw] rounded-lg object-contain"
           :style="zoomStyle"
           @click.stop
@@ -1009,6 +1058,33 @@ onBeforeUnmount(() => {
           @pointerup="zoom.onPointerUp"
           @pointercancel="zoom.onPointerUp"
         />
+
+        <button
+          v-if="previewTotal > 1"
+          type="button"
+          class="absolute left-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+          aria-label="上一张图片"
+          @click.stop="stepPreview(-1)"
+        >
+          <Icon name="chevronRight" :size="20" class="rotate-180" />
+        </button>
+        <button
+          v-if="previewTotal > 1"
+          type="button"
+          class="absolute right-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25"
+          aria-label="下一张图片"
+          @click.stop="stepPreview(1)"
+        >
+          <Icon name="chevronRight" :size="20" />
+        </button>
+
+        <span
+          v-if="previewLabel"
+          class="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 rounded-full bg-white/15 px-2.5 py-0.5 text-[12px] tabular-nums text-white"
+        >
+          {{ previewLabel }}
+        </span>
+
         <button
           type="button"
           class="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
@@ -1025,6 +1101,8 @@ onBeforeUnmount(() => {
         v-if="toast"
         class="fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-lg bg-[var(--toast-bg)] px-3 py-1.5 text-[12px] text-[var(--toast-text)]"
         :class="ui.isMobile ? 'bottom-[calc(5.5rem+var(--safe-bottom))]' : 'bottom-24'"
+        role="status"
+        aria-live="polite"
       >
         <Icon v-if="toast.icon" :name="toast.icon" :size="12" class="text-[var(--toast-text)]" />
         {{ toast.text }}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useUiStore } from '@/stores/ui'
 import { useConversationsStore } from '@/stores/conversations'
 import { setAppBadge } from '@/platform/badge'
@@ -13,6 +13,7 @@ import TitleBar from '@/components/layout/TitleBar.vue'
 
 const ui = useUiStore()
 const route = useRoute()
+const router = useRouter()
 const conversations = useConversationsStore()
 
 // 未读总数同步到任务栏/底座角标；不支持的平台静默跳过
@@ -48,6 +49,21 @@ function onKeydown(event: KeyboardEvent): void {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     ui.commandOpen = !ui.commandOpen
+    return
+  }
+  // Alt+↑/↓：在会话列表里上下跳一条，不用回到列表去点
+  if (event.altKey && !event.ctrlKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    const ordered = conversations.ordered
+    if (ordered.length < 2) return
+    event.preventDefault()
+    const current =
+      typeof route.params.conversationId === 'string' ? route.params.conversationId : ''
+    const index = ordered.findIndex((item) => item.id === current)
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    // 不在列表里（例如从设置页按快捷键）就从第一条开始，别做越界猜测
+    const next = index < 0 ? 0 : (index + step + ordered.length) % ordered.length
+    const target = ordered[next]
+    if (target) void router.push(`/c/${target.id}`)
   }
 }
 
