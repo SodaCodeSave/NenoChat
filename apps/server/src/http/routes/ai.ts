@@ -467,6 +467,13 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     return { usage: await aiService.usageByRefs(db, userId, input.refIds) }
   })
 
+  /** 单轮 AI 回复的完整调试信息：耗时/首字延迟/模型/服务商/工具调用/生图提示词 */
+  app.get('/ai/debug/generation', async (request) => {
+    const userId = await requireUserId(request)
+    const query = parse(z.object({ generationId: z.string().min(1) }), request.query)
+    return { debug: await aiService.generationDebug(db, userId, query.generationId) }
+  })
+
   /** 主人的 token 用量统计：总览、24h/7d/30d 时间序列与按模型/功能/角色聚合 */
   app.get('/ai/usage/stats', async (request) => {
     const userId = await requireUserId(request)

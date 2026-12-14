@@ -286,10 +286,13 @@ export const useSyncStore = defineStore('sync', () => {
 
       wsClient.on('ai.done', (payload) => {
         ai.applyServerDone(payload)
+        // 调试模式：本轮已完成，作废流式期间的缓存并重新拉终态
+        useDebugStore().refreshGeneration(payload.generationId)
       }),
 
       wsClient.on('ai.error', (payload) => {
         ai.applyServerError(payload)
+        if (payload.generationId) useDebugStore().refreshGeneration(payload.generationId)
       }),
 
       // 连接器动作实时进度：流式生成前的搜索/抓取阶段

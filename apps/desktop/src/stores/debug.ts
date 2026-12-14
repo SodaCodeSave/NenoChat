@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { AiDebugSummary, AiGroupDecision, AiUsageEntry } from '@nenochat/shared'
+import type { AiDebugSummary, AiGenerationDebug, AiGroupDecision, AiUsageEntry } from '@nenochat/shared'
 import { aiApi } from '@/api/ai'
 
 /**
@@ -13,7 +13,10 @@ export const useDebugStore = defineStore('debug', () => {
   const summaries = ref<Record<string, AiDebugSummary>>({})
   const decisions = ref<Record<string, AiGroupDecision[]>>({})
   const usageByRef = ref<Record<string, AiUsageEntry>>({})
+  /** generationId → 该轮完整调试信息，按轮聚合，不按分条重复 */
+  const generations = ref<Record<string, AiGenerationDebug>>({})
   const summaryLoading = ref<Record<string, boolean>>({})
+  const generationLoading = new Set<string>()
 
   async function loadSummary(conversationId: string): Promise<AiDebugSummary | null> {
     if (summaryLoading.value[conversationId]) {
@@ -68,6 +71,36 @@ export const useDebugStore = defineStore('debug', () => {
     }
   }
 
+  /** 批量拉取每轮调试信息：已终结的缓存直接复用，流式中的会反复刷新到终态 */
+  async function loadGenerations(generationIds: string[]): Promise<void> {
+    const terminal = new Set(['done', 'error', 'cancelled'])
+    const missing = [...new Set(generationIds)].filter((id) => {
+      if (generationLoading.has(id)) return false
+      const cached = generations.value[id]
+      // 还没收尾的轮次每次都重拉，直到拿到终态
+      return cached === undefined || !terminal.has(cached.status)
+    })
+    if (missing.length === 0) return
+    for (const id of missing) generationLoading.add(id)
+    await Promise.all(
+      missing.map(async (id) => {
+        try {
+          const { debug } = await aiApi.debugGeneration(id)
+          if (debug) generations.value[id] = debug
+        } catch {
+          /* 拉不到就先不显示，下次消息变更会重试 */
+        } finally {
+          generationLoading.delete(id)
+        }
+      }),
+    )
+  }
+
+  /** 本轮生成收尾后作废流式期间的缓存，下次渲染重新拉终态 */
+  function refreshGeneration(generationId: string): void {
+    delete generations.value[generationId]
+  }
+
   function resetConversation(conversationId: string): void {
     delete summaries.value[conversationId]
     delete decisions.value[conversationId]
@@ -77,10 +110,13 @@ export const useDebugStore = defineStore('debug', () => {
     summaries,
     decisions,
     usageByRef,
+    generations,
     loadSummary,
     loadDecisions,
     applyDecision,
     loadUsageByRefs,
+    loadGenerations,
+    refreshGeneration,
     resetConversation,
   }
 })

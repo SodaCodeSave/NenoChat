@@ -4,11 +4,12 @@ import { AUTOSCROLL_THRESHOLD_PX, MESSAGE_GROUP_WINDOW_MS, type Message } from '
 import MessageItem from './MessageItem.vue'
 import ThinkingAnimation from './ThinkingAnimation.vue'
 import DecisionStrip from './DecisionStrip.vue'
+import GenerationDebugRow from './GenerationDebugRow.vue'
+import ImagePromptDebug from './ImagePromptDebug.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import { prefersReducedMotion } from '@/composables/motion'
 import { createCurveScroller } from '@/composables/curve-scroll'
 import { dayKey, dayLabel, useMessageDisplay } from '@/composables/message-display'
-import { describeUsage } from './debug-labels'
 import { useAiStore } from '@/stores/ai'
 import { useAuthStore } from '@/stores/auth'
 import { useDebugStore } from '@/stores/debug'
@@ -89,9 +90,10 @@ type Row =
       showHeader: boolean
       aiGroupStart?: boolean
       mentionMe: boolean
-      debugLine?: string | null
     }
   | { kind: 'decision'; key: string; decision: import('@nenochat/shared').AiGroupDecision }
+  | { kind: 'generation-debug'; key: string; generationId: string }
+  | { kind: 'image-prompt'; key: string; prompt: string }
 
 /** 生成中占位行的固定 id，模板里用它区分临时行与真实消息 */
 const STREAMING_MESSAGE_ID = '__ai_streaming__'
@@ -128,13 +130,39 @@ const decisionsByTrigger = computed(() => {
   return map
 })
 
-/** AI 消息内联调试行：该次调用的真实用量 */
-function debugLineOf(message: Message): string | null {
-  if (!debugOn.value) return null
-  const refId = message.meta?.ai?.generationId ?? message.aiGenerationId
-  if (!refId) return null
-  return describeUsage(debug.usageByRef[refId])
-}
+/** 每轮调试信息：只在属于该轮的最后一条消息后插一条汇总行，不按分条重复 */
+const generationDebugByLastId = computed(() => {
+  const map = new Map<string, import('@nenochat/shared').AiGenerationDebug>()
+  if (!debugOn.value) return map
+  const messages = collapseAccidentalDuplicates(props.messages)
+  const lastIdByGeneration = new Map<string, string>()
+  for (const message of messages) {
+    const gid = message.meta?.ai?.generationId ?? message.aiGenerationId
+    if (gid) lastIdByGeneration.set(gid, message.id)
+  }
+  for (const [gid, lastId] of lastIdByGeneration) {
+    const info = debug.generations[gid]
+    if (info) map.set(lastId, info)
+  }
+  return map
+})
+
+/** 图片消息 id → 该轮生图提示词；同一轮多张图按出现顺序对应 imagePrompts */
+const imagePromptById = computed(() => {
+  const map = new Map<string, string>()
+  if (!debugOn.value) return map
+  const counters = new Map<string, number>()
+  for (const message of collapseAccidentalDuplicates(props.messages)) {
+    if (message.type !== 'image') continue
+    const gid = message.meta?.ai?.generationId ?? message.aiGenerationId
+    if (!gid) continue
+    const prompts = debug.generations[gid]?.imagePrompts ?? []
+    const index = counters.get(gid) ?? 0
+    counters.set(gid, index + 1)
+    if (prompts[index]) map.set(message.id, prompts[index]!)
+  }
+  return map
+})
 
 /** 连续同人、间隔小于 5 分钟、非引用消息 → 合并为一组，只显示一次头像 */
 const rows = computed<Row[]>(() => {
@@ -186,13 +214,26 @@ const rows = computed<Row[]>(() => {
       showHeader: !grouped,
       aiGroupStart,
       mentionMe,
-      debugLine: debugLineOf(message),
     })
     prev = message
+
+    // 图片调试行紧跟图片下方：这张图真正使用的生图提示词
+    const imagePrompt = imagePromptById.value.get(message.id)
+    if (imagePrompt) output.push({ kind: 'image-prompt', key: `imgprompt-${message.id}`, prompt: imagePrompt })
 
     // 调试行紧跟触发消息：谁考虑过接话、谁为什么沉默
     for (const decision of decisionsByTrigger.value.get(message.id) ?? []) {
       output.push({ kind: 'decision', key: `dec-${decision.id}`, decision })
+    }
+
+    // 整轮汇总调试行：挂在该轮最后一条消息之后，一轮只显示一条
+    const generationDebug = generationDebugByLastId.value.get(message.id)
+    if (generationDebug) {
+      output.push({
+        kind: 'generation-debug',
+        key: `gendebug-${generationDebug.generationId}`,
+        generationId: generationDebug.generationId,
+      })
     }
   }
 
@@ -205,7 +246,6 @@ const rows = computed<Row[]>(() => {
       message: streamingRow,
       showHeader: true,
       mentionMe: false,
-      debugLine: null,
     })
   }
 
@@ -219,7 +259,7 @@ const rows = computed<Row[]>(() => {
  * 高度靠 ResizeObserver 实测缓存，未测量的行用估值，
  * 因此滚动条总量会随滚动逐步收敛到真实值。
  */
-const ESTIMATE = { message: 56, day: 34, decision: 22 }
+const ESTIMATE = { message: 56, day: 34, decision: 22, 'generation-debug': 22, 'image-prompt': 22 }
 const OVERSCAN_PX = 600
 
 const heights = ref<Record<string, number>>({})
@@ -533,7 +573,7 @@ watch(
   { immediate: true },
 )
 
-/** 调试模式：为已加载的 AI 消息批量拉一次真实用量 */
+/** 调试模式：为已加载的 AI 消息批量拉一次整轮调试信息 */
 watch(
   () => [debugOn.value, props.messages] as const,
   () => {
@@ -543,7 +583,10 @@ watch(
       const refId = message.meta?.ai?.generationId ?? message.aiGenerationId
       if (refId) refIds.add(refId)
     }
-    if (refIds.size > 0) void debug.loadUsageByRefs([...refIds])
+    if (refIds.size > 0) {
+      void debug.loadUsageByRefs([...refIds])
+      void debug.loadGenerations([...refIds])
+    }
   },
   { immediate: true },
 )
@@ -642,6 +685,13 @@ defineExpose({ scrollToBottom })
 
         <DecisionStrip v-else-if="row.kind === 'decision'" :decision="row.decision" />
 
+        <GenerationDebugRow
+          v-else-if="row.kind === 'generation-debug'"
+          :debug="debug.generations[row.generationId]!"
+        />
+
+        <ImagePromptDebug v-else-if="row.kind === 'image-prompt'" :prompt="row.prompt" />
+
         <ThinkingAnimation
           v-else-if="row.message.id === STREAMING_MESSAGE_ID && streaming?.pending"
           :live-connector="ai.connectorLive[props.conversationId] ?? null"
@@ -678,7 +728,6 @@ defineExpose({ scrollToBottom })
               : null
           "
           :reply="replyViewOf(row.message)"
-          :debug-line="row.debugLine"
           :select-mode="selectMode"
           :selected="Boolean(selectMode && selectedIds?.has(row.message.id))"
           :is-group="isGroup"

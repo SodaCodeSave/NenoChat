@@ -1430,6 +1430,15 @@ export async function finishGeneration(
   )
 }
 
+/** 流式首次出字打点：重复调用只保留最早一次，非流式链路不调 */
+export async function markGenerationFirstToken(db: Executor, id: string): Promise<void> {
+  await run(
+    db,
+    'UPDATE ai_generations SET first_token_at = COALESCE(first_token_at, ?) WHERE id = ?',
+    [now(), id],
+  )
+}
+
 /** 延迟投递途中把已送达的分段先写进 message_ids：终态还没到，进程挂了也不丢进度 */
 export async function trackGenerationMessages(db: Executor, id: string, messageIds: string[]): Promise<void> {
   await run(db, 'UPDATE ai_generations SET message_ids = ? WHERE id = ?', [

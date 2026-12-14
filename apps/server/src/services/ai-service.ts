@@ -31,6 +31,7 @@ import {
   type AiMemoryItem,
   type AiMemorySummary,
   type AiDebugSummary,
+  type AiGenerationDebug,
   type AiGlobalSettings,
   type AiGroupDecision,
   type AiPersona,
@@ -2473,6 +2474,15 @@ async function runGenerationOnServer(
         : 'tool'
     void emitAiToolStatus(db, { conversationId: input.conversationId, tool: label, phase, category }).catch(() => {})
   }
+  const onToolCall = (tool: string, argsJson: string, status: 'done' | 'error'): void => {
+    void debugRepo.insertToolCall(db, {
+      generationId,
+      ownerId: input.userId,
+      name: tool,
+      args: argsJson || null,
+      status,
+    }).catch(() => {})
+  }
 
   /** 关键词模式与工具模式执行过的连接器动作，统一挂到消息 meta */
   const connectorActions = (): ConnectorActionMeta[] => [...connector.actions, ...connectorTools.actions()]
@@ -2511,6 +2521,7 @@ async function runGenerationOnServer(
         tools: genTools,
         executeTool,
         onToolStatus,
+        onToolCall,
         record: {
           db,
           ownerId: input.userId,
@@ -2639,6 +2650,7 @@ async function runGenerationOnServer(
   const messageIds: string[] = []
   let segIndex = 0
   let pending = ''
+  let firstTokenMarked = false
 
   // 落库按切出的顺序串行执行，切段只负责排程，结果统一在流结束后等待
   let appendChain: Promise<void> = Promise.resolve()
@@ -2726,9 +2738,16 @@ async function runGenerationOnServer(
       tools: genTools,
       executeTool,
       onToolStatus,
+      onToolCall,
       onDelta: (delta) => {
         pending += delta
-        if (settings.streamEnabled) emitDelta(delta)
+        if (settings.streamEnabled) {
+          if (!firstTokenMarked) {
+            firstTokenMarked = true
+            void aiRepo.markGenerationFirstToken(db, generationId).catch(() => {})
+          }
+          emitDelta(delta)
+        }
         cutPending(false)
       },
       record: {
@@ -3563,6 +3582,8 @@ export interface ToolLoopInput {
   executeTool: (name: string, argsJson: string) => Promise<string>
   /** 工具调用的实时进度回调（WS 推送用） */
   onToolStatus?: (tool: string, phase: 'start' | 'done') => void
+  /** 工具调用落库回调，调试模式展开详情用；不传则不记录 */
+  onToolCall?: (tool: string, argsJson: string, status: 'done' | 'error') => void
   /** 流式模式：每轮增量走这里；不传则整轮非流式 */
   onDelta?: (delta: string) => void
   record?: UpstreamRecordContext
@@ -3650,7 +3671,14 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
     })
     for (const call of result.toolCalls) {
       input.onToolStatus?.(call.function.name, 'start')
-      const output = await input.executeTool(call.function.name, call.function.arguments)
+      let output: string
+      try {
+        output = await input.executeTool(call.function.name, call.function.arguments)
+      } catch (e) {
+        input.onToolCall?.(call.function.name, call.function.arguments, 'error')
+        throw e
+      }
+      input.onToolCall?.(call.function.name, call.function.arguments, 'done')
       input.onToolStatus?.(call.function.name, 'done')
       messages.push({ role: 'tool', tool_call_id: call.id, content: output })
     }
@@ -4083,6 +4111,15 @@ export async function usageByRefs(
   refIds: string[],
 ): Promise<Record<string, AiUsageEntry>> {
   return debugRepo.findUsageByRefs(db, userId, refIds.slice(0, 200))
+}
+
+/** 单轮 AI 回复的完整调试信息；无权或不存在时返回 null */
+export async function generationDebug(
+  db: DB,
+  userId: string,
+  generationId: string,
+): Promise<AiGenerationDebug | null> {
+  return debugRepo.generationDebug(db, userId, generationId)
 }
 
 /** 会话最近的群聊决策记录 */

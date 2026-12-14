@@ -1,6 +1,7 @@
 import {
   API_PREFIX,
   type AiDebugSummary,
+  type AiGenerationDebug,
   type AiGlobalSettings,
   type AiGroupDecision,
   type AiMemoryItem,
@@ -307,6 +308,12 @@ export const aiApi = {
   /** 按 refId 批量查最近一次 usage（消息内联调试条） */
   usageByRefs: (refIds: string[]) =>
     http.post<{ usage: Record<string, AiUsageEntry> }>(p('/ai/debug/usage-batch'), { refIds }),
+
+  /** 单轮 AI 回复的完整调试信息 */
+  debugGeneration: (generationId: string) =>
+    http.get<{ debug: AiGenerationDebug | null }>(
+      p(`/ai/debug/generation?generationId=${encodeURIComponent(generationId)}`),
+    ),
 
   /** 主人的 token 用量统计：24h/7d/30d 窗口作用于总览、时间序列与模型/功能/角色聚合 */
   usageStats: (window: AiUsageWindow, tzOffset?: number) =>

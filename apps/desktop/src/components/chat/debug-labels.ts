@@ -1,4 +1,4 @@
-import type { AiGroupDecision, AiUsageEntry } from '@nenochat/shared'
+import type { AiGenerationDebug, AiGroupDecision, AiUsageEntry } from '@nenochat/shared'
 
 /** 决策 reason 的中文说明 */
 const REASON_LABELS: Record<string, string> = {
@@ -62,4 +62,33 @@ export function describeUsage(usage: AiUsageEntry | undefined): string | null {
   const hit =
     usage.promptTokens > 0 ? formatPercent(usage.cachedTokens / usage.promptTokens) : '-'
   return `输入 ${formatTokens(usage.promptTokens)} · 输出 ${formatTokens(usage.completionTokens)} · 缓存 ${hit}`
+}
+
+/** 毫秒耗时的紧凑格式：850 → 850ms，4200 → 4.2s */
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms == null) return '-'
+  if (ms < 1000) return `${Math.round(ms)}ms`
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
+  return `${Math.floor(ms / 60000)}m${Math.round((ms % 60000) / 1000)}s`
+}
+
+/** 把一轮调试信息拼成可复制的纯文本，方便贴给他人排查 */
+export function generationDebugText(debug: AiGenerationDebug): string {
+  const lines = [
+    `[调试] ${debug.personaName ?? 'AI'} · ${debug.model ?? '未知模型'}${debug.providerName ? ` (${debug.providerName})` : ''}`,
+    `状态 ${debug.status}${debug.error ? ` · 错误 ${debug.error}` : ''}`,
+    `耗时 ${formatDuration(debug.elapsedMs)} · 首字 ${formatDuration(debug.firstTokenMs)}`,
+    `输入 ${formatTokens(debug.promptTokens)} · 输出 ${formatTokens(debug.completionTokens)} · 缓存 ${formatPercent(debug.hitRate)} · 调用 ${debug.calls} 次`,
+  ]
+  if (debug.toolCalls.length > 0) {
+    lines.push('工具调用：')
+    for (const call of debug.toolCalls) {
+      lines.push(`  - ${call.name} (${call.status})${call.args ? ` ${call.args}` : ''}`)
+    }
+  }
+  if (debug.imagePrompts.length > 0) {
+    lines.push('生图提示词：')
+    for (const prompt of debug.imagePrompts) lines.push(`  - ${prompt}`)
+  }
+  return lines.join('\n')
 }

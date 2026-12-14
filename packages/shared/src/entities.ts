@@ -152,6 +152,40 @@ export interface AiMessageMeta {
   connector?: ConnectorActionMeta[]
 }
 
+/** 一轮 AI 回复里的单次工具调用（调试模式展开详情用） */
+export interface AiGenerationToolCall {
+  name: string
+  /** 截断后的参数摘要，生图调用即提示词 */
+  args: string | null
+  status: 'done' | 'error'
+  createdAt: number
+}
+
+/** 一轮 AI 回复的完整调试信息：一个 generationId 对应一条，不按分条重复 */
+export interface AiGenerationDebug {
+  generationId: string
+  conversationId: string
+  status: string
+  error: string | null
+  model: string | null
+  providerName: string | null
+  personaName: string | null
+  startedAt: number
+  finishedAt: number | null
+  /** 整轮耗时（含工具调用），毫秒 */
+  elapsedMs: number | null
+  /** 从开始到第一个字输出的延迟，毫秒；非流式或无字输出为 null */
+  firstTokenMs: number | null
+  calls: number
+  promptTokens: number
+  completionTokens: number
+  cachedTokens: number
+  hitRate: number | null
+  toolCalls: AiGenerationToolCall[]
+  /** 本轮生成的图片提示词，按落库顺序 */
+  imagePrompts: string[]
+}
+
 /** 引用回复的快照：发送时定稿，跨分页、离线与重启后仍能还原引用块 */
 export interface ReplyPreview {
   id: string

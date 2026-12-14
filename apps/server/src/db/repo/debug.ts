@@ -1,5 +1,7 @@
 import type {
   AiDebugSummary,
+  AiGenerationDebug,
+  AiGenerationToolCall,
   AiGroupDecision,
   AiUsageEntry,
   AiUsageKind,
@@ -494,4 +496,154 @@ export async function listDecisions(db: Executor, conversationId: string, limit:
   const decisions: AiGroupDecision[] = []
   for (const row of rows) decisions.push(await mapDecision(db, row))
   return decisions
+}
+
+/* --------------------------- 整轮调试详情 --------------------------- */
+
+/** 工具调用参数摘要的保存上限，避免长 prompt 把库撑爆 */
+const TOOL_ARGS_LIMIT = 4000
+
+/** 从工具参数里取生图提示词：完整 JSON 直接解析，被截断时用正则兜底 */
+export function extractImagePrompt(args: string): string | null {
+  try {
+    const parsed = JSON.parse(args) as { prompt?: unknown }
+    return typeof parsed.prompt === 'string' && parsed.prompt.trim() ? parsed.prompt.trim() : null
+  } catch {
+    // 参数超长被截断，尾部 JSON 结构丢失，退回正则提取
+  }
+  const match = /"prompt"\s*:\s*"((?:\\.|[^"\\])*)/.exec(args)
+  if (!match) return null
+  // 截断标记不属于提示词本身
+  const raw = match[1]!.replace(/…$/, '')
+  try {
+    const value = JSON.parse(`"${raw}"`) as unknown
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  } catch {
+    // 截断在转义序列中间，用下面的原始串兜底
+  }
+  return (
+    raw
+      .replace(/\\n/g, '\u0000')
+      .replace(/\\"/g, '"')
+      .replace(/\\\\/g, '\\')
+      .replace(/\u0000/g, '\n')
+      .trim() || null
+  )
+}
+
+export async function insertToolCall(
+  db: Executor,
+  input: {
+    generationId: string
+    ownerId: string
+    name: string
+    args: string | null
+    status: 'done' | 'error'
+  },
+): Promise<void> {
+  const args = input.args && input.args.length > TOOL_ARGS_LIMIT ? `${input.args.slice(0, TOOL_ARGS_LIMIT)}…` : input.args
+  await run(
+    db,
+    `INSERT INTO ai_generation_tool_calls
+       (id, generation_id, owner_id, name, args, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [ulid(), input.generationId, input.ownerId, input.name, args ?? null, input.status, now()],
+  )
+}
+
+interface GenerationRow {
+  id: string
+  conversation_id: string
+  user_id: string
+  model: string | null
+  status: string
+  error: string | null
+  started_at: number
+  finished_at: number | null
+  first_token_at: number | null
+  provider_id: string
+  persona_id: string
+}
+
+interface ToolCallRow {
+  name: string
+  args: string | null
+  status: string
+  created_at: number
+}
+
+/** 单轮生成的完整调试信息；ownerId 硬过滤，返回 null 表示无权访问或记录不存在 */
+export async function generationDebug(
+  db: Executor,
+  ownerId: string,
+  generationId: string,
+): Promise<AiGenerationDebug | null> {
+  const gen = await one<GenerationRow>(
+    db,
+    'SELECT * FROM ai_generations WHERE id = ? AND user_id = ?',
+    [generationId, ownerId],
+  )
+  if (!gen) return null
+
+  const agg = await one<{
+    calls: number
+    prompt_tokens: number
+    completion_tokens: number
+    cached_tokens: number
+  }>(
+    db,
+    `SELECT COUNT(*) AS calls,
+            COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
+            COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,
+            COALESCE(SUM(cached_tokens), 0)::bigint AS cached_tokens
+     FROM ai_usage_log
+     WHERE ref_id = ? AND owner_id = ?`,
+    [generationId, ownerId],
+  )
+
+  const [provider, persona, toolRows] = await Promise.all([
+    one<{ name: string }>(db, 'SELECT name FROM ai_providers WHERE id = ?', [gen.provider_id]),
+    one<{ name: string }>(db, 'SELECT name FROM ai_personas WHERE id = ?', [gen.persona_id]),
+    all<ToolCallRow>(
+      db,
+      'SELECT name, args, status, created_at FROM ai_generation_tool_calls WHERE generation_id = ? AND owner_id = ? ORDER BY created_at',
+      [generationId, ownerId],
+    ),
+  ])
+
+  const toolCalls: AiGenerationToolCall[] = toolRows.map((row) => ({
+    name: row.name,
+    args: row.args,
+    status: row.status === 'error' ? 'error' : 'done',
+    createdAt: row.created_at,
+  }))
+
+  const imagePrompts: string[] = []
+  for (const call of toolCalls) {
+    if (call.name !== 'generate_image' || !call.args || call.status !== 'done') continue
+    const prompt = extractImagePrompt(call.args)
+    if (prompt) imagePrompts.push(prompt)
+  }
+
+  const promptTokens = agg?.prompt_tokens ?? 0
+  return {
+    generationId: gen.id,
+    conversationId: gen.conversation_id,
+    status: gen.status,
+    error: gen.error,
+    model: gen.model,
+    providerName: provider?.name ?? null,
+    personaName: persona?.name ?? null,
+    startedAt: gen.started_at,
+    finishedAt: gen.finished_at,
+    elapsedMs: gen.finished_at ? gen.finished_at - gen.started_at : null,
+    firstTokenMs: gen.first_token_at ? gen.first_token_at - gen.started_at : null,
+    calls: agg?.calls ?? 0,
+    promptTokens,
+    completionTokens: agg?.completion_tokens ?? 0,
+    cachedTokens: agg?.cached_tokens ?? 0,
+    hitRate: promptTokens > 0 ? (agg?.cached_tokens ?? 0) / promptTokens : null,
+    toolCalls,
+    imagePrompts,
+  }
 }

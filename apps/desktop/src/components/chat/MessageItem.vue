@@ -48,8 +48,6 @@ const props = defineProps<{
   ephemeral?: boolean
   /** 被引用消息的摘要：优先取快照，缺失时由列表从已加载消息解析 */
   reply?: { id: string; senderName: string; preview: string } | null
-  /** 调试模式：该条 AI 消息的真实用量摘要，空则不显示 */
-  debugLine?: string | null
   /** 多选模式：点击整行切换选中，隐藏菜单与操作条 */
   selectMode?: boolean
   selected?: boolean
@@ -751,9 +749,6 @@ onMounted(() => {
             :class="failed ? 'text-danger' : 'text-muted'"
           >
             {{ statusLabel }}
-          </span>
-          <span v-if="debugLine" class="truncate font-mono text-[10px] text-muted/70">
-            {{ debugLine }}
           </span>
         </div>
       </div>
