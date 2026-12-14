@@ -297,6 +297,10 @@ pnpm monorepo，四个工作区包：
 - CI 跑类型检查、全工作区测试与 Web 构建。
 - Release Build 并行产出 Windows x64 联网版、Windows x64 一体版、Linux x64 AppImage / deb、Android arm64 APK，并上传更新签名文件与更新清单。
 - Release 说明会自动插入按真实资产生成的下载表格。
+- 配置下列仓库 Secret 后，说明正文会由 AI 归纳两版本间的提交与 PR 生成；未配置或调用失败时回退到 GitHub 自动生成的变更日志：
+  - `RELEASE_AI_BASE_URL`：OpenAI 兼容接口地址，需带 `/v1`（如 `https://api.deepseek.com/v1`）。
+  - `RELEASE_AI_API_KEY`：接口密钥。
+  - `RELEASE_AI_MODEL`：模型名。
 
 ## 致谢
 

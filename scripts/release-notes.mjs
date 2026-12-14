@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 把各平台安装包的下载表格写进 Release 说明，位置在标题之下、自动生成的变更日志之上。
 // 用真实资产列表生成，文件名规则变化时表格会跟着变，不需要手改。
+import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
 const SECTION_START = '<!-- downloads:start -->'
@@ -80,6 +81,12 @@ export function upsertDownloadSection(body, section) {
   return withoutSection ? `${section}\n\n---\n\n${withoutSection}` : section
 }
 
+/** 有 AI 说明时用它替换 GitHub 自动生成的变更日志，否则沿用原文 */
+export function resolveReleaseBody(releaseBody, aiNotes) {
+  const generated = String(aiNotes ?? '').trim()
+  return generated || String(releaseBody ?? '')
+}
+
 async function github(path, init = {}) {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN
   if (!token) throw new Error('缺少 GITHUB_TOKEN')
@@ -106,7 +113,14 @@ async function main() {
 
   const release = await github(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`)
   const section = buildDownloadSection(release.assets)
-  const body = upsertDownloadSection(release.body, section)
+  const notesFile = process.env.RELEASE_AI_NOTES_FILE || '.release-ai-notes.md'
+  let aiNotes = ''
+  try {
+    aiNotes = await readFile(notesFile, 'utf8')
+  } catch {
+    // 没有 AI 说明文件时沿用 GitHub 自动生成的变更日志
+  }
+  const body = upsertDownloadSection(resolveReleaseBody(release.body, aiNotes), section)
 
   await github(`/repos/${repo}/releases/${release.id}`, {
     method: 'PATCH',

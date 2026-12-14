@@ -38,6 +38,8 @@ deploy/nas.env
 # 计划与临时
 .workbuddy/
 deploy/
+# AI 生成的 Release 说明，发版时临时产物
+.release-ai-notes.md
 
 # ZCode 本地数据
 .zcode/

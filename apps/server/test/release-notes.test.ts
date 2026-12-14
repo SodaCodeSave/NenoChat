@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildDownloadSection,
   describeAsset,
+  resolveReleaseBody,
   upsertDownloadSection,
 } from '../../../scripts/release-notes.mjs'
 
@@ -82,5 +83,19 @@ describe('upsertDownloadSection', () => {
   it('本次没有安装包时只清理旧区块', () => {
     const once = upsertDownloadSection('## 变更', section)
     expect(upsertDownloadSection(once, '')).toBe('## 变更')
+  })
+})
+
+describe('resolveReleaseBody', () => {
+  it('有 AI 说明时替换掉 GitHub 自动生成的日志', () => {
+    const ai = '### 新增功能\n- 添加了应用内更新'
+    expect(resolveReleaseBody("## What\u2019s Changed\n\n- fix typo", ai)).toBe(ai)
+  })
+
+  it('没有 AI 说明时沿用原文', () => {
+    const original = "## What\u2019s Changed\n\n- fix typo"
+    expect(resolveReleaseBody(original, '')).toBe(original)
+    expect(resolveReleaseBody(original, '  \n ')).toBe(original)
+    expect(resolveReleaseBody(original, undefined)).toBe(original)
   })
 })

@@ -325,6 +325,15 @@ jobs:
         with:
           node-version: 22
 
+      # AI 说明是增强项：没配 secret 或调用失败都会回退到 GitHub 原生 notes
+      - name: Generate AI release notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_AI_BASE_URL: ${{ secrets.RELEASE_AI_BASE_URL }}
+          RELEASE_AI_API_KEY: ${{ secrets.RELEASE_AI_API_KEY }}
+          RELEASE_AI_MODEL: ${{ secrets.RELEASE_AI_MODEL }}
+        run: node scripts/release-ai-notes.mjs
+
       - name: Prepend download table to release notes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

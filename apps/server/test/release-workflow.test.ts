@@ -19,7 +19,12 @@ const workflow = parse(
     {
       'runs-on'?: string | string[]
       needs?: string | string[]
-      steps?: { name?: string; run?: string; with?: { files?: string } }[]
+      steps?: {
+        name?: string
+        run?: string
+        with?: { files?: string }
+        env?: Record<string, string>
+      }[]
     }
   >
 }
@@ -63,5 +68,19 @@ describe('release-build 工作流', () => {
     const needs = workflow.jobs['release-notes']!.needs
     expect(Array.isArray(needs) ? needs.sort() : [needs]).toEqual([...BUILD_JOBS].sort())
     expect(runOf('release-notes', /release-notes\.mjs/)).toContain('node scripts/release-notes.mjs')
+  })
+
+  it('AI 说明步骤在下载表格之前，并声明全部模型 secret', () => {
+    const steps = jobSteps('release-notes')
+    const ai = steps.findIndex((s) => s.name === 'Generate AI release notes')
+    const table = steps.findIndex((s) => /Prepend download table/.test(s.name ?? ''))
+    expect(ai).toBeGreaterThanOrEqual(0)
+    expect(ai).toBeLessThan(table)
+
+    const step = steps[ai]!
+    expect(step.run).toContain('node scripts/release-ai-notes.mjs')
+    for (const key of ['RELEASE_AI_BASE_URL', 'RELEASE_AI_API_KEY', 'RELEASE_AI_MODEL']) {
+      expect(step.env?.[key]).toContain(key)
+    }
   })
 })
