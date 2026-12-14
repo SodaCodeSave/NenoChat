@@ -88,6 +88,8 @@ export const PersonaSchema = z.object({
   description: z.string().max(12000).nullable().optional(),
   personality: z.string().max(12000).nullable().optional(),
   scenario: z.string().max(12000).nullable().optional(),
+  /** 外貌特征：只供生图工具按需注入，不参与日常聊天提示词 */
+  appearance: z.string().max(12000).nullable().optional(),
   /** 创作者备注：只给人看，不注入模型 */
   creatorNotes: z.string().max(8000).nullable().optional(),
   /** 角色标签：元数据，不注入模型 */

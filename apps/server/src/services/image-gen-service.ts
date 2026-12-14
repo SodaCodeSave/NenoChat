@@ -15,24 +15,36 @@ import { appendSystemMessage } from './message-service'
 
 export const GENERATE_IMAGE_TOOL = 'generate_image'
 
-const IMAGE_TOOL_DEF: ChatToolDef = {
-  type: 'function',
-  function: {
-    name: GENERATE_IMAGE_TOOL,
-    description:
-      '按用户的描述生成一张图片并直接发到当前对话里。用户要求画图、生成图片、配图、插图、海报、写真时调用；传入清晰的画面描述 prompt。',
-    parameters: {
-      type: 'object',
-      properties: {
-        prompt: {
-          type: 'string',
-          description: '画面描述：主体、风格、构图、色彩等，越具体越好',
+/** 只有全局开关打开时才把外貌参数暴露给模型，关掉后模型根本看不到它 */
+function buildImageToolDef(appearanceEnabled: boolean): ChatToolDef {
+  return {
+    type: 'function',
+    function: {
+      name: GENERATE_IMAGE_TOOL,
+      description: appearanceEnabled
+        ? '按用户的描述生成一张图片并直接发到当前对话里。用户要求画图、生成图片、配图、插图、海报、写真时调用；传入清晰的画面描述 prompt。画当前角色本人、立绘或写真时includeAppearance传 true，画风景、物品或无关内容时传 false；不传则按设置里的默认策略。'
+        : '按用户的描述生成一张图片并直接发到当前对话里。用户要求画图、生成图片、配图、插图、海报、写真时调用；传入清晰的画面描述 prompt。',
+      parameters: {
+        type: 'object',
+        properties: {
+          prompt: {
+            type: 'string',
+            description: '画面描述：主体、风格、构图、色彩等，越具体越好',
+          },
+          ...(appearanceEnabled
+            ? {
+                includeAppearance: {
+                  type: 'boolean',
+                  description: '是否把当前角色的外貌设定拼进画面描述；只在画角色本人或写真时需要',
+                },
+              }
+            : {}),
         },
+        required: ['prompt'],
+        additionalProperties: false,
       },
-      required: ['prompt'],
-      additionalProperties: false,
     },
-  },
+  }
 }
 
 /** 图像生成调用点：复用当前对话的生成归属，落库时挂到正确的消息上 */
@@ -270,12 +282,18 @@ function extOfMime(mime: string): string {
 export async function buildImageToolset(db: DB, ownerId: string): Promise<ImageToolset> {
   const row = await imageRepo.readImageSettings(db, ownerId)
   const enabled = Boolean(row && row.enabled === 1)
+  const appearanceEnabled = enabled && row?.appearance_enabled === 1
+  const appearanceDefault = row?.appearance_default === 'include' ? 'include' : 'exclude'
+  const toolDef = buildImageToolDef(appearanceEnabled)
 
   const call = async (name: string, argsJson: string, ctx: ImageGenCallContext): Promise<string> => {
     if (name !== GENERATE_IMAGE_TOOL) return `没有名为「${name}」的图像工具。`
     let prompt = ''
+    let includeAppearance: unknown
     try {
-      prompt = String((JSON.parse(argsJson || '{}') as { prompt?: unknown }).prompt ?? '').trim()
+      const args = JSON.parse(argsJson || '{}') as { prompt?: unknown; includeAppearance?: unknown }
+      prompt = String(args.prompt ?? '').trim()
+      includeAppearance = args.includeAppearance
     } catch {
       /* 参数不合法时留空，走下面的校验 */
     }
@@ -283,7 +301,21 @@ export async function buildImageToolset(db: DB, ownerId: string): Promise<ImageT
 
     try {
       const endpoint = await resolveEndpoint(db, ctx.ownerId)
-      const buffer = await requestImage(endpoint, prompt)
+      let finalPrompt = prompt
+      if (appearanceEnabled && ctx.personaId) {
+        const wants =
+          typeof includeAppearance === 'boolean'
+            ? includeAppearance
+            : appearanceDefault === 'include'
+        if (wants) {
+          const persona = await aiRepo.findPersona(db, ctx.personaId)
+          const appearance = persona?.appearance?.trim() ?? ''
+          if (appearance) {
+            finalPrompt = `${prompt}\n\n角色外貌设定（作画时严格遵循）：${appearance}`
+          }
+        }
+      }
+      const buffer = await requestImage(endpoint, finalPrompt)
       const mime = detectImageMime(buffer)
       const attachment = await saveUpload(db, {
         userId: ctx.ownerId,
@@ -328,7 +360,7 @@ export async function buildImageToolset(db: DB, ownerId: string): Promise<ImageT
   }
 
   return {
-    tools: enabled ? [IMAGE_TOOL_DEF] : [],
+    tools: enabled ? [toolDef] : [],
     call,
     labelOf: (name) => (name === GENERATE_IMAGE_TOOL ? '生成图片' : name),
     enabled,
@@ -379,6 +411,11 @@ export async function saveImageSettings(
     size: patch.size ?? (current?.size as ImageGenerationSettings['size']) ?? '1024x1024',
     quality: patch.quality ?? (current?.quality as ImageGenerationSettings['quality']) ?? 'medium',
     enabled: patch.enabled ?? (current ? current.enabled !== 0 : false),
+    appearanceEnabled:
+      patch.appearanceEnabled ?? (current ? current.appearance_enabled !== 0 : false),
+    appearanceDefault:
+      patch.appearanceDefault ??
+      (current?.appearance_default === 'include' ? 'include' : 'exclude'),
   })
   return getImageSettings(db, ownerId)
 }

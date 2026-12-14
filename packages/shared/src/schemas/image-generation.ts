@@ -102,6 +102,8 @@ export const ImageGenerationSettingsPatchSchema = z.object({
   model: z.string().trim().min(1).max(128).optional(),
   size: z.string().trim().min(1).max(64).optional(),
   quality: z.enum(['low', 'medium', 'high']).optional(),
+  appearanceEnabled: z.boolean().optional(),
+  appearanceDefault: z.enum(['include', 'exclude']).optional(),
 })
 
 export type ImageGenerationSettingsPatch = z.infer<typeof ImageGenerationSettingsPatchSchema>
@@ -117,6 +119,10 @@ export interface ImageGenerationSettings {
   model: string
   size: string
   quality: 'low' | 'medium' | 'high'
+  /** 是否允许生图时携带角色外貌；关闭后工具不暴露外貌参数 */
+  appearanceEnabled: boolean
+  /** 模型未指定 includeAppearance 时的默认策略 */
+  appearanceDefault: 'include' | 'exclude'
   lastTestOk: boolean | null
   lastTestAt: number | null
   lastTestMessage: string | null
@@ -132,6 +138,8 @@ export const DEFAULT_IMAGE_GENERATION_SETTINGS: ImageGenerationSettings = {
   model: 'gpt-image-1',
   size: '1024x1024',
   quality: 'medium',
+  appearanceEnabled: false,
+  appearanceDefault: 'exclude',
   lastTestOk: null,
   lastTestAt: null,
   lastTestMessage: null,

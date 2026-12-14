@@ -481,6 +481,8 @@ export interface PersonaPayload {
   description?: string | null
   personality?: string | null
   scenario?: string | null
+  /** 外貌特征：只供生图工具按需注入 */
+  appearance?: string | null
   /** 元数据，不注入模型 */
   creatorNotes?: string | null
   tags?: string[]
@@ -618,6 +620,7 @@ export async function createPersona(db: DB, ownerId: string, input: PersonaPaylo
       description: input.description ?? null,
       personality: input.personality ?? null,
       scenario: input.scenario ?? null,
+      appearance: input.appearance ?? null,
       creatorNotes: input.creatorNotes ?? null,
       tags: input.tags,
       systemPromptMode: input.systemPromptMode,

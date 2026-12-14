@@ -14,7 +14,16 @@ describe('ImageGenerationSettings', () => {
     expect(source).toContain('id="image-model"')
     expect(source).toContain('id="image-size"')
     expect(source).toContain('id="image-quality"')
-    expect(source).toContain('工具只让模型传画面描述（prompt）')
+    expect(source).toContain('工具默认只让模型传画面描述（prompt）')
+  })
+
+  it('外貌开关与默认策略可配置，关闭时不暴露参数', () => {
+    expect(source).toContain('id="image-appearance-default"')
+    expect(source).toContain('v-if="form.appearanceEnabled"')
+    expect(source).toContain('v-model="form.appearanceEnabled"')
+    expect(source).toContain('appearanceEnabled: form.value.appearanceEnabled')
+    expect(source).toContain("value: 'include'")
+    expect(source).toContain("value: 'exclude'")
   })
 
   it('协议预设切换时填入该预设的默认地址、模型与尺寸', () => {

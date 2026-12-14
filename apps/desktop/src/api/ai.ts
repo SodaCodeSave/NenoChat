@@ -68,6 +68,8 @@ export interface PersonaInput {
   description?: string | null
   personality?: string | null
   scenario?: string | null
+  /** 外貌特征：只供生图工具按需注入，不参与日常聊天提示词 */
+  appearance?: string | null
   /** 元数据，不注入模型 */
   creatorNotes?: string | null
   tags?: string[]

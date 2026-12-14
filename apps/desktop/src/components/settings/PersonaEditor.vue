@@ -92,6 +92,7 @@ function emptyForm(): PersonaInput {
     description: null,
     personality: null,
     scenario: null,
+    appearance: null,
     creatorNotes: null,
     tags: [],
     systemPromptMode: 'append',
@@ -129,6 +130,7 @@ function fromPersona(persona: AiPersona | null | undefined): PersonaInput {
     description: persona.description ?? null,
     personality: persona.personality ?? null,
     scenario: persona.scenario ?? null,
+    appearance: persona.appearance ?? null,
     creatorNotes: persona.creatorNotes ?? null,
     tags: [...(persona.tags ?? [])],
     systemPromptMode: persona.systemPromptMode ?? 'append',
@@ -225,7 +227,7 @@ const cardChars = computed(() => (form.value.card ?? '').trim().length)
 /** 旧版格式下「基础设定」只剩头像、名字和兴趣，标题提示跟着改 */
 const basicSectionMeta = computed(() => ({
   ...PERSONA_SECTIONS.basic,
-  hint: promptFormat.value === 'structured' ? '头像、名字、简介、兴趣' : '头像、名字、兴趣',
+  hint: promptFormat.value === 'structured' ? '头像、名字、简介、外貌、兴趣' : '头像、名字、兴趣',
 }))
 
 /** 新版格式下不显示旧版正文，标题提示也不再提它 */
@@ -715,6 +717,20 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
             :rows="4"
             placeholder="她是谁、从哪来、过着什么样的生活……"
             @update:model-value="form.description = $event"
+          />
+        </Field>
+
+        <Field
+          label="外貌特征"
+          for-id="persona-appearance"
+          hint="只供生图工具按需使用，不会进入日常聊天提示词"
+        >
+          <Textarea
+            id="persona-appearance"
+            :model-value="form.appearance ?? ''"
+            :rows="3"
+            placeholder="发色、瞳色、发型、身形、常穿的衣服……"
+            @update:model-value="form.appearance = $event"
           />
         </Field>
 

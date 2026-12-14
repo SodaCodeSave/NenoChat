@@ -36,6 +36,8 @@ const form = ref({
   model: 'gpt-image-1',
   size: '1024x1024',
   quality: 'medium' as (typeof IMAGE_QUALITIES)[number],
+  appearanceEnabled: false,
+  appearanceDefault: 'exclude' as 'include' | 'exclude',
 })
 const testResult = ref<{ ok: boolean; at: number | null; message: string | null }>({
   ok: false,
@@ -55,6 +57,10 @@ const QUALITY_OPTIONS = IMAGE_QUALITIES.map((value) => ({
   value,
   label: value === 'low' ? '低（更快更省）' : value === 'high' ? '高（更精细）' : '标准',
 }))
+const APPEARANCE_DEFAULT_OPTIONS = [
+  { value: 'exclude', label: '不携带（推荐）' },
+  { value: 'include', label: '携带角色外貌' },
+]
 const currentPreset = computed(() => findImagePreset(form.value.preset))
 const canUseProvider = computed(() => providers.value.length > 0)
 
@@ -69,6 +75,8 @@ function applySettings(settings: ImageSettings): void {
     model: settings.model,
     size: settings.size,
     quality: settings.quality,
+    appearanceEnabled: settings.appearanceEnabled,
+    appearanceDefault: settings.appearanceDefault,
   }
   savedMaskedKey.value = settings.apiKeyMasked
   testResult.value = {
@@ -136,6 +144,8 @@ async function save(): Promise<void> {
       model: form.value.model.trim(),
       size: form.value.size.trim(),
       quality: form.value.quality,
+      appearanceEnabled: form.value.appearanceEnabled,
+      appearanceDefault: form.value.appearanceDefault,
       ...(form.value.mode === 'provider'
         ? { providerId: form.value.providerId }
         : {
@@ -204,6 +214,29 @@ onMounted(() => {
           </span>
           <Switch v-model="form.enabled" size="sm" aria-label="启用图像生成" />
         </label>
+
+        <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5">
+          <span class="min-w-0">
+            <span class="block text-[13px] font-medium text-text-strong">允许生图携带角色外貌</span>
+            <span class="mt-0.5 block text-[11px] leading-relaxed text-muted">
+              开启后工具多一个可选参数，画角色本人时带入人设卡里的外貌；关闭后模型看不到这个参数。
+            </span>
+          </span>
+          <Switch v-model="form.appearanceEnabled" size="sm" aria-label="允许生图携带角色外貌" />
+        </label>
+
+        <Field
+          v-if="form.appearanceEnabled"
+          label="默认策略"
+          for-id="image-appearance-default"
+          hint="模型没有明确指定是否携带外貌时，按这里的选择处理"
+        >
+          <Select
+            id="image-appearance-default"
+            v-model="form.appearanceDefault"
+            :options="APPEARANCE_DEFAULT_OPTIONS"
+          />
+        </Field>
 
         <div class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -298,7 +331,7 @@ onMounted(() => {
             <Select id="image-quality" v-model="form.quality" :options="QUALITY_OPTIONS" />
           </Field>
           <p class="text-[11px] leading-relaxed text-muted">
-            工具只让模型传画面描述（prompt），尺寸和质量从这里固定，避免模型乱填把额度花光。不同预设的参数格式由服务端适配，可用「测试连接」验证。
+            工具默认只让模型传画面描述（prompt），开启外貌开关后会多一个可选参数；尺寸和质量始终从这里固定，避免模型乱填把额度花光。不同预设的参数格式由服务端适配，可用「测试连接」验证。
           </p>
         </div>
 

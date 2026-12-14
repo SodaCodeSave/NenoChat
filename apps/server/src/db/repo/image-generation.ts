@@ -16,6 +16,8 @@ export interface ImageSettingsRow {
   size: string
   quality: string
   enabled: number
+  appearance_enabled: number
+  appearance_default: string
   last_test_ok: number | null
   last_test_at: number | null
   last_test_message: string | null
@@ -39,6 +41,8 @@ export interface WriteImageSettingsInput {
   size: string
   quality: string
   enabled: boolean
+  appearanceEnabled: boolean
+  appearanceDefault: 'include' | 'exclude'
 }
 
 /** 没有就用默认值建档，再整体覆盖写回；用户只有一套图像设置 */
@@ -57,7 +61,7 @@ export async function writeImageSettings(
     db,
     `UPDATE ai_image_settings
      SET preset = ?, provider_id = ?, base_url = ?, api_key_enc = ?, model = ?, size = ?, quality = ?,
-         enabled = ?, updated_at = ?
+         enabled = ?, appearance_enabled = ?, appearance_default = ?, updated_at = ?
      WHERE user_id = ?
      RETURNING *`,
     [
@@ -69,6 +73,8 @@ export async function writeImageSettings(
       input.size,
       input.quality,
       input.enabled ? 1 : 0,
+      input.appearanceEnabled ? 1 : 0,
+      input.appearanceDefault,
       now(),
       input.userId,
     ],
@@ -108,6 +114,8 @@ export function mapImageSettings(
     model: row.model,
     size: row.size || '1024x1024',
     quality: (row.quality as ImageGenerationSettings['quality']) || 'medium',
+    appearanceEnabled: row.appearance_enabled !== 0,
+    appearanceDefault: row.appearance_default === 'include' ? 'include' : 'exclude',
     lastTestOk: row.last_test_ok === null ? null : row.last_test_ok !== 0,
     lastTestAt: row.last_test_at,
     lastTestMessage: row.last_test_message,
