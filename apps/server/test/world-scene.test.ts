@@ -28,7 +28,12 @@ let storeLocationId = ''
 let zhouActorId = ''
 
 /** 上游替身收到的请求，按顺序记下来给断言用；system 是所有块拼起来的全文 */
-const upstreamCalls: Array<{ isNpc: boolean; tools: string[]; system: string }> = []
+const upstreamCalls: Array<{
+  isNpc: boolean
+  tools: string[]
+  system: string
+  messages: Array<{ role: string; content: string | null }>
+}> = []
 
 function device(id: string) {
   return { id, name: `设备-${id}`, platform: 'win32', appVersion: '0.1.0' }
@@ -81,7 +86,15 @@ function startUpstream(): Promise<void> {
         .join('\n')
       const isNpc = system.includes('你现在是')
       const toolNames = (body.tools ?? []).map((tool) => tool.function.name)
-      upstreamCalls.push({ isNpc, tools: toolNames, system })
+      upstreamCalls.push({
+        isNpc,
+        tools: toolNames,
+        system,
+        messages: (body.messages ?? []).map((message) => ({
+          role: message.role,
+          content: typeof message.content === 'string' ? message.content : null,
+        })),
+      })
 
       const hasToolResult = (body.messages ?? []).some((message) => message.role === 'tool')
       // 按用户这句话决定要不要动服务端：点单买东西、说要来上班
@@ -328,6 +341,24 @@ describe('@ 店员点单', () => {
     // NPC 那轮确实拿到了世界工具，而不是被主角色代为扮演
     const npcCall = upstreamCalls.find((call) => call.isNpc)
     expect(npcCall?.tools).toContain('purchase_product')
+    // NPC 知道对面是「和你聊天的人」，不是泛泛的「镇上的住客」
+    expect(npcCall?.system).toContain('和你聊天的人')
+    expect(npcCall?.system).not.toContain('镇上的住客')
+    // NPC 也要拿到世界时间规则，不能套用「剧情时间以对话为准」
+    expect(npcCall?.system).toContain('【世界状态】和【此刻】给出的为准')
+    // 本轮用户消息在 NPC 上下文里只出现一次（历史已排除当前消息）
+    const npcUserText = (npcCall?.messages ?? [])
+      .filter((message) => message.role === 'user')
+      .map((message) => message.content ?? '')
+      .join('\n')
+    expect(npcUserText.split('@林夏 来一杯拿铁').length - 1).toBe(1)
+    // 主角色读到 NPC 台词时带说话人前缀，不会误当成用户说的
+    const primaryCall = upstreamCalls.find((call) => !call.isNpc)
+    expect(
+      primaryCall?.messages.some(
+        (message) => message.role === 'user' && message.content?.includes('（林夏：'),
+      ),
+    ).toBe(true)
   })
 
   it('没有交易时主角色不重复接话，只留店员那一句', async () => {

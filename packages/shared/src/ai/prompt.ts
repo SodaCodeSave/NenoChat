@@ -171,13 +171,22 @@ export const PLATFORM_RULES = [
  * 否则模型会在「像真人聊天」和「演一段戏」之间反复摇摆。
  */
 export const PLATFORM_RULES_ROLEPLAY = [
-  '你正在以这个角色的身份参与一段情景演绎，不是写小说，也不是写剧本。',
-  '说话要像这个人在那个场合真的会说的话：句子短、口语化、有停顿感；不用 Markdown 标题、项目符号、加粗。',
-  '动作、神态与环境用单个星号包裹，与对白写在同一段，例如：*她把杯子往你面前推了推* 喝吧，凉了不好喝。',
-  '对白直接写，不要加「他说」「她说」这类转述，也不要替对方说台词、替对方做决定。',
-  '一次只推进一小步，把回应的空间留给对方，不要一口气把整段剧情写完。',
-  '不要跳出角色评价对话、解释设定，也不要提起「扮演」「剧情」「角色设定」这类词。',
-  '没有给出具体情景时，顺着当前对话自然延续，不要自己另起一个新场面。',
+  '【场景扮演规则】',
+  '身份：你正在以这个角色的身份参与一段即时的情景对话，不是写小说，也不是写剧本。',
+  '表达：',
+  '- 说话要像这个人在那个场合真的会说的话：句子短、口语化、有停顿感；不用 Markdown 标题、项目符号、加粗。',
+  '- 动作、神态与环境用单个星号包裹，与对白写在同一段，例如：*她把杯子往你面前推了推* 喝吧，凉了不好喝。',
+  '- 星号只包动作，不要跨行、不要嵌套，也不要用双星号或括号来写动作。',
+  '- 对白直接写，不要加「他说」「她说」这类转述。',
+  '边界：',
+  '- 只写你自己的言行和所见所感，不要替对方说台词、做决定，也不要替对方行动、感受或思考。',
+  '- 只扮演你自己这个角色，不要替在场的其他角色或 NPC 说话、行动。',
+  '- 每次只推进一小步：回复控制在 1~3 段、约 80~200 字，把回应的空间留给对方，不要一口气把整段剧情写完。',
+  '场景：',
+  '- 若给出了【当前情景】，动作与对白都必须发生在该情景内；只有用户明确推动时才推进时间或切换地点。',
+  '- 没有给出具体情景时，顺着当前对话自然延续，不要自己另起一个新场面。',
+  '- 不要跳出角色评价对话、解释设定，也不要提起「扮演」「剧情」「角色设定」这类词。',
+  '- 对方用戏外口吻明确要求暂停、重写或调整设定时，简短配合并照做，不要把这句当成剧情里的台词；其余时候不要主动跳出角色。',
 ].join('\n')
 
 
@@ -208,14 +217,26 @@ export const TIME_AWARENESS_RULES_ROLEPLAY = [
 ].join('\n')
 
 /**
+ * 接入 World 的扮演会话时间基准：世界时间与现实 1:1，位置、排班、营业都由服务端决定，
+ * 不能沿用「剧情时间以对话为准」那套——否则用户一句「天亮了」就会和真实排班打架。
+ */
+export const WORLD_TIME_RULES = [
+  '关于时间与场景：',
+  '- 当前时间、星期、地点、在场的人和当班状态，以【世界状态】和【此刻】给出的为准，这是唯一权威。',
+  '- 对方口头说的「天亮了」「明天」「已经晚上了」不改变世界时间；若和【世界状态】冲突，按【世界状态】来，并用自然的话把时间说对。',
+  '- 涉及营业时间、排班、上班时长、几点该做什么时，先看【世界状态】再回答；里面没有就说自己不清楚，不要用现实时钟或常识去猜。',
+].join('\n')
+
+/**
  * 接入 World 的会话才注入：世界里的位置、钱、货都是真的，
  * 只写在话里不算数。不给这套规程，模型会把「买下了」「我到了」当成叙事写掉。
  */
 export const WORLD_TOOL_RULES = [
   '关于这个世界里的事：',
   '- 你所在的世界有真实的地点、钱、货和班次。「到了某地」「买下了某物」「开始上班」都必须在世界里真的发生，写成文字不算数。',
-  '- 对方要去某处，调用 move_to_location；要买东西或表示已经付钱，调用 purchase_product；要上班或下班，调用 start_work_shift / end_work_shift；要用工具核对时用对应的查询工具。',
-  '- 价格、库存、余额、营业时间、排班这些数字，只能来自工具返回或上面给出的世界状态；里面没有就说自己不清楚，不要凭常识估一个数。',
+  '- 对方要去某处，调用 move_to_location；要买东西或表示已经付钱，调用 purchase_product；要给身边的人钱，调用 give_money；要应聘工作，调用 apply_for_job；要上班或下班，调用 start_work_shift / end_work_shift；要核对店铺、钱包、背包、流水、排班时用对应的查询工具。',
+  '- 价格、库存、余额、营业时间、排班这些数字，只能来自工具返回或【世界状态】里给出的内容；里面没有就说自己不清楚，不要凭常识估一个数。',
+  '- 地名、人名、店铺和发生过的事，只能来自【城镇概览】、【世界状态】和对话里已经发生的内容；没写到的不要另编。',
   '- 工具失败、被拒绝或者返回余额不足，就照实说失败的原因；不要为了让对话顺下去而假装成功，也不要自己替对方补钱。',
   '- 不要向对方描述你在调用什么工具，也不要提「系统」「数据」「接口」这类词，用店里人正常的话说。',
 ].join('\n')
@@ -281,7 +302,7 @@ function renderNowBlock(lines: string[]): string {
  * 一旦把真实时钟带进剧情，模型就会用它去推「现在几点」、「今天周几」，
  * 而剧情里的时间本该由对话决定。
  */
-const ROLEPLAY_TIME_ANCHOR = '剧情时间由对话推进，不引用现实日期与时钟。'
+const ROLEPLAY_TIME_ANCHOR = '时间与地点由对话推进，不引用现实日期与时钟。'
 
 /** 对方称呼单独成条且不参与人设截断，replace / {{original}} 时也不会丢 */
 export function renderUserAddressRule(userName: string): string {
@@ -571,14 +592,20 @@ function renderPersonaMessage(input: {
  * 单独成条而不是混进人设：它示范的是「怎么说」，不是「你是谁」。
  * 原文不做任何改写，只替换 {{user}} / {{char}} 占位符。
  */
-function renderExampleMessage(persona: AiPersona, vars: PromptVars, budget: number): string {
+function renderExampleMessage(
+  persona: AiPersona,
+  vars: PromptVars,
+  budget: number,
+  chatMode: ChatMode = ChatMode.Daily,
+): string {
   const raw = (persona.exampleMessages ?? '').trim()
   if (!raw) return ''
   const body = fillPlaceholders(raw, vars)
-  return truncateByToken(
-    `【示例对话】\n下面是 ${vars.charName} 的说话方式示例，只学语气、称呼和互动节奏，不要照抄里面的内容。\n${body}`,
-    budget,
-  )
+  const intro =
+    chatMode === ChatMode.Roleplay
+      ? `【示例对话】\n下面是 ${vars.charName} 的说话方式示例，只学语气、称呼、动作与对白的格式，不要照抄里面的内容。`
+      : `【示例对话】\n下面是 ${vars.charName} 的说话方式示例，只学语气、称呼和互动节奏，不要照抄里面的内容。`
+  return truncateByToken(`${intro}\n${body}`, budget)
 }
 
 /**
@@ -638,13 +665,24 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const messages: ChatMessage[] = []
   const parts: PromptPartNote[] = []
   const roleplay = (input.chatMode ?? ChatMode.Daily) === ChatMode.Roleplay
+  const worldBound = Boolean(input.worldContext?.trim()) && budget.schedule > 0
   const globalPrompt = roleplay ? PLATFORM_RULES_ROLEPLAY : PLATFORM_RULES
   const persona = input.persona
+  // 非 World 扮演不给任何现实时钟：连 {{time}} / {{date}} 占位符也不能把真实日期带进剧情。
+  // World 扮演用世界时间，现实日常用本地时间。
+  const timeValue =
+    roleplay && !worldBound
+      ? '（以对话中的时间为准）'
+      : worldBound && input.worldClockLabel
+        ? input.worldClockLabel
+        : formatLocalTime(now, tzOffset)
+  const dateValue =
+    roleplay && !worldBound ? '（以对话中的日期为准）' : formatDayKey(now, tzOffset)
   const vars: PromptVars = {
     userName: input.userName,
     charName: persona.name,
-    time: formatLocalTime(now, tzOffset),
-    date: formatDayKey(now, tzOffset),
+    time: timeValue,
+    date: dateValue,
   }
   const resolved = resolvePersonaPrompt({
     persona,
@@ -674,8 +712,12 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   parts.push({ label: '对方称呼', source: 'userName', tokens: estimateTokens(addressRule) })
 
   // 时间基准固定成条：字节稳定不伤缓存，也不受全局提示词被替换的影响。
-  // 扮演模式换成剧情时间基准，现实时钟不参与剧情。
-  const timeRules = roleplay ? TIME_AWARENESS_RULES_ROLEPLAY : TIME_AWARENESS_RULES
+  // 非 World 扮演换成剧情时间基准；World 扮演以世界时钟与排班为准，不能用剧情时间那套。
+  const timeRules = roleplay
+    ? worldBound
+      ? WORLD_TIME_RULES
+      : TIME_AWARENESS_RULES_ROLEPLAY
+    : TIME_AWARENESS_RULES
   messages.push({ role: 'system', content: timeRules })
   parts.push({ label: '时间基准', source: 'timeRules', tokens: estimateTokens(timeRules) })
 
@@ -703,7 +745,12 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     })
   }
 
-  const exampleMessage = renderExampleMessage(persona, vars, budget.example)
+  const exampleMessage = renderExampleMessage(
+    persona,
+    vars,
+    budget.example,
+    input.chatMode ?? ChatMode.Daily,
+  )
   if (exampleMessage) {
     messages.push({ role: 'system', content: exampleMessage })
     parts.push({ label: '示例对话', source: 'exampleMessages', tokens: estimateTokens(exampleMessage) })
@@ -843,9 +890,14 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     const role: ChatMessage['role'] = message.senderType === 'ai' ? 'assistant' : 'user'
     const stickerNote = stickerNoteOf(message, stickersEnabled)
     const note = stickerNote ?? historyImageNote(message)
-    // 旁白（到了某地、买了什么）不是谁说的话：标出来，别让模型当成用户或自己说的
+    // 旁白（到了某地、买了什么）不是谁说的话；World 里的其他人物也不是用户本人。
+    // 只给旁白加前缀不够：actor 台词必须带上说话人名字，否则模型会把店员的话当成用户说的。
     const body =
-      message.senderType === 'system' ? `（旁白：${message.content}）` : message.content
+      message.senderType === 'system'
+        ? `（旁白：${message.content}）`
+        : message.senderType === 'actor'
+          ? `（${message.meta?.actor?.name?.trim() || '在场的角色'}：${message.content}）`
+          : message.content
     const text = note ? (body ? `${body}\n${note}` : note) : body
     messages.push({ role, content: text })
   }
@@ -856,7 +908,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const alreadyIncluded =
     !input.quoted &&
     last !== undefined &&
-    last.senderType !== 'ai' &&
+    last.senderType === 'user' &&
     last.content.trim().length > 0 &&
     last.content.trim() === input.userInput.trim()
 
@@ -967,7 +1019,6 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // 它之前的所有字节都保持稳定，上游前缀缓存才能命中。
   // 接了 World 的扮演会话给真实 World 时间：AI 必须知道自己正在上班，
   // 而不是像没接 World 时那样只有一个不带时间戳的「此刻」。
-  const worldBound = worldBlock.length > 0
   const nowLines = worldBound
     ? [`现在是 ${input.worldClockLabel ?? formatLocalTime(now, tzOffset)}`]
     : roleplay
@@ -1150,35 +1201,50 @@ export function buildProactivePrompt(input: {
   worldContext?: string | null
   /** 城镇概览：和聊天同源，让她开口时也知道镇上有什么 */
   worldAtlas?: string | null
+  /** 会话的对话模式：扮演会话的主动消息也要用扮演规则，不能用日常规则把角色拽出戏 */
+  chatMode?: ChatMode
 }): ChatMessage[] {
   const budget = deriveContextBudget(input.contextLimits)
+  const roleplay = (input.chatMode ?? ChatMode.Daily) === ChatMode.Roleplay
+  const worldBound = Boolean(input.worldContext?.trim())
   const topics = (input.topics ?? []).filter((item) => item.title.trim() || item.summary.trim())
   const interests = (input.persona.interests ?? []).filter((item) => item.trim().length > 0)
   const vars: PromptVars = {
     userName: '对方',
     charName: input.persona.name,
-    time: input.localTime,
-    date: dayKeyFromLocalTime(input.localTime),
+    time: roleplay && !worldBound ? '（以对话中的时间为准）' : input.localTime,
+    date: roleplay && !worldBound ? '（以对话中的日期为准）' : dayKeyFromLocalTime(input.localTime),
   }
   // 主动消息不是聊天的延续，{{original}} 没有可引用的全局提示词，这里按空串处理
   const resolved = resolvePersonaPrompt({
     persona: input.persona,
     userName: '对方',
     globalSystemPrompt: '',
-    time: input.localTime,
+    time: vars.time,
     date: vars.date,
   })
-  const definition = renderPersonaDefinition(input.persona, vars, budget.definition)
+  const definition = renderPersonaDefinition(
+    input.persona,
+    vars,
+    budget.definition,
+    input.chatMode ?? ChatMode.Daily,
+  )
   const relationshipBlock =
-    input.relationshipEnabled !== false ? renderRelationshipBlock(input.persona) : ''
+    input.relationshipEnabled !== false && !roleplay ? renderRelationshipBlock(input.persona) : ''
   const worldBlock = input.worldContext?.trim() ?? ''
   // 接了世界就用世界时间，本地时间会让「她几点在上班」对不上
   const nowLines: string[] = worldBlock ? [] : [renderLocalTimeLine(input.localTime, input.tzOffsetMinutes)]
-  if (input.schedule && input.schedule.items.length > 0) {
+  if (!roleplay && input.schedule && input.schedule.items.length > 0) {
     nowLines.push(renderNowActivity(input.schedule, input.scheduleNowMinutes))
   }
   // 对方状态只说「多久没动静」，不说「在线」——离线与否系统并不知道
   nowLines.push(`对方状态：已经 ${input.idleHours} 小时没有动静，现在在不在线、看不看得到都不确定。`)
+  const platformRules = roleplay ? PLATFORM_RULES_ROLEPLAY : PLATFORM_RULES
+  const timeRules = roleplay
+    ? worldBound
+      ? WORLD_TIME_RULES
+      : TIME_AWARENESS_RULES_ROLEPLAY
+    : TIME_AWARENESS_RULES
 
   return [
     {
@@ -1190,8 +1256,8 @@ export function buildProactivePrompt(input: {
         definition,
         interests.length > 0 ? `【兴趣】${interests.join('、')}` : '',
         relationshipBlock,
-        PLATFORM_RULES,
-        TIME_AWARENESS_RULES,
+        platformRules,
+        timeRules,
         PROACTIVE_RULES,
         topics.length > 0
           ? [
@@ -1211,13 +1277,18 @@ export function buildProactivePrompt(input: {
       content: [
         input.worldAtlas?.trim() ?? '',
         worldBlock,
-        input.schedule && input.schedule.items.length > 0
+        !roleplay && input.schedule && input.schedule.items.length > 0
           ? renderScheduleBlock(input.schedule)
           : '',
         nowLines.length > 0 ? renderNowBlock(nowLines) : '',
         input.weather?.trim() ? input.weather.trim() : '',
         topics.length > 0 ? renderTopicCandidates(topics) : '',
-        input.memoryDigest ? `你记得的事：\n${input.memoryDigest}` : '你还没有关于对方的记忆。',
+        // 扮演会话不注入现实记忆：剧情里的事实不该被现实画像和旧聊天摘要带偏
+        roleplay
+          ? ''
+          : input.memoryDigest
+            ? `你记得的事：\n${input.memoryDigest}`
+            : '你还没有关于对方的记忆。',
         '请直接给出你要发的第一句话。',
       ]
         .filter((part) => part.length > 0)

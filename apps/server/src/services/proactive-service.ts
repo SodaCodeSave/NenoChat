@@ -1,6 +1,7 @@
 import { Cron } from 'croner'
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
 import {
+  ChatMode,
   PROACTIVE_DEFAULTS,
   buildProactivePrompt,
   connectorModeOf,
@@ -312,7 +313,9 @@ async function fireOnServer(
   const settings = await aiRepo.readGlobalSettings(db, candidate.owner_id)
 
   const mapped = aiRepo.mapPersona(persona)
-  const schedule = await scheduleService.ensureScheduleQuietly(db, persona)
+  const roleplay = session?.chat_mode === 'roleplay'
+  // 扮演会话不生成也不注入 LLM 现编日程：World 扮演的作息以排班表为准
+  const schedule = roleplay ? null : await scheduleService.ensureScheduleQuietly(db, persona)
   let weatherContext: string | null = null
   const weather = await enabledConnectorOfType(db, candidate.owner_id, 'heweather')
   if (weather) {
@@ -358,7 +361,8 @@ async function fireOnServer(
 
   const messages = buildProactivePrompt({
     persona: mapped,
-    memoryDigest: await buildMemoryDigest(db, candidate.conversation_id),
+    memoryDigest: roleplay ? '' : await buildMemoryDigest(db, candidate.conversation_id),
+    chatMode: roleplay ? ChatMode.Roleplay : ChatMode.Daily,
     idleHours: decision.idleHours,
     localTime: formatLocalTime(Date.now(), TZ_OFFSET_MIN),
     tzOffsetMinutes: TZ_OFFSET_MIN,

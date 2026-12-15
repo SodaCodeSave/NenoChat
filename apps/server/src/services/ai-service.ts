@@ -18,6 +18,7 @@ import {
   stripImageMarkers,
   prepareStickerOptions,
   PLATFORM_RULES_ROLEPLAY,
+  WORLD_TIME_RULES,
   stickerIdOfNumber,
   stickerValidNumbers,
   packProviderMessages,
@@ -2280,6 +2281,8 @@ async function runGenerationOnServer(
           conversationId: input.conversationId,
           ownerId: input.userId,
           userName,
+          primaryName: persona.name,
+          excludeMessageId: userMessageId,
           worldId,
           primaryActorId: worldActorId,
           userActorId,
@@ -2375,10 +2378,17 @@ async function runGenerationOnServer(
       ),
   )
 
+  // 扮演会话不注入现实记忆与日程：连加载都省掉，避免白跑向量检索与无用的日程查询。
+  // 通用助手永远按日常跑，不参与扮演。
+  const roleplaySession =
+    roleplayOn &&
+    persona.is_assistant !== 1 &&
+    aiRepo.toChatMode(session?.chat_mode) === ChatMode.Roleplay
+
   // 记忆上下文：常驻块（画像/摘要/高权重）进稳定区，相关块由本轮输入检索出来进易变区
   // 内置助手不接记忆：它谈的是设置，不该把用户的私事写进画像
   const memoryPromise = (async () =>
-    persona.is_system === 1
+    persona.is_system === 1 || roleplaySession
       ? { profile: null, summaries: [], core: [], relevant: [] }
       : memoryService.loadMemory(db, {
           ownerId: input.userId,
@@ -2398,9 +2408,9 @@ async function runGenerationOnServer(
   const imagePromise = recentPromise.then((rows) => prepareImageInput(db, vision, userRow, rows))
 
   // 角色日程：客户端打开会话时会确保已生成；这里只读，不阻塞回复
-  // 通用助手是独立智能体，不该有「今天在做什么」的角色日程
+  // 通用助手是独立智能体，不该有「今天在做什么」的角色日程；扮演会话也不注入现实日程
   const schedulePromise =
-    persona.is_assistant === 1
+    persona.is_assistant === 1 || roleplaySession
       ? Promise.resolve(undefined)
       : scheduleRepo.findSchedule(db, persona.id, localDayKey(Date.now(), TZ_OFFSET_MIN))
 
@@ -2552,7 +2562,7 @@ async function runGenerationOnServer(
     worldClockLabel: worldContext?.clockLabel ?? null,
     relationshipEnabled: settings.relationshipEnabled,
     // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话；通用助手永远走日常
-    chatMode: roleplayOn && persona.is_assistant !== 1 ? aiRepo.toChatMode(session?.chat_mode) : ChatMode.Daily,
+    chatMode: roleplaySession ? ChatMode.Roleplay : ChatMode.Daily,
     tzOffsetMinutes: tzOffset,
     contextLimits: settings.contextLimits,
   })
@@ -4361,14 +4371,15 @@ function buildNpcSystemPrompt(input: {
     `你现在是${input.npc.name}，${input.npc.locationName || '镇上'}的${input.npc.title || '居民'}。`,
     input.npc.bio ? `关于你：${input.npc.bio}` : '',
     input.npc.speechStyle ? `说话风格：${input.npc.speechStyle}` : '',
-    `对方是${input.userName}，镇上的住客。`,
+    `对方是${input.userName}，和你聊天的人。`,
     '你只知道自己在场时看到、听到的事；别处发生的事你不知道，也不要编造。',
+    WORLD_TIME_RULES,
     shopRules,
     input.atlasText,
     input.worldText,
   ]
     .filter(Boolean)
-    .join('\n')
+    .join('\n\n')
 }
 
 interface SceneParticipantResult {
@@ -4387,6 +4398,10 @@ async function runSceneParticipants(input: {
   conversationId: string
   ownerId: string
   userName: string
+  /** 主角色名：NPC 历史里主角色说过的话要标出来，不能当成 NPC 自己的台词 */
+  primaryName: string
+  /** 本轮用户消息 id：历史里要排除，避免和末尾追加的本次输入重复 */
+  excludeMessageId?: string | null
   worldId: string
   primaryActorId: string
   userActorId: string
@@ -4398,7 +4413,11 @@ async function runSceneParticipants(input: {
   generationKey: string
 }): Promise<SceneParticipantResult> {
   const result: SceneParticipantResult = { replied: 0, producedEvent: false, spoken: [] }
-  const history = await loadRecentMessages(input.db, input.conversationId, 6)
+  const recent = await loadRecentMessages(input.db, input.conversationId, 7)
+  // 本轮用户消息已经落库：排除它，下面再单独追加一次，NPC 才不会看到两遍同样的话
+  const history = input.excludeMessageId
+    ? recent.filter((row) => row.id !== input.excludeMessageId)
+    : recent
 
   const nearby = await worldService.listMentionCandidates(input.db, {
     ownerId: input.ownerId,
@@ -4447,11 +4466,25 @@ async function runSceneParticipants(input: {
           userName: input.userName,
         }),
       },
-      ...history.map((row) => ({
-        role: row.senderType === 'user' ? ('user' as const) : ('assistant' as const),
-        // 系统消息（到了某地、买了什么）不是谁说的话，标出来免得被当成自己的台词
-        content: row.senderType === 'system' ? `（系统记录：${row.content}）` : row.content,
-      })),
+      ...history.map((row) => {
+        // 只有 NPC 自己以前说过的话才是 assistant；用户、主角色、其他 NPC 和旁白
+        // 都必须留在 user 侧并标出说话人，否则 NPC 会把别人的台词当成自己说过的
+        if (row.senderType === 'user') {
+          return { role: 'user' as const, content: row.content }
+        }
+        if (row.senderType === 'actor' && row.meta?.actor?.id === actorId) {
+          return { role: 'assistant' as const, content: row.content }
+        }
+        if (row.senderType === 'actor') {
+          const name = row.meta?.actor?.name?.trim() || '在场的角色'
+          return { role: 'user' as const, content: `（${name}：${row.content}）` }
+        }
+        if (row.senderType === 'ai') {
+          return { role: 'user' as const, content: `（${input.primaryName}：${row.content}）` }
+        }
+        // 系统旁白（到了某地、买了什么）不是谁说的话
+        return { role: 'user' as const, content: `（旁白：${row.content}）` }
+      }),
       { role: 'user', content: input.content },
     ]
 

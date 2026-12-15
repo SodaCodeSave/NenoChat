@@ -18,6 +18,8 @@ import {
   PLATFORM_RULES_ROLEPLAY,
   resolvePersonaPrompt,
   TIME_AWARENESS_RULES_ROLEPLAY,
+  WORLD_TIME_RULES,
+  WORLD_TOOL_RULES,
 } from './prompt'
 import type { MemoryContext } from './prompt'
 import type { StickerOption } from './sticker-markers'
@@ -517,7 +519,7 @@ describe('对话模式：日常闲聊与场景扮演', () => {
 
   it('扮演模式把情景排到简介与性格之前', () => {
     const definition = contentsOf(buildChatMessages({ ...base, chatMode: ChatMode.Roleplay })).find(
-      (content) => content.includes('【当前情景】'),
+      (content) => content.includes('【当前情景】') && content.includes('【角色简介】'),
     )!
     expect(definition).toBeDefined()
     expect(definition.indexOf('【当前情景】')).toBeLessThan(definition.indexOf('【角色简介】'))
@@ -544,6 +546,85 @@ describe('对话模式：日常闲聊与场景扮演', () => {
     expect(contents.filter((content) => content.includes('单个星号'))).toHaveLength(1)
     expect(contents[0]).not.toContain('单个星号')
     expect(contents.some((content) => content.includes('按你的方式演。'))).toBe(true)
+  })
+
+  it('扮演规则明确边界、场景权威与戏外指令处理', () => {
+    expect(PLATFORM_RULES_ROLEPLAY).toContain('只写你自己的言行和所见所感')
+    expect(PLATFORM_RULES_ROLEPLAY).toContain('不要替对方行动、感受或思考')
+    expect(PLATFORM_RULES_ROLEPLAY).toContain('不要替在场的其他角色或 NPC 说话')
+    expect(PLATFORM_RULES_ROLEPLAY).toContain('若给出了【当前情景】')
+    expect(PLATFORM_RULES_ROLEPLAY).toContain('戏外口吻')
+    expect(PLATFORM_RULES_ROLEPLAY).toContain('1~3 段')
+  })
+
+  it('非 World 扮演不把真实时钟和日期通过占位符带进剧情', () => {
+    const withPlaceholders = persona({
+      description: '在小酒馆上夜班的调酒师。',
+      systemPrompt: '现在是{{time}}，日期是{{date}}。',
+    })
+    const all = contentsOf(
+      buildChatMessages({
+        ...base,
+        persona: withPlaceholders,
+        chatMode: ChatMode.Roleplay,
+      }),
+    ).join('\n')
+    expect(all).toContain('（以对话中的时间为准）')
+    expect(all).toContain('（以对话中的日期为准）')
+    expect(all).not.toMatch(/\d{4}-\d{2}-\d{2}/)
+  })
+
+  it('World 扮演使用世界时间规则，不能用「剧情时间以对话为准」', () => {
+    const roleplay = contentsOf(
+      buildChatMessages({
+        ...base,
+        chatMode: ChatMode.Roleplay,
+        worldContext: '【世界状态】2026-12-09 周三 17:30\n你在河岸咖啡。',
+        worldClockLabel: '2026-12-09 周三 17:30',
+      }),
+    )
+    const all = roleplay.join('\n')
+    expect(all).toContain(WORLD_TIME_RULES)
+    expect(all).not.toContain(TIME_AWARENESS_RULES_ROLEPLAY)
+    expect(roleplay[roleplay.length - 1]).toContain('2026-12-09 周三 17:30')
+  })
+
+  it('世界规程指向【世界状态】而不是「上面」，并覆盖给钱、应聘与知识边界', () => {
+    expect(WORLD_TOOL_RULES).toContain('【世界状态】里给出的内容')
+    expect(WORLD_TOOL_RULES).not.toContain('上面给出的世界状态')
+    expect(WORLD_TOOL_RULES).toContain('give_money')
+    expect(WORLD_TOOL_RULES).toContain('apply_for_job')
+    expect(WORLD_TOOL_RULES).toContain('不要另编')
+  })
+
+  it('历史里的其他人物台词带说话人前缀，旁白不被当成用户本人', () => {
+    const history = [
+      {
+        ...baseMessage,
+        id: 'm-actor',
+        senderType: 'actor' as const,
+        content: '给你，拿铁一杯。',
+        meta: { actor: { id: 'npc1', name: '林夏' } },
+      },
+      {
+        ...baseMessage,
+        id: 'm-system',
+        senderType: 'system' as const,
+        content: '*你到了河岸咖啡*',
+      },
+      { ...baseMessage, id: 'm-user', senderType: 'user' as const, content: '谢谢' },
+    ]
+    const messages = buildChatMessages({
+      ...base,
+      recent: history,
+      userInput: '谢谢',
+      chatMode: ChatMode.Roleplay,
+    })
+    const chat = messages.filter((message) => message.role !== 'system')
+    expect(chat[0]!.content).toBe('（林夏：给你，拿铁一杯。）')
+    expect(chat[0]!.role).toBe('user')
+    expect(chat[1]!.content).toBe('（旁白：*你到了河岸咖啡*）')
+    expect(chat[2]!.content).toBe('谢谢')
   })
 })
 
@@ -1890,5 +1971,40 @@ describe('城镇概览注入', () => {
     const joined = joinedOf(messages)
     expect(joined).not.toContain('【你住的镇子】')
     expect(joined).not.toContain('【世界状态】')
+  })
+})
+
+describe('扮演会话的主动消息', () => {
+  it('World 扮演主动消息用扮演规则与世界时间，不注入现实记忆和 LLM 日程', () => {
+    const messages = buildProactivePrompt({
+      persona: persona({
+        description: '在河岸咖啡上白班的咖啡师。',
+        scenario: '傍晚的店里，客人不多。',
+        relationship: { stage: RelationshipStage.CloseFriend, description: '认识三年。' },
+      }),
+      memoryDigest: '对方最近在搬家',
+      chatMode: ChatMode.Roleplay,
+      idleHours: 3,
+      localTime: '2026-12-09 17:30',
+      schedule: {
+        personaId: 'p1',
+        dayKey: '2026-12-09',
+        items: [{ start: '09:00', end: '18:00', activity: '在咖啡店上班' }],
+        source: 'manual',
+        updatedAt: 0,
+      },
+      scheduleNowMinutes: 1050,
+      worldContext: '【世界状态】2026-12-09 周三 17:30\n你在河岸咖啡，正在当班。',
+      worldAtlas: '【你住的镇子】河岸小镇',
+    })
+    const system = String(messages[0]!.content)
+    const user = String(messages[1]!.content)
+    expect(system).toContain(PLATFORM_RULES_ROLEPLAY)
+    expect(system).toContain(WORLD_TIME_RULES)
+    expect(system).not.toContain('不要用括号描写动作')
+    expect(system).not.toContain('与你的关系')
+    expect(user).not.toContain('搬家')
+    expect(user).not.toContain('今日日程')
+    expect(user).not.toContain('你此刻正在')
   })
 })
