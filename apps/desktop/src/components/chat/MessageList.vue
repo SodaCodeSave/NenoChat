@@ -782,10 +782,12 @@ defineExpose({ scrollToBottom, jumpTo })
 
         <ImagePromptDebug v-else-if="row.kind === 'image-prompt'" :prompt="row.prompt" />
 
+        <!-- 生图等待动画：头像占位 + gap 与 AI 消息正文共用一条左基线，简洁样式无头像 -->
         <div
           v-else-if="row.kind === 'image-reveal-wait'"
-          class="my-2 flex justify-start px-4 pl-[3.25rem]"
+          class="my-2 flex justify-start gap-2.5 px-4"
         >
+          <div v-if="ui.messageStyle !== 'simple'" class="w-9 shrink-0" aria-hidden="true" />
           <div class="w-full max-w-[240px]">
             <GridReveal caption="正在生成图像" :aspect="1" />
           </div>

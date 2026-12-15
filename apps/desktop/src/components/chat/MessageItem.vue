@@ -365,6 +365,15 @@ function onTouchStart(event: TouchEvent): void {
   press.onTouchStart(event)
 }
 
+/**
+ * 手机长按图片后抬手会补一个合成 click，若直接预览就会盖掉刚弹出的菜单。
+ * 与 PC 右键只出菜单保持一致：长按消费掉标志，不打开预览；普通点击照常预览。
+ */
+function previewImage(url: string): void {
+  if (press.consumeLongPressed()) return
+  emit('preview', url)
+}
+
 const statusLabel = computed(() => {
   if (props.failed) return '发送失败'
   if (props.pending) return '发送中…'
@@ -737,7 +746,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
               type="button"
               class="block cursor-pointer overflow-hidden rounded-lg"
               :style="useReveal ? { width: revealWidth(attachment) } : undefined"
-              @click="emit('preview', attachment.displayUrl)"
+              @click="previewImage(attachment.displayUrl)"
             >
               <GridReveal
                 v-if="useReveal"

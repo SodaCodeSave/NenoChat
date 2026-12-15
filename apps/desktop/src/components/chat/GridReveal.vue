@@ -359,6 +359,39 @@ function readAverages(el: HTMLImageElement, root: Cell, branches: Cell[], at: nu
   }
 }
 
+/**
+ * 已经揭示完成的图片源。按 src 记住，切走再回来（组件重新挂载）时直接显示终态，
+ * 避免每次进入历史对话都把整段分裂动画重播一遍。
+ * sessionStorage 让刷新页面后也不重播；只在本标签页会话内存活，不污染别的窗口。
+ */
+const SETTLED_KEY = 'nenochat.grid-reveal-settled'
+const SETTLED_LIMIT = 500
+
+function loadSettled(): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(SETTLED_KEY)
+    const list: unknown = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string').slice(-SETTLED_LIMIT) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+const settledSources = loadSettled()
+
+function markSettled(source: string): void {
+  if (!source || settledSources.has(source)) return
+  settledSources.add(source)
+  const bounded = [...settledSources].slice(-SETTLED_LIMIT)
+  settledSources.clear()
+  bounded.forEach((item) => settledSources.add(item))
+  try {
+    sessionStorage.setItem(SETTLED_KEY, JSON.stringify(bounded))
+  } catch {
+    /* 隐私模式下写不进去，内存缓存仍生效 */
+  }
+}
+
 const frameRef = ref<HTMLDivElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const reduce = ref(false)
@@ -372,7 +405,10 @@ let teardownCurrent: (() => void) | null = null
 function init(): void {
   teardownCurrent?.()
   teardownCurrent = null
-  finished.value = false
+  const source = props.src ?? ''
+  // 历史图片：揭示动画已经看过，本轮只落到终态，不再从头分裂
+  const instant = Boolean(source) && settledSources.has(source)
+  finished.value = instant
 
   const canvas = canvasRef.value
   const frame = frameRef.value
@@ -406,7 +442,7 @@ function init(): void {
   }
 
   const repaint = (): void => {
-    if (!reduce.value) return render(scene.split, performance.now())
+    if (!reduce.value && !instant) return render(scene.split, performance.now())
     const settled = loadedAt < 0 ? performance.now() : loadedAt + COLOR_MS
     render(scene.image ? 1 : WAIT_CAP, settled)
   }
@@ -442,8 +478,10 @@ function init(): void {
       scene.image = el
       loadedAt = performance.now()
       scene.hasColors = readAverages(el, root, branches, scene.split)
-      if (reduce.value) {
+      if (reduce.value || instant) {
         finished.value = true
+        // 记住这张图已经揭示过，之后切会话或刷新再挂载时不再重播
+        markSettled(source)
         emit('reveal-complete')
         repaint()
       }
@@ -458,7 +496,7 @@ function init(): void {
 
   if (props.src) load(props.src, true)
 
-  if (reduce.value) {
+  if (reduce.value || instant) {
     repaint()
     teardownCurrent = () => {
       cancelled = true
@@ -500,6 +538,8 @@ function init(): void {
     if (!fired && ready && eased > 0.995 && now - loadedAt > COLOR_MS) {
       fired = true
       finished.value = true
+      // 播完即落账，之后同一张图再次挂载直接显示终态
+      markSettled(source)
       emit('reveal-complete')
     }
 
