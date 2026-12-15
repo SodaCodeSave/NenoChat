@@ -26,14 +26,17 @@ export async function conversationRoutes(app: FastifyInstance): Promise<void> {
     const conversations = await conversationService.list(db, userId)
     // 助手关闭时只隐藏会话，数据库里的消息原样保留
     const hiddenPersonaId = await agentService.hiddenAgentPersonaId(db, userId)
-    // 扮演关闭后，角色会话从列表隐去，只留通用助手那一条；数据同样一条不删
+    // 两种模式互不串台：扮演关闭后只留通用助手的会话；扮演开着时反过来把通用助手的
+    // 会话（标题可能还是「新对话」）藏起来，否则切回角色扮演后它会混进角色列表。
+    // 数据一条不删，切换开关即恢复。
     const roleplayOff = !(await isRoleplayEnabled(db, userId))
-    const assistantPersonaId = roleplayOff ? await assistantService.findAssistantPersonaId(db, userId) : null
+    const assistantPersonaId = await assistantService.findAssistantPersonaId(db, userId)
     return {
       conversations: conversations.filter((c) => {
         if (hiddenPersonaId && c.aiPersonaId === hiddenPersonaId) return false
-        if (roleplayOff && c.type === ConversationType.Ai && c.aiPersonaId !== assistantPersonaId) return false
-        return true
+        if (c.type !== ConversationType.Ai) return true
+        if (roleplayOff) return assistantPersonaId !== null && c.aiPersonaId === assistantPersonaId
+        return assistantPersonaId === null || c.aiPersonaId !== assistantPersonaId
       }),
     }
   })

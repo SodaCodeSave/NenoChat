@@ -641,13 +641,22 @@ export const useUiStore = defineStore('ui', () => {
   /**
    * 开/关角色扮演。关掉是「整体切换」：不用逐项去关角色、表情包、动态，
    * 它们统一跟着这个开关走；关掉后 NenoWorld 也一起关，避免出现没有角色却还在跑世界的状态。
+   * 返回的 Promise 等账号设置写成功才 resolve；失败时回滚本地镜像并抛出，
+   * 否则客户端已经切到 Agent 界面而服务端还按角色扮演处理，后续接口会按错误模式解析。
    */
-  function setRoleplayEnabled(next: boolean): void {
+  async function setRoleplayEnabled(next: boolean): Promise<void> {
+    const previousWorld = nenoWorldEnabled.value
     mirrorRoleplayEnabled(next)
     if (!next) mirrorNenoWorldEnabled(false)
-    void settingsApi
-      .update(next ? { roleplayEnabled: next } : { roleplayEnabled: next, nenoWorldEnabled: false })
-      .catch(() => undefined)
+    try {
+      await settingsApi.update(
+        next ? { roleplayEnabled: next } : { roleplayEnabled: next, nenoWorldEnabled: false },
+      )
+    } catch (e) {
+      mirrorRoleplayEnabled(!next)
+      if (!next) mirrorNenoWorldEnabled(previousWorld)
+      throw e
+    }
   }
 
   /** 只改本地镜像：服务端下发时用 */

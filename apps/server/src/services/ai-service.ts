@@ -534,8 +534,9 @@ export interface PersonaPayload {
   }
 }
 
-/** 新会话的初始模式：角色上的默认值只在扮演开着时才采纳 */
+/** 新会话的初始模式：角色上的默认值只在扮演开着、且不是通用助手时才采纳 */
 function initialChatMode(persona: aiRepo.PersonaRow, roleplayOn: boolean): ChatMode {
+  if (persona.is_assistant === 1) return ChatMode.Daily
   return roleplayOn ? aiRepo.toChatMode(persona.default_chat_mode) : ChatMode.Daily
 }
 
@@ -766,6 +767,8 @@ export async function updatePersona(db: DB, ownerId: string, id: string, input: 
   const current = await aiRepo.findPersona(db, id)
   if (!current || current.owner_id !== ownerId) throw err.notFound('角色不存在')
   if (current.is_system === 1) throw err.forbidden('内置助手不可修改')
+  // 通用助手是 Agent 模式的固定容器，不能当角色改人设/换服务商，否则两种模式会互相污染
+  if (current.is_assistant === 1) throw err.forbidden('通用助手不可修改')
 
   const result = await withTx(db, async (tx) => {
     const row = await aiRepo.updatePersona(tx, id, input)
@@ -848,6 +851,7 @@ export async function deletePersona(db: DB, ownerId: string, id: string): Promis
   const current = await aiRepo.findPersona(db, id)
   if (!current || current.owner_id !== ownerId) throw err.notFound('角色不存在')
   if (current.is_system === 1) throw err.forbidden('内置助手不可删除')
+  if (current.is_assistant === 1) throw err.forbidden('通用助手不可删除')
 
   const result = await withTx(db, async (tx) => {
     await aiRepo.softDeletePersona(tx, id)
@@ -1239,10 +1243,13 @@ export async function openConversation(
 ): Promise<Conversation> {
   // 关闭扮演后不再让用户挑角色：所有 AI 对话都落在通用助手名下，
   // 传上来的 personaId 直接忽略，避免旧客户端绕过开关又开出一条角色会话。
+  // 扮演开着但调用方没带 personaId（Agent 入口，或开关刚切换、PATCH 还没落库的竞态）
+  // 同样落到通用助手，别因为「没指定角色」回一个容易误解的「角色不存在」。
   const roleplayOn = await isRoleplayEnabled(db, userId)
-  const persona = roleplayOn
-    ? await requireOwnedPersona(db, userId, input.personaId)
-    : await assistantService.ensureAssistantPersona(db, userId)
+  const persona =
+    roleplayOn && input.personaId
+      ? await requireOwnedPersona(db, userId, input.personaId)
+      : await assistantService.ensureAssistantPersona(db, userId)
 
   // 共享模式开启时无视显式指定与角色 pin，一律服务器供应商；
   // 否则角色没指定服务商时，先试全局默认模型的服务商，再兜底默认服务商
@@ -1571,9 +1578,12 @@ export async function listChatModes(
   userId: string,
 ): Promise<Array<{ conversationId: string; chatMode: ChatMode }>> {
   const modes = await aiRepo.listSessionModes(db, userId)
-  // 关闭扮演时一律报日常：客户端据此渲染，翻回开关时真实模式仍在库里
-  if (await isRoleplayEnabled(db, userId)) return modes
-  return modes.map((item) => ({ ...item, chatMode: ChatMode.Daily }))
+  const roleplayOn = await isRoleplayEnabled(db, userId)
+  // 关闭扮演时一律报日常；通用助手的会话永远按日常报，翻回开关也不会带出扮演标记
+  return modes.map((item) => ({
+    conversationId: item.conversationId,
+    chatMode: !roleplayOn || item.isAssistant ? ChatMode.Daily : item.chatMode,
+  }))
 }
 
 /**
@@ -1589,14 +1599,18 @@ export async function setConversationChatMode(
 ): Promise<ChatMode> {
   await ownedConversation(db, userId, conversationId)
 
-  // 扮演被关掉时不允许把会话切回去：开关是唯一真相，绕过它等于整条规则失守
-  if (chatMode === ChatMode.Roleplay && !(await isRoleplayEnabled(db, userId))) {
-    throw err.forbidden('角色扮演模式已关闭')
-  }
-
   const session = await aiRepo.findSession(db, conversationId)
   // 会话行只在「建会话时还没配服务商」这条老路径上缺失，这里补不出来（缺 provider_id）
   if (!session) throw err.validation('这个会话还没初始化，先发一条消息再切换模式')
+
+  if (chatMode === ChatMode.Roleplay) {
+    // 扮演被关掉时不允许把会话切回去：开关是唯一真相，绕过它等于整条规则失守
+    if (!(await isRoleplayEnabled(db, userId))) {
+      throw err.forbidden('角色扮演模式已关闭')
+    }
+    const persona = await aiRepo.findPersona(db, session.persona_id)
+    if (persona?.is_assistant === 1) throw err.forbidden('通用助手不支持扮演模式')
+  }
 
   await aiRepo.setSessionChatMode(db, conversationId, chatMode)
   return chatMode
@@ -1752,6 +1766,8 @@ async function compactMemoryAfterGeneration(
 ): Promise<void> {
   // 内置助手不沉淀记忆：它的对话只关于设置，写进画像只会污染后续所有角色
   if (input.persona.is_system === 1) return
+  // 通用助手：Agent 模式没有角色私事，记忆永远写全局，也不参与关系系统
+  const isAssistant = input.persona.is_assistant === 1
   try {
     const session = await aiRepo.findSession(db, input.conversationId)
     if (!session || session.messages_since_compact < MEMORY_COMPACT.messagesSinceCompact) return
@@ -1761,7 +1777,7 @@ async function compactMemoryAfterGeneration(
     // 水位照常推到最新，免得切回日常时一次性补课一大批剧情对话。
     // 用户关掉扮演开关后这条豁免随之失效——那时会话本来就按日常规则跑，不存在剧情污染。
     const roleplayOn = await isRoleplayEnabled(db, input.userId)
-    if (session.chat_mode === 'roleplay' && roleplayOn) {
+    if (session.chat_mode === 'roleplay' && roleplayOn && !isAssistant) {
       const newest = await one<{ seq: number }>(
         db,
         'SELECT COALESCE(MAX(seq), 0) AS seq FROM messages WHERE conversation_id = ?',
@@ -1814,10 +1830,11 @@ async function compactMemoryAfterGeneration(
       fromSeq: lastCompacted,
       toSeq: lastMessage.seq,
       embedding,
-      // 关闭扮演后没有角色私事：条目一律落到全局，跨会话共享
-      globalScopeOnly: !roleplayOn,
-      // 关系系统关闭时不传，模型就不会输出关系更新
-      currentRelationship: settings.relationshipEnabled ? (personaEntity.relationship ?? null) : undefined,
+      // 关闭扮演后没有角色私事：条目一律落到全局，跨会话共享；通用助手同样只写全局
+      globalScopeOnly: !roleplayOn || isAssistant,
+      // 关系系统关闭时不传，模型就不会输出关系更新；通用助手不维护关系
+      currentRelationship:
+        settings.relationshipEnabled && !isAssistant ? (personaEntity.relationship ?? null) : undefined,
       chat: async (messages) =>
         (
           await withProviderKey(db, memProvider, model, (apiKey) =>
@@ -1845,7 +1862,7 @@ async function compactMemoryAfterGeneration(
     await aiRepo.markCompacted(db, input.conversationId, lastMessage.seq)
 
     // 关系写回角色：只有阶段或描述真的变了才动库，免得每轮都发 persona 变更事件
-    if (settings.relationshipEnabled && result.relationship?.description) {
+    if (!isAssistant && settings.relationshipEnabled && result.relationship?.description) {
       const stage = (result.relationship.stage ?? '') in RELATIONSHIP_STAGE_LABELS
         ? (result.relationship.stage as RelationshipStage)
         : RelationshipStage.Stranger
@@ -2048,21 +2065,57 @@ async function runGenerationOnServer(
     if (previous) return { generationId: previous.id, segments: previous.messageIds.length }
   }
 
+  // 用户关掉扮演后一律按日常规则跑：会话行上的 chat_mode 保留原值不动，
+  // 重新打开开关就能原样回到那段扮演。
+  const roleplayOn = await isRoleplayEnabled(db, input.userId)
+
   // 老版本建出来的会话可能没有 ai_sessions 行，这里补建而不是直接报错
   let session = await aiRepo.findSession(db, input.conversationId)
   const personaId = session?.persona_id ?? conversation.ai_persona_id
-  if (!personaId) throw err.notFound('角色不存在')
-
-  const persona = await aiRepo.findPersona(db, personaId)
-  if (!persona) throw err.notFound('角色不存在')
+  let persona = personaId ? await aiRepo.findPersona(db, personaId) : undefined
+  if (!persona) {
+    // 扮演开着时角色缺失就是真异常，照旧报「角色不存在」；
+    // 关闭扮演后通用助手才是唯一对话对象，旧会话指向已删角色时兜底修回通用助手，
+    // 不能让 Agent 模式因为历史角色被删而彻底聊不了。
+    if (roleplayOn) throw err.notFound('角色不存在')
+    const fallback = await assistantService.ensureAssistantPersona(db, input.userId)
+    const repaired = await withTx(db, async (tx) => {
+      if (session) {
+        await run(
+          tx,
+          'UPDATE ai_sessions SET persona_id = ?, updated_at = ? WHERE conversation_id = ?',
+          [fallback.id, Date.now(), input.conversationId],
+        )
+      }
+      if (conversation.ai_persona_id !== fallback.id) {
+        const updated = await one<conversationsRepo.ConversationRow>(
+          tx,
+          'UPDATE conversations SET ai_persona_id = ?, avatar_url = ?, updated_at = ? WHERE id = ? RETURNING *',
+          [fallback.id, fallback.avatar_url, Date.now(), input.conversationId],
+        )
+        if (updated) {
+          const mapped = conversationsRepo.mapConversation(updated)
+          await writeChange(tx, {
+            entity: 'conversation',
+            entityId: updated.id,
+            op: 'upsert',
+            conversationId: updated.id,
+            payload: mapped,
+            actorId: input.userId,
+          })
+          return mapped
+        }
+      }
+      return null
+    })
+    if (repaired) await emitConversationUpdated(db, repaired)
+    persona = fallback
+  }
 
   // 共享模式开启 = 自定义供应商整体禁用，无视会话/角色的旧 pin，一律服务器供应商；
   // 会话与角色都没 pin 服务商时，全局默认模型兜底，最后才是默认服务商
   const sharedOn = await aiRepo.isSharedModeEnabled(db)
   const settings = await aiRepo.readGlobalSettings(db, input.userId)
-  // 用户关掉扮演后一律按日常规则跑：会话行上的 chat_mode 保留原值不动，
-  // 重新打开开关就能原样回到那段扮演。
-  const roleplayOn = await isRoleplayEnabled(db, input.userId)
   let usingDefaultModel = false
   let providerId = sharedOn
     ? (await aiRepo.defaultProvider(db, aiRepo.SYSTEM_AI_OWNER_ID))?.id
@@ -2091,7 +2144,7 @@ async function runGenerationOnServer(
     await withTx(db, async (tx) =>
       aiRepo.createSession(tx, {
         conversationId: input.conversationId,
-        personaId,
+        personaId: persona.id,
         providerId,
         chatMode: initialChatMode(persona, roleplayOn),
       }),
@@ -2345,11 +2398,11 @@ async function runGenerationOnServer(
   const imagePromise = recentPromise.then((rows) => prepareImageInput(db, vision, userRow, rows))
 
   // 角色日程：客户端打开会话时会确保已生成；这里只读，不阻塞回复
-  const schedulePromise = scheduleRepo.findSchedule(
-    db,
-    persona.id,
-    localDayKey(Date.now(), TZ_OFFSET_MIN),
-  )
+  // 通用助手是独立智能体，不该有「今天在做什么」的角色日程
+  const schedulePromise =
+    persona.is_assistant === 1
+      ? Promise.resolve(undefined)
+      : scheduleRepo.findSchedule(db, persona.id, localDayKey(Date.now(), TZ_OFFSET_MIN))
 
   // 连接器资料（网页搜索 / B 站视频 / 消息内链接正文）只进提示词，失败不影响回复
   const summaryModel = persona.model_override ?? provider.model
@@ -2389,7 +2442,9 @@ async function runGenerationOnServer(
     },
   })
 
-  const stickersPromise = aiStickerOptionsForPersona(db, persona)
+  // 通用助手不走角色扮演玩法：表情包只在角色模式下启用
+  const stickersPromise =
+    persona.is_assistant === 1 ? Promise.resolve([]) : aiStickerOptionsForPersona(db, persona)
   // 语音工具模式与 MCP/技能同属提示词附加项，一并并发
   const voicePromise = voiceProviderService.resolveVoice(db, input.userId)
   // MCP 工具集：逐服务器连接列工具，失败的服务器静默跳过
@@ -2496,8 +2551,8 @@ async function runGenerationOnServer(
     worldAtlas,
     worldClockLabel: worldContext?.clockLabel ?? null,
     relationshipEnabled: settings.relationshipEnabled,
-    // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话
-    chatMode: roleplayOn ? aiRepo.toChatMode(session?.chat_mode) : ChatMode.Daily,
+    // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话；通用助手永远走日常
+    chatMode: roleplayOn && persona.is_assistant !== 1 ? aiRepo.toChatMode(session?.chat_mode) : ChatMode.Daily,
     tzOffsetMinutes: tzOffset,
     contextLimits: settings.contextLimits,
   })

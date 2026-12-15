@@ -14,6 +14,7 @@ const { default: tabBarRaw } = await import('@/components/layout/MobileTabBar.vu
 const { default: settingsRaw } = await import('@/views/SettingsView.vue?raw')
 const { default: inputRaw } = await import('@/components/chat/MessageInput.vue?raw')
 const { default: headerRaw } = await import('@/components/chat/ChatHeader.vue?raw')
+const { default: modeRaw } = await import('@/components/settings/sections/ModeSettings.vue?raw')
 
 beforeEach(() => {
   localStorage.clear()
@@ -52,6 +53,23 @@ describe('角色扮演总开关（前端）', () => {
     expect(ui.roleplayEnabled).toBe(true)
     expect(update).toHaveBeenCalledWith({ roleplayEnabled: true })
     expect(ui.nenoWorldEnabled).toBe(false)
+  })
+
+  it('服务端写入失败时回滚本地镜像，避免客户端与服务端模式不一致', async () => {
+    const ui = useUiStore()
+    update.mockRejectedValueOnce(new Error('网络错误'))
+
+    await expect(ui.setRoleplayEnabled(false)).rejects.toThrow('网络错误')
+    expect(ui.roleplayEnabled).toBe(true)
+    expect(ui.nenoWorldEnabled).toBe(true)
+    expect(localStorage.getItem('nenochat.roleplayEnabled')).toBe('true')
+  })
+
+  it('切换开关会等账号设置写成功，并同步刷新会话与角色列表', () => {
+    expect(modeRaw).toContain('await ui.setRoleplayEnabled(next)')
+    expect(modeRaw).toContain('conversations.refresh()')
+    expect(modeRaw).toContain('ai.load(true)')
+    expect(modeRaw).toContain(':disabled="saving"')
   })
 
   it('服务端下发缺字段时按开着处理，不把功能误关', async () => {

@@ -20,7 +20,7 @@
 - roleplay 会话默认不发主动消息（`proactive-service` 在占配额之前就跳过）。**接了 World 的会话恢复主动消息**，但只发世界事件类（上班、交易、营业变动），不发闲聊。
 - 分段器跳过落在 `*动作*` 内部的切点（`splitter.ts` 的 `splitsAction`），流式下未闭合的星号同样保护；否则斜体标记会被切成两半，渲染成半截星号。
 - 模式只能按会话切换，**群聊不支持**：多角色剧情编排会把 `group-ai-rules.ts` 整个推翻重写。
-- **角色扮演总开关**（`user_settings.roleplay_enabled`，前端 `ui.roleplayEnabled`）压过会话的 `chat_mode`：关掉后生成一律按 daily 组装、`/ai/sessions` 报 daily、切回 roleplay 的请求直接 403，但 `ai_sessions.chat_mode` **一行都不改**，重新打开就原样回到那段扮演。联动关掉 NenoWorld，并隐藏角色 / 表情包 / 动态 / 世界入口；客户端还隐藏所有绑角色的 AI 会话（列表接口过滤，数据不删）。
+- **角色扮演总开关**（`user_settings.roleplay_enabled`，前端 `ui.roleplayEnabled`）压过会话的 `chat_mode`：关掉后生成一律按 daily 组装、`/ai/sessions` 报 daily、切回 roleplay 的请求直接 403，但 `ai_sessions.chat_mode` **一行都不改**，重新打开就原样回到那段扮演。联动关掉 NenoWorld，并隐藏角色 / 表情包 / 动态 / 世界入口；两种模式的会话列表互不串台（关闭时只留通用助手会话，开着时反过来隐藏通用助手会话，数据不删）。
 
 ## Agent 模式（关闭扮演后的形态）
 - 关掉扮演后不再选角色：`openConversation` 忽略 `personaId`，所有 AI 对话都落在通用会话上，承载者是 `ai_personas.is_assistant=1` 的容器角色（`services/assistant-service.ts`）。
@@ -29,7 +29,10 @@
 - 关闭扮演后主界面就是一个 Agent 客户端：导航只剩「对话」（`NavRail` 的 `items` 按模式切换，手机底栏同理），会话列表顶部是全宽「新对话」，通讯录 / 动态 / 世界整组退场，`/contacts` 也由路由守卫挡掉。
 - **不要复用 `is_system=1` 的 Neno 助手当容器**：那套身份绑着禁止分段、禁止流式、只认白名单动作、不沉淀记忆，四件事都会让 Agent 模式不像对话客户端。`is_assistant` 单独一列就是为了和它解耦。
 - 通用助手 `in_contacts=0`：不进通讯录、不被主动消息选中（`proactive-service` 的查询按 `in_contacts=1` 过滤），这正是「关闭扮演后不该还有角色找上门」的实现方式。
-- 记忆写入在关闭扮演时走 `consolidateMemory` 的 `globalScopeOnly`：新增与 update 都落到 `scope='global'`。旧的角色私有记忆原样留着不动——读取本来就带 global，不迁移也不会丢；反过来把剧情设定复制成「用户的事实」正是 AGENTS.md 上面警告的污染。
+- 记忆写入在关闭扮演时走 `consolidateMemory` 的 `globalScopeOnly`：新增与 update 都落到 `scope='global'`。旧的角色私有记忆原样留着不动——读取本来就带 global，不迁移也不会丢；反过来把剧情设定复制成「用户的事实」正是 AGENTS.md 上面警告的污染。通用助手无论开关状态都只写全局记忆，不参与关系系统。
+- **两种模式彻底隔离**：`GET /conversations` 在扮演开着时也要过滤掉通用助手的会话，否则它的占位标题「新对话」会混进角色列表；客户端 `conversations` store 再按 `assistantPersonaIds` 兜一层，WS 推送与本地镜像都不会串台。通用助手不接日程、表情包、GalGame 候选，`updatePersona` / `deletePersona` 直接 403，避免它被当成角色改坏。
+- 通用助手创建时写 `ai_persona` change_log，客户端本地 `ai_personas` 镜像（Tauri 迁移 `0013_ai_persona_flags`）保留 `is_system / is_assistant` 两列，断网/冷启动也能按模式过滤会话；发消息前缺角色时 `resolvePersona` 会强制重拉角色表。
+- 扮演开着但 `openConversation` 没带 `personaId`（切换开关的 PATCH 竞态、Agent 入口）一律兜底到通用助手，不再回「角色不存在」；关闭扮演后旧会话指向已删角色时，生成前也会兜底修回通用助手，避免 Agent 模式因为历史角色被删而聊不了。
 
 ## Neno City（World）
 - 定位是**观察层 + 状态供给层**，不是第二个入口。聊天永远是主界面；场景会话可选接入 World（`ai_sessions.world_id` + `actor_id` 可空），不接的会话行为与改造前逐字一致。

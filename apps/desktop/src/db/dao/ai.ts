@@ -45,6 +45,9 @@ export interface PersonaRow {
   alternate_greetings: string | null
   card_spec: string | null
   card_raw: string | null
+  /** 内置助手 / 通用助手标记：区分角色与助手，断网时也能按模式过滤会话 */
+  is_system: number | null
+  is_assistant: number | null
 }
 
 function parseInterests(raw: string | null): string[] {
@@ -156,6 +159,8 @@ export function mapPersona(row: PersonaRow): AiPersona {
     proactive,
     proactiveMode: row.proactive_mode === 'custom' ? 'custom' : 'global',
     lastProactiveAt: row.last_proactive_at,
+    isSystem: row.is_system === 1,
+    isAssistant: row.is_assistant === 1,
     createdAt: 0,
     updatedAt: row.updated_at,
   }
@@ -170,9 +175,9 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
         relationship_stage, relationship_description, last_proactive_at,
         description, personality, scenario, creator_notes, tags, system_prompt_mode,
         speech_style, behavior_rules, example_messages, post_history_instructions,
-        alternate_greetings, prompt_format, card_spec, card_raw)
+        alternate_greetings, prompt_format, card_spec, card_raw, is_system, is_assistant)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
-             $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36)
+             $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38)
      ON CONFLICT(server_id, id) DO UPDATE SET
        name = excluded.name,
        avatar_url = excluded.avatar_url,
@@ -207,7 +212,9 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
        alternate_greetings = excluded.alternate_greetings,
        prompt_format = excluded.prompt_format,
        card_spec = excluded.card_spec,
-       card_raw = excluded.card_raw`,
+       card_raw = excluded.card_raw,
+       is_system = excluded.is_system,
+       is_assistant = excluded.is_assistant`,
     [
       serverId,
       persona.id,
@@ -245,6 +252,8 @@ export async function upsertPersona(serverId: string, persona: AiPersona): Promi
       persona.promptFormat ?? null,
       persona.cardSpec ?? null,
       persona.cardRaw ?? null,
+      persona.isSystem ? 1 : 0,
+      persona.isAssistant ? 1 : 0,
     ],
   )
 }

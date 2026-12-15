@@ -98,6 +98,10 @@ export const useAiStore = defineStore('ai', () => {
   const personaById = computed(() => new Map(personas.value.map((p) => [p.id, p])))
   /** 用户自己的角色：内置助手与通用助手容器都不进任何选人列表，但仍留在 personas 里供会话解析 */
   const userPersonas = computed(() => personas.value.filter((p) => !p.isSystem && !p.isAssistant))
+  /** 通用助手（关闭角色扮演后的独立智能体）的角色 id 集合：会话列表按它区分两种模式 */
+  const assistantPersonaIds = computed(
+    () => new Set(personas.value.filter((p) => p.isAssistant).map((p) => p.id)),
+  )
 
   /** 当前服务器 id：角色、服务商与全局设置都按服务器隔离 */
   function currentServerId(): string {
@@ -166,7 +170,8 @@ export const useAiStore = defineStore('ai', () => {
     options: { dayKey?: string; force?: boolean } = {},
   ): Promise<AiSchedule | null> {
     const persona = personaById.value.get(personaId)
-    if (!persona) return null
+    // 通用助手是独立智能体，没有角色日程
+    if (!persona || persona.isAssistant) return null
     const dayKey = options.dayKey ?? dayKeyOf()
 
     if (!options.force) {
@@ -413,6 +418,18 @@ export const useAiStore = defineStore('ai', () => {
     const conversation = conversations.byId.get(conversationId)
     if (!conversation?.aiPersonaId) return null
     return personaById.value.get(conversation.aiPersonaId) ?? null
+  }
+
+  /**
+   * 取会话绑定的角色；本地角色表还没有它（例如刚在服务端新建的通用助手、
+   * 或冷启动镜像还没拉全）时强制重拉一次角色列表再找。
+   * 不这么做的话新会话会直接报「这个会话没有绑定 AI 角色」。
+   */
+  async function resolvePersona(conversationId: string): Promise<AiPersona | null> {
+    const cached = personaOf(conversationId)
+    if (cached) return cached
+    await load(true).catch(() => undefined)
+    return personaOf(conversationId)
   }
 
   function providerOf(persona: AiPersona | null): AiProvider | null {
@@ -708,8 +725,8 @@ export const useAiStore = defineStore('ai', () => {
    * attachments 是随本轮一起发出的图片，由服务端识图后交给模型。
    */
   /** 这个会话绑定的角色与服务商；缺任一项就没法发起生成 */
-  function generationTarget(conversationId: string): { persona: AiPersona; provider: AiProvider } {
-    const persona = personaOf(conversationId)
+  async function generationTarget(conversationId: string): Promise<{ persona: AiPersona; provider: AiProvider }> {
+    const persona = await resolvePersona(conversationId)
     if (!persona) throw new Error('这个会话没有绑定 AI 角色')
     const provider = providerOf(persona)
     if (!provider) throw new Error('还没有配置 AI 服务商')
@@ -721,7 +738,7 @@ export const useAiStore = defineStore('ai', () => {
    * 所以这里既不用重发用户消息，也不用客户端先删旧回复。
    */
   async function regenerate(conversationId: string, messageId: string): Promise<void> {
-    const { persona, provider } = generationTarget(conversationId)
+    const { persona, provider } = await generationTarget(conversationId)
     lastError.value = null
     clearSuggestions(conversationId)
     await generateOnServer(conversationId, persona, provider, '', ulid(), 'regenerate', messageId)
@@ -729,7 +746,7 @@ export const useAiStore = defineStore('ai', () => {
 
   /** 接着上一条回复往下写：不新增用户消息，只把续写指令交给模型 */
   async function continueTurn(conversationId: string): Promise<void> {
-    const { persona, provider } = generationTarget(conversationId)
+    const { persona, provider } = await generationTarget(conversationId)
     lastError.value = null
     clearSuggestions(conversationId)
     await generateOnServer(conversationId, persona, provider, CONTINUE_INSTRUCTION, ulid(), 'continue')
@@ -751,13 +768,13 @@ export const useAiStore = defineStore('ai', () => {
     // 用户已经开口，上一轮的候选就该收起来
     clearSuggestions(conversationId)
     lastError.value = null
-    const persona = personaOf(conversationId)
+    const persona = await resolvePersona(conversationId)
     if (!persona) throw new Error('这个会话没有绑定 AI 角色')
     const provider = providerOf(persona)
     if (!provider) throw new Error('还没有配置 AI 服务商')
 
-    // 跨天后第一条消息：先把今天的日程准备好；失败不阻断这轮回复
-    await ensureSchedule(persona.id).catch(() => null)
+    // 跨天后第一条消息：先把今天的日程准备好；通用助手没有日程，失败不阻断这轮回复
+    if (!persona.isAssistant) await ensureSchedule(persona.id).catch(() => null)
 
     const images = attachments.filter((a) => a.kind === 'image')
     const nonce = ulid()
@@ -789,13 +806,13 @@ export const useAiStore = defineStore('ai', () => {
     replyTo?: Message | null,
   ): Promise<void> {
     lastError.value = null
-    const persona = personaOf(conversationId)
+    const persona = await resolvePersona(conversationId)
     if (!persona) throw new Error('这个会话没有绑定 AI 角色')
     const provider = providerOf(persona)
     if (!provider) throw new Error('还没有配置 AI 服务商')
 
     clearSuggestions(conversationId)
-    await ensureSchedule(persona.id).catch(() => null)
+    if (!persona.isAssistant) await ensureSchedule(persona.id).catch(() => null)
 
     const nonce = ulid()
     await messages.send({
@@ -836,7 +853,9 @@ export const useAiStore = defineStore('ai', () => {
     upsertLocal,
     removeLocal,
     userPersonas,
+    assistantPersonaIds,
     personaOf,
+    resolvePersona,
     providerOf,
     streamTextOf,
     isGenerating,

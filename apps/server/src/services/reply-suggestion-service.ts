@@ -86,6 +86,8 @@ export async function generateReplySuggestions(
   if (!personaId) return []
   const persona = await aiRepo.findPersona(db, personaId)
   if (!persona) return []
+  // 通用助手是 Agent 模式的独立对话对象，不参与角色扮演的快捷回复候选
+  if (persona.is_assistant === 1) return []
 
   const provider = await resolveProvider(db, persona)
   if (!provider) throw err.validation('请先配置 AI 服务商')

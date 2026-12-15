@@ -80,6 +80,12 @@ const listSections = computed(() =>
 )
 
 const menuTarget = computed(() => (menu.value ? conversations.byId.get(menu.value.id) : null))
+/** Agent 模式下每条助手对话都可以删；角色扮演模式保持原样，只允许删真人私聊 */
+const canDeleteTarget = computed(() => {
+  const target = menuTarget.value
+  if (!target) return false
+  return target.type === 'direct' || (target.type === 'ai' && !ui.roleplayEnabled)
+})
 
 /** 空列表文案：区分「搜不到」「没有未读」与「真的一条都没有」 */
 const emptyText = computed(() => {
@@ -127,7 +133,7 @@ function copyName(): void {
 
 function askDeleteDirect(): void {
   const target = menuTarget.value
-  if (!target || target.type !== 'direct') return
+  if (!target || !canDeleteTarget.value) return
   pendingDelete.value = target
   menu.value = null
 }
@@ -421,7 +427,7 @@ onBeforeUnmount(() => {
               标为已读
             </button>
             <button
-              v-if="menuTarget?.type === 'direct'"
+              v-if="canDeleteTarget"
               type="button"
               class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-danger active:bg-surface-2"
               @click="askDeleteDirect"
@@ -470,7 +476,7 @@ onBeforeUnmount(() => {
             标为已读
           </button>
           <button
-            v-if="menuTarget?.type === 'direct'"
+            v-if="canDeleteTarget"
             type="button"
             class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-danger hover:bg-surface-2"
             @click="askDeleteDirect"

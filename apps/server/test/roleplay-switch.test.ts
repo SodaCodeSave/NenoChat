@@ -100,6 +100,10 @@ afterAll(async () => {
 })
 
 describe('角色扮演总开关', () => {
+  let assistantConversationId = ''
+  let roleplayConversationId = ''
+  let assistantPersonaId = ''
+
   it('默认开着；关闭后写回 false 并保持', async () => {
     expect(await setRoleplay(false)).toBe(false)
     // 再写一次其它字段，不能把开关带回 true
@@ -114,16 +118,20 @@ describe('角色扮演总开关', () => {
   it('关闭后角色会话从列表隐去，只剩通用助手那一条', async () => {
     const providerId = await createProvider('开关服务商')
     const personaId = await createPersona('酒保', { defaultChatMode: 'roleplay' })
-    await api('POST', '/ai/conversations', { token, body: { personaId, providerId } })
+    const opened = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
+      token,
+      body: { personaId, providerId },
+    })
+    roleplayConversationId = opened.json.conversation.id
 
     expect(await setRoleplay(false)).toBe(false)
 
-    const opened = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
+    const assistant = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
       token,
       body: { providerId },
     })
-    expect(opened.status).toBe(200)
-    const assistantConversationId = opened.json.conversation.id
+    expect(assistant.status).toBe(200)
+    assistantConversationId = assistant.json.conversation.id
 
     // 再点一次「打开助手」必须复用同一条，不能多出一条空会话
     const second = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
@@ -134,6 +142,16 @@ describe('角色扮演总开关', () => {
 
     const visible = await visibleAiConversations()
     expect(visible).toEqual([assistantConversationId])
+
+    // 通用助手角色带 isAssistant 标记，和普通角色区分开
+    const personas = await api<{ personas: Array<{ id: string; isAssistant?: boolean }> }>(
+      'GET',
+      '/ai/personas',
+      { token },
+    )
+    const found = personas.json.personas.find((item) => item.isAssistant === true)
+    expect(found).toBeTruthy()
+    assistantPersonaId = found!.id
   })
 
   it('关闭扮演后「新建对话」能真正多开，空对话先复用', async () => {
@@ -188,13 +206,33 @@ describe('角色扮演总开关', () => {
     expect(res.json.sessions.every((item) => item.chatMode === 'daily')).toBe(true)
   })
 
-  it('重新打开后角色会话回来，原来的扮演标记没被改写', async () => {
-    const visibleOn = await visibleAiConversations()
+  it('通用助手不可被当成角色修改或删除', async () => {
+    const patched = await api('PATCH', `/ai/personas/${assistantPersonaId}`, {
+      token,
+      body: { name: '被改名的助手' },
+    })
+    expect(patched.status).toBe(403)
+    const removed = await api('DELETE', `/ai/personas/${assistantPersonaId}`, { token })
+    expect(removed.status).toBe(403)
+  })
+
+  it('重新打开后角色会话回来，通用助手会话从角色列表隐去', async () => {
     expect(await setRoleplay(true)).toBe(true)
 
     const visible = await visibleAiConversations()
-    // 至少包含之前的角色会话，且通用会话仍在
-    expect(visible.length).toBeGreaterThan(visibleOn.length)
+    // 角色会话回来了
+    expect(visible).toContain(roleplayConversationId)
+    // 通用助手的会话（可能叫「新对话」）绝不能混进角色扮演模式
+    expect(visible).not.toContain(assistantConversationId)
+    const list = await api<{ conversations: Array<{ id: string; type: string; aiPersonaId: string | null }> }>(
+      'GET',
+      '/conversations',
+      { token },
+    )
+    const visibleAiPersonaIds = list.json.conversations
+      .filter((item) => item.type === 'ai')
+      .map((item) => item.aiPersonaId)
+    expect(visibleAiPersonaIds.every((id) => id !== assistantPersonaId)).toBe(true)
 
     const res = await api<{ sessions: Array<{ conversationId: string; chatMode: string }> }>(
       'GET',
@@ -203,5 +241,24 @@ describe('角色扮演总开关', () => {
     )
     // 关掉开关期间库里那一行角色会话仍是 roleplay，只是列表接口改写成了 daily
     expect(res.json.sessions.some((item) => item.chatMode === 'roleplay')).toBe(true)
+    // 通用助手的会话无论开关怎么切都只报日常
+    expect(
+      res.json.sessions.find((item) => item.conversationId === assistantConversationId)?.chatMode,
+    ).toBe('daily')
+  })
+
+  it('扮演开着时没带 personaId 打开新对话也落到通用助手，不报角色不存在', async () => {
+    const providerId = await createProvider('竞态服务商')
+    const opened = await api<{ conversation: { id: string; aiPersonaId: string | null; name: string } }>(
+      'POST',
+      '/ai/conversations',
+      { token, body: { providerId, fresh: true } },
+    )
+    expect(opened.status).toBe(200)
+    expect(opened.json.conversation.aiPersonaId).toBe(assistantPersonaId)
+    expect(opened.json.conversation.name).toBe('新对话')
+
+    // 但角色扮演模式的会话列表里依然看不到它
+    expect(await visibleAiConversations()).not.toContain(opened.json.conversation.id)
   })
 })

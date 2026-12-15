@@ -14,6 +14,8 @@ import { lastMessageSummaryOf, type Message } from '@nenochat/shared'
 import { rememberLastConversation } from '@/app/last-conversation'
 import { hasLocalDb } from '@/platform/db'
 import { useServersStore } from './servers'
+import { useUiStore } from './ui'
+import { useAiStore } from './ai'
 
 /** 字段级相等比较；原始值字段逐键 Object.is，最后一条消息摘要按内容比较 */
 function sameSummary(a: ConversationSummary, b: ConversationSummary): boolean {
@@ -46,19 +48,36 @@ export const useConversationsStore = defineStore('conversations', () => {
   const serverId = computed(() => useServersStore().currentId ?? '')
   const byId = computed(() => new Map(items.value.map((c) => [c.id, c])))
   const active = computed(() => (activeId.value ? (byId.value.get(activeId.value) ?? null) : null))
-  const totalUnread = computed(() => items.value.reduce((sum, c) => sum + (c.unreadCount ?? 0), 0))
-  const totalMentions = computed(() => items.value.reduce((sum, c) => sum + (c.mentionCount ?? 0), 0))
+
+  /**
+   * 两种模式互不串台：角色扮演模式只看角色会话，Agent 模式只看通用助手会话。
+   * 服务端列表接口已经按模式过滤过；这里再按本地角色表兜一层，
+   * 避免 WS 推送或本地镜像把另一个模式的会话（比如「新对话」）混进来。
+   */
+  function isAssistantConversation(conversation: ConversationSummary): boolean {
+    if (conversation.type !== 'ai' || !conversation.aiPersonaId) return false
+    return useAiStore().assistantPersonaIds.has(conversation.aiPersonaId)
+  }
+
+  function isVisible(conversation: ConversationSummary | null | undefined): boolean {
+    if (!conversation || conversation.deletedAt) return false
+    if (conversation.type !== 'ai') return true
+    const assistant = isAssistantConversation(conversation)
+    return useUiStore().roleplayEnabled ? !assistant : assistant
+  }
+
+  const visible = computed(() => items.value.filter((c) => isVisible(c)))
+  const totalUnread = computed(() => visible.value.reduce((sum, c) => sum + (c.unreadCount ?? 0), 0))
+  const totalMentions = computed(() => visible.value.reduce((sum, c) => sum + (c.mentionCount ?? 0), 0))
 
   /** 排序权重：置顶优先，AI 会话默认靠前，其余按最近活跃 */
   const ordered = computed(() => {
-    return [...items.value]
-      .filter((c) => !c.deletedAt)
-      .sort((a, b) => {
-        const aPinned = a.pinnedAt ?? 0
-        const bPinned = b.pinnedAt ?? 0
-        if (aPinned !== bPinned) return bPinned - aPinned
-        return (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt)
-      })
+    return [...visible.value].sort((a, b) => {
+      const aPinned = a.pinnedAt ?? 0
+      const bPinned = b.pinnedAt ?? 0
+      if (aPinned !== bPinned) return bPinned - aPinned
+      return (b.lastMessageAt ?? b.updatedAt) - (a.lastMessageAt ?? a.updatedAt)
+    })
   })
 
   const groups = computed(() => ordered.value.filter((c) => c.type === 'group'))
@@ -205,6 +224,8 @@ export const useConversationsStore = defineStore('conversations', () => {
     active,
     loading,
     byId,
+    visible,
+    isVisible,
     totalUnread,
     totalMentions,
     hydrate,

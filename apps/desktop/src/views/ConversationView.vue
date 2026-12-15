@@ -516,6 +516,16 @@ async function ensureConversation(): Promise<void> {
     await conversations.refresh().catch(() => undefined)
     if (!conversations.byId.get(conversationId.value) && !auth.isOffline) {
       await router.replace('/')
+      return
+    }
+  }
+  if (!conversation.value || auth.isOffline) return
+  // 当前模式看不到这条会话（例如关闭扮演后还停在角色会话里）：回首页，
+  // 避免在已经隐藏的角色会话里继续发消息。角色表可能还没拉全，先对齐一次再判断。
+  if (!conversations.isVisible(conversation.value)) {
+    await ai.load(true).catch(() => undefined)
+    if (!conversation.value || !conversations.isVisible(conversation.value)) {
+      await router.replace('/')
     }
   }
 }
@@ -526,6 +536,7 @@ async function loadConversation(): Promise<void> {
 
   conversations.setActive(id)
   await ensureConversation()
+  if (!conversation.value) return
 
   // 成员与消息都先读本地镜像，远端失败不阻断打开会话
   if (isGroup.value) {
@@ -535,12 +546,14 @@ async function loadConversation(): Promise<void> {
   }
 
   if (isAi.value) {
-    if (ai.providers.length === 0) {
-      await ai.load().catch(() => undefined)
+    // 通用助手可能是刚在服务端建出来的，本地角色表还没有它；缺角色时强制拉一次
+    if (ai.providers.length === 0 || !ai.personaOf(id)) {
+      await ai.load(true).catch(() => undefined)
     }
-    // 打开会话就把当天日程准备好，第一次回复才能贴合角色此刻的状态
+    // 打开会话就把当天日程准备好，第一次回复才能贴合角色此刻的状态；
+    // 通用助手是独立智能体，没有角色日程
     const persona = ai.personaOf(id)
-    if (persona) void ai.ensureSchedule(persona.id).catch(() => undefined)
+    if (persona && !persona.isAssistant) void ai.ensureSchedule(persona.id).catch(() => undefined)
   }
 
   // 一个会话一条消息流：已预载时直接用内存数据，新消息由 WS 同步

@@ -1306,12 +1306,13 @@ export async function setSessionChatMode(
 export async function listSessionModes(
   db: Executor,
   ownerId: string,
-): Promise<Array<{ conversationId: string; chatMode: ChatMode }>> {
-  const rows = await all<{ conversation_id: string; chat_mode: string }>(
+): Promise<Array<{ conversationId: string; chatMode: ChatMode; isAssistant: boolean }>> {
+  const rows = await all<{ conversation_id: string; chat_mode: string; is_assistant: number | null }>(
     db,
-    `SELECT s.conversation_id, s.chat_mode
+    `SELECT s.conversation_id, s.chat_mode, p.is_assistant
        FROM ai_sessions s
        JOIN conversations c ON c.id = s.conversation_id
+       LEFT JOIN ai_personas p ON p.id = COALESCE(s.persona_id, c.ai_persona_id)
       WHERE c.ai_owner_user_id = ? AND c.deleted_at IS NULL
       ORDER BY c.created_at`,
     [ownerId],
@@ -1319,6 +1320,7 @@ export async function listSessionModes(
   return rows.map((row) => ({
     conversationId: row.conversation_id,
     chatMode: toChatMode(row.chat_mode),
+    isAssistant: row.is_assistant === 1,
   }))
 }
 

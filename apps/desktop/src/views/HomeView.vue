@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import ErrorText from '@/components/ui/ErrorText.vue'
 import Icon from '@/components/ui/Icon.vue'
 import NewChatDialog from '@/components/layout/NewChatDialog.vue'
 import { aiApi } from '@/api/ai'
@@ -21,18 +22,21 @@ const ui = useUiStore()
 
 const dialogOpen = ref(false)
 const opening = ref(false)
+const openError = ref<unknown>(null)
 const noContacts = computed(() => !contacts.loading && contacts.friends.length === 0)
 
 /** 开一条新对话；服务端会复用还没说过话的那条，连点不会堆空会话 */
 async function openNewChat(): Promise<void> {
   if (opening.value) return
   opening.value = true
+  openError.value = null
   try {
     const result = await aiApi.openConversation({ fresh: true })
     await conversations.refresh()
     open(result.conversation.id)
-  } catch {
-    /* 配置缺失交给设置页处理 */
+  } catch (e) {
+    // 没配模型/服务商时服务端会拒绝：把原因露出来，别让按钮点了没反应
+    openError.value = e instanceof Error ? e : '无法打开新对话'
   } finally {
     opening.value = false
   }
@@ -132,6 +136,7 @@ function open(id: string): void {
             <Icon name="plus" :size="13" />
             {{ opening ? '正在打开…' : '开始新对话' }}
           </button>
+          <p v-if="openError" class="mt-2 text-[12px] text-danger"><ErrorText :error="openError" /></p>
         </div>
 
         <div v-else-if="noContacts" class="mt-6 rounded-xl bg-surface-2 p-5 text-left">

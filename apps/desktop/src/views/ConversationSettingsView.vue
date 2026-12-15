@@ -583,7 +583,7 @@ function backToChat(): void {
                 </div>
               </section>
 
-              <section v-if="persona" class="overflow-hidden rounded-xl bg-surface-2">
+              <section v-if="persona && ui.roleplayEnabled && !persona.isAssistant" class="overflow-hidden rounded-xl bg-surface-2">
                 <button
                   type="button"
                   class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
@@ -615,6 +615,7 @@ function backToChat(): void {
                 <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
               </button>
               <button
+                v-if="ui.roleplayEnabled && !persona.isAssistant"
                 type="button"
                 class="flex w-full items-center gap-2.5 border-t border-line px-4 py-3 text-left active:bg-surface-3"
                 @click="togglePanel('schedule')"
