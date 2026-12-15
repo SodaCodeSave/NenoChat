@@ -301,7 +301,7 @@ describe('场景接入与 @ 候选', () => {
       body: {
         name: '测试商',
         baseUrl: 'https://example.com/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-world-test',
         keyLocation: 'local',
       },

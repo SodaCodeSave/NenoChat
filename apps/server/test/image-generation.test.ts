@@ -99,7 +99,7 @@ describe('图像生成设置', () => {
     }>('GET', '/image-generation')
     expect(res.status).toBe(200)
     expect(res.json.settings.enabled).toBe(false)
-    expect(res.json.settings.model).toBe('gpt-image-1')
+    expect(res.json.settings.model).toBe('gpt-image-2.6-sunburst')
     expect(res.json.settings.size).toBe('1024x1024')
     expect(Array.isArray(res.json.providers)).toBe(true)
   })
@@ -113,7 +113,7 @@ describe('图像生成设置', () => {
         enabled: true,
         baseUrl: `http://127.0.0.1:${imagePort}/v1`,
         apiKey: 'sk-super-secret-image-key-12345',
-        model: 'dall-e-3',
+        model: 'gpt-image-2.6-flare',
         size: '1536x1024',
         quality: 'high',
       },
@@ -130,11 +130,11 @@ describe('图像生成设置', () => {
     const res = await api<{ settings: { apiKeyMasked: string; model: string } }>(
       'PATCH',
       '/image-generation',
-      { model: 'gpt-image-1' },
+      { model: 'gpt-image-2.6-sunburst' },
     )
     expect(res.status).toBe(200)
     expect(res.json.settings.apiKeyMasked).toContain('****')
-    expect(res.json.settings.model).toBe('gpt-image-1')
+    expect(res.json.settings.model).toBe('gpt-image-2.6-sunburst')
   })
 
   it('自定义模式缺 API 地址时拒绝保存', async () => {
@@ -153,7 +153,7 @@ describe('图像生成设置', () => {
     expect(res.json.settings.lastTestAt).toBeGreaterThan(0)
     expect(imageRequests.length).toBe(before + 1)
     const sent = imageRequests[imageRequests.length - 1]!
-    expect(sent.model).toBe('gpt-image-1')
+    expect(sent.model).toBe('gpt-image-2.6-sunburst')
     // 上面自定义模式保存过 1536x1024；留空密钥那次只改了模型名，尺寸沿用
     expect(sent.size).toBe('1536x1024')
     expect(sent.response_format).toBe('b64_json')

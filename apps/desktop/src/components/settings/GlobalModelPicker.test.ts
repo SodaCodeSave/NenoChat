@@ -31,10 +31,10 @@ describe('GlobalModelPicker', () => {
   })
 
   it('模型家族图标按模型名匹配，未知模型返回空', () => {
-    expect(matchModelIcon('gpt-4o-mini')).toBeTruthy()
-    expect(matchModelIcon('claude-sonnet-4-5')).toBe(claudeModelIcon)
-    expect(matchModelIcon('claude-sonnet-4-5')).not.toBe(anthropicIcon)
-    expect(matchModelIcon('deepseek-chat')).toBeTruthy()
+    expect(matchModelIcon('gpt-6-luna')).toBeTruthy()
+    expect(matchModelIcon('claude-sonnet-5-5')).toBe(claudeModelIcon)
+    expect(matchModelIcon('claude-sonnet-5-5')).not.toBe(anthropicIcon)
+    expect(matchModelIcon('deepseek-flash')).toBeTruthy()
     expect(matchModelIcon('some-random-model')).toBeNull()
   })
 

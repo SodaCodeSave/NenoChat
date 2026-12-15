@@ -52,9 +52,9 @@ beforeAll(async () => {
       res.end(
         JSON.stringify({
           data: [
-            { id: 'gpt-4o' },
-            { id: 'gpt-4o-mini' },
-            { id: 'gpt-4o' },
+            { id: 'gpt-6.3-astra' },
+            { id: 'gpt-6-luna' },
+            { id: 'gpt-6.3-astra' },
             { id: 42 },
             'plain-model',
           ],
@@ -107,7 +107,7 @@ describe('服务商模型列表', () => {
       },
     )
     expect(res.status).toBe(200)
-    expect(res.json.models).toEqual(['gpt-4o', 'gpt-4o-mini', 'plain-model'])
+    expect(res.json.models).toEqual(['gpt-6-luna', 'gpt-6.3-astra', 'plain-model'])
   })
 
   it('已保存服务商可读取托管密钥拉取模型列表', async () => {
@@ -116,7 +116,7 @@ describe('服务商模型列表', () => {
       body: {
         name: '本地上游',
         baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-stored-key',
       },
     })
@@ -128,7 +128,7 @@ describe('服务商模型列表', () => {
       { token },
     )
     expect(res.status).toBe(200)
-    expect(res.json.models).toContain('gpt-4o')
+    expect(res.json.models).toContain('gpt-6.3-astra')
   })
 
   it('拉取失败返回上游错误而不是空列表', async () => {

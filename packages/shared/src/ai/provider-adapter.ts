@@ -4,7 +4,7 @@
  * 上下文构建（prompt.ts）只产出一种「规范消息」：system / user / assistant / tool。
  * 不同上游对这条规范的接受程度不一样：
  * - 多数 OpenAI 兼容端点：接受多段 system 消息，散落在历史里也没问题
- * - OpenAI 推理模型（o1/o3/gpt-5 系）：只认开头的 developer 消息，不接受中途的 system
+ * - OpenAI 推理模型（o1/o3/gpt-5/gpt-6 系）：只认开头的 developer 消息，不接受中途的 system
  * - 少数自建端点：完全没有 system 角色
  *
  * 这里负责把规范消息「装箱」成目标上游能吃的形状。字段一个都不丢：
@@ -55,8 +55,8 @@ export const NO_SYSTEM_ROLE_PROFILE: ProviderPromptProfile = {
   mergeSameRole: true,
 }
 
-/** o1 / o3 / o4 / gpt-5 / codex 系走 developer 角色 */
-const REASONING_MODEL = /^(o[1-4]|gpt-5|codex)/i
+/** 推理模型系走 developer 角色 */
+const REASONING_MODEL = /^(o[1-4]|gpt-[56]|codex)/i
 
 /**
  * 按模型名推断上游的消息结构。

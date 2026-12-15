@@ -363,7 +363,7 @@ describe('安排 AI 角色上班', () => {
       body: {
         name: '班次商',
         baseUrl: 'https://example.com/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-shift-ai',
         keyLocation: 'local',
       },

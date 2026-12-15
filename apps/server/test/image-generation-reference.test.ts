@@ -83,7 +83,7 @@ async function call(options: {
       ownerId,
       personaId: options.persona ?? personaId,
       generationId: `gen-reference-${requests.length}`,
-      model: 'gpt-image-1',
+      model: 'gpt-image-2.6-sunburst',
       itemIndex: 0,
       totalSegments: 1,
     },
@@ -161,7 +161,7 @@ beforeAll(async () => {
     enabled: true,
     baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
     apiKey: 'sk-image-reference-test',
-    model: 'gpt-image-1',
+    model: 'gpt-image-2.6-sunburst',
     size: '1024x1024',
     quality: 'medium',
   })
@@ -267,7 +267,7 @@ describe('生图带上参考图', () => {
       ownerId,
       personaId,
       generationId: 'gen-reference-default',
-      model: 'gpt-image-1',
+      model: 'gpt-image-2.6-sunburst',
       itemIndex: 0,
       totalSegments: 1,
     })
@@ -307,7 +307,7 @@ describe('生图带上参考图', () => {
   it('Gemini 预设把参考图塞进 inline_data', async () => {
     const saved = await api('PATCH', '/image-generation', {
       preset: 'gemini',
-      model: 'gemini-nano-banana-3',
+      model: 'gemini-3-pro-image',
       size: '1:1',
       appearanceEnabled: true,
       appearanceDefault: 'include',
@@ -332,7 +332,7 @@ describe('生图带上参考图', () => {
       ownerId,
       personaId,
       generationId: 'gen-reference-gemini',
-      model: 'gpt-image-1',
+      model: 'gpt-image-2.6-sunburst',
       itemIndex: 0,
       totalSegments: 1,
     })

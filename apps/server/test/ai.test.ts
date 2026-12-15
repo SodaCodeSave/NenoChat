@@ -66,7 +66,7 @@ describe('AI 服务商与角色', () => {
       body: {
         name: '云端中转',
         baseUrl: 'https://example.com/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-server-side-secret-key',
       },
     })
@@ -100,7 +100,7 @@ describe('AI 会话', () => {
       body: {
         name: 'p1',
         baseUrl: 'https://example.com/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-x',
         keyLocation: 'local',
       },

@@ -104,7 +104,7 @@ describe('服务商图标', () => {
         body: {
           name: '带图标的服务商',
           baseUrl: 'https://example.com/v1',
-          model: 'gpt-4o-mini',
+          model: 'gpt-6-luna',
           iconUrl: '/files/avatars/icon.png',
         },
       },

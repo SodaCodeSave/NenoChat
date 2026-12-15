@@ -58,7 +58,7 @@ describe('图像设置迁移', () => {
       providerId: null,
       baseUrl: '',
       apiKeyEnc: null,
-      model: 'gpt-image-1',
+      model: 'gpt-image-2.6-sunburst',
       size: '1024x1024',
       quality: 'medium',
       enabled: true,
@@ -70,5 +70,18 @@ describe('图像设置迁移', () => {
     })
     expect(saved.trigger_mode).toBe('keyword')
     expect(saved.keywords).toBe('["画图"]')
+  })
+
+  it('0077 把存量生图设置里的旧模型名刷新为新版', async () => {
+    await run(db, "UPDATE ai_image_settings SET model = 'gpt-image-1' WHERE user_id = ?", [OWNER])
+    await run(db, "DELETE FROM schema_migrations WHERE version = '0077_image_model_refresh'")
+
+    await runMigrations(db)
+
+    const { rows } = await db.query<{ model: string }>(
+      'SELECT model FROM ai_image_settings WHERE user_id = $1',
+      [OWNER],
+    )
+    expect(rows[0]?.model).toBe('gpt-image-2.6-sunburst')
   })
 })

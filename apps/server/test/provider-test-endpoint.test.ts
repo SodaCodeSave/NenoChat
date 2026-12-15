@@ -99,7 +99,7 @@ describe('用托管密钥测试连接', () => {
       body: {
         name: '托管上游',
         baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-stored-secret',
       },
     })
@@ -147,7 +147,7 @@ describe('用托管密钥测试连接', () => {
       body: {
         name: '无密钥上游',
         baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
       },
     })
     expect(created.status).toBe(200)
@@ -165,7 +165,7 @@ describe('用托管密钥测试连接', () => {
       body: {
         name: '不可达上游',
         baseUrl: 'http://127.0.0.1:1/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-stored-secret',
       },
     })
@@ -185,7 +185,7 @@ describe('用托管密钥测试连接', () => {
       body: {
         name: '密文损坏',
         baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-will-corrupt',
       },
     })

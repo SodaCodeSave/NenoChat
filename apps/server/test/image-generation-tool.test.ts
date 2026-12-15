@@ -115,7 +115,7 @@ beforeAll(async () => {
     enabled: true,
     baseUrl: `http://127.0.0.1:${imagePort}/v1`,
     apiKey: 'sk-image-test',
-    model: 'gpt-image-1',
+    model: 'gpt-image-2.6-sunburst',
     size: '1024x1024',
     quality: 'medium',
   })

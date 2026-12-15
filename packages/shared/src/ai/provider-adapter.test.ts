@@ -123,9 +123,9 @@ describe('Provider 消息装箱', () => {
 describe('Provider profile 推断', () => {
   it('推理模型走 developer + 上提，其余走标准形态', () => {
     expect(resolveProviderProfile({ model: 'o3-mini' }).id).toBe(REASONING_MODEL_PROFILE.id)
-    expect(resolveProviderProfile({ model: 'gpt-5.1' }).id).toBe(REASONING_MODEL_PROFILE.id)
-    expect(resolveProviderProfile({ model: 'gpt-4o-mini' }).id).toBe(OPENAI_COMPATIBLE_PROFILE.id)
-    expect(resolveProviderProfile({ model: 'deepseek-chat' }).id).toBe(OPENAI_COMPATIBLE_PROFILE.id)
+    expect(resolveProviderProfile({ model: 'gpt-6-luna' }).id).toBe(REASONING_MODEL_PROFILE.id)
+    expect(resolveProviderProfile({ model: 'kimi-k3.1-pro' }).id).toBe(OPENAI_COMPATIBLE_PROFILE.id)
+    expect(resolveProviderProfile({ model: 'deepseek-flash' }).id).toBe(OPENAI_COMPATIBLE_PROFILE.id)
     expect(resolveProviderProfile({}).id).toBe(OPENAI_COMPATIBLE_PROFILE.id)
     // 名字里带 o 但不在推理模型族的，不要误判
     expect(resolveProviderProfile({ model: 'openchat-7b' }).id).toBe(OPENAI_COMPATIBLE_PROFILE.id)

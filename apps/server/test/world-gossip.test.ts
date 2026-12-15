@@ -130,7 +130,7 @@ beforeAll(async () => {
     body: {
       name: '传话商',
       baseUrl: 'https://example.com/v1',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       apiKey: 'sk-gossip-ai',
       keyLocation: 'local',
     },

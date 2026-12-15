@@ -43,7 +43,7 @@ async function createProvider(name: string): Promise<string> {
     body: {
       name,
       baseUrl: 'https://example.com/v1',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       apiKey: 'sk-roleplay-switch',
       keyLocation: 'local',
     },

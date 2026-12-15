@@ -95,7 +95,7 @@ const manualModelDraft = ref('')
 const providerForm = ref<ProviderInput>({
   name: '',
   baseUrl: 'https://api.openai.com/v1',
-  model: 'gpt-4o-mini',
+  model: 'gpt-6-luna',
   models: [],
   iconUrl: null,
 })
@@ -726,7 +726,7 @@ function resetProviderForm(): void {
   providerForm.value = {
     name: '',
     baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o-mini',
+    model: 'gpt-6-luna',
     models: [],
     iconUrl: null,
   }
@@ -1511,7 +1511,7 @@ onBeforeUnmount(() => {
           <div class="mt-2 flex items-center gap-1.5">
             <TextInput
               v-model="manualModelDraft"
-              placeholder="手动添加模型名，如 gpt-4o"
+              placeholder="手动添加模型名，如 gpt-6.3-astra"
               spellcheck="false"
               @keydown.enter.prevent="addManualModel"
             />

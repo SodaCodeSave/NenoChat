@@ -141,7 +141,7 @@ describe('内置助手', () => {
         name: 'OpenAI',
         // 指到必然连不上的地址：生成会立刻失败，不拖慢也不出网
         baseUrl: 'http://127.0.0.1:1/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-test-1234567890',
       },
     })
@@ -152,7 +152,7 @@ describe('内置助手', () => {
       '/agent/complete',
       {
         token: alice.accessToken,
-        body: { providerId: created.json.provider.id, model: 'gpt-4o-mini' },
+        body: { providerId: created.json.provider.id, model: 'gpt-6-luna' },
       },
     )
     expect(done.status).toBe(200)
@@ -163,7 +163,7 @@ describe('内置助手', () => {
       '/ai/settings',
       { token: alice.accessToken },
     )
-    expect(settings.json.settings.defaultModel).toBe('gpt-4o-mini')
+    expect(settings.json.settings.defaultModel).toBe('gpt-6-luna')
     expect(settings.json.settings.defaultModelProviderId).toBe(created.json.provider.id)
 
     const state = await api<{ state: { configured: boolean } }>('GET', '/agent/state', {
@@ -218,7 +218,7 @@ describe('内置助手', () => {
       { token: alice.accessToken },
     )
     const joined = messages.json.messages.map((m) => m.content).join('\n')
-    expect(joined).toContain('gpt-4o-mini')
+    expect(joined).toContain('gpt-6-luna')
     expect(joined).not.toContain('sk-test-1234567890')
   })
 })

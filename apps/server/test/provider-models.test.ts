@@ -71,25 +71,25 @@ describe('供应商 AI 列表与价格', () => {
       body: {
         name: '带列表上游',
         baseUrl: 'https://api.example.com/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         apiKey: 'sk-test',
         models: [
-          { model: 'gpt-4o-mini', enabled: false, priceInput: 0.15, priceOutput: 0.6 },
-          { model: 'gpt-4o' },
+          { model: 'gpt-6-luna', enabled: false, priceInput: 0.15, priceOutput: 0.6 },
+          { model: 'gpt-6.3-astra' },
         ],
       },
     })
     expect(created.status).toBe(200)
     expect(created.json.provider.models).toHaveLength(2)
     expect(created.json.provider.models[0]).toMatchObject({
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       enabled: false,
       priceInput: 0.15,
       priceOutput: 0.6,
     })
     // 没传 enabled 的条目按启用处理
     expect(created.json.provider.models[1]).toMatchObject({
-      model: 'gpt-4o',
+      model: 'gpt-6.3-astra',
       enabled: true,
       priceInput: null,
       priceOutput: null,
@@ -102,8 +102,8 @@ describe('供应商 AI 列表与价格', () => {
       body: {
         name: '替换上游',
         baseUrl: 'https://api.example.com/v1',
-        model: 'glm-4-flash',
-        models: [{ model: 'glm-4-flash', enabled: true }],
+        model: 'glm-5.3-flash',
+        models: [{ model: 'glm-5.3-flash', enabled: true }],
       },
     })
     const id = created.json.provider.id
@@ -133,8 +133,8 @@ describe('供应商 AI 列表与价格', () => {
       body: {
         name: '清空上游',
         baseUrl: 'https://api.example.com/v1',
-        model: 'deepseek-chat',
-        models: [{ model: 'deepseek-chat' }],
+        model: 'deepseek-flash',
+        models: [{ model: 'deepseek-flash' }],
       },
     })
     const id = created.json.provider.id

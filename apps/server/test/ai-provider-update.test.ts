@@ -63,7 +63,7 @@ async function createProvider(name: string, apiKey: string): Promise<ProviderVie
     body: {
       name,
       baseUrl: 'https://example.com/v1',
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       apiKey,
     },
   })
@@ -147,14 +147,14 @@ describe('修改已有 AI 服务商', () => {
       body: {
         name: '新名称',
         baseUrl: 'https://new.example.com/v1',
-        model: 'gpt-4.1-mini',
+        model: 'gpt-6-luna',
         contextWindow: 128000,
       },
     })
     expect(res.status).toBe(200)
     expect(res.json.provider.name).toBe('新名称')
     expect(res.json.provider.baseUrl).toBe('https://new.example.com/v1')
-    expect(res.json.provider.model).toBe('gpt-4.1-mini')
+    expect(res.json.provider.model).toBe('gpt-6-luna')
     expect(res.json.provider.contextWindow).toBe(128000)
   })
 
@@ -164,8 +164,8 @@ describe('修改已有 AI 服务商', () => {
       token,
       body: {
         models: [
-          { model: 'gpt-4.1-mini', enabled: true, contextWindow: 128000 },
-          { model: 'gpt-4.1', enabled: true },
+          { model: 'gpt-6-luna', enabled: true, contextWindow: 128000 },
+          { model: 'gpt-6.2-sol', enabled: true },
         ],
       },
     })
@@ -181,12 +181,12 @@ describe('修改已有 AI 服务商', () => {
       body: {
         name: '多密钥服务商',
         baseUrl: 'https://multi.example.com/v1',
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',
         keys: [
           {
             label: '主力',
             apiKey: 'sk-main-key',
-            models: ['gpt-4o-mini', 'gpt-4o'],
+            models: ['gpt-6-luna', 'gpt-6.3-astra'],
             priority: 0,
             enabled: true,
           },
@@ -198,7 +198,7 @@ describe('修改已有 AI 服务商', () => {
     const provider = res.json.provider
     expect(provider.apiKeys).toHaveLength(2)
     expect(provider.apiKeys?.[0]?.label).toBe('主力')
-    expect(provider.apiKeys?.[0]?.models).toEqual(['gpt-4o-mini', 'gpt-4o'])
+    expect(provider.apiKeys?.[0]?.models).toEqual(['gpt-6-luna', 'gpt-6.3-astra'])
     expect(provider.apiKeys?.[1]?.models).toEqual([])
     // 明文一律不回显，只给掩码
     expect(JSON.stringify(res.json)).not.toContain('sk-main-key')
@@ -208,12 +208,12 @@ describe('修改已有 AI 服务商', () => {
     const patched = await api<{ provider: ProviderView }>('PATCH', `/ai/providers/${provider.id}`, {
       token,
       // 只改标签、不带明文：密钥必须沿用
-      body: { keys: [{ id: keptId, label: '兜底改', models: ['gpt-4.1'], priority: 1 }] },
+      body: { keys: [{ id: keptId, label: '兜底改', models: ['gpt-6.2-sol'], priority: 1 }] },
     })
     expect(patched.status).toBe(200)
     expect(patched.json.provider.apiKeys).toHaveLength(1)
     expect(patched.json.provider.apiKeys?.[0]?.label).toBe('兜底改')
-    expect(patched.json.provider.apiKeys?.[0]?.models).toEqual(['gpt-4.1'])
+    expect(patched.json.provider.apiKeys?.[0]?.models).toEqual(['gpt-6.2-sol'])
     expect(patched.json.provider.apiKeys?.[0]?.apiKeyMasked).toMatch(/^sk-b\*/)
   })
 
@@ -245,20 +245,20 @@ describe('修改已有 AI 服务商', () => {
     })
 
     const ranked = rankProviderKeys(
-      [row('fallback', 0, [], null), row('slow', 5, ['gpt-4o'], null), row('fast', 1, ['gpt-4o'], 300)],
-      'gpt-4o',
+      [row('fallback', 0, [], null), row('slow', 5, ['gpt-6.3-astra'], null), row('fast', 1, ['gpt-6.3-astra'], 300)],
+      'gpt-6.3-astra',
     )
     // 显式绑定永远排在兜底前面，绑定内部按优先级
     expect(ranked.map((item) => item.id)).toEqual(['fast', 'slow', 'fallback'])
 
     const rotated = rankProviderKeys(
-      [row('a', 0, ['gpt-4o'], 200), row('b', 0, ['gpt-4o'], 100)],
-      'gpt-4o',
+      [row('a', 0, ['gpt-6.3-astra'], 200), row('b', 0, ['gpt-6.3-astra'], 100)],
+      'gpt-6.3-astra',
     )
     expect(rotated.map((item) => item.id)).toEqual(['b', 'a'])
 
     // 其它模型的绑定不参与，落到兜底
-    expect(rankProviderKeys([row('other', 0, ['gpt-4o-mini'], 1), row('wild', 9, [], 2)], 'claude').map((i) => i.id)).toEqual(['wild'])
+    expect(rankProviderKeys([row('other', 0, ['gpt-6-luna'], 1), row('wild', 9, [], 2)], 'claude').map((i) => i.id)).toEqual(['wild'])
   })
 
   it('不能修改其他用户的服务商', async () => {

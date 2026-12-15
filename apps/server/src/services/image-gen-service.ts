@@ -212,7 +212,7 @@ async function requestOpenAiCompatible(
   return bufferFromDataPayload(payload)
 }
 
-/** gpt-image-1 的图生图入口：multipart，参考图放在 image 字段里 */
+/** gpt-image-2.6-sunburst 的图生图入口：multipart，参考图放在 image 字段里 */
 async function requestOpenAiEdit(
   endpoint: Endpoint,
   prompt: string,
@@ -584,7 +584,7 @@ export async function saveImageSettings(
     providerId,
     baseUrl: mode === 'custom' ? (patch.baseUrl?.trim() ?? current?.base_url ?? '') : '',
     apiKeyEnc: mode === 'custom' ? apiKeyEnc : current?.api_key_enc ?? null,
-    model: patch.model?.trim() || current?.model || 'gpt-image-1',
+    model: patch.model?.trim() || current?.model || 'gpt-image-2.6-sunburst',
     size: patch.size ?? (current?.size as ImageGenerationSettings['size']) ?? '1024x1024',
     quality: patch.quality ?? (current?.quality as ImageGenerationSettings['quality']) ?? 'medium',
     enabled: patch.enabled ?? (current ? current.enabled !== 0 : false),

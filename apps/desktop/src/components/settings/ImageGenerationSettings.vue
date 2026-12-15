@@ -41,7 +41,7 @@ const form = ref({
   providerId: '',
   baseUrl: '',
   apiKey: '',
-  model: 'gpt-image-1',
+  model: 'gpt-image-2.6-sunburst',
   size: '1024x1024',
   quality: 'medium' as (typeof IMAGE_QUALITIES)[number],
   appearanceEnabled: false,

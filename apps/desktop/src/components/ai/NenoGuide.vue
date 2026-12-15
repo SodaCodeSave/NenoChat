@@ -78,7 +78,7 @@ const summary = computed(() => {
         <input
           v-model="agent.custom.model"
           type="text"
-          placeholder="模型名，例如 gpt-4o-mini"
+          placeholder="模型名，例如 gpt-6-luna"
           class="h-9 w-full rounded-lg bg-surface px-2.5 text-[13px] outline-none placeholder:text-muted"
           @keydown.enter="agent.confirmCustom()"
         />

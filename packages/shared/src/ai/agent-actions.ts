@@ -150,7 +150,7 @@ export function nenoActionInstruction(): string {
     '[[action:{"type":"set_theme","theme":"dark"}]]',
     '[[action:{"type":"set_accent","accent":"violet"}]]',
     '[[action:{"type":"set_notify","desktopEnabled":false}]]',
-    '[[action:{"type":"set_default_model","model":"gpt-4o-mini"}]]',
+    '[[action:{"type":"set_default_model","model":"gpt-6-luna"}]]',
     '[[action:{"type":"set_context_tier","tier":"balanced"}]]',
     '[[action:{"type":"navigate","to":"/settings/ai"}]]',
     '[[action:{"type":"read_settings","section":"ai"}]]',

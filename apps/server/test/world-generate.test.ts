@@ -132,7 +132,7 @@ beforeAll(async () => {
     body: {
       name: '造城商',
       baseUrl: `http://127.0.0.1:${port}/v1`,
-      model: 'gpt-4o-mini',
+      model: 'gpt-6-luna',
       apiKey: 'sk-world-gen',
       keyLocation: 'local',
     },

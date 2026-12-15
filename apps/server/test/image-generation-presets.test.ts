@@ -152,7 +152,7 @@ describe('图像生成协议预设', () => {
       preset: 'gemini',
       baseUrl: `http://127.0.0.1:${port}/gemini`,
       apiKey: 'gemini-key',
-      model: 'gemini-nano-banana-3',
+      model: 'gemini-3-pro-image',
       size: '3:4',
     })
     const res = await api<{ settings: { preset: string; size: string } }>('GET', '/image-generation')
@@ -168,14 +168,14 @@ describe('图像生成协议预设', () => {
       preset: 'gemini',
       baseUrl: `http://127.0.0.1:${port}/gemini/v1beta`,
       apiKey: 'gemini-key',
-      model: 'gemini-nano-banana-3',
+      model: 'gemini-3-pro-image',
       size: '3:4',
     })
     const result = await testConnection()
     expect(result.lastTestOk).toBe(true)
 
     const request = last()
-    expect(request.url).toContain('/models/gemini-nano-banana-3:generateContent')
+    expect(request.url).toContain('/models/gemini-3-pro-image:generateContent')
     expect(request.headers['x-goog-api-key']).toBe('gemini-key')
     const body = jsonBody(request)
     expect(body.contents[0].parts[0].text).toContain('red circle')
@@ -210,7 +210,7 @@ describe('图像生成协议预设', () => {
       preset: 'volcengine-ark',
       baseUrl: `http://127.0.0.1:${port}/ark/api/v3`,
       apiKey: 'ark-key',
-      model: 'doubao-seedream-5-0-flash-260915',
+      model: 'doubao-seedream-5-5-261028',
       size: '2K',
     })
     const result = await testConnection()
@@ -220,7 +220,7 @@ describe('图像生成协议预设', () => {
     expect(request.url).toContain('/images/generations')
     expect(request.headers.authorization).toBe('Bearer ark-key')
     const body = jsonBody(request)
-    expect(body.model).toBe('doubao-seedream-5-0-flash-260915')
+    expect(body.model).toBe('doubao-seedream-5-5-261028')
     expect(body.size).toBe('2K')
     expect(body.quality).toBeUndefined()
   })
