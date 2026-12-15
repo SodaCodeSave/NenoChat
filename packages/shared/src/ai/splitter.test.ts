@@ -151,4 +151,17 @@ describe('动作块不参与切分', () => {
       expect((piece.match(/\*/g) ?? []).length % 2).toBe(0)
     })
   })
+
+  it('扮演模式把双星号动作归一成单星号并保护动作块', () => {
+    const options = { preserveActions: true }
+    expect(splitSegments('**她笑了。**喝吧。', rule, options)).toEqual(['*她笑了。*喝吧。'])
+    expect(splitSegments('* 她笑了。*喝吧。', rule, options)).toEqual(['* 她笑了。*喝吧。'])
+    expect(
+      cutStreamingSegments('**她笑了。**喝吧。', rule, true, options).ready,
+    ).toEqual(['*她笑了。*喝吧。'])
+  })
+
+  it('非扮演模式仍按 Markdown 装饰清理双星号', () => {
+    expect(splitSegments('**她笑了。**喝吧。')).toEqual(['她笑了。', '喝吧。'])
+  })
 })

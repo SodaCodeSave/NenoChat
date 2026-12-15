@@ -22,12 +22,18 @@ const SENTENCE_BREAKS = '。！？!?…~'
 /** 次级断点，句子仍然太长时退而求其次 */
 const CLAUSE_BREAKS = '，,；;：:'
 
-/** 去掉 Markdown 装饰，聊天窗里不该出现标题和星号 */
-function stripMarkdownNoise(input: string): string {
-  return input
+/** 去掉 Markdown 装饰，聊天窗里不该出现标题和星号；扮演模式保留 *动作* 标记 */
+function stripMarkdownNoise(input: string, preserveActions = false): string {
+  const text = preserveActions ? input.replace(/\*\*([^*\n]+)\*\*/g, '*$1*') : input
+  const listStripped = preserveActions
+    ? text
+        .replace(/^\s*[-+]\s+/gm, '')
+        // 行首 `* 动作*` 是动作而不是列表项：同一行后面还有闭合星号时保留
+        .replace(/^\s*\*\s+(?![^\n]*\*)/gm, '')
+    : text.replace(/^\s*[-*+]\s+/gm, '')
+  return listStripped
     .replace(/\r\n/g, '\n')
     .replace(/^\s{0,3}#{1,6}\s+/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/^\s*\d+[.)]\s+/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
@@ -189,10 +195,11 @@ export function cutStreamingSegments(
   pending: string,
   rule: SegmentRule,
   finished: boolean,
+  options?: SegmentParseOptions,
 ): { ready: string[]; rest: string } {
   if (!rule.enabled) {
     if (!finished) return { ready: [], rest: pending }
-    const whole = splitSegments(pending, rule)
+    const whole = splitSegments(pending, rule, options)
     return { ready: whole, rest: '' }
   }
 
@@ -209,10 +216,10 @@ export function cutStreamingSegments(
       lastEnd = end
     }
     if (lastEnd === null) return { ready: [], rest: pending }
-    return { ready: splitSegments(pending.slice(0, lastEnd), rule), rest: pending.slice(lastEnd) }
+    return { ready: splitSegments(pending.slice(0, lastEnd), rule, options), rest: pending.slice(lastEnd) }
   }
 
-  return { ready: splitSegments(pending, rule), rest: '' }
+  return { ready: splitSegments(pending, rule, options), rest: '' }
 }
 
 /** 两条消息之间的间隔：文字越长停顿越久，模拟真人打字节奏 */
@@ -227,6 +234,11 @@ export interface SegmentRule {
   enabled: boolean
   /** 分隔符正则，匹配到的字符归属于前一段 */
   pattern: string
+}
+
+/** 分段解析选项：扮演模式要保留 *动作* 标记，不能当 Markdown 装饰清掉 */
+export interface SegmentParseOptions {
+  preserveActions?: boolean
 }
 
 /** 默认按句号、感叹号、问号和换行分段 */
@@ -312,8 +324,12 @@ function pushPiece(out: string[], piece: string): void {
  * 默认在句号、感叹号、问号和换行处断开，并清理空行；
  * 关闭分段时整段作为一条消息发出。
  */
-export function splitSegments(raw: string, rule: SegmentRule = SEGMENT_REPLY_DEFAULTS): string[] {
-  const text = stripBlankLines(stripMarkdownNoise(raw))
+export function splitSegments(
+  raw: string,
+  rule: SegmentRule = SEGMENT_REPLY_DEFAULTS,
+  options?: SegmentParseOptions,
+): string[] {
+  const text = stripBlankLines(stripMarkdownNoise(raw, options?.preserveActions))
   if (!text) return []
   if (!rule.enabled) return [text]
 

@@ -189,6 +189,17 @@ export const PLATFORM_RULES_ROLEPLAY = [
   '- 对方用戏外口吻明确要求暂停、重写或调整设定时，简短配合并照做，不要把这句当成剧情里的台词；其余时候不要主动跳出角色。',
 ].join('\n')
 
+/**
+ * 扮演模式的最小输出契约：角色用 replace 接管全局提示词时，星号动作格式与互动边界
+ * 不能跟着一起丢，否则角色卡会把「演一段戏」变成自由文本甚至替用户行动。
+ * 只在 replace 时单独注入，append / {{original}} 已有完整扮演规则，不重复。
+ */
+export const ROLEPLAY_OUTPUT_CONTRACT = [
+  '【扮演输出契约】',
+  '- 动作、神态与环境用单个星号包裹，与对白写在同一段；星号不跨行、不嵌套，不用双星号或括号写动作。',
+  '- 只写你自己的言行和所见所感，不替对方说话、行动、做决定，也不替在场的其他角色说话。',
+  '- 不跳出角色解释设定，不提「扮演」「剧情」「角色设定」这类词。',
+].join('\n')
 
 /**
  * 时间基准。平台级硬约束，跨轮字节固定，单独成条注入：
@@ -720,6 +731,16 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     : TIME_AWARENESS_RULES
   messages.push({ role: 'system', content: timeRules })
   parts.push({ label: '时间基准', source: 'timeRules', tokens: estimateTokens(timeRules) })
+
+  // replace 会整块换掉扮演规则：单独保留最小输出契约，星号动作格式与互动边界不能丢
+  if (roleplay && resolved.mode === 'replace') {
+    messages.push({ role: 'system', content: ROLEPLAY_OUTPUT_CONTRACT })
+    parts.push({
+      label: '扮演输出契约',
+      source: 'roleplayContract',
+      tokens: estimateTokens(ROLEPLAY_OUTPUT_CONTRACT),
+    })
+  }
 
   const personaMessage = renderPersonaMessage({
     persona,

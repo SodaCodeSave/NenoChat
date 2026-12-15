@@ -20,6 +20,7 @@ let upstream: http.Server
 let token = ''
 let worldId = ''
 let conversationId = ''
+let personaId = ''
 let selfActorId = ''
 let baristaActorId = ''
 let latteId = ''
@@ -263,6 +264,7 @@ beforeAll(async () => {
     token,
     body: { name: '小禾', systemPrompt: '你是小禾，温柔的朋友。', replyStyle: 'chatty', defaultChatMode: 'roleplay' },
   })
+  personaId = persona.json.persona.id
   const conv = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', {
     token,
     body: { personaId: persona.json.persona.id, providerId },
@@ -616,6 +618,19 @@ describe('@ 店员点单', () => {
     const npcCall = upstreamCalls.find((call) => call.isNpc)
     expect(npcCall?.system).toContain('店里的价目')
     expect(npcCall?.system).toContain('矿泉水 6')
+  })
+
+  it('提示词预览在扮演模式下带上世界概览、世界状态与世界时间规则', async () => {
+    const preview = await api<{ messages: Array<{ content: string }> }>('POST', '/ai/prompt/preview', {
+      token,
+      body: { personaId, chatMode: 'roleplay', userInput: '今天人多吗' },
+    })
+    expect(preview.status).toBe(200)
+    const text = preview.json.messages.map((message) => message.content).join('\n')
+    expect(text).toContain('【你住的镇子】')
+    expect(text).toContain('【世界状态】')
+    expect(text).toContain('【世界状态】和【此刻】给出的为准')
+    expect(text).toContain('河岸咖啡')
   })
 
   /*

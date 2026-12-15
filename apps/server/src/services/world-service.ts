@@ -1681,16 +1681,25 @@ export interface WorldContextBundle {
  */
 export async function buildWorldContext(
   db: DB,
-  input: { ownerId: string; worldId: string; actorId: string; budgetTokens: number },
+  input: {
+    ownerId: string
+    worldId: string
+    actorId: string
+    budgetTokens: number
+    /** 预览等只读场景传 false：不触发排班对齐与打卡/工资结算写入 */
+    reconcile?: boolean
+  },
 ): Promise<WorldContextBundle> {
   const world = await getWorld(db, input.ownerId, input.worldId)
-  // 读上下文前先对齐：到点自动到岗、离开即暂停计时，模型看到的是对齐后的事实
   const behavior = await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)
-  const shiftState = await reconcileActorShifts(db, {
-    worldId: world.id,
-    actorId: input.actorId,
-    behavior,
-  }).catch(() => null)
+  // 读上下文前先对齐：到点自动到岗、离开即暂停计时，模型看到的是对齐后的事实
+  if (input.reconcile !== false) {
+    await reconcileActorShifts(db, {
+      worldId: world.id,
+      actorId: input.actorId,
+      behavior,
+    }).catch(() => null)
+  }
   const clock = worldClock(world.tz)
 
   const actor = await repo.findActor(db, input.actorId)

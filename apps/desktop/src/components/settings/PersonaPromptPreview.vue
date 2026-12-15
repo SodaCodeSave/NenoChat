@@ -37,7 +37,7 @@ const ROLE_LABELS: Record<string, string> = {
 const modeNote = computed(() => {
   switch (preview.value?.systemPromptMode) {
     case 'replace':
-      return '角色提示词替换了全局提示词：平台规则这次不会发给模型。'
+      return '角色提示词替换了全局提示词：日常平台规则不再发送；场景扮演仍保留最小扮演输出契约。'
     case 'placeholder':
       return '{{original}} 已替换成全局提示词，全局提示词不会再重复追加一次。'
     case 'none':
@@ -133,7 +133,7 @@ watch(chatMode, () => {
         </div>
 
         <p class="pt-1 text-[11px] leading-relaxed text-muted/80">
-          预览只含固定前缀与一条示例输入，不含真实历史、记忆与连接器资料。
+          预览只含固定前缀与一条示例输入，不含真实历史、记忆与连接器资料；角色已接入世界时，场景扮演预览会带上世界概览与当前世界状态。
         </p>
       </template>
     </div>

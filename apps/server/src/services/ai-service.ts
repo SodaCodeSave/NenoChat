@@ -1030,6 +1030,45 @@ export async function previewPersonaPrompt(
   const settings = await aiRepo.readGlobalSettings(db, ownerId)
   // 预览必须跟真实请求一致：关掉扮演时预览也只出日常那套
   const previewRoleplayOn = await isRoleplayEnabled(db, ownerId)
+  const previewMode = previewRoleplayOn ? (input.chatMode ?? ChatMode.Daily) : ChatMode.Daily
+
+  // 角色接过 World 时，扮演预览要带上世界概览、状态与真实时间，否则用户看到的
+  // 提示词和线上差一大截；预览不触发排班对齐，避免看一眼就把打卡/工资写进库
+  let worldContext: string | null = null
+  let worldAtlas: string | null = null
+  let worldClockLabel: string | null = null
+  if (input.personaId && previewMode === ChatMode.Roleplay) {
+    const worldOn = await isNenoWorldEnabled(db, ownerId).catch(() => true)
+    const worldSession = worldOn
+      ? await one<{ world_id: string; actor_id: string }>(
+          db,
+          `SELECT world_id, actor_id FROM ai_sessions
+            WHERE persona_id = ? AND world_id IS NOT NULL AND actor_id IS NOT NULL
+            ORDER BY updated_at DESC LIMIT 1`,
+          [input.personaId],
+        ).catch(() => undefined)
+      : undefined
+    if (worldSession) {
+      const [bundle, atlas] = await Promise.all([
+        worldService
+          .buildWorldContext(db, {
+            ownerId,
+            worldId: worldSession.world_id,
+            actorId: worldSession.actor_id,
+            budgetTokens: 700,
+            reconcile: false,
+          })
+          .catch(() => null),
+        worldService
+          .buildWorldAtlas(db, { ownerId, worldId: worldSession.world_id })
+          .then((result) => result.text)
+          .catch(() => null),
+      ])
+      worldContext = bundle?.text ?? null
+      worldClockLabel = bundle?.clockLabel ?? null
+      worldAtlas = atlas
+    }
+  }
 
   const composition = composeChatPrompt({
     persona,
@@ -1037,12 +1076,15 @@ export async function previewPersonaPrompt(
     userInput: input.userInput?.trim() || '（这是一条示例消息）',
     userName,
     // 预览也走模式：扮演模式的规则、时间基准与跳过项要和真实请求一致
-    chatMode: previewRoleplayOn ? (input.chatMode ?? ChatMode.Daily) : ChatMode.Daily,
+    chatMode: previewMode,
     relationshipEnabled: settings.relationshipEnabled,
     contextLimits: settings.contextLimits,
     stickers,
     voiceBlock,
     skillCatalog,
+    worldContext,
+    worldAtlas,
+    worldClockLabel,
   })
 
   return {
@@ -2700,7 +2742,7 @@ async function runGenerationOnServer(
     }
     const reply = result.content
 
-    const segments = splitSegments(reply, rule)
+    const segments = splitSegments(reply, rule, { preserveActions: roleplaySession })
     // send_voice 登记的语音排在文字分段之后，各自成为独立的语音消息
     const deliveries: Array<{ kind: 'text' | 'voice'; content: string }> = [
       ...segments.map((content) => ({ kind: 'text' as const, content })),
@@ -2857,7 +2899,9 @@ async function runGenerationOnServer(
 
   /** 切缓冲：能切就先清客户端气泡、发 ai.segment、再把正式段落落库下发 */
   const cutPending = (finished: boolean): void => {
-    const { ready, rest } = cutStreamingSegments(pending, rule, finished)
+    const { ready, rest } = cutStreamingSegments(pending, rule, finished, {
+      preserveActions: roleplaySession,
+    })
     if (ready.length === 0) return
     pending = rest
     if (deltaTimer !== null) {
@@ -2900,6 +2944,9 @@ async function runGenerationOnServer(
       onToolCall,
       onDelta: (delta) => {
         pending += delta
+        // 扮演模式统一成单星号动作：模型偶发写成 **动作** 时先归一化，
+        // 否则流式切点会落在双星号中间，落库后斜体标记只剩半截
+        if (roleplaySession) pending = pending.replace(/\*\*/g, '*')
         if (settings.streamEnabled) {
           if (!firstTokenMarked) {
             firstTokenMarked = true

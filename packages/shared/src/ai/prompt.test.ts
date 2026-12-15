@@ -16,6 +16,7 @@ import {
   personaDefinitionSource,
   PLATFORM_RULES,
   PLATFORM_RULES_ROLEPLAY,
+  ROLEPLAY_OUTPUT_CONTRACT,
   resolvePersonaPrompt,
   TIME_AWARENESS_RULES_ROLEPLAY,
   WORLD_TIME_RULES,
@@ -555,6 +556,21 @@ describe('对话模式：日常闲聊与场景扮演', () => {
     expect(PLATFORM_RULES_ROLEPLAY).toContain('若给出了【当前情景】')
     expect(PLATFORM_RULES_ROLEPLAY).toContain('戏外口吻')
     expect(PLATFORM_RULES_ROLEPLAY).toContain('1~3 段')
+  })
+
+  it('扮演模式 replace 仍保留最小输出契约，日常 replace 不注入', () => {
+    const takeover = persona({
+      description: '在小酒馆上夜班的调酒师。',
+      systemPrompt: '你只按自己的规则说话。',
+      systemPromptMode: 'replace',
+    })
+    const roleplay = contentsOf(
+      buildChatMessages({ ...base, persona: takeover, chatMode: ChatMode.Roleplay }),
+    )
+    expect(roleplay).toContain(ROLEPLAY_OUTPUT_CONTRACT)
+    expect(roleplay.join('\n')).not.toContain('【场景扮演规则】')
+    const daily = contentsOf(buildChatMessages({ ...base, persona: takeover }))
+    expect(daily).not.toContain(ROLEPLAY_OUTPUT_CONTRACT)
   })
 
   it('非 World 扮演不把真实时钟和日期通过占位符带进剧情', () => {
