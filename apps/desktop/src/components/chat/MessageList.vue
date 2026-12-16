@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { AUTOSCROLL_THRESHOLD_PX, MESSAGE_GROUP_WINDOW_MS, type Message } from '@nenochat/shared'
 import MessageItem from './MessageItem.vue'
+import { fadeVisibleBranch } from './branch-fade'
 import ThinkingAnimation from './ThinkingAnimation.vue'
 import DecisionStrip from './DecisionStrip.vue'
 import GenerationDebugRow from './GenerationDebugRow.vue'
@@ -708,7 +709,10 @@ onBeforeUnmount(() => {
   window.clearTimeout(freshTimer)
 })
 
-defineExpose({ scrollToBottom, jumpTo })
+function fadeBranch(id: string): void {
+  fadeVisibleBranch(scroller.value, id, prefersReducedMotion())
+}
+defineExpose({ scrollToBottom, jumpTo, fadeBranch })
 </script>
 
 <template>
@@ -749,6 +753,7 @@ defineExpose({ scrollToBottom, jumpTo })
         v-for="row in renderedRows"
         :key="row.key"
         :data-row-key="row.key"
+        :data-message-id="row.kind === 'message' ? row.message.id : undefined"
         class="flow-root"
         :class="[
           row.kind === 'message' && highlighted === row.message.id

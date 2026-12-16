@@ -4,6 +4,7 @@ import type { Message } from '@nenochat/shared'
 import { useElementSize } from '@vueuse/core'
 import Icon from '@/components/ui/Icon.vue'
 import { useUiStore } from '@/stores/ui'
+import { prefersReducedMotion } from '@/composables/motion'
 
 const props = defineProps<{
   message: Message
@@ -27,6 +28,7 @@ const emit = defineEmits<{
   (e: 'recall'): void
   (e: 'delete'): void
   (e: 'copied'): void
+  (e: 'copy-failed'): void
   (e: 'forward'): void
   (e: 'select'): void
   (e: 'screenshot'): void
@@ -37,6 +39,8 @@ const emit = defineEmits<{
 
 const menu = ref<HTMLElement | null>(null)
 const { height: menuHeight } = useElementSize(menu, undefined, { box: 'border-box' })
+const closing = ref(false)
+let closeTimer: ReturnType<typeof setTimeout> | undefined
 const confirming = ref<'recall' | 'delete' | null>(null)
 /** 长按弹出后，抬手产生的合成 click 不能立刻把面板关掉 */
 const openedAt = ref(Date.now())
@@ -44,14 +48,23 @@ const openedAt = ref(Date.now())
 watch(
   () => props.message.id,
   () => {
+    if (closeTimer) clearTimeout(closeTimer)
+    closing.value = false
     confirming.value = null
     openedAt.value = Date.now()
   },
 )
 
+function closeMenu(): void {
+  if (closing.value) return
+  stopWatchingOpeningTouch()
+  if (!ui.isMobile || prefersReducedMotion()) { emit('close'); return }
+  closing.value = true
+  closeTimer = setTimeout(() => emit('close'), 150)
+}
 function requestClose(): void {
   if (Date.now() - openedAt.value < 350) return
-  emit('close')
+  closeMenu()
 }
 
 /** 菜单不能超出视口 */
@@ -77,13 +90,14 @@ const dangerClass = computed(() =>
 )
 
 async function copyText(): Promise<void> {
+  const messageId = props.message.id
   try {
     await navigator.clipboard.writeText(props.message.content)
     emit('copied')
   } catch {
-    /* 无剪贴板权限时静默失败，不打断操作 */
+    emit('copy-failed')
   }
-  emit('close')
+  if (props.message.id === messageId) closeMenu()
 }
 
 function onDocumentPointerDown(event: PointerEvent): void {
@@ -92,7 +106,7 @@ function onDocumentPointerDown(event: PointerEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') emit('close')
+  if (event.key === 'Escape') closeMenu()
 }
 
 function stopWatchingOpeningTouch(): void {
@@ -116,6 +130,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (closeTimer) clearTimeout(closeTimer)
   stopWatchingOpeningTouch()
   document.removeEventListener('pointerdown', onDocumentPointerDown)
   document.removeEventListener('keydown', onKeydown)
@@ -124,14 +139,14 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="ui.isMobile" class="animate-fade-in fixed inset-0 z-50 bg-[var(--scrim)]" @click.self="requestClose" />
+    <div v-if="ui.isMobile" class="fixed inset-0 z-50 bg-[var(--scrim)] transition-opacity duration-150" :class="closing ? 'pointer-events-none opacity-0' : 'opacity-100'" @click.self="requestClose" />
 
     <div
       ref="menu"
       class="fixed z-50 max-h-[calc(100dvh-24px)] overflow-y-auto bg-surface"
       :class="
         ui.isMobile
-          ? 'animate-sheet-up inset-x-0 bottom-0 rounded-t-2xl pb-[var(--safe-bottom)]'
+          ? ['inset-x-0 bottom-0 rounded-t-2xl pb-[var(--safe-bottom)] transition-[transform,opacity] duration-150', closing ? 'pointer-events-none translate-y-full opacity-0' : 'animate-sheet-up']
           : 'animate-rise-in w-[168px] rounded-xl py-1 shadow-[var(--shadow-soft)]'
       "
       :style="ui.isMobile ? undefined : position"
@@ -144,26 +159,26 @@ onBeforeUnmount(() => {
       </p>
 
       <template v-if="!confirming">
-        <button type="button" :class="itemClass" @click="emit('reply'); emit('close')">
+        <button type="button" :class="itemClass" @click="emit('reply'); closeMenu()">
           <Icon name="reply" :size="ui.isMobile ? 17 : 14" /> 回复
         </button>
         <button type="button" :class="itemClass" @click="copyText">
           <Icon name="copy" :size="ui.isMobile ? 17 : 14" /> 复制文本
         </button>
-        <button type="button" :class="itemClass" @click="emit('forward'); emit('close')">
+        <button type="button" :class="itemClass" @click="emit('forward'); closeMenu()">
           <Icon name="forward" :size="ui.isMobile ? 17 : 14" /> 转发
         </button>
-        <button type="button" :class="itemClass" @click="emit('select'); emit('close')">
+        <button type="button" :class="itemClass" @click="emit('select'); closeMenu()">
           <Icon name="check" :size="ui.isMobile ? 17 : 14" /> 多选
         </button>
-        <button type="button" :class="itemClass" @click="emit('screenshot'); emit('close')">
+        <button type="button" :class="itemClass" @click="emit('screenshot'); closeMenu()">
           <Icon name="camera" :size="ui.isMobile ? 17 : 14" /> 生成截图
         </button>
         <button
           v-if="canEdit"
           type="button"
           :class="itemClass"
-          @click="emit('edit'); emit('close')"
+          @click="emit('edit'); closeMenu()"
         >
           <Icon name="edit" :size="ui.isMobile ? 17 : 14" /> 编辑
         </button>
@@ -171,7 +186,7 @@ onBeforeUnmount(() => {
           v-if="canPin"
           type="button"
           :class="itemClass"
-          @click="emit('pin'); emit('close')"
+          @click="emit('pin'); closeMenu()"
         >
           <Icon name="pin" :size="ui.isMobile ? 17 : 14" />
           {{ message.pinnedAt ? '取消置顶' : '置顶' }}
@@ -180,7 +195,7 @@ onBeforeUnmount(() => {
           v-if="canViewTurnMemory"
           type="button"
           :class="itemClass"
-          @click="emit('turn-memory'); emit('close')"
+          @click="emit('turn-memory'); closeMenu()"
         >
           <Icon name="memory" :size="ui.isMobile ? 17 : 14" /> 本轮发给模型的记忆
         </button>
@@ -188,7 +203,7 @@ onBeforeUnmount(() => {
           v-if="canRegenerate"
           type="button"
           :class="itemClass"
-          @click="emit('regenerate'); emit('close')"
+          @click="emit('regenerate'); closeMenu()"
         >
           <Icon name="refresh" :size="ui.isMobile ? 17 : 14" /> 重新生成
         </button>
@@ -196,7 +211,7 @@ onBeforeUnmount(() => {
           v-if="canRegenerate"
           type="button"
           :class="itemClass"
-          @click="emit('continue-writing'); emit('close')"
+          @click="emit('continue-writing'); closeMenu()"
         >
           <Icon name="forward" :size="ui.isMobile ? 17 : 14" /> 接着写
         </button>
@@ -211,7 +226,7 @@ onBeforeUnmount(() => {
           v-if="ui.isMobile"
           type="button"
           class="w-full border-t border-line py-3.5 text-[15px] text-muted active:bg-surface-2"
-          @click="emit('close')"
+          @click="closeMenu()"
         >
           取消
         </button>
@@ -226,7 +241,7 @@ onBeforeUnmount(() => {
             type="button"
             class="flex-1 rounded-lg bg-danger px-2 py-1 text-[12px] font-medium text-white"
             :class="ui.isMobile ? 'py-2.5 text-[14px]' : ''"
-            @click="confirming === 'delete' ? emit('delete') : emit('recall'); emit('close')"
+            @click="confirming === 'delete' ? emit('delete') : emit('recall'); closeMenu()"
           >
             {{ confirming === 'delete' ? '删除' : '撤回' }}
           </button>

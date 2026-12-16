@@ -558,7 +558,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
         </div>
 
         <!-- 气泡容器：QQ 风格下文本消息包进气泡（引用也随气泡对齐），其余风格保持平铺 -->
-        <div class="min-w-0" :class="bubbleClass">
+        <div data-message-content class="min-w-0" :class="bubbleClass">
           <!-- 引用：独立引用块，带底色与圆角，和正文拉开层次 -->
           <button
             v-if="message.replyToId && !deleted"
