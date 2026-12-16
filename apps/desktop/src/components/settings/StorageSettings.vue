@@ -449,10 +449,16 @@ onMounted(refresh)
 
     <SettingsCard
       id="export"
-      title="导出备份"
-      description="把当前服务器的本地镜像与本地偏好导出为一份 JSON 备份，可随时导入恢复"
+      title="导出本机数据"
+      description="导出当前服务器在这台设备上的数据镜像与部分本地偏好；这是本机镜像文件，不是完整服务端备份"
       icon="download"
     >
+      <div class="mb-3 rounded-lg bg-surface-2 px-3.5 py-3 text-[12px] leading-relaxed text-muted">
+        <p class="font-medium text-text-strong">此文件包含</p>
+        <p class="mt-1">当前服务器本机镜像中的用户、会话、成员、消息、已读位置、联系人、动态与评论、表情包、AI 服务商与角色、AI 记忆摘要与事实、通知、应用设置、草稿；以及主题、强调色和附件缓存策略。</p>
+        <p class="mt-2 font-medium text-text-strong">此文件不包含</p>
+        <p class="mt-1">附件缓存文件本身、服务端完整数据库或服务端独有数据、同步游标与全文索引。它不能单独恢复完整服务端，也不能恢复这些未导出的项目。</p>
+      </div>
       <Button
         variant="primary"
         size="sm"
@@ -461,14 +467,14 @@ onMounted(refresh)
         :disabled="!exportable || busy !== ''"
         @click="exportBackup"
       >
-        {{ busy === 'export' ? '导出中…' : '导出备份文件' }}
+        {{ busy === 'export' ? '导出中…' : '导出本机数据文件' }}
       </Button>
     </SettingsCard>
 
     <SettingsCard
       id="import"
-      title="导入备份"
-      description="导入会覆盖当前服务器在备份中出现的同名表数据，建议先导出一份当前备份"
+      title="导入本机数据"
+      description="导入会覆盖当前服务器本机镜像中，文件包含的同名表数据；建议先导出当前本机数据"
       icon="upload"
     >
       <Button
@@ -478,7 +484,7 @@ onMounted(refresh)
         :disabled="!hasLocalDb() || busy !== '' || importing"
         @click="chooseImport"
       >
-        {{ busy === 'pick' ? '读取中…' : '选择备份文件' }}
+        {{ busy === 'pick' ? '读取中…' : '选择本机数据文件' }}
       </Button>
 
       <div
@@ -499,8 +505,8 @@ onMounted(refresh)
 
       <ConfirmDialog
         :open="Boolean(pendingImport)"
-        title="导入这份备份？"
-        description="当前服务器在备份中出现的同名表会被覆盖，此操作不可撤销。"
+        title="导入这份本机数据？"
+        description="当前服务器本机镜像中，文件包含的同名表会被覆盖；服务端数据不会因此恢复。此操作不可撤销。"
         confirm-text="确认导入"
         :loading="importing"
         @update:open="(value) => !value && (pendingImport = null)"
