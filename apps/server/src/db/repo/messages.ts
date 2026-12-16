@@ -14,6 +14,7 @@ export interface MessageRow {
   seq: number
   client_nonce: string | null
   ai_generation_id: string | null
+  memory_generation_id: string | null
   ai_index: number | null
   pinned_at: number | null
   edited_at: number | null
@@ -126,6 +127,7 @@ export interface InsertMessageInput {
   seq: number
   clientNonce?: string | null
   aiGenerationId?: string | null
+  memoryGenerationId?: string | null
   aiIndex?: number | null
   createdAt: number
   updatedByDevice?: string | null
@@ -138,9 +140,9 @@ export async function insert(db: Executor, input: InsertMessageInput): Promise<M
     db,
     `INSERT INTO messages
        (id, conversation_id, sender_id, sender_type, type, content, meta, reply_to_id,
-        seq, client_nonce, ai_generation_id, ai_index, pinned_at, edited_at, deleted_at, deleted_by,
+        seq, client_nonce, ai_generation_id, memory_generation_id, ai_index, pinned_at, edited_at, deleted_at, deleted_by,
         created_at, updated_at, updated_by_device)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?)
      RETURNING *`,
     [
       id,
@@ -154,6 +156,7 @@ export async function insert(db: Executor, input: InsertMessageInput): Promise<M
       input.seq,
       input.clientNonce ?? null,
       input.aiGenerationId ?? null,
+      input.memoryGenerationId ?? null,
       input.aiIndex ?? null,
       input.createdAt,
       input.createdAt,

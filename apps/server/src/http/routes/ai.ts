@@ -523,6 +523,14 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     return await aiService.listMemory(db, userId, request.params.id)
   })
 
+  app.get<{ Params: { id: string; messageId: string } }>(
+    '/ai/conversations/:id/messages/:messageId/memory',
+    async (request) => {
+      const userId = await requireUserId(request)
+      return await aiService.listTurnMemory(db, userId, request.params.id, request.params.messageId)
+    },
+  )
+
   app.post<{ Params: { id: string } }>('/ai/conversations/:id/memory', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(MemoryWriteSchema, request.body)

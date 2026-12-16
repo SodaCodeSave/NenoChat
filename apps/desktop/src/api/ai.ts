@@ -5,6 +5,7 @@ import {
   type AiGlobalSettings,
   type AiGroupDecision,
   type AiMemoryItem,
+  type AiTurnMemory,
   type AiPersona,
   type AiProvider,
   type AiProviderModel,
@@ -262,6 +263,10 @@ export const aiApi = {
     http.delete<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/memory`)),
   memory: (conversationId: string) =>
     http.get<MemoryPanelResponse>(p(`/ai/conversations/${conversationId}/memory`)),
+  turnMemory: (conversationId: string, messageId: string) =>
+    http.get<AiTurnMemory>(
+      p(`/ai/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/memory`),
+    ),
   deleteFact: (conversationId: string, factId: string) =>
     http.delete<{ ok: boolean }>(p(`/ai/conversations/${conversationId}/memory/facts/${factId}`)),
   deleteMemoryItem: (conversationId: string, itemId: string) =>

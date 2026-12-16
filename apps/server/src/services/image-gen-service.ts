@@ -63,6 +63,7 @@ export interface ImageGenCallContext {
   conversationId: string
   ownerId: string
   generationId: string
+  memoryGenerationId?: string
   personaId?: string
   model?: string
   itemIndex: number
@@ -502,6 +503,7 @@ async function deliverImage(
       ],
     },
     aiGenerationId: ctx.generationId,
+    memoryGenerationId: ctx.memoryGenerationId,
     aiIndex: index,
   })
 }

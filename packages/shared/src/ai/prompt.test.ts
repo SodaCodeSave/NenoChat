@@ -1747,10 +1747,30 @@ describe('记忆预算', () => {
     expect(memoryTokens(messages)).toBeLessThanOrEqual(420)
   })
 
-  it('相关块只能用常驻块剩下的额度', () => {
-    const budget = deriveContextBudget({ memoryTokens: 420 })
-    expect(budget.profile + budget.summary + budget.memories).toBeLessThanOrEqual(420)
-    expect(budget.memories).toBeLessThan(420)
+  it('只记录常驻和相关块实际保留的完整条目，两块共用预算', () => {
+    const contextLimits = { memoryTokens: 100 }
+    const input = {
+      persona: persona(),
+      memory: {
+        profile: null,
+        summaries: [],
+        core: [memoryItem('core', '我喜欢咖啡'), memoryItem('core-trimmed', longText)],
+        relevant: [memoryItem('relevant', '我常买拿铁'), memoryItem('relevant-trimmed', longText)],
+      },
+      recent: [],
+      userInput: '喝点什么？',
+      userName: '阿岚',
+      contextLimits,
+    }
+    const { messages, memoryItemIds } = composeChatPrompt(input)
+
+    expect(memoryItemIds).toEqual(['core', 'relevant'])
+    expect(joinedOf(messages)).toContain('我喜欢咖啡')
+    expect(joinedOf(messages)).toContain('我常买拿铁')
+    expect(joinedOf(messages)).not.toContain('这是一条比较长的记忆')
+    expect(memoryTokens(messages)).toBeLessThanOrEqual(deriveContextBudget(contextLimits).memories)
+    expect(composeChatPrompt({ ...input, chatMode: ChatMode.Roleplay }).memoryItemIds).toEqual([])
+    expect(composeChatPrompt({ ...input, contextLimits: { memoryTokens: 0 } }).memoryItemIds).toEqual([])
   })
 
   it('摘要整段落在历史窗口里时不再注入', () => {

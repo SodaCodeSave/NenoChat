@@ -844,6 +844,11 @@ export interface AiMemoryItem {
   updatedAt: number
 }
 
+export type AiTurnMemory =
+  | { status: 'unrecorded' }
+  | { status: 'unused' }
+  | { status: 'used'; items: AiMemoryItem[]; hasUnavailableItems: boolean }
+
 export interface AiMemoryFact {
   id: string
   conversationId: string

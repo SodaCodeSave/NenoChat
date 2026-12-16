@@ -5,12 +5,16 @@ import { computed, onMounted, ref } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import { aiApi, type MemoryPanelResponse } from '@/api/ai'
-import { MEMORY_KIND_LABELS, type AiMemoryItem } from '@nenochat/shared'
+import { MEMORY_KIND_LABELS, type AiMemoryItem, type AiTurnMemory } from '@nenochat/shared'
 
-const props = defineProps<{ conversationId: string; mobile?: boolean; embedded?: boolean }>()
-const emit = defineEmits<{ (e: 'close'): void }>()
+const props = defineProps<{ conversationId: string; messageId?: string; mobile?: boolean; embedded?: boolean }>()
+const emit = defineEmits<{ close: []; 'show-all': [] }>()
 
 const data = ref<MemoryPanelResponse | null>(null)
+const turn = ref<AiTurnMemory | null>(null)
+const items = computed(() =>
+  props.messageId ? (turn.value?.status === 'used' ? turn.value.items : []) : (data.value?.items ?? []),
+)
 const loading = ref(true)
 const error = ref<unknown>(null)
 const editingId = ref<string | null>(null)
@@ -32,10 +36,9 @@ const SCOPE_LABELS: Record<string, string> = {
 }
 
 const groups = computed(() => {
-  const items = data.value?.items ?? []
   const buckets: Array<{ scope: string; label: string; items: AiMemoryItem[] }> = []
   for (const scope of ['global', 'persona', 'conversation']) {
-    const list = items.filter((item) => item.scope === scope && !item.validTo)
+    const list = items.value.filter((item) => item.scope === scope && item.status === 'active' && item.validTo == null)
     if (list.length > 0) buckets.push({ scope, label: SCOPE_LABELS[scope] ?? scope, items: list })
   }
   return buckets
@@ -45,7 +48,11 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    data.value = await aiApi.memory(props.conversationId)
+    if (props.messageId) {
+      turn.value = await aiApi.turnMemory(props.conversationId, props.messageId)
+    } else {
+      data.value = await aiApi.memory(props.conversationId)
+    }
   } catch (e) {
     error.value = e instanceof Error ? e : '读取记忆失败'
   } finally {
@@ -66,6 +73,10 @@ async function confirmRemove(): Promise<void> {
   try {
     await aiApi.deleteMemoryItem(props.conversationId, id)
     if (data.value) data.value.items = data.value.items.filter((item) => item.id !== id)
+    if (turn.value?.status === 'used') {
+      turn.value.items = turn.value.items.filter((item) => item.id !== id)
+      turn.value.hasUnavailableItems = true
+    }
     pendingDeleteId.value = null
   } catch (e) {
     actionError.value = e instanceof Error ? e : '删除失败'
@@ -80,10 +91,8 @@ async function togglePin(item: AiMemoryItem): Promise<void> {
   actionError.value = null
   try {
     await aiApi.updateMemoryItem(props.conversationId, item.id, { importance: next })
-    if (data.value) {
-      const target = data.value.items.find((row) => row.id === item.id)
-      if (target) target.importance = next
-    }
+    const target = items.value.find((row) => row.id === item.id)
+    if (target) target.importance = next
   } catch (e) {
     actionError.value = e instanceof Error ? e : '更新失败'
   }
@@ -100,10 +109,8 @@ async function saveEdit(item: AiMemoryItem): Promise<void> {
   actionError.value = null
   try {
     await aiApi.updateMemoryItem(props.conversationId, item.id, { content })
-    if (data.value) {
-      const target = data.value.items.find((row) => row.id === item.id)
-      if (target) target.content = content
-    }
+    const target = items.value.find((row) => row.id === item.id)
+    if (target) target.content = content
     editingId.value = null
   } catch (e) {
     actionError.value = e instanceof Error ? e : '保存失败'
@@ -145,21 +152,40 @@ onMounted(() => {
       class="scroll-area flex-1"
       :class="props.embedded ? '' : 'px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]'"
     >
+      <div v-if="props.messageId" class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-[13px] font-medium text-text">本轮用到的记忆</h3>
+        <button type="button" class="text-[12px] text-mention" @click="emit('show-all')">
+          查看全部 AI 记忆
+        </button>
+      </div>
       <p v-if="loading" class="text-[12px] text-muted">读取中…</p>
       <p v-else-if="error" class="text-[12px] text-danger"><ErrorText :error="error" /></p>
       <p v-if="actionError" class="mb-2 text-[12px] text-danger"><ErrorText :error="actionError" /></p>
 
-      <template v-else-if="data">
-        <p v-if="!data.vectorEnabled" class="mb-3 rounded-lg bg-surface px-2 py-1.5 text-[11px] text-muted">
+      <template v-if="!loading && !error">
+        <template v-if="turn">
+          <p v-if="turn.status === 'unrecorded'" class="text-[12px] text-muted">这条回复没有记忆使用记录。</p>
+          <p v-else-if="turn.status === 'unused'" class="text-[12px] text-muted">本轮未使用 AI 记忆面板中的条目。</p>
+          <template v-else>
+            <p v-if="groups.length > 0" class="mb-2 text-[12px] text-muted">
+              这些条目曾随本轮请求发送给模型，此处显示当前内容。
+            </p>
+            <p v-if="turn.hasUnavailableItems" class="mb-2 text-[12px] text-muted">
+              本轮有已失效、已删除或无法访问的记忆条目。
+            </p>
+          </template>
+        </template>
+
+        <p v-if="data && !data.vectorEnabled" class="mb-3 rounded-lg bg-surface px-2 py-1.5 text-[11px] text-muted">
           未配置向量模型，记忆按关键词与重要度检索。
         </p>
 
-        <section v-if="data.profile" class="mb-4">
+        <section v-if="data?.profile" class="mb-4">
           <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">长期画像</h3>
           <p class="rounded-lg bg-surface p-2 text-[12px] leading-[1.55] text-text">{{ data.profile }}</p>
         </section>
 
-        <section v-if="data.summaries.length > 0" class="mb-4">
+        <section v-if="data && data.summaries.length > 0" class="mb-4">
           <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">近期回忆</h3>
           <div
             v-for="summary in data.summaries"
@@ -210,7 +236,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <p v-if="groups.length === 0 && !data.profile" class="text-[12px] text-muted">
+        <p v-if="data && groups.length === 0 && !data.profile" class="text-[12px] text-muted">
           还没有记忆，聊得多一些会自动沉淀。
         </p>
       </template>

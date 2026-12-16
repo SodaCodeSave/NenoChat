@@ -67,6 +67,7 @@ export interface AppendVoiceMessageInput {
   ownerId: string
   text: string
   generationId: string
+  memoryGenerationId?: string
   index: number
   personaId?: string
   model?: string
@@ -130,6 +131,7 @@ export async function appendVoiceMessage(
       content: input.text,
       meta,
       aiGenerationId: input.generationId,
+      memoryGenerationId: input.memoryGenerationId,
       aiIndex: input.index,
       clientNonce: input.clientNonce ?? null,
     })

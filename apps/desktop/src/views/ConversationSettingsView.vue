@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AiPersona, Conversation, Member, NotificationLevel, PublicUser } from '@nenochat/shared'
 import { ChatMode, RELATIONSHIP_STAGE_LABELS } from '@nenochat/shared'
@@ -115,6 +115,24 @@ const persona = computed<AiPersona | null>(() => ai.personaOf(conversationId.val
 type PanelKey = 'memory' | 'schedule'
 /** 记忆与日程共用展开位，桌面折叠区块与手机抽屉互斥 */
 const activePanel = ref<PanelKey | null>(null)
+const turnMemoryMessageId = computed(() => {
+  const messageId = route.query.memoryFor
+  return typeof messageId === 'string' && messageId ? messageId : undefined
+})
+const memorySection = ref<HTMLElement | null>(null)
+
+watch([turnMemoryMessageId, isAiConversation, conversationId], async ([messageId, isAi]) => {
+  if (!messageId || !isAi) return
+  activePanel.value = 'memory'
+  await nextTick()
+  memorySection.value?.scrollIntoView?.({ block: 'start' })
+}, { flush: 'post' })
+
+function showAllMemories(): void {
+  const query = { ...route.query }
+  delete query.memoryFor
+  void router.replace({ query })
+}
 
 function togglePanel(key: PanelKey): void {
   activePanel.value = activePanel.value === key ? null : key
@@ -201,21 +219,23 @@ const transferCandidates = computed(
 )
 
 async function load(): Promise<void> {
-  if (!conversationId.value) return
+  const id = conversationId.value
+  if (!id) return
   loading.value = true
   error.value = null
   try {
-    const result = await conversationApi.detail(conversationId.value)
+    const result = await conversationApi.detail(id)
+    if (id !== conversationId.value) return
     detail.value = { conversation: result.conversation, me: result.me, members: result.members }
     name.value = result.conversation.name ?? ''
     announcement.value = result.conversation.announcement ?? ''
     avatarUrl.value = result.conversation.avatarUrl ?? null
-    await members.load(conversationId.value, true)
+    await members.load(id, true)
     void ai.load()
   } catch (e) {
-    error.value = e instanceof Error ? e : '加载群资料失败'
+    if (id === conversationId.value) error.value = e instanceof Error ? e : '加载群资料失败'
   } finally {
-    loading.value = false
+    if (id === conversationId.value) loading.value = false
   }
 }
 
@@ -266,6 +286,7 @@ onMounted(async () => {
   }
 })
 watch(conversationId, () => {
+  detail.value = null
   activePanel.value = null
   void load()
 })
@@ -563,7 +584,7 @@ function backToChat(): void {
             </section>
 
             <template v-if="!ui.isMobile">
-              <section v-if="persona" class="overflow-hidden rounded-xl bg-surface-2">
+              <section v-if="persona || turnMemoryMessageId" ref="memorySection" class="overflow-hidden rounded-xl bg-surface-2">
                 <button
                   type="button"
                   class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
@@ -579,7 +600,13 @@ function backToChat(): void {
                   />
                 </button>
                 <div v-if="activePanel === 'memory'" class="border-t border-line px-4 pb-4 pt-3">
-                  <MemoryPanel :conversation-id="conversationId" embedded />
+                  <MemoryPanel
+                    :key="turnMemoryMessageId ?? conversationId"
+                    :conversation-id="conversationId"
+                    :message-id="turnMemoryMessageId"
+                    embedded
+                    @show-all="showAllMemories"
+                  />
                 </div>
               </section>
 
@@ -970,7 +997,7 @@ function backToChat(): void {
 
   <Teleport to="body">
     <div
-      v-if="ui.isMobile && activePanel"
+      v-if="ui.isMobile && isAiConversation && activePanel"
       class="animate-fade-in fixed inset-0 z-40 flex items-end bg-[var(--scrim)]"
       @click.self="activePanel = null"
     >
@@ -979,8 +1006,11 @@ function backToChat(): void {
       >
         <MemoryPanel
           v-if="activePanel === 'memory'"
+          :key="turnMemoryMessageId ?? conversationId"
           mobile
           :conversation-id="conversationId"
+          :message-id="turnMemoryMessageId"
+          @show-all="showAllMemories"
           @close="activePanel = null"
         />
         <SchedulePanel

@@ -6,7 +6,6 @@ import {
   MEMORY_COMPACT,
   RELATIONSHIP_STAGE_LABELS,
   RelationshipStage,
-  buildChatMessages,
   buildPersonaUpgradePrompt,
   composeChatPrompt,
   connectorModeOf,
@@ -30,6 +29,7 @@ import {
   stripVoiceMarkers,
   renderVoiceBlock,
   type AiMemoryItem,
+  type AiTurnMemory,
   type AiMemorySummary,
   type AiDebugSummary,
   type AiGenerationDebug,
@@ -1392,6 +1392,7 @@ export async function appendStickerMessage(
     conversationId: string
     stickerId: string
     generationId: string
+    memoryGenerationId?: string
     index: number
     clientNonce?: string | null
     personaId?: string
@@ -1425,6 +1426,7 @@ export async function appendStickerMessage(
     content: '',
     meta,
     aiGenerationId: input.generationId,
+    memoryGenerationId: input.memoryGenerationId,
     aiIndex: input.index,
     clientNonce: input.clientNonce ?? null,
   })
@@ -1443,6 +1445,7 @@ export async function appendAiSegment(
   conversationId: string,
   input: {
     generationId: string
+    memoryGenerationId?: string
     index: number
     content: string
     clientNonce?: string
@@ -1481,6 +1484,7 @@ export async function appendAiSegment(
           conversationId,
           ownerId,
           generationId: input.generationId,
+          memoryGenerationId: input.memoryGenerationId,
           personaId,
           model: input.model,
           itemIndex: input.index,
@@ -1526,6 +1530,7 @@ export async function appendAiSegment(
       ownerId,
       text: voicePlan.text,
       generationId: input.generationId,
+      memoryGenerationId: input.memoryGenerationId,
       index: input.index,
       personaId,
       model: input.model,
@@ -1559,6 +1564,7 @@ export async function appendAiSegment(
     conversationId,
     stickerId: stickerId!,
     generationId: input.generationId,
+    memoryGenerationId: input.memoryGenerationId,
     index,
     clientNonce,
     personaId,
@@ -1575,6 +1581,7 @@ export async function appendAiSegment(
       content,
       meta: buildMeta(index),
       aiGenerationId: input.generationId,
+      memoryGenerationId: input.memoryGenerationId,
       aiIndex: index,
       clientNonce: clientNonce ?? input.clientNonce ?? null,
     })
@@ -1670,6 +1677,39 @@ export async function listMemory(
     personaId: conv.ai_persona_id,
     conversationId,
   })
+}
+
+export async function listTurnMemory(
+  db: DB,
+  userId: string,
+  conversationId: string,
+  messageId: string,
+): Promise<AiTurnMemory> {
+  const conv = await ownedConversation(db, userId, conversationId)
+  const message = await messagesRepo.findVisibleById(db, messageId, userId)
+  if (
+    !message ||
+    message.conversation_id !== conversationId ||
+    message.sender_type !== SenderType.Ai ||
+    message.deleted_at !== null ||
+    message.replaced_at !== null
+  ) {
+    throw err.notFound('AI 回复不存在')
+  }
+
+  if (!message.memory_generation_id) return { status: 'unrecorded' }
+  const ids = await aiRepo.findGenerationMemoryItemIds(db, message.memory_generation_id, conversationId, userId)
+  if (ids === null) return { status: 'unrecorded' }
+  if (ids.length === 0) return { status: 'unused' }
+
+  const scopes = memoryService.scopesFor(userId, conv.ai_persona_id, conversationId)
+  const rows = await memoryRepo.listActiveByIds(db, userId, scopes, ids)
+  const itemsById = new Map(rows.map((row) => [row.id, memoryRepo.mapItem(row)]))
+  const items = ids.flatMap((id) => {
+    const item = itemsById.get(id)
+    return item ? [item] : []
+  })
+  return { status: 'used', items, hasUnavailableItems: items.length < ids.length }
 }
 
 export async function deleteFact(db: DB, userId: string, conversationId: string, factId: string): Promise<void> {
@@ -2406,7 +2446,7 @@ async function runGenerationOnServer(
   const vision = await resolveVisionModel(db, provider, settings)
 
   // 历史窗口、记忆、日程、连接器、MCP、技能目录互不依赖，全部并发取，砍掉串行等待
-  // 当前输入由 buildChatMessages 统一追加一次，这里把它从 recent 里摘掉，
+  // 当前输入由 composeChatPrompt 统一追加一次，这里把它从 recent 里摘掉，
   // 否则模型会看到两遍同样的话（并发插入的 AI 消息也不影响这个判断）
   // 语音消息在历史里按占位注入：有转写（content）直接用，还没有转写时标注为语音
   // 条数上限来自用户设置：多取一条是为了把刚发出的这条过滤掉之后仍够数
@@ -2576,7 +2616,7 @@ async function runGenerationOnServer(
       ? userText.trim() || userRow.content.trim()
       : userText)
   const imageBlock = imageKeywordBlock(imageSettings, keywordUserText)
-  const chatMessages = buildChatMessages({
+  const { messages: chatMessages, memoryItemIds } = composeChatPrompt({
     persona: aiRepo.mapPersona(persona),
     memory,
     recent,
@@ -2641,6 +2681,7 @@ async function runGenerationOnServer(
         conversationId: input.conversationId,
         ownerId: input.userId,
         generationId,
+        memoryGenerationId: generationId,
         personaId: persona.id,
         model,
         itemIndex: 0,
@@ -2706,6 +2747,7 @@ async function runGenerationOnServer(
     runLocation: 'server',
     model,
     clientNonce: input.systemNote ? null : input.clientNonce,
+    memoryItemIds,
   })
 
   // 流式开关与自动分段任一开启就走流式上游：
@@ -2772,6 +2814,7 @@ async function runGenerationOnServer(
                     ownerId: input.userId,
                     text: item.content,
                     generationId,
+                    memoryGenerationId: generationId,
                     index,
                     personaId: persona.id,
                     model,
@@ -2780,6 +2823,7 @@ async function runGenerationOnServer(
                   })) ??
                   (await appendAiSegment(db, input.conversationId, {
                     generationId,
+                    memoryGenerationId: generationId,
                     index,
                     content: item.content,
                     model,
@@ -2789,6 +2833,7 @@ async function runGenerationOnServer(
                   })))
                 : await appendAiSegment(db, input.conversationId, {
                     generationId,
+                    memoryGenerationId: generationId,
                     index,
                     content: item.content,
                     model,
@@ -2889,6 +2934,7 @@ async function runGenerationOnServer(
     for (let i = 0; i < segments.length; i++) {
       const message = await appendAiSegment(db, input.conversationId, {
         generationId,
+        memoryGenerationId: generationId,
         index: startIndex + i,
         content: segments[i]!,
         model,
@@ -2982,6 +3028,7 @@ async function runGenerationOnServer(
         ownerId: input.userId,
         text: voices[i]!,
         generationId,
+        memoryGenerationId: generationId,
         index,
         personaId: persona.id,
         model,
@@ -2993,6 +3040,7 @@ async function runGenerationOnServer(
       }
       const fallback = await appendAiSegment(db, input.conversationId, {
         generationId,
+        memoryGenerationId: generationId,
         index,
         content: voices[i]!,
         model,
