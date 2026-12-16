@@ -34,6 +34,12 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/WorldHubView.vue'),
     meta: { layout: 'main' },
   },
+  {
+    path: '/onboarding',
+    name: 'onboarding',
+    component: () => import('@/views/FirstRunView.vue'),
+    meta: { layout: 'bare' },
+  },
   // 必须排在 /world/:worldId 之前，否则 /world/new 会被当成一个世界 id
   {
     path: '/world/new',
@@ -108,6 +114,7 @@ const publicRoutes = new Set(['login', 'setup'])
 router.beforeEach((to) => {
   const auth = useAuthStore()
   const isPublic = publicRoutes.has(String(to.name))
+  if (to.name === 'onboarding' && auth.isOffline) return { name: 'home' }
 
   // NenoWorld 被彻底关掉时，/world 开头的路由不该还能手输地址进来
   const ui = useUiStore()

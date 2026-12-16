@@ -8,12 +8,13 @@ import BareLayout from '@/layouts/BareLayout.vue'
 import LoadingScreen from '@/components/layout/LoadingScreen.vue'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
 import { bootstrap } from '@/app/bootstrap'
+import { firstRunGuidePath } from '@/app/first-run-guide'
 import { lastConversationOf } from '@/app/last-conversation'
 import { applyPairLink, listenPairLink, takeStartupPairLink } from '@/app/pairing'
 import { scheduleStartupCheck } from '@/composables/use-updater'
 import UpdateDialog from '@/components/update/UpdateDialog.vue'
 import { useAuthStore } from '@/stores/auth'
-import { useAgentStore } from '@/stores/agent'
+import { aiApi } from '@/api/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useServersStore } from '@/stores/servers'
 import { useUiStore } from '@/stores/ui'
@@ -70,20 +71,22 @@ async function start(): Promise<void> {
       ready.value = true
       return
     }
-    // 助手由服务器统一控制；能力未知时照常尝试，服务端会兜底拒绝
     await servers.refreshInfo()
-    if (servers.serverInfo?.features.agent !== false) {
-      // 内置助手会话登录即就绪；没配模型就直接把人送进去走引导
-      const agent = useAgentStore()
-      await agent.ensure().catch(() => undefined)
-      if (agent.shouldGuide && agent.conversationId) {
-        await router.replace(`/c/${agent.conversationId}`)
-        ready.value = true
-        return
-      }
+    const serverId = servers.currentId ?? ''
+    const userId = auth.user?.id ?? ''
+    const guidePath = await firstRunGuidePath({
+      serverId, userId, aiEnabled: servers.serverInfo?.features.ai,
+      readSettings: async () => (await aiApi.settings()).settings,
+      readManagedMode: async () => (await aiApi.balance()).enabled,
+      isCurrent: () => auth.isAuthenticated && servers.currentId === serverId && auth.user?.id === userId,
+    })
+    if (guidePath && (route.name === 'home' || route.meta.layout === 'bare')) {
+      await router.replace(guidePath)
+      ready.value = true
+      return
     }
     // 自动登录成功：地址栏若还停在登录/设置页，回到首页
-    if (route.meta.layout === 'bare') await router.replace('/')
+    if (route.meta.layout === 'bare' && (route.name !== 'onboarding' || !guidePath)) await router.replace('/')
     await landOnLastConversation()
     ready.value = true
     return
