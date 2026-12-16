@@ -83,7 +83,7 @@ const confirmFollowAll = ref(false)
 const previewPersona = ref<string | number | null>(null)
 const previewBusy = ref(false)
 const previewError = ref<unknown>(null)
-const previewResult = ref<{ reason: string; segments: string[]; idleHours: number; trigger?: string } | null>(null)
+const previewResult = ref<{ reason: string; segments: string[]; idleHours: number; trigger?: string; personaName: string } | null>(null)
 const previewReasons: Record<string, string> = {
   ok: '当前满足触发条件', disabled: '主动消息未开启', quota_zero: '每日额度设为零',
   quota_exhausted: '今天额度用完了', quiet_window: '现在处于免打扰时段', cooldown: '还在冷却',
@@ -96,13 +96,37 @@ const previewReasons: Record<string, string> = {
 }
 async function runPreview(): Promise<void> {
   if (!previewPersona.value) return
+  const personaId = String(previewPersona.value)
+  if (saving.value || previewBusy.value) return
+  const generation = ++previewGeneration
+  const personaName = ai.userPersonas.find(p => p.id === personaId)?.name ?? personaId
+  const { updatedAt: _ignored, ...savedSettings } = ai.globalSettings ?? { ...DEFAULTS, updatedAt: 0 }
+  if (JSON.stringify(form) !== JSON.stringify(savedSettings)) {
+    saving.value = true
+    error.value = null
+    try {
+      await ai.saveSettings({ ...form })
+    } catch (e) {
+      error.value = e instanceof Error ? e : '保存失败，未试跑'
+      saving.value = false
+      return
+    } finally {
+      saving.value = false
+    }
+  }
+  if (generation !== previewGeneration || String(previewPersona.value) !== personaId) return
   previewBusy.value = true
   previewError.value = null
   previewResult.value = null
-  try { previewResult.value = await aiApi.previewProactive(String(previewPersona.value)) }
-  catch (e) { previewError.value = e }
+  try {
+    const result = await aiApi.previewProactive(personaId)
+    if (generation === previewGeneration && String(previewPersona.value) === personaId) previewResult.value = { ...result, personaName }
+  }
+  catch (e) { if (generation === previewGeneration) previewError.value = e }
   finally { previewBusy.value = false }
 }
+let previewGeneration = 0
+watch(previewPersona, () => { previewGeneration++; previewResult.value = null; previewError.value = null }, { flush: 'sync' })
 
 
 /** 基础模式只给档位进度条；高级模式才露出逐项数值与「无上限」开关。纯展示开关，不落库 */
@@ -299,12 +323,12 @@ onBeforeUnmount(() => {
       <Field label="试跑一次" hint="使用已保存的设置和该角色最近创建的会话；不会发送消息或占用主动消息额度；生成预览会调用模型，可能产生费用。">
         <div class="flex gap-2">
           <Select v-model="previewPersona" class="min-w-0 flex-1" placeholder="选择角色" :options="ai.userPersonas.map(p => ({ value: p.id, label: p.name }))" />
-          <Button icon="sparkles" :disabled="!previewPersona || previewBusy || saving" @click="runPreview">{{ previewBusy ? '试跑中…' : '试跑一次' }}</Button>
+          <Button icon="sparkles" :disabled="!previewPersona || previewBusy || saving" @click="runPreview">{{ previewBusy ? '试跑中…' : '保存后试跑' }}</Button>
         </div>
       </Field>
       <Alert v-if="previewError" tone="danger"><ErrorText :error="previewError" /></Alert>
       <div v-if="previewResult" aria-live="polite" class="rounded-lg bg-surface-2 p-3 text-[12px] text-text">
-        <p>{{ previewReasons[previewResult.reason] ?? previewResult.reason }}<span v-if="previewResult.trigger">：{{ previewResult.trigger }}</span></p>
+        <p>{{ previewResult.personaName }}：{{ previewReasons[previewResult.reason] ?? previewResult.reason }}<span v-if="previewResult.trigger">：{{ previewResult.trigger }}</span></p>
         <p v-for="(segment, index) in previewResult.segments" :key="index" class="mt-2 whitespace-pre-wrap">{{ segment }}</p>
       </div>
     </div>

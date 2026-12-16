@@ -182,7 +182,7 @@ onBeforeUnmount(() => {
           :class="itemClass"
           @click="emit('turn-memory'); emit('close')"
         >
-          <Icon name="memory" :size="ui.isMobile ? 17 : 14" /> 本轮用到的记忆
+          <Icon name="memory" :size="ui.isMobile ? 17 : 14" /> 本轮发给模型的记忆
         </button>
         <button
           v-if="canRegenerate"
