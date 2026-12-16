@@ -1,8 +1,9 @@
 import { testDatabaseUrl } from './helpers/pg'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'nenochat-chat-mode-'))
@@ -158,6 +159,67 @@ describe('会话对话模式', () => {
     })
     expect(back.json.chatMode).toBe('daily')
     expect((await modes())[conversationId]).toBe('daily')
+  })
+
+  it('同一会话从日常切到扮演后，下一次实际模型请求带上本轮场景；切回日常后消失', async () => {
+    let upstreamMessages: Array<{ role: string; content: string }> = []
+    const server = createServer(async (request, response) => {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      upstreamMessages = JSON.parse(Buffer.concat(chunks).toString()).messages
+      const inScene = upstreamMessages.some((message) => message.content.startsWith('【本轮场景】'))
+      const content = inScene ? '*把菜单推过来* 想喝什么？' : '我在屏幕这边呢。'
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ choices: [{ message: { content } }] }))
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('测试模型地址不可用')
+      const { json: { provider }, status } = await api<{ provider: { id: string } }>('POST', '/ai/providers', {
+        token,
+        body: { name: '场景模型', baseUrl: `http://127.0.0.1:${address.port}/v1`, model: 'test-model' },
+      })
+      expect(status).toBe(200)
+      const persona = await createPersona({ name: '场景角色' })
+      const conversationId = await openConversation(persona.id, provider.id)
+      expect((await api('PATCH', '/ai/settings', {
+        token,
+        body: { streamEnabled: false, segmentEnabled: false },
+      })).status).toBe(200)
+
+      async function generate(clientNonce: string) {
+        const result = await api<{ generation: { generationId: string } }>('POST', '/ai/generations', {
+          token,
+          body: { conversationId, clientNonce, content: '在吗？' },
+        })
+        expect(result.status).toBe(200)
+        return vi.waitFor(async () => {
+          const { json } = await api<{ messages: Array<{ content: string; aiGenerationId?: string }> }>(
+            'GET', `/conversations/${conversationId}/messages`, { token },
+          )
+          const reply = json.messages.find((message) => message.aiGenerationId === result.json.generation.generationId)
+          expect(reply).toBeDefined()
+          return reply!.content
+        })
+      }
+
+      const modeUrl = `/ai/conversations/${conversationId}/mode`
+      expect(await generate('scene-before')).toBe('我在屏幕这边呢。')
+      expect((await api('PATCH', modeUrl, { token, body: { chatMode: 'roleplay' } })).status).toBe(200)
+      expect(await generate('scene-after')).toBe('*把菜单推过来* 想喝什么？')
+      const history = upstreamMessages.findIndex((message) => message.role === 'assistant' && message.content === '我在屏幕这边呢。')
+      const guidance = upstreamMessages.findIndex((message) => message.role === 'system' && message.content.startsWith('【本轮场景】'))
+      expect(history).toBeGreaterThanOrEqual(0)
+      expect(guidance).toBeGreaterThan(history)
+      expect(upstreamMessages[guidance]!.content).toContain('同一现场')
+      expect(upstreamMessages[guidance]!.content).toContain('用 *动作* 标记')
+      expect((await api('PATCH', modeUrl, { token, body: { chatMode: 'daily' } })).status).toBe(200)
+      expect(await generate('scene-back')).toBe('我在屏幕这边呢。')
+      expect(upstreamMessages.some((message) => message.content.startsWith('【本轮场景】'))).toBe(false)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   it('非法模式值被拒绝', async () => {

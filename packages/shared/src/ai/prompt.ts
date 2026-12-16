@@ -1051,6 +1051,21 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
     parts.push({ label: '世界状态', source: 'world', tokens: estimateTokens(worldBlock) })
   }
 
+  // 模式是本轮的表达约定，不是人设。放在旧历史、历史后指令和世界状态之后，
+  // 避免日常聊天的示例把模型拽回隔着屏幕的语气；此刻仍是最后一块。
+  if (roleplay) {
+    const sceneFrame = [
+      '【本轮场景】',
+      input.worldContext?.trim()
+        ? '人物是否同处一地，以世界状态与本轮世界工具结果为准；不在同一地点就不要假装面对面或隔空接触。'
+        : '默认你和对方在剧情里的同一现场，面对面交流，不是在聊天软件里发消息。只有当前剧情明确设定为远程交流时，才按远程演绎。',
+      '以用户当前明确设定和已确立的剧情场景为准。旧的日常聊天、线上示例或通用人设里的短信习惯，不决定你们此刻怎么交流；不要因此继续说「隔着屏幕」。',
+      '每次戏内回复写至少一处简短、具体的自身动作或神态，用 *动作* 标记，和对白自然衔接；刚进入场景时也一样。不替对方行动。用户明确戏外暂停或调整设定时，不强加动作。',
+    ].join('\n')
+    messages.push({ role: 'system', content: sceneFrame })
+    parts.push({ label: '本轮场景', source: 'roleplayScene', tokens: estimateTokens(sceneFrame) })
+  }
+
   // 变量块（时间 + 此刻活动）是每轮（或日程切换时）才变的内容，固定放在整个请求的最末尾：
   // 它之前的所有字节都保持稳定，上游前缀缓存才能命中。
   // 接了 World 的扮演会话给真实 World 时间：AI 必须知道自己正在上班，

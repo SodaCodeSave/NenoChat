@@ -549,6 +549,56 @@ describe('对话模式：日常闲聊与场景扮演', () => {
     expect(contents.some((content) => content.includes('按你的方式演。'))).toBe(true)
   })
 
+  it('切到扮演后，在原来的日常聊天和人设指令之后强调本轮同场与动作格式', () => {
+    const input = {
+      ...base,
+      persona: persona({
+        scenario: null,
+        exampleMessages: '只用手机发消息。',
+        postHistoryInstructions: '继续像线上聊天一样说话。',
+      }),
+      recent: [{ ...baseMessage, senderType: 'ai' as const, content: '我隔着屏幕呢。' }],
+    }
+    const daily = contentsOf(buildChatMessages(input))
+    const roleplay = contentsOf(buildChatMessages({ ...input, chatMode: ChatMode.Roleplay }))
+    const frame = roleplay.findIndex((content) => content.startsWith('【本轮场景】'))
+    expect(frame).toBeGreaterThan(0)
+    for (const line of ['我隔着屏幕呢。', '继续像线上聊天一样说话。', '只用手机发消息。']) {
+      const index = roleplay.findIndex((content) => content.includes(line))
+      expect(index).toBeGreaterThanOrEqual(0)
+      expect(index).toBeLessThan(frame)
+    }
+    expect(roleplay[frame]).toContain('同一现场')
+    expect(roleplay[frame]).toContain('明确设定为远程交流')
+    expect(roleplay[frame]).toContain('用 *动作* 标记')
+    expect(roleplay[frame]).toContain('戏外暂停')
+    expect(daily.join('\n')).not.toContain('【本轮场景】')
+  })
+
+  it('场景提醒不覆盖明确的远程场景、世界位置或替换全局提示词的角色设定', () => {
+    const input = {
+      ...base,
+      persona: persona({
+        scenario: '你们在通话，分别在两座城市。',
+        systemPrompt: '只演你自己。',
+        systemPromptMode: 'replace',
+      }),
+      chatMode: ChatMode.Roleplay,
+    }
+    const remote = contentsOf(buildChatMessages(input))
+    expect(remote.join('\n')).toContain('你们在通话，分别在两座城市。')
+    expect(remote.find((content) => content.startsWith('【本轮场景】'))).toContain('明确设定为远程交流')
+
+    const world = contentsOf(
+      buildChatMessages({ ...input, worldContext: '【世界状态】你在车站，对方在书店。' }),
+    )
+    const frame = world.findIndex((content) => content.startsWith('【本轮场景】'))
+    expect(frame).toBeGreaterThan(world.findIndex((content) => content.includes('你在车站，对方在书店。')))
+    expect(world[frame]).toContain('以世界状态与本轮世界工具结果为准')
+    expect(world[frame]).toContain('用 *动作* 标记')
+    expect(world[frame]).not.toContain('默认你和对方在剧情里的同一现场')
+  })
+
   it('扮演规则明确边界、场景权威与戏外指令处理', () => {
     expect(PLATFORM_RULES_ROLEPLAY).toContain('只写你自己的言行和所见所感')
     expect(PLATFORM_RULES_ROLEPLAY).toContain('不要替对方行动、感受或思考')
