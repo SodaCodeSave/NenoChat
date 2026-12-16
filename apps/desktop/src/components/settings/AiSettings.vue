@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
+import { fillEmptyPrices, lookupPrice, type PriceSuggestion } from '@/services/price-radar'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
 import type {
@@ -99,6 +100,34 @@ const providerForm = ref<ProviderInput>({
   models: [],
   iconUrl: null,
 })
+
+const priceLoading = ref(false)
+const priceMessage = ref('')
+const pricePending = ref<{ entry: AiProviderModel; suggestion: PriceSuggestion; name: string; baseUrl: string; model: string } | null>(null)
+async function suggestPrice(entry: AiProviderModel) {
+  priceMessage.value = ''
+  pricePending.value = null
+  const name = providerForm.value.name
+  const baseUrl = providerForm.value.baseUrl
+  const model = entry.model
+  priceLoading.value = true
+  try {
+    const suggestion = await lookupPrice(baseUrl, model, AI_PROVIDER_PRESETS, name)
+    if (providerForm.value.name !== name || providerForm.value.baseUrl !== baseUrl || !providerForm.value.models?.includes(entry) || entry.model !== model) return
+    if (!suggestion) priceMessage.value = '未找到唯一且单位兼容的价格；分档价和自定义渠道暂不支持。'
+    else pricePending.value = { entry, suggestion, name, baseUrl, model }
+  } catch {
+    priceMessage.value = '价格速查加载失败，请稍后重试。'
+  } finally { priceLoading.value = false }
+}
+function applyPrice() {
+  const pending = pricePending.value
+  if (pending && providerForm.value.name === pending.name && providerForm.value.baseUrl === pending.baseUrl && providerForm.value.models?.includes(pending.entry) && pending.entry.model === pending.model) {
+    const { entry, suggestion } = pending
+    fillEmptyPrices(entry, suggestion)
+  }
+  pricePending.value = null
+}
 
 /** 图标上传与抓取的独立状态，跟服务商保存流程解耦 */
 const iconInput = ref<HTMLInputElement | null>(null)
@@ -1503,11 +1532,16 @@ onBeforeUnmount(() => {
                   @update:model-value="entry.priceOutput = $event"
                 />
               </div>
+              <Button size="sm" variant="secondary" icon="download" :disabled="priceLoading" @click="suggestPrice(entry)">从价格速查带入</Button>
             </div>
           </div>
           <p v-else class="mb-2 rounded-lg border border-dashed border-line px-2.5 py-2 text-[11px] text-muted">
             列表为空：点「导入模型列表」拉取这个端点支持的 AI，或手动添加。
           </p>
+          <p v-if="priceMessage" role="status" class="text-[11px] text-muted">{{ priceMessage }}</p>
+          <ConfirmDialog :open="!!pricePending" title="核对价格速查结果" confirm-text="填入空白价格" tone="primary" @update:open="pricePending = null" @confirm="applyPrice">
+            <p v-if="pricePending" class="text-sm">{{ pricePending.model }}：输入 {{ pricePending.suggestion.input }}、输出 {{ pricePending.suggestion.output }}、缓存命中 {{ pricePending.suggestion.cached ?? '未提供' }} 元 / 百万 token。已有价格保留。核对日期：{{ pricePending.suggestion.checked }}。来源：<a :href="pricePending.suggestion.source" target="_blank" rel="noopener noreferrer">官方定价页</a>（价格速查）</p>
+          </ConfirmDialog>
           <div class="mt-2 flex items-center gap-1.5">
             <TextInput
               v-model="manualModelDraft"
