@@ -145,6 +145,26 @@ afterAll(async () => {
 })
 
 describe('主动消息端到端', () => {
+  it('试跑生成预览但不发送、不占额度，并如实说明额度和冷却', async () => {
+    const { getDb, one, run } = await import('../src/db')
+    const db = getDb()
+    await api('POST', '/messages', { conversationId, clientNonce: 'preview-user-msg', type: 'text', content: '你好' })
+    const before = await one<{ c: number }>(db, 'SELECT COUNT(*) AS c FROM messages WHERE conversation_id = ?', [conversationId])
+    const preview = await api<{ reason: string; segments: string[] }>('POST', `/ai/personas/${personaId}/proactive-preview`)
+    expect(preview.status).toBe(200)
+    expect(preview.json.reason).toBe('ok')
+    expect(preview.json.segments.join('')).toContain('歌')
+    expect((await one<{ c: number }>(db, 'SELECT COUNT(*) AS c FROM messages WHERE conversation_id = ?', [conversationId]))?.c).toBe(before?.c)
+    expect((await one<{ c: number }>(db, 'SELECT COUNT(*) AS c FROM ai_proactive_log WHERE conversation_id = ?', [conversationId]))?.c).toBe(0)
+    const { reserveSlot } = await import('../src/services/proactive-service')
+    const { localDayKey, serverTzOffsetMinutes } = await import('../src/services/proactive-rules')
+    const owner = await one<{ owner_id: string }>(db, 'SELECT owner_id FROM ai_personas WHERE id = ?', [personaId])
+    await reserveSlot(db, { conversationId, userId: owner!.owner_id, personaId, dayKey: localDayKey(Date.now(), serverTzOffsetMinutes()), maxPerDay: 1, now: Date.now() })
+    expect((await api<{ reason: string }>('POST', `/ai/personas/${personaId}/proactive-preview`)).json.reason).toBe('quota_exhausted')
+    await run(db, 'DELETE FROM ai_proactive_log WHERE conversation_id = ?', [conversationId])
+    await run(db, 'DELETE FROM messages WHERE conversation_id = ? AND client_nonce = ?', [conversationId, 'preview-user-msg'])
+  })
+
   it('扫描后生成一条 AI 消息并写入日志', async () => {
     const { getDb, all, run } = await import('../src/db')
     const { scanOnce } = await import('../src/services/proactive-service')

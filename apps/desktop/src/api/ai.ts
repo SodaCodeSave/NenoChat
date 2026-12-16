@@ -189,6 +189,7 @@ export const aiApi = {
       } | null
     }>(p('/ai/balance')),
 
+  previewProactive: (id: string) => http.post<{ reason: string; segments: string[]; idleHours: number; trigger?: string }>(p(`/ai/personas/${id}/proactive-preview`), {}),
   personas: () => http.get<{ personas: AiPersona[] }>(p('/ai/personas')),
   createPersona: (body: PersonaInput) => http.post<{ persona: AiPersona }>(p('/ai/personas'), body),
   updatePersona: (id: string, body: Partial<PersonaInput>) =>

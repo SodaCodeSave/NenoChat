@@ -34,6 +34,7 @@ import {
   type ProactiveDecision,
 } from './proactive-rules'
 import { hub } from '../ws/hub'
+import { err } from '../util/errors'
 
 /**
  * 主动消息调度。
@@ -125,7 +126,7 @@ function resolveConfig(row: CandidateRow): ProactiveConfig {
 }
 
 /** 一条 SQL 把所有候选与其判定所需的计数带出来，避免每个角色查五次 */
-async function listCandidates(db: DB, dayKey: string): Promise<CandidateRow[]> {
+async function listCandidates(db: DB, dayKey: string, includeDisabled = false): Promise<CandidateRow[]> {
   return all<CandidateRow>(
     db,
     `SELECT p.id                AS persona_id,
@@ -158,11 +159,11 @@ async function listCandidates(db: DB, dayKey: string): Promise<CandidateRow[]> {
        LEFT JOIN ai_global_settings g ON g.user_id = p.owner_id
        WHERE p.deleted_at IS NULL
          AND p.in_contacts = 1
-         AND (
+         AND (? = 1 OR (
            (p.proactive_mode = 'custom' AND p.proactive_enabled = 1)
            OR (p.proactive_mode <> 'custom' AND g.proactive_enabled = 1)
-         )`,
-    [dayKey],
+         ))`,
+    [dayKey, includeDisabled ? 1 : 0],
   )
 }
 
@@ -266,7 +267,8 @@ async function fireOnServer(
   decision: ProactiveDecision,
   dayKey: string,
   log: FastifyBaseLogger,
-): Promise<void> {
+  preview = false,
+): Promise<{ reason: string; segments: string[] } | undefined> {
   const config = resolveConfig(candidate)
   // 用户关掉了角色扮演，就不该再有角色主动找上门：主动消息本身就是扮演的一部分。
   if (!(await isRoleplayEnabled(db, candidate.owner_id))) return
@@ -275,7 +277,7 @@ async function fireOnServer(
   // 接了 World 的会话例外：她有自己的作息和世界事件，开口是自然延续而不是打断。
   const session = await aiRepo.findSession(db, candidate.conversation_id)
   if (session && session.chat_mode === 'roleplay' && !session.world_id) return
-  const slot = await reserveSlot(db, {
+  const slot = preview ? -1 : await reserveSlot(db, {
     conversationId: candidate.conversation_id,
     userId: candidate.owner_id,
     personaId: persona.id,
@@ -287,6 +289,7 @@ async function fireOnServer(
 
   const provider = session ? await aiRepo.findProvider(db, session.provider_id) : undefined
   if (!provider) {
+    if (preview) return { reason: 'no_provider', segments: [] }
     await finishSlot(db, {
       conversationId: candidate.conversation_id,
       dayKey,
@@ -299,6 +302,7 @@ async function fireOnServer(
 
   // 关闭的模型不可被选用：不消耗当天额度，跳过本轮主动消息
   if (!isModelEnabled(provider, persona.model_override ?? provider.model)) {
+    if (preview) return { reason: 'model_disabled', segments: [] }
     await finishSlot(db, {
       conversationId: candidate.conversation_id,
       dayKey,
@@ -315,7 +319,7 @@ async function fireOnServer(
   const mapped = aiRepo.mapPersona(persona)
   const roleplay = session?.chat_mode === 'roleplay'
   // 扮演会话不生成也不注入 LLM 现编日程：World 扮演的作息以排班表为准
-  const schedule = roleplay ? null : await scheduleService.ensureScheduleQuietly(db, persona)
+  const schedule = roleplay ? null : preview ? await scheduleService.scheduleForPrompt(db, persona.id) : await scheduleService.ensureScheduleQuietly(db, persona)
   let weatherContext: string | null = null
   const weather = await enabledConnectorOfType(db, candidate.owner_id, 'heweather')
   if (weather) {
@@ -346,6 +350,7 @@ async function fireOnServer(
             worldId: session.world_id,
             actorId: session.actor_id,
             budgetTokens: 500,
+            reconcile: !preview,
           })
           .then((bundle) => bundle.text)
           .catch(() => null)
@@ -402,6 +407,7 @@ async function fireOnServer(
       .content
       .trim()
   } catch (e) {
+    if (preview) throw e
     log.warn({ err: e, personaId: persona.id }, '主动消息生成失败')
     await finishSlot(db, {
       conversationId: candidate.conversation_id,
@@ -417,6 +423,7 @@ async function fireOnServer(
   // 标记只用于内部记账，先剥掉再分段，绝不能让它出现在正文里
   const marked = extractTopicMarker(reply)
   if (isSkipReply(marked.text)) {
+    if (preview) return { reason: topics.length > 0 ? 'no_topic_fit' : 'empty_reply', segments: [] }
     // 素材都不合适：这次开口作废，素材保持未用，下次还能拿到
     await finishSlot(db, {
       conversationId: candidate.conversation_id,
@@ -433,6 +440,7 @@ async function fireOnServer(
     pattern: settings.segmentPattern,
   }).slice(0, 2)
   if (segments.length === 0) {
+    if (preview) return { reason: 'empty_reply', segments: [] }
     await finishSlot(db, {
       conversationId: candidate.conversation_id,
       dayKey,
@@ -442,6 +450,8 @@ async function fireOnServer(
     })
     return
   }
+
+  if (preview) return { reason: 'ok', segments }
 
   const generationId = `proactive-${candidate.conversation_id}-${dayKey}-${slot}`
   const messageIds: string[] = []
@@ -603,4 +613,32 @@ export async function evaluateCandidate(
     ownerOnline: hub().isOnline(row.owner_id),
   })
   return { decision, persona }
+}
+
+/** 只读调度状态并生成预览，不占用槽位、发送消息或消耗素材。 */
+export async function previewProactive(db: DB, ownerId: string, personaId: string, log: FastifyBaseLogger) {
+  const persona = await aiRepo.findPersona(db, personaId)
+  if (!persona || persona.owner_id !== ownerId) throw err.notFound('角色不存在')
+  const now = Date.now()
+  const dayKey = localDayKey(now, TZ_OFFSET_MIN)
+  const rows = await listCandidates(db, dayKey, true)
+  const row = rows.filter((c) => c.persona_id === personaId && c.owner_id === ownerId)
+    .sort((a, b) => b.conversation_created_at - a.conversation_created_at)[0]
+  if (!row) return { reason: 'no_conversation', segments: [], idleHours: 0 }
+  if (!(await isRoleplayEnabled(db, ownerId))) return { reason: 'roleplay_disabled', segments: [], idleHours: 0 }
+  const session = await aiRepo.findSession(db, row.conversation_id)
+  if (session?.chat_mode === 'roleplay' && !session.world_id) return { reason: 'roleplay_session', segments: [], idleHours: 0 }
+  const config = resolveConfig(row)
+  const decision = decideProactiveFire({
+    now, conversationCreatedAt: row.conversation_created_at, lastUserMessageAt: row.last_user_message_at,
+    lastProactiveAt: row.last_proactive_at, lastRollAt: row.last_log_at, lastFailureAt: row.last_failure_at,
+    sentToday: row.sent_today, config, tzOffsetMinutes: TZ_OFFSET_MIN,
+    serverCanRun: true, ownerOnline: hub().isOnline(ownerId),
+  })
+  if (!decision.fire) return { reason: decision.reason, segments: [], idleHours: decision.idleHours }
+  const result = await fireOnServer(db, row, persona, decision, dayKey, log, true)
+  const trigger = config.triggerMode === 'chance'
+    ? `按${config.chanceUnit === 'minute' ? '分钟' : '小时'}掷骰，本次命中（概率 ${Math.round((config.chanceProbability ?? PROACTIVE_DEFAULTS.chanceProbability) * 100)}%）`
+    : `已空闲 ${decision.idleHours} 小时，达到 ${config.minIdleHours} 小时的触发条件`
+  return { reason: result?.reason ?? 'disabled', segments: result?.segments ?? [], idleHours: decision.idleHours, trigger }
 }

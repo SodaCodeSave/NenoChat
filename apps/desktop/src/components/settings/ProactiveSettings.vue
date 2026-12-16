@@ -80,6 +80,30 @@ const saving = ref(false)
 const saved = ref(false)
 const error = ref<unknown>(null)
 const confirmFollowAll = ref(false)
+const previewPersona = ref<string | number | null>(null)
+const previewBusy = ref(false)
+const previewError = ref<unknown>(null)
+const previewResult = ref<{ reason: string; segments: string[]; idleHours: number; trigger?: string } | null>(null)
+const previewReasons: Record<string, string> = {
+  ok: '当前满足触发条件', disabled: '主动消息未开启', quota_zero: '每日额度设为零',
+  quota_exhausted: '今天额度用完了', quiet_window: '现在处于免打扰时段', cooldown: '还在冷却',
+  chance_interval: '还没到下一次掷骰时间', chance_miss: '这次概率判定没有命中',
+  not_idle_enough: '空闲时间还不够', no_user_message: '还没有用户消息',
+  failure_backoff: '上次生成失败，正在等待重试', local_key_offline: '服务端无法使用密钥',
+  roleplay_disabled: '角色扮演已关闭', roleplay_session: '未接入世界的扮演会话不发送主动消息',
+  no_conversation: '没有可用的角色会话', no_provider: '会话没有可用的服务商',
+  model_disabled: '模型已停用', no_topic_fit: '角色认为当前话题都不合适', empty_reply: '角色没有生成内容',
+}
+async function runPreview(): Promise<void> {
+  if (!previewPersona.value) return
+  previewBusy.value = true
+  previewError.value = null
+  previewResult.value = null
+  try { previewResult.value = await aiApi.previewProactive(String(previewPersona.value)) }
+  catch (e) { previewError.value = e }
+  finally { previewBusy.value = false }
+}
+
 
 /** 基础模式只给档位进度条；高级模式才露出逐项数值与「无上限」开关。纯展示开关，不落库 */
 const advancedMode = ref(false)
@@ -270,6 +294,20 @@ onBeforeUnmount(() => {
         "
       />
     </SettingRow>
+
+    <div class="space-y-2 border-t border-line py-3">
+      <Field label="试跑一次" hint="使用已保存的设置和该角色最近创建的会话；不会发送消息或占用主动消息额度；生成预览会调用模型，可能产生费用。">
+        <div class="flex gap-2">
+          <Select v-model="previewPersona" class="min-w-0 flex-1" placeholder="选择角色" :options="ai.userPersonas.map(p => ({ value: p.id, label: p.name }))" />
+          <Button icon="sparkles" :disabled="!previewPersona || previewBusy || saving" @click="runPreview">{{ previewBusy ? '试跑中…' : '试跑一次' }}</Button>
+        </div>
+      </Field>
+      <Alert v-if="previewError" tone="danger"><ErrorText :error="previewError" /></Alert>
+      <div v-if="previewResult" aria-live="polite" class="rounded-lg bg-surface-2 p-3 text-[12px] text-text">
+        <p>{{ previewReasons[previewResult.reason] ?? previewResult.reason }}<span v-if="previewResult.trigger">：{{ previewResult.trigger }}</span></p>
+        <p v-for="(segment, index) in previewResult.segments" :key="index" class="mt-2 whitespace-pre-wrap">{{ segment }}</p>
+      </div>
+    </div>
 
     <div v-if="form.proactiveEnabled" class="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
       <Field label="触发方式">

@@ -41,6 +41,7 @@ import * as billing from '../../services/ai-billing-service'
 import { getAiRechargeUrl, getProviderAd, getSharedAiMode } from '../../services/server-settings-service'
 import * as groupAiService from '../../services/group-ai-service'
 import * as scheduleService from '../../services/schedule-service'
+import { previewProactive } from '../../services/proactive-service'
 import * as replySuggestionService from '../../services/reply-suggestion-service'
 import { emitConversationUpdated } from '../../ws/emitter'
 import { err } from '../../util/errors'
@@ -187,6 +188,12 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     return { personas: await aiService.listPersonas(db, userId) }
   })
+
+  app.post<{ Params: { id: string } }>('/ai/personas/:id/proactive-preview',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) }, async (request) => {
+      const userId = await requireUserId(request)
+      return previewProactive(db, userId, request.params.id, request.log)
+    })
 
   app.post('/ai/personas', async (request) => {
     const userId = await requireUserId(request)
