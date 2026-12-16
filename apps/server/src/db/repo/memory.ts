@@ -337,6 +337,24 @@ export async function touchItems(db: Executor, ids: string[]): Promise<void> {
   )
 }
 
+/** 轮次面板：在当前可读作用域内解析仍然有效的引用。 */
+export async function listActiveByIds(
+  db: Executor,
+  ownerId: string,
+  scopes: MemoryScopeRef[],
+  ids: string[],
+): Promise<MemoryItemRow[]> {
+  const params: unknown[] = [ownerId]
+  const clause = scopeClause(scopes, params)
+  return all<MemoryItemRow>(
+    db,
+    `SELECT * FROM ai_memory_items
+     WHERE owner_id = ? AND ${clause} AND status = 'active' AND valid_to IS NULL
+       AND id = ANY(?::text[])`,
+    [...params, ids],
+  )
+}
+
 /** 面板用：某角色可读的全部记忆（含已被取代的历史，便于追溯） */
 export async function listForPanel(
   db: Executor,

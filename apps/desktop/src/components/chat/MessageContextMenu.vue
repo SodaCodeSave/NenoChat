@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Message } from '@nenochat/shared'
+import { useElementSize } from '@vueuse/core'
 import Icon from '@/components/ui/Icon.vue'
 import { useUiStore } from '@/stores/ui'
 
@@ -13,6 +14,7 @@ const props = defineProps<{
   canEdit: boolean
   /** 这是本会话最后一条 AI 回复：可以重新生成或接着往下写 */
   canRegenerate?: boolean
+  canViewTurnMemory?: boolean
 }>()
 
 const ui = useUiStore()
@@ -29,10 +31,12 @@ const emit = defineEmits<{
   (e: 'select'): void
   (e: 'screenshot'): void
   (e: 'regenerate'): void
+  (e: 'turn-memory'): void
   (e: 'continue-writing'): void
 }>()
 
 const menu = ref<HTMLElement | null>(null)
+const { height: menuHeight } = useElementSize(menu, undefined, { box: 'border-box' })
 const confirming = ref<'recall' | 'delete' | null>(null)
 /** 长按弹出后，抬手产生的合成 click 不能立刻把面板关掉 */
 const openedAt = ref(Date.now())
@@ -53,10 +57,10 @@ function requestClose(): void {
 /** 菜单不能超出视口 */
 const position = computed(() => {
   const width = 168
-  const height = confirming.value ? 116 : 264
+  const height = menuHeight.value || (confirming.value ? 116 : 264)
   return {
     left: `${Math.min(props.x, window.innerWidth - width - 12)}px`,
-    top: `${Math.min(props.y, window.innerHeight - height - 12)}px`,
+    top: `${Math.max(12, Math.min(props.y, window.innerHeight - height - 12))}px`,
   }
 })
 
@@ -91,12 +95,28 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close')
 }
 
+function stopWatchingOpeningTouch(): void {
+  document.removeEventListener('touchend', onOpeningTouchEnd, true)
+  document.removeEventListener('touchcancel', stopWatchingOpeningTouch, true)
+}
+
+function onOpeningTouchEnd(event: TouchEvent): void {
+  // 抬手的位置可能已经被底部菜单覆盖，阻止这次合成点击落到菜单项上。
+  event.preventDefault()
+  stopWatchingOpeningTouch()
+}
+
 onMounted(() => {
+  if (ui.isMobile) {
+    document.addEventListener('touchend', onOpeningTouchEnd, { capture: true, passive: false })
+    document.addEventListener('touchcancel', stopWatchingOpeningTouch, true)
+  }
   document.addEventListener('pointerdown', onDocumentPointerDown)
   document.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
+  stopWatchingOpeningTouch()
   document.removeEventListener('pointerdown', onDocumentPointerDown)
   document.removeEventListener('keydown', onKeydown)
 })
@@ -108,7 +128,7 @@ onBeforeUnmount(() => {
 
     <div
       ref="menu"
-      class="fixed z-50 bg-surface"
+      class="fixed z-50 max-h-[calc(100dvh-24px)] overflow-y-auto bg-surface"
       :class="
         ui.isMobile
           ? 'animate-sheet-up inset-x-0 bottom-0 rounded-t-2xl pb-[var(--safe-bottom)]'
@@ -155,6 +175,14 @@ onBeforeUnmount(() => {
         >
           <Icon name="pin" :size="ui.isMobile ? 17 : 14" />
           {{ message.pinnedAt ? '取消置顶' : '置顶' }}
+        </button>
+        <button
+          v-if="canViewTurnMemory"
+          type="button"
+          :class="itemClass"
+          @click="emit('turn-memory'); emit('close')"
+        >
+          <Icon name="memory" :size="ui.isMobile ? 17 : 14" /> 本轮用到的记忆
         </button>
         <button
           v-if="canRegenerate"

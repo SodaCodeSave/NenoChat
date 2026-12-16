@@ -293,6 +293,7 @@ export async function appendSystemMessage(
     meta?: MessageMeta | null
     replyToId?: string | null
     aiGenerationId?: string | null
+    memoryGenerationId?: string
     aiIndex?: number | null
     clientNonce?: string | null
   },
@@ -317,6 +318,7 @@ export async function appendSystemMessage(
       replyToId: replyPreview?.id ?? null,
       seq,
       aiGenerationId: input.aiGenerationId ?? null,
+      memoryGenerationId: input.memoryGenerationId,
       aiIndex: input.aiIndex ?? null,
       clientNonce: input.clientNonce ?? null,
       createdAt: ts,

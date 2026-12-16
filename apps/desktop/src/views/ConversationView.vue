@@ -752,6 +752,14 @@ function handleContext(payload: { id: string; x: number; y: number }): void {
   contextMenu.value = { message: target, x: payload.x, y: payload.y }
 }
 
+function openTurnMemory(message: Message): void {
+  void router.push({
+    name: 'conversation-settings',
+    params: { conversationId: message.conversationId },
+    query: { memoryFor: message.id },
+  })
+}
+
 async function loadOlder(): Promise<void> {
   await messages.loadOlder(conversationId.value)
 }
@@ -1024,7 +1032,8 @@ onBeforeUnmount(() => {
 
     </Teleport>
 
-    <MessageContextMenu      v-if="contextMenu"
+    <MessageContextMenu
+      v-if="contextMenu && contextMenu.message.conversationId === conversationId"
       :message="contextMenu.message"
       :x="contextMenu.x"
       :y="contextMenu.y"
@@ -1032,6 +1041,7 @@ onBeforeUnmount(() => {
       :can-pin="!contextMenu.message.deletedAt"
       :can-edit="mayEditMessage(contextMenu.message)"
       :can-regenerate="contextMenu.message.id === lastReplyId"
+      :can-view-turn-memory="isAi && contextMenu.message.senderType === SenderType.Ai && !contextMenu.message.deletedAt"
       @close="contextMenu = null"
       @reply="handleReply(contextMenu!.message.id)"
       @edit="handleEdit(contextMenu!.message.id)"
@@ -1043,6 +1053,7 @@ onBeforeUnmount(() => {
       @select="enterSelectionMode(contextMenu!.message.id)"
       @screenshot="openScreenshot([contextMenu!.message.id])"
       @regenerate="handleRegenerate(contextMenu!.message.id)"
+      @turn-memory="openTurnMemory(contextMenu!.message)"
       @continue-writing="handleContinueWriting"
     />
 

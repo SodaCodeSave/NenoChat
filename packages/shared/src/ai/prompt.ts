@@ -153,6 +153,8 @@ export interface PromptComposition {
   messages: ChatMessage[]
   parts: PromptPartNote[]
   systemPromptMode: ResolvedSystemPromptMode
+  /** 通过预算裁剪、实际进入请求的 AI 记忆条目 ID。 */
+  memoryItemIds: string[]
 }
 
 /** 日常对话的平台规则：像真人发消息，不表演动作 */
@@ -384,15 +386,25 @@ function renderRelationshipBlock(persona: AiPersona): string {
 }
 
 /** 一条记忆渲染成一行：类型标签让模型知道该把它当身份、偏好还是没做完的事 */
-function renderMemoryLine(item: AiMemoryItem): string {
-  const label = MEMORY_KIND_LABELS[item.kind] ?? '记忆'
-  const content = item.content.trim().slice(0, 200)
-  return `- [${label}] ${content}`
-}
-
-function renderMemoryBlock(title: string, items: AiMemoryItem[], budget: number): string | null {
-  if (items.length === 0) return null
-  return truncateByToken(`${title}\n${items.map(renderMemoryLine).join('\n')}`, budget)
+function renderMemoryBlock(
+  title: string,
+  items: AiMemoryItem[],
+  budget: number,
+): { text: string; itemIds: string[] } | null {
+  if (budget <= 0) return null
+  let text = title
+  const itemIds: string[] = []
+  for (const item of items) {
+    const content = item.content.trim().slice(0, 200)
+    if (!content) continue
+    const label = MEMORY_KIND_LABELS[item.kind] ?? '记忆'
+    const next = `${text}\n- [${label}] ${content}`
+    // 整条保留或舍弃，避免发送一条意义不完整的记忆。
+    if (estimateTokens(next) > budget) break
+    text = next
+    itemIds.push(item.id)
+  }
+  return itemIds.length > 0 ? { text, itemIds } : null
 }
 
 /** 画像块：只有一个字符串，长度由压缩阶段控制 */
@@ -675,6 +687,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const budget = deriveContextBudget(input.contextLimits)
   const messages: ChatMessage[] = []
   const parts: PromptPartNote[] = []
+  const memoryItemIds: string[] = []
   const roleplay = (input.chatMode ?? ChatMode.Daily) === ChatMode.Roleplay
   const worldBound = Boolean(input.worldContext?.trim()) && budget.schedule > 0
   const globalPrompt = roleplay ? PLATFORM_RULES_ROLEPLAY : PLATFORM_RULES
@@ -872,8 +885,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
 
     const coreBlock = renderMemoryBlock('关于对方你记得的事：', input.memory.core, budget.memories)
     if (coreBlock) {
-      messages.push({ role: 'system', content: coreBlock })
-      coreMemoryTokens = estimateTokens(coreBlock)
+      messages.push({ role: 'system', content: coreBlock.text })
+      memoryItemIds.push(...coreBlock.itemIds)
+      coreMemoryTokens = estimateTokens(coreBlock.text)
       parts.push({ label: '常驻记忆', source: 'memories', tokens: coreMemoryTokens })
     }
   }
@@ -993,8 +1007,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
       Math.max(0, budget.memories - coreMemoryTokens),
     )
     if (relevantBlock) {
-      messages.push({ role: 'system', content: relevantBlock })
-      parts.push({ label: '相关记忆', source: 'relevant', tokens: estimateTokens(relevantBlock) })
+      messages.push({ role: 'system', content: relevantBlock.text })
+      memoryItemIds.push(...relevantBlock.itemIds)
+      parts.push({ label: '相关记忆', source: 'relevant', tokens: estimateTokens(relevantBlock.text) })
     }
   }
 
@@ -1052,7 +1067,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   messages.push({ role: 'system', content: nowBlock })
   parts.push({ label: '此刻', source: 'now', tokens: estimateTokens(nowBlock) })
 
-  return { messages, parts, systemPromptMode: resolved.mode }
+  return { messages, parts, systemPromptMode: resolved.mode, memoryItemIds }
 }
 
 /**

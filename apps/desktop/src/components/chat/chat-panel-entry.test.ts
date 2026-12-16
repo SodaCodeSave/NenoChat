@@ -24,7 +24,8 @@ describe('AI 会话设置里的记忆与日程', () => {
   it('AI 会话设置页内嵌两个面板', () => {
     expect(settingsSource).toContain("import MemoryPanel from '@/components/ai/MemoryPanel.vue'")
     expect(settingsSource).toContain("import SchedulePanel from '@/components/ai/SchedulePanel.vue'")
-    expect(settingsSource).toContain('<MemoryPanel :conversation-id="conversationId" embedded />')
+    expect(settingsSource).toContain(':message-id="turnMemoryMessageId"')
+    expect(settingsSource).toContain('@show-all="showAllMemories"')
     expect(settingsSource).toContain('<SchedulePanel :conversation-id="conversationId" embedded />')
   })
 

@@ -1360,6 +1360,7 @@ export async function createGeneration(
     model: string
     /** 幂等键：同一会话里同一个 nonce 只允许一条生成记录 */
     clientNonce?: string | null
+    memoryItemIds?: string[]
   },
 ): Promise<string> {
   const id = ulid()
@@ -1368,8 +1369,8 @@ export async function createGeneration(
     `INSERT INTO ai_generations
        (id, conversation_id, user_id, user_message_id, provider_id, persona_id, run_location,
         model, status, error, prompt_tokens, completion_tokens, message_ids, started_at, finished_at,
-        client_nonce)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'streaming', NULL, NULL, NULL, NULL, ?, NULL, ?)`,
+        client_nonce, memory_item_ids)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'streaming', NULL, NULL, NULL, NULL, ?, NULL, ?, ?)`,
     [
       id,
       input.conversationId,
@@ -1381,9 +1382,24 @@ export async function createGeneration(
       input.model,
       now(),
       input.clientNonce ?? null,
+      input.memoryItemIds === undefined ? null : JSON.stringify(input.memoryItemIds),
     ],
   )
   return id
+}
+
+export async function findGenerationMemoryItemIds(
+  db: Executor,
+  generationId: string,
+  conversationId: string,
+  userId: string,
+): Promise<string[] | null> {
+  const row = await one<{ memory_item_ids: string[] | null }>(
+    db,
+    'SELECT memory_item_ids FROM ai_generations WHERE id = ? AND conversation_id = ? AND user_id = ?',
+    [generationId, conversationId, userId],
+  )
+  return row?.memory_item_ids ?? null
 }
 
 export interface GenerationByNonceRow {
