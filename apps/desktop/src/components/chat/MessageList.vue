@@ -40,6 +40,7 @@ const props = defineProps<{
   selectedIds?: Set<string>
   /** 群聊会话：简洁样式下发送者名字只在这里显示 */
   isGroup?: boolean
+  canEditMessage?: (message: Message) => boolean
   /** 本会话最后一条 AI 回复的 id：分支切换器挂在它下面 */
   lastReplyId?: string | null
   /** 候选回复数量与当前位置；不足两条时为 null */
@@ -807,6 +808,7 @@ defineExpose({ scrollToBottom, jumpTo })
           :sender-avatar="senderAvatar(row.message)"
           :sender-seed="senderSeed(row.message)"
           :is-own="row.message.senderId === auth.user?.id"
+          :can-edit="canEditMessage?.(row.message) ?? false"
           :show-header="row.showHeader"
           :mention-me="row.mentionMe"
           :pending="row.message.localStatus === 'pending'"

@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
 import { resolveFileUrl } from '@/api/http'
 import { messageApi, conversationApi } from '@/api/endpoints'
+import { canEditMessage } from '@/composables/message-edit'
 import { useRoute, useRouter } from 'vue-router'
 import { ChatMode, SenderType, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
@@ -770,6 +771,10 @@ function handleReply(messageId: string): void {
   editing.value = null
 }
 
+function mayEditMessage(message: Message): boolean {
+  return canEditMessage(message, auth.user?.id, isAi.value, new Set(ai.personas.filter((p) => p.ownerId === auth.user?.id).map((p) => p.id)))
+}
+
 function handleEdit(messageId: string): void {
   editing.value = allMessages.value.find((m) => m.id === messageId) ?? null
   replyTo.value = null
@@ -919,6 +924,7 @@ onBeforeUnmount(() => {
           :select-mode="selectionMode"
           :selected-ids="selectedIds"
           :is-group="isGroup"
+          :can-edit-message="mayEditMessage"
           :last-reply-id="lastReplyId"
           :branch-info="branchInfo"
           @load-older="loadOlder"
@@ -1024,6 +1030,7 @@ onBeforeUnmount(() => {
       :y="contextMenu.y"
       :is-own="contextMenu.message.senderId === auth.user?.id"
       :can-pin="!contextMenu.message.deletedAt"
+      :can-edit="mayEditMessage(contextMenu.message)"
       :can-regenerate="contextMenu.message.id === lastReplyId"
       @close="contextMenu = null"
       @reply="handleReply(contextMenu!.message.id)"

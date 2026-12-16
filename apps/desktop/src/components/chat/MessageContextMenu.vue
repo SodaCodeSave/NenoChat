@@ -10,6 +10,7 @@ const props = defineProps<{
   y: number
   isOwn: boolean
   canPin: boolean
+  canEdit: boolean
   /** 这是本会话最后一条 AI 回复：可以重新生成或接着往下写 */
   canRegenerate?: boolean
 }>()
@@ -58,10 +59,6 @@ const position = computed(() => {
     top: `${Math.min(props.y, window.innerHeight - height - 12)}px`,
   }
 })
-
-const canEdit = computed(
-  () => props.isOwn && props.message.type === 'text' && !props.message.deletedAt,
-)
 
 /** 手机端底部面板的条目样式，桌面端保持紧凑浮层 */
 const itemClass = computed(() =>

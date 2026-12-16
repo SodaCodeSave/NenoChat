@@ -64,6 +64,12 @@ export function findById(db: Executor, id: string): Promise<MessageRow | undefin
   return one<MessageRow>(db, 'SELECT * FROM messages WHERE id = ?', [id])
 }
 
+/** 个人删除后，不再从引用或重生成等旁路读取原消息。 */
+export function findVisibleById(db: Executor, id: string, userId: string): Promise<MessageRow | undefined> {
+  return one<MessageRow>(db, `SELECT * FROM messages WHERE id = ?
+    AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)`, [id, userId])
+}
+
 /** 批量按 id 加载（转发用），返回顺序不作保证，调用方按需排序 */
 export async function findByIds(db: Executor, ids: string[]): Promise<MessageRow[]> {
   if (ids.length === 0) return []

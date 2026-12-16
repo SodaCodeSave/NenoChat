@@ -136,6 +136,19 @@ describe('会话与消息', () => {
     expect(second.json.conversation.id).toBe(first.json.conversation.id)
   })
 
+  it('编辑只允许会话成员编辑自己的消息', async () => {
+    const conv = await api('POST', '/conversations', { token: alice.accessToken, body: { type: 'direct', targetUserId: bob.user.id } })
+    const conversationId = conv.json.conversation.id
+    const sent = await api('POST', '/messages', { token: alice.accessToken, body: { conversationId, clientNonce: 'edit-access-check', type: 'text', content: '原文' } })
+    const id = sent.json.message.id
+    expect((await api('PATCH', `/messages/${id}`, { token: bob.accessToken, body: { content: '越权' } })).status).toBe(403)
+    expect((await api('PATCH', `/messages/${id}`, { token: carol.accessToken, body: { content: '越权' } })).status).toBe(403)
+    const edited = await api('PATCH', `/messages/${id}`, { token: alice.accessToken, body: { content: '新内容' } })
+    expect(edited.status).toBe(200)
+    expect(edited.json.message.content).toBe('新内容')
+    expect(edited.json.message.editedAt).toBeTruthy()
+  })
+
   it('批量删除只影响本人，并验证权限、原子性与同步', async () => {
     const group = await api('POST', '/conversations', {
       token: alice.accessToken, body: { type: 'group', name: '删除测试', memberIds: [bob.user.id] },

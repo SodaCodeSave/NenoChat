@@ -268,3 +268,37 @@ describe('不合法请求', () => {
     expect(result.status).toBeGreaterThanOrEqual(400)
   })
 })
+
+
+describe('编辑与删除后的 AI 上下文', () => {
+  it('本人可编辑自己的消息和 AI 回复，后续模型读取编辑后的内容并排除删除的内容', async () => {
+    const sent = await api('POST', '/messages', {
+      conversationId, clientNonce: 'edit-context-user', type: 'text', content: '原始用户文本 unique-old',
+    })
+    expect(sent.status).toBe(200)
+    const userId = sent.json.message.id
+    const aiMessage = (await pageMessages()).filter((m) => m.senderType === 'ai').at(-1)!
+    const userEdit = await api('PATCH', `/messages/${userId}`, { content: '修改后的用户文本 unique-edited' })
+    const aiEdit = await api('PATCH', `/messages/${aiMessage.id}`, { content: '修改后的 AI 文本 unique-ai-edit' })
+    expect(userEdit.status).toBe(200)
+    expect(aiEdit.status).toBe(200)
+    const generated = await api('POST', '/ai/generations', {
+      conversationId, content: '请继续编辑验证', clientNonce: 'edit-context-generation',
+    })
+    expect(generated.status).toBe(200)
+    let prompt = JSON.stringify(capturedPrompts.at(-1))
+    expect(prompt).toContain('修改后的用户文本 unique-edited')
+    expect(prompt).toContain('修改后的 AI 文本 unique-ai-edit')
+    expect(prompt).not.toContain('原始用户文本 unique-old')
+
+    expect((await api('POST', `/conversations/${conversationId}/messages/delete`, { messageIds: [userId, aiMessage.id] })).status).toBe(200)
+    expect((await api('PATCH', `/messages/${aiMessage.id}`, { content: '不应成功' })).status).toBe(404)
+    const next = await api('POST', '/ai/generations', {
+      conversationId, content: '请继续删除验证', clientNonce: 'delete-context-generation',
+    })
+    expect(next.status).toBe(200)
+    prompt = JSON.stringify(capturedPrompts.at(-1))
+    expect(prompt).not.toContain('修改后的用户文本 unique-edited')
+    expect(prompt).not.toContain('修改后的 AI 文本 unique-ai-edit')
+  })
+})

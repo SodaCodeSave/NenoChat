@@ -11,6 +11,7 @@ import type { Executor } from '../db'
 import { withTx } from '../db/tx'
 import { run } from '../db'
 import * as messagesRepo from '../db/repo/messages'
+import * as aiRepo from '../db/repo/ai'
 import type { MessageRow } from '../db/repo/messages'
 import * as conversationsRepo from '../db/repo/conversations'
 import * as membersRepo from '../db/repo/members'
@@ -347,9 +348,20 @@ export async function edit(
   input: { messageId: string; userId: string; content: string; deviceId?: string | null },
 ): Promise<Message> {
   const message = await withTx(db, async (tx) => {
-    const row = await messagesRepo.findById(tx, input.messageId)
+    const row = await messagesRepo.findVisibleById(tx, input.messageId, input.userId)
     if (!row || row.deleted_at !== null) throw err.notFound('消息不存在')
-    if (row.sender_id !== input.userId) throw err.forbidden('只能编辑自己发送的消息')
+    await assertMember(tx, row.conversation_id, input.userId)
+    if (row.type !== 'text') throw err.validation('只能编辑文本消息')
+    if (row.sender_id !== input.userId) {
+      const conversation = await conversationsRepo.findById(tx, row.conversation_id)
+      const isOwnedAiConversation = conversation?.type === 'ai' && conversation.ai_owner_user_id === input.userId
+      const personaId = messagesRepo.mapMessage(row).meta?.ai?.personaId
+      const persona = personaId ? await aiRepo.findPersona(tx, personaId) : undefined
+      const isOwnedGroupAi = conversation?.type === 'group' && row.sender_type === 'ai' && persona?.owner_id === input.userId && persona.user_id === row.sender_id
+      if (!((row.sender_type === 'ai' || row.sender_type === 'actor') && isOwnedAiConversation) && !isOwnedGroupAi) {
+        throw err.forbidden('只能编辑自己或自己 AI 角色发送的消息')
+      }
+    }
 
     const ts = now()
     const updated = await messagesRepo.updateContent(tx, row.id, input.content, ts, input.deviceId ?? null)

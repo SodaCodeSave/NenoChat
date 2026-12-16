@@ -1838,8 +1838,9 @@ async function compactMemoryAfterGeneration(
       db,
       `SELECT seq, sender_type, content FROM messages
          WHERE conversation_id = ? AND seq > ? AND deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
          ORDER BY seq ASC LIMIT ?`,
-      [input.conversationId, lastCompacted, MEMORY_COMPACT.batchMessages],
+      [input.conversationId, lastCompacted, input.userId, MEMORY_COMPACT.batchMessages],
     )
     if (pendingRows.length < MEMORY_COMPACT.messagesSinceCompact) return
 
@@ -1982,7 +1983,7 @@ async function replaceReplyForRegeneration(
   const targetId = input.regenerateMessageId
   if (!targetId) throw err.validation('缺少要重新生成的消息')
 
-  const target = await messagesRepo.findById(db, targetId)
+  const target = await messagesRepo.findVisibleById(db, targetId, input.userId)
   if (!target || target.conversation_id !== input.conversationId) {
     throw err.notFound('要重新生成的消息不存在')
   }
@@ -1993,8 +1994,9 @@ async function replaceReplyForRegeneration(
   const userRow = await one<messagesRepo.MessageRow>(
     db,
     `SELECT * FROM messages WHERE conversation_id = ? AND seq < ? AND deleted_at IS NULL
-       AND sender_type = ? ORDER BY seq DESC LIMIT 1`,
-    [input.conversationId, target.seq, SenderType.User],
+       AND sender_type = ? AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
+       ORDER BY seq DESC LIMIT 1`,
+    [input.conversationId, target.seq, SenderType.User, input.userId],
   )
   if (!userRow) throw err.validation('这条回复之前没有用户消息，无法重新生成')
 
@@ -2209,7 +2211,7 @@ async function runGenerationOnServer(
 
   // 用户是在引用某条历史消息后发问时，把被引原文一并交给模型
   const userRow = userMessageId ? await messagesRepo.findById(db, userMessageId) : undefined
-  const quotedRow = userRow?.reply_to_id ? await messagesRepo.findById(db, userRow.reply_to_id) : null
+  const quotedRow = userRow?.reply_to_id ? await messagesRepo.findVisibleById(db, userRow.reply_to_id, input.userId) : null
   const quoted =
     quotedRow && quotedRow.conversation_id === input.conversationId && !quotedRow.deleted_at
       ? quotedRow.content.trim().slice(0, 400)
@@ -3053,8 +3055,9 @@ async function appendUserMessage(
     `SELECT id FROM messages
        WHERE conversation_id = ? AND sender_id = ? AND sender_type = 'user'
          AND deleted_at IS NULL AND content = ? AND created_at >= ?
+         AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
        ORDER BY seq DESC LIMIT 1`,
-    [conversationId, userId, content, Date.now() - 15_000],
+    [conversationId, userId, content, Date.now() - 15_000, userId],
   )
   if (duplicate) return duplicate.id
 

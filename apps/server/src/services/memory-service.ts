@@ -635,8 +635,9 @@ export async function consolidateGroupIfDue(db: DB, input: GroupConsolidationInp
     db,
     `SELECT seq, sender_id, content FROM messages
      WHERE conversation_id = ? AND seq > ? AND deleted_at IS NULL AND content <> ''
+       AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
      ORDER BY seq ASC LIMIT ?`,
-    [input.conversationId, cursor, MEMORY_COMPACT.batchMessages],
+    [input.conversationId, cursor, input.ownerId, MEMORY_COMPACT.batchMessages],
   )
   if (rows.length < (input.minMessages ?? MEMORY_COMPACT.messagesSinceCompact)) return false
 

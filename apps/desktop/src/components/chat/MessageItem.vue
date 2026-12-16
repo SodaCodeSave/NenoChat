@@ -34,6 +34,7 @@ const props = defineProps<{
   senderAvatar?: string | null
   senderSeed?: string
   isOwn: boolean
+  canEdit?: boolean
   showHeader: boolean
   mentionMe?: boolean
   pending?: boolean
@@ -842,7 +843,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
         <Icon name="reply" :size="14" />
       </button>
       <button
-        v-if="isOwn"
+        v-if="canEdit"
         type="button"
         class="rounded p-1 text-muted hover:bg-surface-2 hover:text-text"
         title="编辑"

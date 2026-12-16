@@ -335,12 +335,13 @@ async function rosterOf(db: DB, conversationId: string, selfBotId: string): Prom
   }))
 }
 
-async function recentMessages(db: DB, conversationId: string): Promise<Message[]> {
+async function recentMessages(db: DB, conversationId: string, userId: string): Promise<Message[]> {
   const rows = await messagesRepo.page(db, {
     conversationId,
     before: null,
     after: null,
     limit: RECENT_LIMIT,
+    visibleToUserId: userId,
   })
   return rows.reverse().map(messagesRepo.mapMessage)
 }
@@ -350,9 +351,10 @@ async function quotedOfMessage(
   db: DB,
   replyToId: string | null | undefined,
   nameById: Map<string, string>,
+  userId: string,
 ): Promise<{ speaker: string; content: string } | null> {
   if (!replyToId) return null
-  const row = await messagesRepo.findById(db, replyToId)
+  const row = await messagesRepo.findVisibleById(db, replyToId, userId)
   if (!row) return null
   const fallbackName = row.sender_id ? (await usersRepo.findById(db, row.sender_id))?.display_name ?? null : null
   const speaker =
@@ -365,6 +367,7 @@ async function toPromptRecent(
   messages: Message[],
   selfBotId: string,
   nameById: Map<string, string>,
+  userId: string,
 ): Promise<Array<{
   speaker: string
   content: string
@@ -388,7 +391,7 @@ async function toPromptRecent(
       content,
       isSelf: message.senderId === selfBotId,
       mentionsSelf: Boolean(message.meta?.mentions?.includes(selfBotId)),
-      replyTo: await quotedOfMessage(db, message.replyToId, nameById),
+      replyTo: await quotedOfMessage(db, message.replyToId, nameById, userId),
     })
   }
   return out
@@ -400,7 +403,7 @@ async function buildTurnPrompt(
 ): Promise<ReturnType<typeof buildGroupPrompt>> {
   const conversation = await conversationsRepo.findById(db, input.conversationId)
   const persona = aiRepo.mapPersona(input.member.persona)
-  const messages = await recentMessages(db, input.conversationId)
+  const messages = await recentMessages(db, input.conversationId, input.member.persona.owner_id)
   const memberRows = await membersRepo.listActive(db, input.conversationId)
   const nameById = new Map<string, string>()
   for (const row of memberRows) {
@@ -410,7 +413,7 @@ async function buildTurnPrompt(
 
   // 每条群消息都可能触发多个角色各跑一次，输入量按用户设的窗口压
   const settings = await aiRepo.readGlobalSettings(db, input.member.persona.owner_id)
-  const triggerRow = input.trigger ? await messagesRepo.findById(db, input.trigger.messageId) : null
+  const triggerRow = input.trigger ? await messagesRepo.findVisibleById(db, input.trigger.messageId, input.member.persona.owner_id) : null
   const scheduleRow = await scheduleRepo.findSchedule(
     db,
     input.member.persona.id,
@@ -432,15 +435,15 @@ async function buildTurnPrompt(
     energy: input.energy,
     groupName: conversation?.name ?? '群聊',
     members: await rosterOf(db, input.conversationId, input.member.botUserId),
-    recent: await toPromptRecent(db, messages, input.member.botUserId, nameById),
+    recent: await toPromptRecent(db, messages, input.member.botUserId, nameById, input.member.persona.owner_id),
     mode: input.kind,
     stickers: await aiStickerOptionsForPersona(db, input.member.persona),
-    trigger: input.trigger
+    trigger: input.trigger && triggerRow
       ? {
           speaker: input.trigger.speaker,
-          content: input.trigger.content,
+          content: triggerRow.content,
           mustReply: input.trigger.mustReply,
-          replyTo: triggerRow ? await quotedOfMessage(db, triggerRow.reply_to_id, nameById) : null,
+          replyTo: triggerRow ? await quotedOfMessage(db, triggerRow.reply_to_id, nameById, input.member.persona.owner_id) : null,
         }
       : null,
     idleHours:
