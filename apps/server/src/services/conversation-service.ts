@@ -8,7 +8,7 @@ import {
   type Conversation,
   type Member,
 } from '@nenochat/shared'
-import { all, type DB } from '../db'
+import { all, one, type DB } from '../db'
 import { withTx } from '../db/tx'
 import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
@@ -231,6 +231,9 @@ export async function update(
 
 export async function addMembers(db: DB, conversationId: string, actorId: string, userIds: string[]): Promise<Member[]> {
   await assertPermission(db, conversationId, actorId, Permission.MANAGE_MEMBERS)
+  if (await one(db, 'SELECT conversation_id FROM im_group_mirrors WHERE conversation_id = ?', [conversationId])) {
+    throw err.forbidden('QQ 群镜像仅供接入账号查看')
+  }
   await assertAddableUsers(db, actorId, userIds)
 
   const added = await withTx(db, async (tx) => {
@@ -385,6 +388,10 @@ export async function updateMember(
     }
 
     const actor = await assertMember(tx, conversationId, actorId)
+    if ((patch.allow !== undefined || patch.deny !== undefined || patch.role !== undefined)
+        && await one(tx, 'SELECT conversation_id FROM im_group_mirrors WHERE conversation_id = ?', [conversationId])) {
+      throw err.forbidden('QQ 群镜像的权限无法从会话修改')
+    }
     if (actorId !== targetUserId) {
       await assertPermission(tx, conversationId, actorId, Permission.MANAGE_MEMBERS)
       assertOutranks(actor, target)

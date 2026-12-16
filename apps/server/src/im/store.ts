@@ -1,0 +1,350 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { ulid } from '@nenochat/shared'
+import { all, one, run, type DB } from '../db'
+import { withTx } from '../db/tx'
+import { env } from '../env'
+import { encryptSecret } from '../util/crypto'
+import { err } from '../util/errors'
+import { emitMirror, mirrorInbound } from './mirror'
+import { type Incoming, type ImAdapter, type ImKind, napcatEndpoint, numericId, openId, passiveDeadline } from './protocol'
+
+export interface Connection {
+  id: string
+  owner_id: string
+  adapter: ImAdapter
+  bot_id: string
+  label: string
+  endpoint: string | null
+  sandbox: boolean
+  secret_enc: string
+  enabled: boolean
+  revision: number
+  persona_id: string | null
+  conversation_id: string | null
+  owner_selected_conversation_id: string | null
+  groups: string[]
+  allow_visitors: boolean
+  bound_id: string | null
+  pairing_hash: string | null
+  pairing_expected_id: string | null
+  pairing_expires_at: number | null
+  pairing_attempts: number
+  pairing_issued_at: number | null
+  status: string
+  last_event_at: number | null
+}
+
+export interface Policy {
+  mode: 'isolated' | 'shared'
+  public_prompt: string
+  revision: number
+}
+
+export interface ImEvent {
+  id: string
+  connection_id: string
+  kind: ImKind
+  target_id: string
+  external_id: string
+  sender_id: string
+  sender_name: string | null
+  persona_id: string | null
+  connection_revision: number
+  policy_revision: number
+  scope: 'owner' | 'isolated' | 'shared' | 'control'
+  conversation_id: string | null
+  message_id: string | null
+  received_at: number
+  expires_at: number
+  input: string | null
+  reply: string | null
+  status: string
+  reason: string | null
+  delivery_id: string | null
+}
+
+export function bridgeEnabled(): boolean {
+  return env.IM_BRIDGE_ENABLED === 'true'
+}
+
+function qqWebhook(id: string): string | null {
+  try {
+    const base = new URL(env.PUBLIC_BASE_URL)
+    if (base.protocol === 'https:' && !base.username && !base.password) {
+      return new URL('/api/v1/im/qq/' + id, base).href
+    }
+  } catch {
+    // An invalid public URL cannot be used for a callback.
+  }
+  return null
+}
+
+export function connection(db: DB, id: string, lock = false) {
+  return one<Connection>(db, 'SELECT * FROM im_connections WHERE id = ?' + (lock ? ' FOR UPDATE' : ''), [id])
+}
+
+export function policy(db: DB, personaId: string, lock = false) {
+  return one<Policy>(db, 'SELECT * FROM im_persona_policies WHERE persona_id = ?' + (lock ? ' FOR SHARE' : ''), [personaId])
+}
+
+export function publicConnection(row: Connection, admin = false) {
+  return {
+    id: row.id,
+    label: row.label,
+    adapter: row.adapter,
+    botId: row.bot_id,
+    ownerId: row.owner_id,
+    endpoint: admin ? row.endpoint : undefined,
+    sandbox: row.sandbox,
+    enabled: row.enabled,
+    status: bridgeEnabled() ? row.status : 'disabled',
+    lastEventAt: row.last_event_at,
+    webhook: row.adapter === 'qq' ? qqWebhook(row.id) : null,
+    personaId: row.persona_id,
+    conversationId: row.conversation_id,
+    selectedConversationId: row.owner_selected_conversation_id ?? row.conversation_id,
+    whiteList: row.groups,
+    allowVisitors: row.allow_visitors,
+    ...(admin ? {} : { boundId: row.bound_id }),
+  }
+}
+
+export async function ownedConnection(db: DB, id: string, ownerId: string, lock = false): Promise<Connection> {
+  const row = await connection(db, id, lock)
+  if (!row || row.owner_id !== ownerId) throw err.notFound('接入不存在')
+  return row
+}
+
+export async function assertPersona(db: DB, ownerId: string, personaId: string): Promise<void> {
+  if (!(await one(db, `SELECT id FROM ai_personas WHERE id = ? AND owner_id = ? AND deleted_at IS NULL
+        AND is_system = 0`, [personaId, ownerId]))) throw err.notFound('可接入的角色不存在')
+}
+
+export async function ownerSession(db: DB, ownerId: string, id: string) {
+  return one<{ persona_id: string; conversation_id: string }>(db, `
+    SELECT c.id AS conversation_id, c.ai_persona_id AS persona_id
+    FROM conversations c JOIN ai_personas p ON p.id = c.ai_persona_id
+    JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
+    LEFT JOIN ai_sessions s ON s.conversation_id = c.id
+    WHERE c.id = ? AND c.type = 'ai' AND c.ai_owner_user_id = p.owner_id
+      AND p.owner_id = m.user_id AND p.deleted_at IS NULL AND p.is_system = 0 AND c.deleted_at IS NULL
+      AND (s.persona_id IS NULL OR s.persona_id = p.id)`, [ownerId, id])
+}
+
+export async function createConnection(db: DB, input: {
+  ownerId: string
+  label: string
+  adapter: ImAdapter
+  botId: string
+  endpoint?: string
+  secret: string
+  sandbox: boolean
+}) {
+  const endpoint = input.adapter === 'onebot11'
+    ? napcatEndpoint(input.endpoint ?? '', env.IM_NAPCAT_ENDPOINTS)
+    : null
+  if (!numericId(input.botId)) throw err.validation('机器人 QQ 号或 AppID 必须是数字字符串')
+  if (input.adapter === 'onebot11' && !endpoint) throw err.validation('请选择服务器明确允许的 NapCat 内网 WebSocket 地址')
+  if (!(await one(db, `SELECT id FROM users WHERE id = ? AND status = 'active' AND is_bot = 0`, [input.ownerId]))) {
+    throw err.notFound('NenoChat 账号不存在')
+  }
+  const row = await one<Connection>(db, `
+    INSERT INTO im_connections (id, owner_id, adapter, bot_id, label, endpoint, sandbox, secret_enc)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING *`,
+  [ulid(), input.ownerId, input.adapter, input.botId, input.label, endpoint, input.sandbox, encryptSecret(input.secret)])
+  if (!row) throw err.conflict('此机器人或 NapCat 地址已配置')
+  return publicConnection(row, true)
+}
+
+export async function updateTransport(db: DB, id: string, input: {
+  enabled: boolean
+  secret?: string
+  label?: string
+  endpoint?: string
+}) {
+  return withTx(db, async (tx) => {
+    const row = await connection(tx, id, true)
+    if (!row) throw err.notFound('接入不存在')
+    const endpoint = input.endpoint === undefined ? row.endpoint : napcatEndpoint(input.endpoint, env.IM_NAPCAT_ENDPOINTS)
+    if (input.endpoint !== undefined && (row.adapter !== 'onebot11' || !endpoint)) {
+      throw err.validation('请选择服务器明确允许的 NapCat 内网 WebSocket 地址')
+    }
+    if (input.enabled) {
+      if (!bridgeEnabled()) throw err.validation('服务器尚未开启 IM_BRIDGE_ENABLED')
+      if (row.adapter === 'qq' && !qqWebhook(row.id)) throw err.validation('QQ 回调需要配置 HTTPS PUBLIC_BASE_URL')
+      if (row.adapter === 'onebot11' && !napcatEndpoint(endpoint ?? '', env.IM_NAPCAT_ENDPOINTS)) {
+        throw err.validation('NapCat 地址目前不在服务器允许列表内')
+      }
+    }
+    const transportChanged = row.enabled !== input.enabled || endpoint !== row.endpoint || Boolean(input.secret)
+    const next = await one<Connection>(tx, `
+      UPDATE im_connections SET enabled = ?, secret_enc = COALESCE(?, secret_enc),
+        label = COALESCE(?, label), endpoint = ?, revision = revision + 1,
+        pairing_hash = NULL, pairing_expected_id = NULL, pairing_expires_at = NULL,
+        last_event_at = CASE WHEN ? THEN NULL ELSE last_event_at END, status = ?
+      WHERE id = ? RETURNING *`, [
+      input.enabled, input.secret ? encryptSecret(input.secret) : null, input.label ?? null, endpoint,
+      transportChanged, transportChanged ? (input.enabled ? 'waiting' : 'disabled') : row.status, id,
+    ])
+    return publicConnection(next!, true)
+  }).catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === '23505') {
+      throw err.conflict('此 NapCat 地址已配置')
+    }
+    throw error
+  })
+}
+
+export async function updateRouting(db: DB, id: string, ownerId: string, input: {
+  personaId: string
+  conversationId: string
+  whiteList: string[]
+  allowVisitors: boolean
+}) {
+  return withTx(db, async (tx) => {
+    const row = await ownedConnection(tx, id, ownerId, true)
+    await assertPersona(tx, ownerId, input.personaId)
+    const session = await ownerSession(tx, ownerId, input.conversationId)
+    if (session?.persona_id !== input.personaId) throw err.validation('请选择该角色属于你的现有 AI 私聊')
+    const idValidator = row.adapter === 'onebot11' ? numericId : openId
+    if (!input.whiteList.every(idValidator)) throw err.validation('群白名单中的 ID 格式有误')
+    const updated = await one<Connection>(tx, `
+      UPDATE im_connections SET persona_id = ?, conversation_id = ?, owner_selected_conversation_id = NULL,
+        groups = ?, allow_visitors = ?, revision = revision + 1,
+        pairing_hash = NULL, pairing_expected_id = NULL, pairing_expires_at = NULL
+      WHERE id = ? RETURNING *`,
+      [input.personaId, input.conversationId, [...new Set(input.whiteList)], input.allowVisitors, id])
+    return publicConnection(updated!)
+  })
+}
+
+const hashPairing = (code: string) => createHash('sha256').update(code).digest('hex')
+
+export async function issuePairing(db: DB, id: string, ownerId: string, expectedId: string | undefined) {
+  return withTx(db, async (tx) => {
+    const row = await ownedConnection(tx, id, ownerId, true)
+    if (!bridgeEnabled() || !row.enabled) throw err.conflict('请先启用接入')
+    if (!row.conversation_id || !(await ownerSession(tx, ownerId, row.conversation_id))) {
+      throw err.validation('请先选择现有 AI 私聊')
+    }
+    if (row.bound_id) throw err.conflict('此机器人已有绑定，请先解绑')
+    if (row.adapter === 'onebot11' && (!numericId(expectedId) || expectedId === row.bot_id)) {
+      throw err.validation('请输入自己的 QQ 数字账号')
+    }
+    const now = Date.now()
+    if (row.pairing_issued_at && now - row.pairing_issued_at < 10_000) throw err.rateLimited('请稍后再申请配对码')
+    const code = randomBytes(12).toString('hex')
+    const expiresAt = now + 5 * 60_000
+    await run(tx, `
+      UPDATE im_connections SET pairing_hash = ?, pairing_expected_id = ?, pairing_expires_at = ?,
+        pairing_attempts = 0, pairing_issued_at = ? WHERE id = ?`,
+    [hashPairing(code), row.adapter === 'onebot11' ? expectedId : null, expiresAt, now, id])
+    return { command: '/绑定 ' + code, expiresAt }
+  })
+}
+
+export async function clearPairing(db: DB, id: string, ownerId: string) {
+  await withTx(db, async (tx) => {
+    await ownedConnection(tx, id, ownerId, true)
+    await run(tx, `
+      UPDATE im_connections SET bound_id = NULL, pairing_hash = NULL, pairing_expected_id = NULL,
+        pairing_expires_at = NULL, owner_selected_conversation_id = NULL, revision = revision + 1 WHERE id = ?`, [id])
+  })
+}
+
+async function consumePairing(db: DB, row: Connection, event: Incoming, receivedAt: number): Promise<string | null> {
+  if (event.kind !== 'private' || row.bound_id || !row.pairing_hash || !row.pairing_expires_at
+      || receivedAt >= row.pairing_expires_at || event.occurredAt < (row.pairing_issued_at ?? 0) - 1000
+      || row.pairing_attempts >= 5 || (row.pairing_expected_id && row.pairing_expected_id !== event.senderId)) return null
+  const code = /^\/绑定\s+([0-9a-f]{24})$/.exec(event.content)?.[1]
+  // The connection row is locked for the entire insert and single-use consumption.
+  if (!code || !timingSafeEqual(Buffer.from(hashPairing(code), 'hex'), Buffer.from(row.pairing_hash, 'hex'))) {
+    await run(db, 'UPDATE im_connections SET pairing_attempts = pairing_attempts + 1 WHERE id = ?', [row.id])
+    return null
+  }
+  if (!row.conversation_id || !(await ownerSession(db, row.owner_id, row.conversation_id))) return null
+  await run(db, `UPDATE im_connections SET bound_id = ?, pairing_hash = NULL, pairing_expected_id = NULL,
+    pairing_expires_at = NULL WHERE id = ?`, [event.senderId, row.id])
+  return '配对成功。之后发给我的私聊会继续你选定的 NenoChat 会话。'
+}
+
+async function selectSession(db: DB, row: Connection, name: string) {
+  const candidates = await all<{ id: string }>(db, `
+    SELECT c.id FROM conversations c JOIN ai_personas p ON p.id = c.ai_persona_id
+    JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = ? AND m.left_at IS NULL
+    WHERE c.type = 'ai' AND c.ai_owner_user_id = m.user_id AND c.deleted_at IS NULL
+      AND p.owner_id = m.user_id AND p.deleted_at IS NULL AND p.is_system = 0
+      AND (c.id = ? OR p.name = ?) ORDER BY CASE WHEN c.id = ? THEN 0 ELSE 1 END, c.updated_at DESC, c.id LIMIT 1`,
+    [row.owner_id, name, name, name])
+  const target = candidates[0] && await ownerSession(db, row.owner_id, candidates[0].id)
+  if (!target) return '找不到可用的角色私聊。请先在 NenoChat 打开该角色的会话。'
+  await run(db, 'UPDATE im_connections SET owner_selected_conversation_id = ? WHERE id = ?', [target.conversation_id, row.id])
+  return '已切换到所选的 NenoChat 私聊。'
+}
+
+/** Only the built-in transport calls this after authenticating the bot. */
+export async function enqueue(db: DB, authenticated: Connection, incoming: Incoming): Promise<boolean> {
+  const receivedAt = Date.now()
+  const expiresAt = passiveDeadline(authenticated.adapter, incoming, receivedAt)
+  let mirror: Awaited<ReturnType<typeof mirrorInbound>> = undefined
+  const accepted = await withTx(db, async (tx) => {
+    const row = await connection(tx, authenticated.id, true)
+    if (!row?.enabled || row.revision !== authenticated.revision || !bridgeEnabled()) return false
+    if (!(await one(tx, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) return false
+    await run(tx, "UPDATE im_connections SET status = 'connected', last_event_at = ? WHERE id = ?", [receivedAt, row.id])
+    if (incoming.kind === 'group' && !row.groups.includes(incoming.targetId)) return false
+    if (incoming.occurredAt < receivedAt - 24 * 60 * 60_000) return false
+
+    const pairing = /^\/绑定(?:\s|$)/.test(incoming.content)
+    const selection = /^\/角色(?:\s|$)/.test(incoming.content)
+    const proposal = /^\/共享(?:\s|$)/.test(incoming.content)
+    const owner = incoming.kind === 'private' && Boolean(row.bound_id && row.bound_id === incoming.senderId)
+    const control = pairing || selection || proposal
+    if (!control && incoming.kind === 'private' && !owner && !row.allow_visitors) return false
+
+    const ownerConversation = row.owner_selected_conversation_id ?? row.conversation_id
+    const session = owner && ownerConversation ? await ownerSession(tx, row.owner_id, ownerConversation) : null
+    const personaId = owner ? session?.persona_id ?? null : row.persona_id
+    const currentPolicy = !owner && personaId ? await policy(tx, personaId, true) : undefined
+    const scope = control ? 'control' : owner ? 'owner' : currentPolicy?.mode ?? 'isolated'
+    // Bounded pending work prevents a public account from growing the live queue indefinitely.
+    const pending = await one<{ count: number }>(tx, `
+      SELECT COUNT(*) FROM im_events WHERE connection_id = ? AND status IN ('pending', 'generating', 'ready', 'sending')`, [row.id])
+    if ((pending?.count ?? 0) >= 100) throw err.rateLimited('IM 接收队列已满')
+    const id = ulid()
+    const inserted = await one<ImEvent>(tx, `
+      INSERT INTO im_events (id, connection_id, kind, target_id, external_id, sender_id, sender_name,
+        persona_id, connection_revision, policy_revision, scope, conversation_id, received_at, expires_at, input, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING *`,
+    [id, row.id, incoming.kind, incoming.targetId, incoming.externalId, incoming.senderId, incoming.senderName,
+      personaId, row.revision, currentPolicy?.revision ?? 0, scope, session?.conversation_id ?? null,
+      receivedAt, expiresAt, control ? null : incoming.content, control ? 'ignored' : 'pending'])
+    if (!inserted) return false
+    if (!control) {
+      mirror = await mirrorInbound(tx, row, inserted)
+      return true
+    }
+    if (expiresAt <= receivedAt) return true
+
+    let reply: string | null = null
+    if (pairing) reply = await consumePairing(tx, row, incoming, receivedAt)
+    else if (selection && owner) reply = await selectSession(tx, row, incoming.content.slice('/角色'.length).trim())
+    else if (proposal && !owner && personaId && currentPolicy?.mode === 'shared'
+        && (incoming.kind === 'group' || row.allow_visitors)) {
+      const content = incoming.content.slice('/共享'.length).trim()
+      if (content && content.length <= 500) {
+        const count = await one<{ count: number }>(tx, `
+          SELECT COUNT(*) FROM im_shared_proposals WHERE persona_id = ? AND reviewed_at IS NULL`, [personaId])
+        if ((count?.count ?? 0) < 30) {
+          await run(tx, `INSERT INTO im_shared_proposals (id, persona_id, connection_id, sender_id, content, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)`, [id, personaId, row.id, incoming.senderId, content, receivedAt])
+          reply = '共享提议已提交，主人审核后才会向其他访客公开。'
+        }
+      }
+    }
+    if (reply) await run(tx, "UPDATE im_events SET reply = ?, status = 'ready' WHERE id = ?", [reply, id])
+    return true
+  })
+  void emitMirror(db, mirror)
+  return accepted
+}

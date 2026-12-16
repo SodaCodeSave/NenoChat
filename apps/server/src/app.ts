@@ -32,6 +32,8 @@ import { webSearchRoutes } from './http/routes/web-search'
 import { mcpServerRoutes } from './http/routes/mcp-servers'
 import { skillRoutes } from './http/routes/skills'
 import { adminRoutes } from './http/routes/admin'
+import { imManagementRoutes, qqWebhookRoutes } from './http/routes/im'
+import { registerImWorker } from './im/worker'
 import { worldRoutes } from './http/routes/world'
 import { registerWs } from './ws/server'
 import { initConnectorRuntime } from './connectors/bootstrap'
@@ -43,7 +45,7 @@ import { startAttachmentReclaimer } from './services/attachment-gc'
 import { startHousekeepingCron } from './services/housekeeping'
 import { startWorldScheduler } from './services/world-scheduler'
 
-export async function buildApp(): Promise<FastifyInstance> {
+export async function buildApp(options: { qqFetch?: typeof fetch } = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
@@ -174,12 +176,15 @@ export async function buildApp(): Promise<FastifyInstance> {
       await scope.register(skillRoutes)
       await scope.register(worldRoutes)
       await scope.register(adminRoutes)
+      await scope.register(imManagementRoutes)
+      await scope.register(qqWebhookRoutes)
     },
     { prefix: API_PREFIX },
   )
 
   await app.register(serverInfoRoutes, { prefix: API_PREFIX })
   await registerWs(app)
+  registerImWorker(app, getDb(), options.qqFetch ?? fetch)
 
   // 主动消息调度：由服务端统一判定与生成，多端看到的是同一条
   const stopProactive = await startProactiveScheduler(app, getDb())

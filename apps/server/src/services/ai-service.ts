@@ -1837,7 +1837,7 @@ export async function resolveEmbeddingTarget(
  * 产出「近期摘要 + 长期画像 + 记忆操作」，关系系统开着时顺带更新关系。
  * 整个函数自吞错误，失败等下次生成再试。
  */
-async function compactMemoryAfterGeneration(
+export async function compactMemoryAfterGeneration(
   db: DB,
   input: {
     conversationId: string
@@ -1997,7 +1997,7 @@ const generationQueues = new Map<string, Promise<unknown>>()
  * 后到的排队等前一个落地（成败都算），链排空了就删掉，免得 Map 无限膨胀。
  * 只在 generateOnServer 顶层入队，任务内部绝不再对同一 key 入队，不会死锁。
  */
-function enqueueGeneration<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
+export function enqueueGeneration<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
   const previous = generationQueues.get(conversationId) ?? Promise.resolve()
   const run = previous.then(task, task)
   const settled = run.then(
@@ -3567,6 +3567,7 @@ export async function callUpstream(input: {
   /** 传入后走 function calling，上游可能回 tool_calls 而不是最终回复 */
   tools?: ChatToolDef[]
   record?: UpstreamRecordContext
+  signal?: AbortSignal
 }): Promise<UpstreamResult> {
   const base = input.baseUrl.trimEnd().replace(/\/$/, '')
   const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`
@@ -3595,7 +3596,7 @@ export async function callUpstream(input: {
         stream: false,
         ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
       }),
-      signal: controller.signal,
+      signal: input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal,
     })
 
     if (!response.ok) {
