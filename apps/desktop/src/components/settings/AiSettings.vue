@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runRowRequest } from './async-actions'
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { fillEmptyPrices, lookupPrice, type PriceSuggestion } from '@/services/price-radar'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -110,22 +111,12 @@ async function suggestPrice(entry: AiProviderModel) {
   const { name, baseUrl } = providerForm.value
   const model = entry.model
   const valid = () => providerForm.value.name === name && providerForm.value.baseUrl === baseUrl && !!providerForm.value.models?.includes(entry) && entry.model === model
-  priceStates.value.set(entry, { loading: true, message: '' })
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const suggestion = await Promise.race([
-      lookupPrice(baseUrl, model, AI_PROVIDER_PRESETS, name),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 10000) }),
-    ])
-    if (!valid()) return
-    if (!suggestion) priceStates.value.set(entry, { loading: false, message: '未找到唯一且单位兼容的价格；请检查后重试。' })
-    else if (generation === priceGeneration) pricePending.value = { entry, suggestion, name, baseUrl, model }
-  } catch {
-    if (valid()) priceStates.value.set(entry, { loading: false, message: '价格速查失败或超时，请重试。' })
-  } finally {
-    if (timer) clearTimeout(timer)
-    if (priceStates.value.get(entry)?.loading) priceStates.value.set(entry, { loading: false, message: '' })
-  }
+  const suggestion = await runRowRequest(priceStates.value, entry,
+    () => lookupPrice(baseUrl, model, AI_PROVIDER_PRESETS, name), valid, 10000)
+  if (!valid() || suggestion === undefined) return
+  if (!suggestion) priceStates.value.set(entry, { loading: false, message: '未找到唯一且单位兼容的价格；请检查后重试。' })
+  else if (generation === priceGeneration) pricePending.value = { entry, suggestion, name, baseUrl, model }
+
 }
 function applyPrice() {
   const pending = pricePending.value
