@@ -26,6 +26,11 @@ const ICON_MOTION_DURATION_KEY = 'nenochat.iconMotionDuration'
 const THINKING_ANIMATION_KEY = 'nenochat.showThinkingAnimation'
 const THINKING_ANIMATION_STYLE_KEY = 'nenochat.thinkingAnimationStyle'
 const CONVERSATION_LIST_KEY = 'nenochat.conversationListCollapsed'
+const CONVERSATION_LIST_WIDTH_KEY = 'nenochat.conversationListWidth'
+const CONVERSATION_LIST_COLLAPSED_WIDTH = 72
+const CONVERSATION_LIST_MIN_EXPANDED_WIDTH = 160
+const CONVERSATION_LIST_DEFAULT_WIDTH = 320
+const CONVERSATION_LIST_MAX_WIDTH = 360
 const CONVERSATION_ACTIVE_STYLE_KEY = 'nenochat.conversationActiveStyle'
 const NAV_LABELS_KEY = 'nenochat.showNavLabels'
 const NAV_VISIBILITY_KEY = 'nenochat.visibleNav'
@@ -231,6 +236,22 @@ function readAvatarPosition(raw: string | null): AvatarPosition {
   return AVATAR_POSITIONS.includes(raw as AvatarPosition) ? (raw as AvatarPosition) : 'top'
 }
 
+function readConversationListWidth(): number {
+  const raw = localStorage.getItem(CONVERSATION_LIST_WIDTH_KEY)
+  if (raw === null) {
+    // 兼容旧版记录的「收起 / 展开」布尔偏好。
+    return localStorage.getItem(CONVERSATION_LIST_KEY) === 'true'
+      ? CONVERSATION_LIST_COLLAPSED_WIDTH
+      : CONVERSATION_LIST_DEFAULT_WIDTH
+  }
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed < 0) return CONVERSATION_LIST_DEFAULT_WIDTH
+  const width = Math.round(Math.min(CONVERSATION_LIST_MAX_WIDTH, parsed))
+  if (width <= 32) return 0
+  if (width < CONVERSATION_LIST_MIN_EXPANDED_WIDTH) return CONVERSATION_LIST_COLLAPSED_WIDTH
+  return width
+}
+
 /** 从本地偏好恢复可见导航：非法值剔除，主页恒定保留，顺序固定 */
 function readVisibleNav(raw: string | null): PrimaryNavKey[] {
   try {
@@ -371,10 +392,12 @@ export const useUiStore = defineStore('ui', () => {
   const fontPreset = ref<FontPreset>(readFontPreset(localStorage.getItem(FONT_PRESET_KEY)))
   /** 自定义 font-family 列表，仅在预设选 custom 时生效 */
   const fontCustom = ref(localStorage.getItem(FONT_CUSTOM_KEY) ?? '')
-  /** 桌面端会话列表的手动收起状态，跨会话记住 */
-  const conversationListCollapsed = ref(
-    localStorage.getItem(CONVERSATION_LIST_KEY) === 'true',
+  /** 桌面端会话列表宽度，包含 0px 隐藏与 72px 头像栏，纯本地偏好 */
+  const conversationListWidth = ref(readConversationListWidth())
+  const conversationListCollapsed = computed(
+    () => conversationListWidth.value === CONVERSATION_LIST_COLLAPSED_WIDTH,
   )
+  const conversationListHidden = computed(() => conversationListWidth.value === 0)
   /** 导航栏是否显示菜单文字，关闭后只留图标并把栏宽收窄 */
   const showNavLabels = ref(localStorage.getItem(NAV_LABELS_KEY) !== 'false')
   /** 一级导航的可见项，桌面侧栏与手机底栏共用这份偏好 */
@@ -511,8 +534,20 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function setConversationListCollapsed(next: boolean): void {
-    conversationListCollapsed.value = next
-    localStorage.setItem(CONVERSATION_LIST_KEY, String(next))
+    setConversationListWidth(next ? CONVERSATION_LIST_COLLAPSED_WIDTH : CONVERSATION_LIST_DEFAULT_WIDTH)
+  }
+
+  function setConversationListWidth(next: number, persist = true): void {
+    const width = Number.isFinite(next)
+      ? Math.round(Math.max(0, Math.min(CONVERSATION_LIST_MAX_WIDTH, next)))
+      : CONVERSATION_LIST_MAX_WIDTH
+    conversationListWidth.value = width
+    if (!persist) return
+    localStorage.setItem(CONVERSATION_LIST_WIDTH_KEY, String(width))
+    localStorage.setItem(
+      CONVERSATION_LIST_KEY,
+      String(width <= CONVERSATION_LIST_COLLAPSED_WIDTH),
+    )
   }
 
   function setMessageStyle(next: MessageStyle): void {
@@ -838,7 +873,9 @@ export const useUiStore = defineStore('ui', () => {
     linkDisplay,
     fontPreset,
     fontCustom,
+    conversationListWidth,
     conversationListCollapsed,
+    conversationListHidden,
     showNavLabels,
     visibleNav,
     showConnectorHints,
@@ -888,6 +925,7 @@ export const useUiStore = defineStore('ui', () => {
     setShowThinkingAnimation,
     setThinkingAnimationStyle,
     setConversationListCollapsed,
+    setConversationListWidth,
     toggleConversationList,
     setShowNavLabels,
     setNavVisible,

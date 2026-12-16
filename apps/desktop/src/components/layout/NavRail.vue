@@ -244,13 +244,24 @@ onBeforeUnmount(() => {
 
     <div class="mt-auto flex flex-col items-center gap-1">
       <button
-        v-if="isChatArea"
+        v-if="isChatArea && (ui.conversationListWidth === 72 || ui.conversationListHidden)"
         type="button"
-        class="grid h-9 w-9 place-items-center rounded-xl transition-colors hover:bg-rail-active hover:text-text"
-        :class="ui.conversationListCollapsed ? 'text-accent' : 'text-muted'"
-        :title="ui.conversationListCollapsed ? '展开会话列表' : '收起会话列表'"
-        :aria-label="ui.conversationListCollapsed ? '展开会话列表' : '收起会话列表'"
-        :aria-pressed="ui.conversationListCollapsed"
+        class="grid h-9 w-9 place-items-center rounded-xl text-accent transition-colors hover:bg-rail-active hover:text-text"
+        :title="
+          ui.conversationListHidden
+            ? '显示会话列表'
+            : ui.conversationListCollapsed
+              ? '展开会话列表'
+              : '收起会话列表'
+        "
+        :aria-label="
+          ui.conversationListHidden
+            ? '显示会话列表'
+            : ui.conversationListCollapsed
+              ? '展开会话列表'
+              : '收起会话列表'
+        "
+        :aria-pressed="ui.conversationListWidth === 72 || ui.conversationListHidden"
         @click="ui.toggleConversationList()"
       >
         <Icon name="panelRight" :size="18" motion="slide-left" />

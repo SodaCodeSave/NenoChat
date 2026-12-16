@@ -7,6 +7,11 @@ import Badge from '@/components/ui/Badge.vue'
 import Skeleton from '@/components/ui/Skeleton.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import ConversationItem from './ConversationItem.vue'
+import {
+  RESIZE_COLLAPSE_THRESHOLD,
+  RESIZE_EXPAND_THRESHOLD,
+  resolveDraggedWidth,
+} from './conversation-list-width'
 import { aiApi } from '@/api/ai'
 import { useConversationsStore } from '@/stores/conversations'
 import { useMessagesStore } from '@/stores/messages'
@@ -27,6 +32,8 @@ function unreadOf(items: Array<{ unreadCount?: number | null }>): number {
 }
 
 const props = defineProps<{ mobile?: boolean }>()
+const hidden = computed(() => ui.conversationListHidden && !props.mobile)
+const isResizing = ref(false)
 
 /** 列表筛选：全部 / 只看未读，跟着本机记忆 */
 const filterOptions: { value: ConversationFilter; label: string }[] = [
@@ -175,6 +182,67 @@ async function createChat(): Promise<void> {
   }
 }
 
+let resizeStartX = 0
+let resizeStartWidth = 0
+let latestRawWidth = 0
+let resizePointerId: number | null = null
+let previousUserSelect = ''
+const collapsed = computed(
+  () =>
+    !props.mobile &&
+    (ui.conversationListCollapsed ||
+      (isResizing.value && ui.conversationListWidth > 0 && ui.conversationListWidth < RESIZE_COLLAPSE_THRESHOLD)),
+)
+
+function onResizeMove(event: PointerEvent): void {
+  if (event.pointerId !== resizePointerId) return
+  const rawWidth = resizeStartWidth + event.clientX - resizeStartX
+  latestRawWidth = rawWidth
+  // Change modes as soon as the pointer crosses a threshold, without a width
+  // transition fighting the pointer. Text and header content still animate.
+  ui.setConversationListWidth(rawWidth, false)
+}
+
+function finishResize(event?: PointerEvent): void {
+  if (resizePointerId === null) return
+  if (event && event.pointerId !== resizePointerId) return
+  if (event) latestRawWidth = resizeStartWidth + event.clientX - resizeStartX
+  const finalWidth = resolveDraggedWidth(latestRawWidth, resizeStartWidth)
+  window.removeEventListener('pointermove', onResizeMove)
+  window.removeEventListener('pointerup', finishResize)
+  window.removeEventListener('pointercancel', finishResize)
+  document.body.style.userSelect = previousUserSelect
+  resizePointerId = null
+  isResizing.value = false
+  // Let the browser apply the transition after drag tracking is disabled.
+  requestAnimationFrame(() => ui.setConversationListWidth(finalWidth))
+}
+
+function startResize(event: PointerEvent): void {
+  if (props.mobile || event.button !== 0) return
+  event.preventDefault()
+  resizeStartX = event.clientX
+  resizeStartWidth = ui.conversationListWidth
+  latestRawWidth = ui.conversationListWidth
+  resizePointerId = event.pointerId
+  isResizing.value = true
+  previousUserSelect = document.body.style.userSelect
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', onResizeMove)
+  window.addEventListener('pointerup', finishResize)
+  window.addEventListener('pointercancel', finishResize)
+}
+
+function resizeWithKeyboard(delta: -1 | 1): void {
+  const currentWidth = ui.conversationListWidth
+  if (currentWidth === 0) return
+  if (currentWidth < RESIZE_COLLAPSE_THRESHOLD) {
+    ui.setConversationListWidth(delta < 0 ? 0 : RESIZE_EXPAND_THRESHOLD)
+    return
+  }
+  ui.setConversationListWidth(resolveDraggedWidth(currentWidth + delta * 16, currentWidth))
+}
+
 /** 点到菜单外或页面滚动时收起右键 / 长按菜单 */
 function close(): void {
   if (menu.value) closeMenu()
@@ -189,19 +257,20 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('click', close)
   window.removeEventListener('scroll', close, true)
+  finishResize()
 })
 </script>
 
 <template>
   <aside
-    class="flex shrink-0 flex-col bg-surface-2"
-    :class="
-      props.mobile
-        ? 'w-full flex-1'
-        : ui.isTablet
-          ? 'w-[260px] border-r border-line'
-          : 'w-[300px] border-r border-line'
-    "
+    class="relative flex min-w-0 shrink-0 flex-col overflow-hidden bg-surface-2"
+    :class="[
+      props.mobile ? 'w-full flex-1' : ui.conversationListWidth > 0 ? 'border-r border-line' : '',
+      isResizing ? 'transition-none' : 'transition-[width] duration-[350ms] ease-in-out motion-reduce:transition-none',
+    ]"
+    :style="props.mobile ? undefined : { width: `${ui.conversationListWidth}px` }"
+    :aria-hidden="hidden"
+    :inert="hidden"
   >
     <!-- 手机端：标题 + 全宽搜索，单栏列表铺满屏幕 -->
     <header
@@ -273,68 +342,114 @@ onBeforeUnmount(() => {
     </header>
 
     <!-- 桌面端：搜索栏与新建 -->
-    <header v-else class="px-3 pt-3 pb-2">
-      <div class="flex items-center gap-1.5">
-        <div class="relative flex-1">
-          <span class="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted">
-            <Icon name="search" :size="15" />
-          </span>
-          <input
-            v-model="keyword"
-            type="search"
-            placeholder="搜索会话"
-            class="field-shell h-8 w-full rounded-lg pl-8 pr-2 text-[13px] outline-none placeholder:text-muted"
+    <header
+      v-else
+      class="relative w-full min-w-0 shrink-0 overflow-hidden"
+      :class="[
+        collapsed ? 'max-h-12' : 'max-h-40',
+        'transition-[max-height] duration-[350ms] ease-in-out motion-reduce:transition-none',
+      ]"
+    >
+      <div
+        class="w-full min-w-0 px-3 pt-3 pb-2"
+        :class="[
+          collapsed ? 'pointer-events-none -translate-x-2 opacity-0' : 'translate-x-0 opacity-100',
+          'transition-[opacity,transform] duration-[350ms] ease-in-out motion-reduce:transition-none',
+        ]"
+        :aria-hidden="collapsed"
+        :inert="collapsed"
+      >
+        <div class="flex items-center gap-1.5">
+          <div class="relative min-w-0 flex-1">
+            <span class="absolute top-1/2 left-2.5 -translate-y-1/2 text-muted">
+              <Icon name="search" :size="15" />
+            </span>
+            <input
+              v-model="keyword"
+              type="search"
+              placeholder="搜索会话"
+              class="field-shell h-8 w-full rounded-lg pl-8 pr-2 text-[13px] outline-none placeholder:text-muted"
+            />
+          </div>
+          <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
+          <IconButton
+            v-if="ui.roleplayEnabled"
+            icon="plus"
+            label="创建 AI 角色"
+            :size="18"
+            @click="createPersona"
           />
         </div>
-        <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
-        <IconButton
-          v-if="ui.roleplayEnabled"
-          icon="plus"
-          label="创建 AI 角色"
-          :size="18"
-          @click="createPersona"
-        />
-      </div>
-      <button
-        v-if="!ui.roleplayEnabled"
-        type="button"
-        class="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-accent text-[12.5px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-50"
-        :disabled="creatingChat"
-        @click="createChat"
-      >
-        <Icon name="plus" :size="14" />
-        新对话
-      </button>
-
-      <div class="mt-1.5 flex items-center gap-0.5 rounded-lg bg-surface p-0.5" role="tablist" aria-label="会话筛选">
         <button
-          v-for="option in filterOptions"
-          :key="option.value"
+          v-if="!ui.roleplayEnabled"
           type="button"
-          role="tab"
-          :aria-selected="ui.conversationFilter === option.value"
-          class="flex h-6 flex-1 items-center justify-center gap-1 rounded-md text-[11.5px] transition-colors"
-          :class="
-            ui.conversationFilter === option.value
-              ? 'bg-surface-3 font-medium text-text-strong'
-              : 'text-muted hover:text-text'
-          "
-          @click="ui.setConversationFilter(option.value)"
+          class="mt-2 flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-accent text-[12.5px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-50"
+          :disabled="creatingChat"
+          @click="createChat"
         >
-          {{ option.label }}
-          <span
-            v-if="option.value === 'unread' && unreadTotal > 0"
-            class="rounded-full bg-accent px-1 text-[10px] leading-4 text-accent-text"
-          >
-            {{ unreadTotal > 99 ? '99+' : unreadTotal }}
-          </span>
+          <Icon name="plus" :size="14" />
+          新对话
         </button>
+
+        <div class="mt-1.5 flex items-center gap-0.5 rounded-lg bg-surface p-0.5" role="tablist" aria-label="会话筛选">
+          <button
+            v-for="option in filterOptions"
+            :key="option.value"
+            type="button"
+            role="tab"
+            :aria-selected="ui.conversationFilter === option.value"
+            class="flex h-6 flex-1 items-center justify-center gap-1 rounded-md whitespace-nowrap text-[11.5px] transition-colors"
+            :class="
+              ui.conversationFilter === option.value
+                ? 'bg-surface-3 font-medium text-text-strong'
+                : 'text-muted hover:text-text'
+            "
+            @click="ui.setConversationFilter(option.value)"
+          >
+            {{ option.label }}
+            <span
+              v-if="option.value === 'unread' && unreadTotal > 0"
+              class="rounded-full bg-accent px-1 text-[10px] leading-4 text-accent-text"
+            >
+              {{ unreadTotal > 99 ? '99+' : unreadTotal }}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div
+        class="absolute top-0 left-0 flex h-12 w-[72px] items-center justify-center"
+        :class="[
+          collapsed ? 'translate-x-0 opacity-100' : 'pointer-events-none -translate-x-2 opacity-0',
+          'transition-[opacity,transform] duration-[350ms] ease-in-out motion-reduce:transition-none',
+        ]"
+        :aria-hidden="!collapsed"
+        :inert="!collapsed"
+      >
+        <IconButton icon="search" label="全局搜索（Ctrl+K）" :size="17" @click="ui.commandOpen = true" />
       </div>
     </header>
 
     <div
-      class="scroll-area flex-1 px-2 pb-3"
-      :class="props.mobile ? 'pb-[calc(var(--mobile-tab-h)+var(--safe-bottom)+0.75rem)]' : ''"
+      v-if="!props.mobile && !hidden"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="调整会话列表宽度"
+      :aria-valuenow="ui.conversationListWidth"
+      aria-valuemin="0"
+      aria-valuemax="360"
+      class="group absolute top-0 right-0 z-10 h-full w-1.5 touch-none cursor-col-resize focus-visible:outline-none"
+      @pointerdown="startResize"
+      @keydown.left.prevent="resizeWithKeyboard(-1)"
+      @keydown.right.prevent="resizeWithKeyboard(1)"
+    >
+      <span class="absolute top-0 right-0 h-full w-px bg-line transition-colors group-hover:bg-accent group-focus-visible:bg-accent" />
+    </div>
+
+    <div
+      class="scroll-area flex-1 overflow-x-hidden pb-3"
+      :class="props.mobile ? 'px-2 pb-[calc(var(--mobile-tab-h)+var(--safe-bottom)+0.75rem)]' : 'px-2'"
     >
       <!-- 首次加载：先用骨架屏占位，数据到了直接替换，避免整列空白 -->
       <div
@@ -342,9 +457,9 @@ onBeforeUnmount(() => {
         class="space-y-1 px-1 pt-2"
         aria-hidden="true"
       >
-        <div v-for="index in 6" :key="index" class="flex items-center gap-2.5 px-1.5 py-2">
-          <Skeleton circle width="36px" height="36px" />
-          <div class="min-w-0 flex-1 space-y-1.5">
+        <div v-for="index in 6" :key="index" class="flex items-center justify-center gap-2.5 px-1.5 py-2">
+          <Skeleton circle width="40px" height="40px" />
+          <div v-if="!collapsed" class="min-w-0 flex-1 space-y-1.5">
             <Skeleton :width="`${46 + (index % 3) * 12}%`" height="11px" />
             <Skeleton :width="`${68 - (index % 4) * 9}%`" height="10px" />
           </div>
@@ -353,6 +468,7 @@ onBeforeUnmount(() => {
 
       <section v-for="section in listSections" :key="section.key" class="mb-1">
         <button
+          v-if="!collapsed"
           type="button"
           class="flex w-full items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium tracking-wide text-muted transition-colors hover:text-text"
           :aria-expanded="!ui.isListSectionCollapsed(section.key)"
@@ -369,24 +485,22 @@ onBeforeUnmount(() => {
             <Badge :count="unreadOf(section.items)" tone="muted" />
           </span>
         </button>
-        <div v-show="!ui.isListSectionCollapsed(section.key)">
+        <div v-show="collapsed || !ui.isListSectionCollapsed(section.key)">
           <ConversationItem
             v-for="item in section.items"
             :key="item.id"
             :conversation="item"
             :active="item.id === conversations.activeId"
+            :collapsed="collapsed"
             @select="open"
             @context="openMenu"
           />
         </div>
       </section>
 
-      <div
-        v-if="filtered.length === 0"
-        class="mt-10 flex flex-col items-center gap-2 px-4 text-center text-[13px] text-muted"
-      >
-        <Icon name="message" :size="28" class="opacity-40" />
-        <p>{{ emptyText }}</p>
+      <div v-if="filtered.length === 0" class="mt-5 flex flex-col items-center gap-2 px-2 text-center text-muted">
+        <Icon name="message" :size="20" class="opacity-40" :title="emptyText" />
+        <p v-if="!collapsed" class="text-[13px]">{{ emptyText }}</p>
       </div>
     </div>
 

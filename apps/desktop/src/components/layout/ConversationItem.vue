@@ -17,7 +17,11 @@ import { useMessagesStore } from '@/stores/messages'
 import { useConversationsStore } from '@/stores/conversations'
 import { useUiStore } from '@/stores/ui'
 
-const props = defineProps<{ conversation: ConversationSummary; active?: boolean }>()
+const props = defineProps<{
+  conversation: ConversationSummary
+  active?: boolean
+  collapsed?: boolean
+}>()
 const emit = defineEmits<{ (e: 'select', id: string): void; (e: 'context', payload: { id: string; x: number; y: number }): void }>()
 
 const messages = useMessagesStore()
@@ -39,6 +43,11 @@ const isAi = computed(() => props.conversation.type === 'ai')
 const pinned = computed(() => Boolean(props.conversation.pinnedAt))
 const unread = computed(() => props.conversation.unreadCount ?? 0)
 const mentions = computed(() => props.conversation.mentionCount ?? 0)
+const accessibleLabel = computed(() => {
+  if (mentions.value > 0) return `${title.value}, ${mentions.value} 条提及`
+  if (unread.value > 0) return `${title.value}, ${unread.value} 条未读`
+  return title.value
+})
 /** 选中态是否用实心主题色底，决定内部文字与角标要反色 */
 const activeAccent = computed(() => props.active && ui.conversationActiveStyle === 'accent')
 
@@ -74,8 +83,9 @@ async function togglePin(event: MouseEvent): Promise<void> {
     role="button"
     tabindex="0"
     :aria-current="props.active ? 'true' : undefined"
-    :aria-label="title"
-    class="group relative flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-[var(--conv-row-gap)] transition-colors active:bg-surface-3"
+    :aria-label="accessibleLabel"
+    :title="props.collapsed ? title : undefined"
+    class="group relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl px-2 py-[var(--conv-row-gap)] transition-colors active:bg-surface-3"
     :class="props.active ? (activeAccent ? 'bg-accent' : 'bg-selected') : 'hover:bg-surface-2'"
     @click="onTap"
     @keydown.enter.self.prevent="onTap"
@@ -94,7 +104,11 @@ async function togglePin(event: MouseEvent): Promise<void> {
       :square="props.conversation.type === 'group'"
     />
 
-    <div class="min-w-0 flex-1">
+    <div
+      class="pointer-events-none absolute top-1/2 right-2 left-[60px] min-w-0 -translate-y-1/2 ease-in-out transition-[opacity,transform] duration-[350ms] motion-reduce:transition-none"
+      :class="props.collapsed ? '-translate-x-2 opacity-0' : 'translate-x-0 opacity-100'"
+      :aria-hidden="Boolean(props.collapsed)"
+    >
       <div class="flex items-center gap-1">
         <span
           class="truncate text-[13.5px] font-medium"
@@ -123,8 +137,12 @@ async function togglePin(event: MouseEvent): Promise<void> {
       </div>
     </div>
 
+    <span v-if="props.collapsed && (mentions > 0 || unread > 0)" class="absolute top-1 left-[38px]">
+      <Badge dot :tone="mentions > 0 ? 'mention' : 'accent'" />
+    </span>
+
     <button
-      v-if="!ui.isMobile"
+      v-if="!ui.isMobile && !props.collapsed"
       type="button"
       class="absolute top-1.5 right-1.5 hidden rounded-md bg-surface/80 p-1 text-muted backdrop-blur group-hover:block hover:text-text"
       :title="pinned ? '取消置顶' : '置顶会话'"

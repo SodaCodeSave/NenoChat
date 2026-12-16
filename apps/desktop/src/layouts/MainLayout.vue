@@ -31,7 +31,7 @@ const isChatArea = computed(() => route.name === 'home' || route.name === 'conve
 /** 手机端：首页 = 会话列表全屏；进入会话/子页面后只显示内容区 */
 const isMobileHome = computed(() => ui.isMobile && route.name === 'home')
 const showList = computed(() =>
-  ui.isMobile ? isMobileHome.value : isChatArea.value && !ui.conversationListCollapsed,
+  ui.isMobile ? isMobileHome.value : isChatArea.value,
 )
 const showMain = computed(() => (ui.isMobile ? !isMobileHome.value : true))
 /** 只在四个一级 Tab 页显示底栏，会话设置、角色设置等子页面保持沉浸 */

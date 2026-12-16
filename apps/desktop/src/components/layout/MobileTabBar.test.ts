@@ -51,7 +51,7 @@ describe('导航按钮自定义', () => {
     // 但它自己有总开关：关掉之后整个入口都不出现
     expect(navRail).toContain("if (item.key === 'world') return ui.nenoWorldEnabled")
     expect(navRail).toContain('v-for="item in visibleItems"')
-    expect(navRail).toContain('v-if="isChatArea"')
+    expect(navRail).toContain('v-if="isChatArea && (ui.conversationListWidth === 72 || ui.conversationListHidden)"')
   })
 
   it('手机底栏过滤未保留的导航项，我的（设置）入口固定', () => {

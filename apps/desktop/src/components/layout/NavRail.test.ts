@@ -123,5 +123,8 @@ describe('窗口与侧边栏图标动效', () => {
 
   it('收起会话列表的图标向左滑一下', () => {
     expect(navRail).toContain('<Icon name="panelRight" :size="18" motion="slide-left" />')
+    expect(navRail).toContain("? '显示会话列表'")
+    expect(navRail).toContain("? '展开会话列表'")
+    expect(navRail).toContain('v-if="isChatArea && (ui.conversationListWidth === 72 || ui.conversationListHidden)"')
   })
 })
