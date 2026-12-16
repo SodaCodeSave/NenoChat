@@ -16,6 +16,7 @@ import ModeSettings from '@/components/settings/sections/ModeSettings.vue'
 import AiSettings from '@/components/settings/AiSettings.vue'
 import UsageStatsSettings from '@/components/settings/UsageStatsSettings.vue'
 import PersonaSettings from '@/components/settings/PersonaSettings.vue'
+import ImBridgeSettings from '@/components/settings/ImBridgeSettings.vue'
 import ConnectorSettings from '@/components/settings/ConnectorSettings.vue'
 import WebSearchSettings from '@/components/settings/WebSearchSettings.vue'
 import VoiceSettings from '@/components/settings/VoiceSettings.vue'
@@ -40,6 +41,7 @@ type SectionKey =
   | 'usage-stats'
   | 'persona'
   | 'connectors'
+  | 'im'
   | 'webSearch'
   | 'voice'
   | 'mcpSkill'
@@ -171,6 +173,13 @@ const allSections: SettingsSection[] = [
     ],
   },
   {
+    key: 'im',
+    label: '外部 IM',
+    icon: 'at',
+    description: '绑定 QQ 私聊、选择角色并管理访客记忆',
+    anchors: [],
+  },
+  {
     key: 'webSearch',
     label: '网络搜索',
     icon: 'compass',
@@ -256,7 +265,7 @@ const allSections: SettingsSection[] = [
 const groups: { label: string; keys: SectionKey[] }[] = [
   { label: '账号', keys: ['account', 'mode', 'appearance', 'notification'] },
   { label: '智能', keys: ['ai', 'usage-stats', 'persona', 'stickers', 'nenoWorld'] },
-  { label: '能力扩展', keys: ['connectors', 'webSearch', 'voice', 'mcpSkill', 'imageGeneration'] },
+  { label: '能力扩展', keys: ['connectors', 'im', 'webSearch', 'voice', 'mcpSkill', 'imageGeneration'] },
   { label: '系统与服务', keys: ['server', 'mobile', 'storage', 'about'] },
 ]
 
@@ -270,6 +279,7 @@ const sectionComponents = {
   'usage-stats': UsageStatsSettings,
   persona: PersonaSettings,
   connectors: ConnectorSettings,
+  im: ImBridgeSettings,
   webSearch: WebSearchSettings,
   voice: VoiceSettings,
   mcpSkill: McpSkillSettings,

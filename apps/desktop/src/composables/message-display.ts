@@ -33,6 +33,7 @@ export function useMessageDisplay(getMessages?: () => Message[]) {
   }
 
   function senderName(message: Message): string {
+    if (message.meta?.im?.kind === 'group') return message.meta.im.senderName ?? ('QQ 成员 ' + message.meta.im.senderId)
     // 世界人物的名字随消息落下，不依赖会话里的成员表
     if (message.senderType === 'actor') return message.meta?.actor?.name ?? '镇上的人'
     // 旁白没有发言人；落到成员表里会显示成「未知用户」
@@ -52,7 +53,7 @@ export function useMessageDisplay(getMessages?: () => Message[]) {
   }
 
   function senderAvatar(message: Message): string | null {
-    if (message.senderType === 'actor') return null
+    if (message.senderType === 'actor' || message.meta?.im?.kind === 'group') return null
     if (message.senderType === 'ai') {
       return (
         personaOfMessage(message)?.avatarUrl ??
@@ -67,6 +68,7 @@ export function useMessageDisplay(getMessages?: () => Message[]) {
 
   /** 没有头像时用 seed 派生稳定的底色，同一角色/用户永远同一个颜色 */
   function senderSeed(message: Message): string {
+    if (message.meta?.im?.kind === 'group') return message.meta.im.connectionId + ':' + message.meta.im.senderId
     if (message.senderType === 'actor') return message.meta?.actor?.id ?? message.id
     if (message.senderType === 'ai') {
       return (

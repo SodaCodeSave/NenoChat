@@ -225,8 +225,10 @@ const rows = computed<Row[]>(() => {
      * 于是第二个人起就不显示名字，最后混成一条「未知用户」。
      */
     const sameActor = (prev?.meta?.actor?.id ?? null) === (message.meta?.actor?.id ?? null)
+    const sameExternalSender = (prev?.meta?.im?.senderId ?? null) === (message.meta?.im?.senderId ?? null)
+      && (prev?.meta?.im?.connectionId ?? null) === (message.meta?.im?.connectionId ?? null)
     const sameSender =
-      prev !== null && prev.senderType === message.senderType && prev.senderId === message.senderId && sameActor
+      prev !== null && prev.senderType === message.senderType && prev.senderId === message.senderId && sameActor && sameExternalSender
     const withinWindow = prev !== null && message.createdAt - prev.createdAt < MESSAGE_GROUP_WINDOW_MS
     // 旁白不参与分组：老消息的 type 还是 text，按 senderType 一起排掉
     const grouped =
