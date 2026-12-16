@@ -60,7 +60,7 @@ describe('分支切换', () => {
   it('候选超过一条才显示切换器，切换后重新拉最近的记录', () => {
     expect(viewSource).toContain('if (branches.length < 2) {')
     expect(viewSource).toContain('await messageApi.activateBranch(target)')
-    expect(viewSource).toContain('await messages.loadInitial(conversationId.value, { force: true })')
+    expect(viewSource).toContain('await messages.loadInitial(activeConversation, { force: true })')
   })
 
   it('切换器挂在最后一条回复下面，两端禁用而不是绕圈', () => {

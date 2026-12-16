@@ -143,6 +143,7 @@ const aiError = ref<unknown>(null)
 const messageList = ref<{
   scrollToBottom: (smooth?: boolean) => void
   jumpTo: (id: string) => void
+  fadeBranch: (id: string) => void
 } | null>(null)
 const messageInput = ref<InstanceType<typeof MessageInput> | null>(null)
 const contextMenu = ref<{ message: Message; x: number; y: number } | null>(null)
@@ -371,9 +372,12 @@ async function switchBranch(delta: number): Promise<void> {
   const next = info.index + delta
   const target = info.ids[next]
   if (!target) return
+  const activeConversation = conversationId.value
   try {
     await messageApi.activateBranch(target)
-    await messages.loadInitial(conversationId.value, { force: true })
+    await messages.loadInitial(activeConversation, { force: true })
+    await nextTick()
+    if (conversationId.value === activeConversation) messageList.value?.fadeBranch(target)
   } catch (e) {
     showToast(errorText(e, '切换回复失败'))
   }
@@ -1049,6 +1053,7 @@ onBeforeUnmount(() => {
       @recall="handleRecall(contextMenu!.message.id)"
       @delete="deleteSelectedMessages([contextMenu!.message.id], true)"
       @copied="showToast('已复制', { icon: 'check', duration: 2500 })"
+      @copy-failed="showToast('没复制成功')"
       @forward="openForward([contextMenu!.message.id])"
       @select="enterSelectionMode(contextMenu!.message.id)"
       @screenshot="openScreenshot([contextMenu!.message.id])"
@@ -1151,7 +1156,9 @@ onBeforeUnmount(() => {
         role="status"
         aria-live="polite"
       >
-        <Icon v-if="toast.icon" :name="toast.icon" :size="12" class="text-[var(--toast-text)]" />
+        <Transition appear enter-active-class="transition-transform duration-150" enter-from-class="scale-50" enter-to-class="scale-100">
+          <Icon v-if="toast.icon" :name="toast.icon" :size="12" class="text-[var(--toast-text)]" />
+        </Transition>
         {{ toast.text }}
       </div>
     </Transition>
