@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
+import { createRequestGate, saveThenPreview } from './async-actions'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   DEFAULT_AI_CONTEXT_LIMITS,
@@ -94,39 +95,31 @@ const previewReasons: Record<string, string> = {
   no_conversation: '没有可用的角色会话', no_provider: '会话没有可用的服务商',
   model_disabled: '模型已停用', no_topic_fit: '角色认为当前话题都不合适', empty_reply: '角色没有生成内容',
 }
+const previewGate = createRequestGate()
 async function runPreview(): Promise<void> {
-  if (!previewPersona.value) return
+  if (!previewPersona.value || saving.value || previewBusy.value) return
   const personaId = String(previewPersona.value)
-  if (saving.value || previewBusy.value) return
-  const generation = ++previewGeneration
+  const valid = previewGate.start()
   const personaName = ai.userPersonas.find(p => p.id === personaId)?.name ?? personaId
   const { updatedAt: _ignored, ...savedSettings } = ai.globalSettings ?? { ...DEFAULTS, updatedAt: 0 }
-  if (JSON.stringify(form) !== JSON.stringify(savedSettings)) {
-    saving.value = true
-    error.value = null
-    try {
-      await ai.saveSettings({ ...form })
-    } catch (e) {
-      error.value = e instanceof Error ? e : '保存失败，未试跑'
-      saving.value = false
-      return
-    } finally {
-      saving.value = false
-    }
-  }
-  if (generation !== previewGeneration || String(previewPersona.value) !== personaId) return
   previewBusy.value = true
   previewError.value = null
   previewResult.value = null
   try {
-    const result = await aiApi.previewProactive(personaId)
-    if (generation === previewGeneration && String(previewPersona.value) === personaId) previewResult.value = { ...result, personaName }
-  }
-  catch (e) { if (generation === previewGeneration) previewError.value = e }
-  finally { previewBusy.value = false }
+    const result = await saveThenPreview(async () => {
+      if (JSON.stringify(form) === JSON.stringify(savedSettings)) return
+      saving.value = true
+      error.value = null
+      try { await ai.saveSettings({ ...form }) }
+      catch (e) { error.value = e instanceof Error ? e : '保存失败，未试跑'; throw e }
+      finally { saving.value = false }
+    }, () => aiApi.previewProactive(personaId), valid)
+    if (result && valid()) previewResult.value = { ...result, personaName }
+  } catch (e) {
+    if (valid() && !error.value) previewError.value = e
+  } finally { previewBusy.value = false }
 }
-let previewGeneration = 0
-watch(previewPersona, () => { previewGeneration++; previewResult.value = null; previewError.value = null }, { flush: 'sync' })
+watch(previewPersona, () => { previewGate.invalidate(); previewResult.value = null; previewError.value = null }, { flush: 'sync' })
 
 
 /** 基础模式只给档位进度条；高级模式才露出逐项数值与「无上限」开关。纯展示开关，不落库 */
