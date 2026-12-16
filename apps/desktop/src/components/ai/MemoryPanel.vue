@@ -153,11 +153,12 @@ onMounted(() => {
       :class="props.embedded ? '' : 'px-3 py-3 pb-[calc(0.75rem+var(--safe-bottom))]'"
     >
       <div v-if="props.messageId" class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 class="text-[13px] font-medium text-text">本轮用到的记忆</h3>
+        <h3 class="text-[13px] font-medium text-text">本轮发给模型的记忆</h3>
         <button type="button" class="text-[12px] text-mention" @click="emit('show-all')">
           查看全部 AI 记忆
         </button>
       </div>
+      <p v-if="props.messageId" class="mb-2 text-[12px] text-muted">这里只列出本轮发给模型的记忆条目，不代表模型采纳；长期画像和会话摘要不在这里。</p>
       <p v-if="loading" class="text-[12px] text-muted">读取中…</p>
       <p v-else-if="error" class="text-[12px] text-danger"><ErrorText :error="error" /></p>
       <p v-if="actionError" class="mb-2 text-[12px] text-danger"><ErrorText :error="actionError" /></p>

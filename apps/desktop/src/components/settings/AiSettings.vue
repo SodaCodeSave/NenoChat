@@ -101,24 +101,31 @@ const providerForm = ref<ProviderInput>({
   iconUrl: null,
 })
 
-const priceLoading = ref(false)
-const priceMessage = ref('')
+const priceStates = ref(new Map<AiProviderModel, { loading: boolean; message: string }>())
+let priceGeneration = 0
 const pricePending = ref<{ entry: AiProviderModel; suggestion: PriceSuggestion; name: string; baseUrl: string; model: string } | null>(null)
 async function suggestPrice(entry: AiProviderModel) {
-  priceMessage.value = ''
+  const generation = ++priceGeneration
   pricePending.value = null
-  const name = providerForm.value.name
-  const baseUrl = providerForm.value.baseUrl
+  const { name, baseUrl } = providerForm.value
   const model = entry.model
-  priceLoading.value = true
+  const valid = () => providerForm.value.name === name && providerForm.value.baseUrl === baseUrl && !!providerForm.value.models?.includes(entry) && entry.model === model
+  priceStates.value.set(entry, { loading: true, message: '' })
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const suggestion = await lookupPrice(baseUrl, model, AI_PROVIDER_PRESETS, name)
-    if (providerForm.value.name !== name || providerForm.value.baseUrl !== baseUrl || !providerForm.value.models?.includes(entry) || entry.model !== model) return
-    if (!suggestion) priceMessage.value = '未找到唯一且单位兼容的价格；分档价和自定义渠道暂不支持。'
-    else pricePending.value = { entry, suggestion, name, baseUrl, model }
+    const suggestion = await Promise.race([
+      lookupPrice(baseUrl, model, AI_PROVIDER_PRESETS, name),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 10000) }),
+    ])
+    if (!valid()) return
+    if (!suggestion) priceStates.value.set(entry, { loading: false, message: '未找到唯一且单位兼容的价格；请检查后重试。' })
+    else if (generation === priceGeneration) pricePending.value = { entry, suggestion, name, baseUrl, model }
   } catch {
-    priceMessage.value = '价格速查加载失败，请稍后重试。'
-  } finally { priceLoading.value = false }
+    if (valid()) priceStates.value.set(entry, { loading: false, message: '价格速查失败或超时，请重试。' })
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (priceStates.value.get(entry)?.loading) priceStates.value.set(entry, { loading: false, message: '' })
+  }
 }
 function applyPrice() {
   const pending = pricePending.value
@@ -1532,13 +1539,13 @@ onBeforeUnmount(() => {
                   @update:model-value="entry.priceOutput = $event"
                 />
               </div>
-              <Button size="sm" variant="secondary" icon="download" :disabled="priceLoading" @click="suggestPrice(entry)">从价格速查带入</Button>
+              <Button size="sm" variant="secondary" icon="download" :disabled="priceStates.get(entry)?.loading" @click="suggestPrice(entry)">{{ priceStates.get(entry)?.loading ? '查询中…' : '从价格速查带入' }}</Button>
+              <p v-if="priceStates.get(entry)?.message" role="status" class="text-[11px] text-muted">{{ priceStates.get(entry)?.message }}</p>
             </div>
           </div>
           <p v-else class="mb-2 rounded-lg border border-dashed border-line px-2.5 py-2 text-[11px] text-muted">
             列表为空：点「导入模型列表」拉取这个端点支持的 AI，或手动添加。
           </p>
-          <p v-if="priceMessage" role="status" class="text-[11px] text-muted">{{ priceMessage }}</p>
           <ConfirmDialog :open="!!pricePending" title="核对价格速查结果" confirm-text="填入空白价格" tone="primary" @update:open="pricePending = null" @confirm="applyPrice">
             <p v-if="pricePending" class="text-sm">{{ pricePending.model }}：输入 {{ pricePending.suggestion.input }}、输出 {{ pricePending.suggestion.output }}、缓存命中 {{ pricePending.suggestion.cached ?? '未提供' }} 元 / 百万 token。已有价格保留。核对日期：{{ pricePending.suggestion.checked }}。来源：<a :href="pricePending.suggestion.source" target="_blank" rel="noopener noreferrer">官方定价页</a>（价格速查）</p>
           </ConfirmDialog>
