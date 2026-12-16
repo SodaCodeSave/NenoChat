@@ -222,8 +222,8 @@ const allSections: SettingsSection[] = [
       { id: 'usage', label: '占用总览', keywords: '空间 大小 统计', icon: 'gauge' },
       { id: 'cache', label: '附件缓存', keywords: '缓存 上限 过期 清理', icon: 'trash' },
       { id: 'mirror', label: '本地消息镜像', keywords: '清空 镜像 消息', icon: 'copy' },
-      { id: 'export', label: '导出备份', keywords: '备份 导出 json', icon: 'download' },
-      { id: 'import', label: '导入备份', keywords: '恢复 导入 json', icon: 'upload' },
+      { id: 'export', label: '导出本机数据', keywords: '本机数据 本地镜像 备份 导出 json', icon: 'download' },
+      { id: 'import', label: '导入本机数据', keywords: '本机数据 本地镜像 恢复 导入 json', icon: 'upload' },
     ],
   },
   {
