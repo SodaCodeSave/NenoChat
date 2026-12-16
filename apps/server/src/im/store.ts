@@ -1,11 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { ulid } from '@nenochat/shared'
+import { ChatMode, ulid } from '@nenochat/shared'
 import { all, one, run, type DB } from '../db'
 import { withTx } from '../db/tx'
+import { findPersona, toChatMode } from '../db/repo/ai'
+import { isRoleplayEnabled } from '../db/repo/settings'
 import { env } from '../env'
 import { encryptSecret } from '../util/crypto'
 import { err } from '../util/errors'
 import { emitMirror, mirrorInbound } from './mirror'
+import { forgetPrivateFacts, rememberPrivateFact } from './private-facts'
 import { type Incoming, type ImAdapter, type ImKind, napcatEndpoint, numericId, openId, passiveDeadline } from './protocol'
 
 export interface Connection {
@@ -298,8 +301,9 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
     const pairing = /^\/绑定(?:\s|$)/.test(incoming.content)
     const selection = /^\/角色(?:\s|$)/.test(incoming.content)
     const proposal = /^\/共享(?:\s|$)/.test(incoming.content)
+    const memoryCommand = /^\/(记住|忘记)(?:\s|$)/.exec(incoming.content)?.[1]
     const owner = incoming.kind === 'private' && Boolean(row.bound_id && row.bound_id === incoming.senderId)
-    const control = pairing || selection || proposal
+    const control = pairing || selection || proposal || Boolean(memoryCommand)
     if (!control && incoming.kind === 'private' && !owner && !row.allow_visitors) return false
 
     const ownerConversation = row.owner_selected_conversation_id ?? row.conversation_id
@@ -329,6 +333,25 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
     let reply: string | null = null
     if (pairing) reply = await consumePairing(tx, row, incoming, receivedAt)
     else if (selection && owner) reply = await selectSession(tx, row, incoming.content.slice('/角色'.length).trim())
+    else if (memoryCommand && !owner && personaId && (incoming.kind === 'group' || row.allow_visitors)) {
+      const persona = await findPersona(tx, personaId)
+      if (!persona || persona.owner_id !== row.owner_id || persona.is_system === 1) return true
+      const privateScope = { ...inserted, persona_id: persona.id }
+      const content = incoming.content.slice(memoryCommand.length + 1).trim()
+      if (memoryCommand === '忘记') {
+        reply = await forgetPrivateFacts(tx, privateScope, incoming.senderId, content)
+      } else {
+        const roleplayEnabled = await isRoleplayEnabled(tx, row.owner_id)
+        const assistant = persona.is_assistant === 1
+        const guestRoleplay = incoming.kind === 'private' && !assistant && toChatMode(persona.default_chat_mode) === ChatMode.Roleplay
+        const roleAvailable = roleplayEnabled ? !assistant : assistant
+        if (currentPolicy?.mode === 'shared' || !roleAvailable || guestRoleplay) {
+          reply = '仅能在各自记忆的日常对话中保存独立记忆。'
+        } else {
+          reply = await rememberPrivateFact(tx, privateScope, id, incoming.senderId, content)
+        }
+      }
+    }
     else if (proposal && !owner && personaId && currentPolicy?.mode === 'shared'
         && (incoming.kind === 'group' || row.allow_visitors)) {
       const content = incoming.content.slice('/共享'.length).trim()

@@ -10,6 +10,7 @@ import { writeChange } from '../services/change-log'
 import { emitMessageCreated, emitMessageUpdated } from '../ws/emitter'
 import { insertMessage, source } from './mirror'
 import { generateReply, GenerationFailure } from './generation'
+import { privateMemoryFloor } from './private-facts'
 import { bridgeEnabled, connection, ownerSession, policy, type Connection, type ImEvent } from './store'
 import { NapCatTransport, QqTransport } from './transports'
 
@@ -28,6 +29,8 @@ async function permitted(db: DB, event: ImEvent): Promise<Connection | null> {
     if ((current?.revision ?? 0) !== event.policy_revision) return null
     const persona = await ai.findPersona(db, event.persona_id)
     if (persona?.owner_id !== row.owner_id) return null
+    if (event.scope === 'isolated'
+        && await privateMemoryFloor(db, { ...event, persona_id: event.persona_id }) >= event.received_at) return null
   } else if (event.scope === 'control' && event.policy_revision && event.persona_id) {
     if ((await policy(db, event.persona_id))?.revision !== event.policy_revision) return null
   }

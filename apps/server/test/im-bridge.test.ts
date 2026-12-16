@@ -1,4 +1,4 @@
-import { createPrivateKey, sign } from 'node:crypto'
+import { createPrivateKey, sign, type KeyObject } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -17,11 +17,15 @@ const groupId = '9223372036854775782'
 const qqAppId = '110000001'
 const qqSecret = 'fixture-secret-qq-2026'
 const napToken = 'fixture-nap-token'
-const qqKey = createPrivateKey({
-  key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
-    Buffer.from(qqSecret.repeat(2).slice(0, 32))]),
-  format: 'der', type: 'pkcs8',
-})
+function fixtureQqKey(secret: string) {
+  return createPrivateKey({
+    key: Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'),
+      Buffer.from(secret.repeat(2).slice(0, 32))]),
+    format: 'der', type: 'pkcs8',
+  })
+}
+const qqKey = fixtureQqKey(qqSecret)
+const otherQqKey = fixtureQqKey('fixture-qq-other-secret')
 
 process.env.NODE_ENV = 'test'
 process.env.DATA_DIR = dataDir
@@ -156,9 +160,9 @@ function qqPayload(content: string, sender = 'open_A', group?: string, timestamp
   } }, null, 2)
 }
 
-async function callback(body: string, options: { id?: string; signedBody?: string; stamp?: string; bot?: string } = {}) {
+async function callback(body: string, options: { id?: string; signedBody?: string; stamp?: string; bot?: string; key?: KeyObject } = {}) {
   const stamp = options.stamp ?? String(Math.floor(Date.now() / 1000))
-  const signature = sign(null, Buffer.from(stamp + (options.signedBody ?? body)), qqKey).toString('hex')
+  const signature = sign(null, Buffer.from(stamp + (options.signedBody ?? body)), options.key ?? qqKey).toString('hex')
   const response = await fetch(origin + '/api/v1/im/qq/' + (options.id ?? qqId), {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-signature-timestamp': stamp,
       'x-signature-ed25519': signature, 'x-bot-appid': options.bot ?? qqAppId }, body,
@@ -566,4 +570,176 @@ it('resumes queued work on restart and marks interrupted model and send attempts
   expect(qqSends).toHaveLength(prior + 1)
   expect(prompts).toHaveLength(priorPrompts + 1)
   expect(lastPrompt()).toContain('RECOVERY_pending')
+})
+
+const noteGuest = '80800001'
+const privateNote = '记忆测试代号 NEBULA_PRIVATE'
+const qqNote = '机器人作用域代号 QQ_ORCHARD'
+const otherGroup = 'group_OTHER'
+
+async function napTurn(content: string, sender = noteGuest) {
+  const before = napSends.length
+  const id = napMessage(content, { sender })
+  await until(() => expect(napSends).toHaveLength(before + 1))
+  return { id, reply: napSends.at(-1) }
+}
+
+async function qqTurn(content: string, sender: string, group?: string, useOtherBot = false) {
+  const before = qqSends.length
+  const response = await callback(qqPayload(content, sender, group), useOtherBot
+    ? { id: otherQqId, bot: '110000002', key: otherQqKey } : {})
+  expect(response).toEqual({ status: 200, data: { op: 12 } })
+  await until(() => expect(qqSends).toHaveLength(before + 1))
+  return qqSends.at(-1)?.body.content
+}
+
+it('recalls a deliberate private note after the original turn leaves the window and after a restart', async () => {
+  await ok('PATCH', '/ai/settings', owner.token, { contextLimits: { historyMessages: 2 } })
+  await napTurn('原始聊天中提过 NEBULA_PRIVATE')
+  const before = prompts.length
+  const saved = await napTurn('/记住 ' + privateNote)
+  expect(saved.reply).toContain('已保存')
+  expect(saved.reply).not.toContain('NEBULA_PRIVATE')
+  expect(prompts).toHaveLength(before)
+  napMessage('/记住 ' + privateNote, { sender: noteGuest, id: saved.id })
+  await napTurn('第一个无关新话题')
+  await napTurn('第二个无关新话题')
+  expect(lastPrompt()).not.toContain('原始聊天中提过')
+
+  const previousSocket = napSocket
+  await ok('PATCH', '/admin/im/connections/' + onebotId, owner.token, { enabled: false })
+  await app.close()
+  await startApp()
+  await ok('PATCH', '/admin/im/connections/' + onebotId, owner.token, { enabled: true })
+  await until(async () => {
+    expect(napSocket).not.toBe(previousSocket)
+    const list = await ok('GET', '/im/connections', owner.token)
+    expect(list.connections.find((row: { id: string }) => row.id === onebotId)?.status).toBe('connected')
+  })
+  await napTurn('以前保存的测试代号是什么？')
+  expect(lastPrompt()).toContain('【当前会话的独立记忆】')
+  expect(lastPrompt()).toContain(privateNote)
+  expect(lastPrompt()).not.toMatch(/原始聊天中提过|\/记住/)
+  const stored = await db.all<{ content: string; input: string | null }>(db.getDb(), `
+    SELECT f.content, e.input FROM im_private_facts f JOIN im_events e ON e.id = f.id
+    WHERE f.connection_id = ? AND f.target_id = ? AND f.valid_to IS NULL`, [onebotId, noteGuest])
+  expect(stored).toEqual([{ content: privateNote, input: null }])
+})
+
+it('isolates explicit facts by visitor, bot, group, and owner identity', async () => {
+  await ok('PATCH', '/im/connections/' + qqId, owner.token, {
+    personaId, conversationId, whiteList: ['group_QQ', otherGroup], allowVisitors: true,
+  })
+  expect(await qqTurn('/记住 ' + qqNote, 'note_visitor')).toContain('已保存')
+  await qqTurn('你记得什么？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+  await qqTurn('你记得什么？', 'other_note_visitor')
+  expect(lastPrompt()).not.toMatch(/NEBULA_PRIVATE|QQ_ORCHARD/)
+  await qqTurn('你记得什么？', 'note_visitor', undefined, true)
+  expect(lastPrompt()).not.toMatch(/NEBULA_PRIVATE|QQ_ORCHARD/)
+
+  expect(await qqTurn('/记住 群聊代号 GROUP_CEDAR', 'note_visitor', 'group_QQ')).toContain('本群')
+  await qqTurn('本群的代号是什么？', 'other_note_visitor', 'group_QQ')
+  expect(lastPrompt()).toMatch(/GROUP_CEDAR/)
+  expect(lastPrompt()).not.toMatch(/NEBULA_PRIVATE|QQ_ORCHARD/)
+  await qqTurn('本群的代号是什么？', 'note_visitor', otherGroup)
+  expect(lastPrompt()).not.toMatch(/GROUP_CEDAR|QQ_ORCHARD/)
+  await qqTurn('私聊记得什么？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+  expect(lastPrompt()).not.toContain('GROUP_CEDAR')
+  expect(await qqTurn('/忘记', 'other_note_visitor', 'group_QQ')).toContain('没有保存')
+  await qqTurn('本群代号还在吗？', 'other_note_visitor', 'group_QQ')
+  expect(lastPrompt()).toContain('GROUP_CEDAR')
+  expect(await qqTurn('/忘记', 'note_visitor', 'group_QQ')).toContain('已清除')
+  await qqTurn('本群代号还在吗？', 'other_note_visitor', 'group_QQ')
+  expect(lastPrompt()).not.toContain('GROUP_CEDAR')
+
+  await db.run(db.getDb(), 'UPDATE im_connections SET pairing_issued_at = 0 WHERE id = ?', [qqId])
+  const pair = await ok('POST', '/im/connections/' + qqId + '/pairing', owner.token, {})
+  expect(await qqTurn(pair.command, 'note_visitor')).toContain('配对成功')
+  await qqTurn('主人私聊保存了什么？', 'note_visitor')
+  expect(lastPrompt()).toContain('PRIVATE_PROFILE')
+  expect(lastPrompt()).not.toMatch(/NEBULA_PRIVATE|GROUP_CEDAR|QQ_ORCHARD/)
+  await ok('DELETE', '/im/connections/' + qqId + '/pairing', owner.token)
+  await qqTurn('解除绑定后的访客记忆是什么？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+  expect(lastPrompt()).not.toContain('PRIVATE_PROFILE')
+})
+
+it('keeps private notes hidden in shared mode and inaccessible during disconnect', async () => {
+  await ok('PATCH', '/admin/im/connections/' + qqId, owner.token, { enabled: false })
+  expect((await callback(qqPayload('DISABLED_READ', 'note_visitor'))).status).toBe(404)
+  await ok('PATCH', '/admin/im/connections/' + qqId, owner.token, { enabled: true })
+  await qqTurn('恢复连接后的记忆是什么？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+
+  await ok('PATCH', '/im/personas/' + personaId, owner.token, { mode: 'shared', publicPrompt: 'PUBLIC_PERSONA' })
+  try {
+    expect(await qqTurn('/记住 REJECT_PRIVATE_IN_SHARED', 'note_visitor')).toContain('仅能在各自记忆')
+    for (const visitor of ['note_visitor', 'other_note_visitor']) {
+      await qqTurn('共享资料里有什么？', visitor)
+      expect(lastPrompt()).toContain('PUBLIC_RELATION')
+      expect(lastPrompt()).not.toMatch(/QQ_ORCHARD|REJECT_PRIVATE_IN_SHARED|NEBULA_PRIVATE|GROUP_CEDAR/)
+    }
+    const settings = await ok('GET', '/im/personas/' + personaId, owner.token)
+    expect(JSON.stringify(settings)).not.toMatch(/QQ_ORCHARD|REJECT_PRIVATE_IN_SHARED|NEBULA_PRIVATE|GROUP_CEDAR/)
+  } finally {
+    await ok('PATCH', '/im/personas/' + personaId, owner.token, { mode: 'isolated', publicPrompt: 'PUBLIC_PERSONA' })
+  }
+  await qqTurn('各自记忆恢复了吗？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+  expect(lastPrompt()).not.toMatch(/PUBLIC_RELATION|REJECT_PRIVATE_IN_SHARED/)
+})
+
+it('forgets a private fact and its old context without sending a stale in-flight answer', async () => {
+  const before = napSends.length
+  const inFlight = napMessage('WAIT_FORGET 以前的测试代号是什么？', { sender: noteGuest })
+  await until(() => expect(waits.has('WAIT_FORGET')).toBe(true))
+  expect(lastPrompt()).toContain(privateNote)
+  napMessage('/忘记', { sender: noteGuest })
+  await until(async () => {
+    const row = await db.one<{ valid_to: number | null }>(db.getDb(), `
+      SELECT valid_to FROM im_private_facts WHERE connection_id = ? AND target_id = ? AND content = ?`,
+    [onebotId, noteGuest, privateNote])
+    expect(row?.valid_to).toEqual(expect.any(Number))
+  })
+  waits.get('WAIT_FORGET')!()
+  await until(() => expect(napSends).toHaveLength(before + 1))
+  expect(napSends.at(-1)).toContain('已清除')
+  const event = await db.one<{ status: string }>(db.getDb(), `
+    SELECT status FROM im_events WHERE connection_id = ? AND external_id = ?`, [onebotId, inFlight])
+  expect(event?.status).toBe('failed')
+  await napTurn('删除后还能回忆出旧内容吗？')
+  expect(lastPrompt()).not.toMatch(/NEBULA_PRIVATE|WAIT_FORGET|以前保存的测试代号是什么/)
+  await qqTurn('另一个机器人下的独立记忆还在吗？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+})
+
+it('retires external private notes on role deletion and account-wide memory reset', async () => {
+  const role = await ok('POST', '/ai/personas', owner.token, {
+    name: '待删除的访客角色', systemPrompt: '未公开角色资料', providerId,
+  })
+  const roleId = role.persona.id
+  const list = await ok('GET', '/conversations', owner.token)
+  const temporary = list.conversations.find((item: { aiPersonaId: string }) => item.aiPersonaId === roleId)
+  await ok('PATCH', '/im/connections/' + qqId, owner.token, {
+    personaId: roleId, conversationId: temporary.id, whiteList: [], allowVisitors: true,
+  })
+  await qqTurn('/记住 ROLE_TO_REMOVE', 'note_visitor')
+  await ok('DELETE', '/ai/personas/' + roleId, owner.token)
+  const retired = await db.one<{ valid_to: number | null }>(db.getDb(), `
+    SELECT valid_to FROM im_private_facts WHERE persona_id = ? AND content = 'ROLE_TO_REMOVE'`, [roleId])
+  expect(retired?.valid_to).toEqual(expect.any(Number))
+
+  await ok('PATCH', '/im/connections/' + qqId, owner.token, {
+    personaId, conversationId, whiteList: ['group_QQ'], allowVisitors: true,
+  })
+  await qqTurn('换回角色后还能回忆吗？', 'note_visitor')
+  expect(lastPrompt()).toContain(qqNote)
+  expect(lastPrompt()).not.toContain('ROLE_TO_REMOVE')
+  await ok('DELETE', '/ai/memory', owner.token)
+  await qqTurn('从 NenoChat 清空记忆后还能回忆吗？', 'note_visitor')
+  expect(lastPrompt()).not.toMatch(/QQ_ORCHARD|换回角色后还能回忆吗/)
+  const settings = await ok('GET', '/im/personas/' + personaId, owner.token)
+  expect(JSON.stringify(settings)).toContain('PUBLIC_RELATION')
 })

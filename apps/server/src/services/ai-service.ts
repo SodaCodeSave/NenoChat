@@ -66,6 +66,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { all, dataDir, one, run, type DB } from '../db'
 import { withTx } from '../db/tx'
+import { retirePrivateFactsForOwner } from '../im/private-facts'
 import { allowPrivateAiEndpoint } from '../env'
 import { assertPublicUrl } from '../util/ssrf'
 import * as aiRepo from '../db/repo/ai'
@@ -855,6 +856,7 @@ export async function deletePersona(db: DB, ownerId: string, id: string): Promis
   if (current.is_assistant === 1) throw err.forbidden('通用助手不可删除')
 
   const result = await withTx(db, async (tx) => {
+    await retirePrivateFactsForOwner(tx, ownerId, id)
     await aiRepo.softDeletePersona(tx, id)
 
     const rows = await all<conversationsRepo.ConversationRow>(
