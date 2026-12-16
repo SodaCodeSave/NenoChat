@@ -2409,7 +2409,7 @@ async function runGenerationOnServer(
   // 语音消息在历史里按占位注入：有转写（content）直接用，还没有转写时标注为语音
   // 条数上限来自用户设置：多取一条是为了把刚发出的这条过滤掉之后仍够数
   const historyLimit = Math.max(2, Math.round(settings.contextLimits.historyMessages))
-  const recentPromise = loadRecentMessages(db, input.conversationId, historyLimit + 1).then((rows) =>
+  const recentPromise = loadRecentMessages(db, input.conversationId, historyLimit + 1, input.userId).then((rows) =>
     rows
       .filter((message) => !userMessageId || message.id !== userMessageId)
       .slice(-historyLimit)
@@ -3085,8 +3085,8 @@ async function appendUserMessage(
   return row.id
 }
 
-async function loadRecentMessages(db: DB, conversationId: string, limit: number): Promise<Message[]> {
-  const rows = await messagesRepo.page(db, { conversationId, limit, before: null, after: null })
+async function loadRecentMessages(db: DB, conversationId: string, limit: number, userId: string): Promise<Message[]> {
+  const rows = await messagesRepo.page(db, { conversationId, limit, before: null, after: null, visibleToUserId: userId })
   return rows.reverse().map(messagesRepo.mapMessage)
 }
 
@@ -4460,7 +4460,7 @@ async function runSceneParticipants(input: {
   generationKey: string
 }): Promise<SceneParticipantResult> {
   const result: SceneParticipantResult = { replied: 0, producedEvent: false, spoken: [] }
-  const recent = await loadRecentMessages(input.db, input.conversationId, 7)
+  const recent = await loadRecentMessages(input.db, input.conversationId, 7, input.ownerId)
   // 本轮用户消息已经落库：排除它，下面再单独追加一次，NPC 才不会看到两遍同样的话
   const history = input.excludeMessageId
     ? recent.filter((row) => row.id !== input.excludeMessageId)

@@ -174,6 +174,7 @@ export interface PageQuery {
   before?: number | null
   after?: number | null
   limit: number
+  visibleToUserId?: string
 }
 
 /** 双向分页：before 向前翻历史，after 用于补洞 */
@@ -188,6 +189,11 @@ export async function page(db: Executor, query: PageQuery): Promise<MessageRow[]
   if (query.after != null) {
     where += ' AND seq > ?'
     params.push(query.after)
+  }
+
+  if (query.visibleToUserId) {
+    where += ' AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)'
+    params.push(query.visibleToUserId)
   }
 
   // 被重生成替换掉的旧回复只有分支接口会读，聊天记录与提示词都不该看见
@@ -293,13 +299,14 @@ export async function setPinned(db: Executor, id: string, pinnedAt: number | nul
   return row
 }
 
-export function listPinned(db: Executor, conversationId: string): Promise<MessageRow[]> {
+export function listPinned(db: Executor, conversationId: string, userId: string): Promise<MessageRow[]> {
   return all<MessageRow>(
     db,
     `SELECT * FROM messages
        WHERE conversation_id = ? AND pinned_at IS NOT NULL AND deleted_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
        ORDER BY pinned_at DESC`,
-    [conversationId],
+    [conversationId, userId],
   )
 }
 

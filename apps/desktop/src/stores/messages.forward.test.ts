@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import type { Message } from '@nenochat/shared'
 
-const { forwardMock } = vi.hoisted(() => ({ forwardMock: vi.fn() }))
+const { forwardMock, deleteMock } = vi.hoisted(() => ({ forwardMock: vi.fn(), deleteMock: vi.fn() }))
 
 vi.mock('@/api/endpoints', () => ({
   messageApi: {
     page: vi.fn(),
     forward: forwardMock,
+    deleteMessages: deleteMock,
   },
 }))
 
@@ -108,5 +109,26 @@ describe('messages store 批量转发', () => {
     expect(count).toBe(2)
     expect(store.messagesOf('c2').map((m) => m.id)).toEqual(['fwd-a'])
     expect(store.messagesOf('c3').map((m) => m.id)).toEqual(['fwd-b'])
+  })
+})
+
+
+describe('messages store 删除', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    deleteMock.mockReset()
+  })
+
+  it('仅在服务端成功后移除选中的消息', async () => {
+    const store = useMessagesStore()
+    await store.applyCreated(makeMessage('a', 'c1', 1, '第一条'))
+    await store.applyCreated(makeMessage('b', 'c1', 2, '第二条'))
+    deleteMock.mockRejectedValueOnce(new Error('offline'))
+    await expect(store.deleteMessages('c1', ['a', 'b'])).rejects.toThrow('offline')
+    expect(store.messagesOf('c1')).toHaveLength(2)
+    deleteMock.mockResolvedValueOnce({ ok: true })
+    await store.deleteMessages('c1', ['a', 'b'])
+    expect(deleteMock).toHaveBeenLastCalledWith('c1', ['a', 'b'])
+    expect(store.messagesOf('c1')).toHaveLength(0)
   })
 })

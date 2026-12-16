@@ -9,6 +9,7 @@ import {
 } from '@nenochat/shared'
 import type { Executor } from '../db'
 import { withTx } from '../db/tx'
+import { run } from '../db'
 import * as messagesRepo from '../db/repo/messages'
 import type { MessageRow } from '../db/repo/messages'
 import * as conversationsRepo from '../db/repo/conversations'
@@ -368,6 +369,24 @@ export async function edit(
   return message
 }
 
+/** 删除仅对当前用户生效，批量校验与写入放在同一事务中。 */
+export async function deleteForUser(db: Executor, input: { conversationId: string; userId: string; messageIds: string[] }): Promise<void> {
+  const ids = [...new Set(input.messageIds)]
+  await withTx(db, async (tx) => {
+    await assertMember(tx, input.conversationId, input.userId)
+    const rows = await messagesRepo.findByIds(tx, ids)
+    if (rows.length !== ids.length || rows.some((row) => row.conversation_id !== input.conversationId)) {
+      throw err.notFound('消息不存在')
+    }
+    for (const row of rows) {
+      const result = await run(tx, 'INSERT INTO message_user_deletions (user_id, message_id, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', [input.userId, row.id, now()])
+      if (!result.changes) continue
+      await writeChange(tx, { entity: 'message', entityId: row.id, op: 'delete', conversationId: row.conversation_id, userId: input.userId, actorId: input.userId, payload: { id: row.id, conversationId: row.conversation_id } })
+    }
+  })
+  for (const id of ids) hub().sendToUsers([input.userId], 'message.deleted', { id, conversationId: input.conversationId, seq: 0 })
+}
+
 export async function recall(db: Executor, input: { messageId: string; userId: string }): Promise<Message> {
   const message = await withTx(db, async (tx) => {
     const row = await messagesRepo.findById(tx, input.messageId)
@@ -493,6 +512,7 @@ export async function listPage(
     before: input.before ?? null,
     after: input.after ?? null,
     limit: input.limit + 1,
+    visibleToUserId: input.userId,
   })
 
   const hasMore = rows.length > input.limit

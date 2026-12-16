@@ -166,7 +166,10 @@ export async function markFailed(serverId: string, localId: string, reason: stri
 }
 
 export async function deleteLocal(serverId: string, messageId: string): Promise<void> {
-  await dbExecute('DELETE FROM messages WHERE server_id = $1 AND id = $2', [serverId, messageId])
+  await dbExecuteMany([
+    { sql: 'DELETE FROM message_fts WHERE server_id = $1 AND message_id = $2', params: [serverId, messageId] },
+    { sql: 'DELETE FROM messages WHERE server_id = $1 AND id = $2', params: [serverId, messageId] },
+  ])
 }
 
 /** 会话从本地彻底移除时，一并清掉该会话的消息镜像 */

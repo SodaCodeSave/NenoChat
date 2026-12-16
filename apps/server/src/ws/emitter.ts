@@ -8,7 +8,7 @@ import type {
   PostComment,
   User,
 } from '@nenochat/shared'
-import type { DB } from '../db'
+import { all, type DB } from '../db'
 import * as membersRepo from '../db/repo/members'
 import { now } from '../util/clock'
 import { hub } from './hub'
@@ -45,7 +45,9 @@ export async function emitMessageCreated(db: DB, message: Message, tempId: strin
 }
 
 export async function emitMessageUpdated(db: DB, message: Message): Promise<void> {
-  hub().sendToUsers(await memberIds(db, message.conversationId), 'message.updated', { message })
+  const hidden = await all<{ user_id: string }>(db, 'SELECT user_id FROM message_user_deletions WHERE message_id = ?', [message.id])
+  const hiddenIds = new Set(hidden.map((row) => row.user_id))
+  hub().sendToUsers((await memberIds(db, message.conversationId)).filter((id) => !hiddenIds.has(id)), 'message.updated', { message })
 }
 
 export async function emitConversationUpdated(db: DB, conversation: Conversation, me: Member | null = null): Promise<void> {

@@ -136,7 +136,37 @@ describe('会话与消息', () => {
     expect(second.json.conversation.id).toBe(first.json.conversation.id)
   })
 
-  it('发消息分配连续 seq，且相同 nonce 只落一条', async () => {
+  it('批量删除只影响本人，并验证权限、原子性与同步', async () => {
+    const group = await api('POST', '/conversations', {
+      token: alice.accessToken, body: { type: 'group', name: '删除测试', memberIds: [bob.user.id] },
+    })
+    const id = group.json.conversation.id
+    const sent = []
+    for (const [token, nonce] of [[alice.accessToken, 'del-a'], [bob.accessToken, 'del-b']]) {
+      const result = await api('POST', '/messages', { token, body: { conversationId: id, clientNonce: nonce, type: 'text', content: `删除测试 ${nonce}` } })
+      expect(result.status).toBe(200)
+      sent.push(result.json.message.id)
+    }
+    const endpoint = `/conversations/${id}/messages/delete`
+    const forbidden = await api('POST', endpoint, { token: carol.accessToken, body: { messageIds: sent } })
+    expect(forbidden.status).toBe(403)
+    const invalid = await api('POST', endpoint, { token: alice.accessToken, body: { messageIds: [sent[0], 'missing'] } })
+    expect(invalid.status).toBe(404)
+    const before = await api('GET', `/conversations/${id}/messages`, { token: alice.accessToken })
+    expect(before.json.messages.filter((m: { id: string }) => sent.includes(m.id))).toHaveLength(2)
+    const deleted = await api('POST', endpoint, { token: alice.accessToken, body: { messageIds: sent } })
+    expect(deleted.status).toBe(200)
+    const own = await api('GET', `/conversations/${id}/messages`, { token: alice.accessToken })
+    const other = await api('GET', `/conversations/${id}/messages`, { token: bob.accessToken })
+    expect(own.json.messages.filter((m: { id: string }) => sent.includes(m.id))).toHaveLength(0)
+    expect(other.json.messages.filter((m: { id: string }) => sent.includes(m.id))).toHaveLength(2)
+    const sync = await api('GET', '/sync/changes?since=0&limit=500', { token: alice.accessToken })
+    expect(sync.json.changes.filter((c: { entityId: string; op: string }) => sent.includes(c.entityId) && c.op === 'delete')).toHaveLength(2)
+    expect(sync.json.changes.filter((c: { entityId: string; op: string }) => sent.includes(c.entityId) && c.op === 'upsert')).toHaveLength(0)
+    expect((await api('POST', endpoint, { token: alice.accessToken, body: { messageIds: sent } })).status).toBe(200)
+  })
+
+  it('发消息分配连续 seq，且相同 nonce 只落一条' , async () => {
     const conv = await api<{ conversation: { id: string } }>('POST', '/conversations', {
       token: alice.accessToken,
       body: { type: 'direct', targetUserId: carol.user.id },

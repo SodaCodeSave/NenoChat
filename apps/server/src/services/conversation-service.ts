@@ -8,7 +8,7 @@ import {
   type Conversation,
   type Member,
 } from '@nenochat/shared'
-import type { DB } from '../db'
+import { all, type DB } from '../db'
 import { withTx } from '../db/tx'
 import * as aiRepo from '../db/repo/ai'
 import * as conversationsRepo from '../db/repo/conversations'
@@ -52,7 +52,9 @@ export async function list(db: DB, userId: string): Promise<ConversationSummary[
   const lastMessageIds = [...new Set(rows.map((row) => row.last_message_id).filter((id): id is string => id != null))]
   if (lastMessageIds.length > 0) {
     const lastMessages = await messagesRepo.findByIds(db, lastMessageIds)
-    const byId = new Map(lastMessages.map((row) => [row.id, row]))
+    const hidden = await all<{ message_id: string }>(db, 'SELECT message_id FROM message_user_deletions WHERE user_id = ?', [userId])
+    const hiddenIds = new Set(hidden.map((row) => row.message_id))
+    const byId = new Map(lastMessages.filter((row) => !hiddenIds.has(row.id)).map((row) => [row.id, row]))
     for (const summary of summaries) {
       const row = summary.lastMessageId ? byId.get(summary.lastMessageId) : undefined
       if (row) summary.lastMessageSummary = lastMessageSummaryOf(messagesRepo.mapMessage(row))

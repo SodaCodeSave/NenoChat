@@ -35,9 +35,11 @@ export async function listChanges(db: Executor, userId: string, since: number, l
                  AND m.user_id = ?
                  AND (m.left_at IS NULL OR c.created_at <= m.left_at)))
          AND (c.user_id IS NULL OR c.user_id = ?)
+         AND NOT (c.entity = 'message' AND c.op = 'upsert' AND EXISTS (
+           SELECT 1 FROM message_user_deletions d WHERE d.message_id = c.entity_id AND d.user_id = ?))
        ORDER BY c.seq ASC
        LIMIT ?`,
-    [since, userId, userId, limit + 1],
+    [since, userId, userId, userId, limit + 1],
   )
 
   const hasMore = rows.length > limit

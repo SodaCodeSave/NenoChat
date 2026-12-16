@@ -34,7 +34,8 @@ function searchMessages(
                   JOIN conversations c ON c.id = m.conversation_id
                   LEFT JOIN users u ON u.id = m.sender_id
                   ${membership}
-                  WHERE m.content ILIKE ? AND m.deleted_at IS NULL AND c.deleted_at IS NULL${scopeFilter(conversationId)}`
+                  WHERE m.content ILIKE ? AND m.deleted_at IS NULL AND c.deleted_at IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = m.id AND d.user_id = cm.user_id)${scopeFilter(conversationId)}`
 
   const scopeParams = conversationId ? [conversationId] : []
 

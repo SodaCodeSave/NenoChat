@@ -7,6 +7,7 @@ import {
   PinMessageSchema,
   SendMessageSchema,
 } from '@nenochat/shared'
+import { z } from 'zod'
 import { getDb } from '../../db'
 import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
@@ -117,6 +118,13 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
     },
   )
 
+  app.post<{ Params: { id: string } }>('/conversations/:id/messages/delete', async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(z.object({ messageIds: z.array(z.string().min(1)).min(1).max(500) }), request.body)
+    await messageService.deleteForUser(db, { conversationId: request.params.id, userId, messageIds: input.messageIds })
+    return { ok: true }
+  })
+
   app.post('/messages/forward', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(ForwardMessagesSchema, request.body)
@@ -167,7 +175,7 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { id: string } }>('/conversations/:id/pins', async (request) => {
     const userId = await requireUserId(request)
     await assertMember(db, request.params.id, userId)
-    const pinned = await messagesRepo.listPinned(db, request.params.id)
+    const pinned = await messagesRepo.listPinned(db, request.params.id, userId)
     return { messages: pinned.map(messagesRepo.mapMessage) }
   })
 

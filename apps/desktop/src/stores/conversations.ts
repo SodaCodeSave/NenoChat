@@ -198,6 +198,11 @@ export const useConversationsStore = defineStore('conversations', () => {
     target.lastMessageSummary = lastMessageSummaryOf(message)
   }
 
+  function noteDeletedMessage(conversationId: string, messageId: string): void {
+    const target = byId.value.get(conversationId)
+    if (target?.lastMessageId === messageId) target.lastMessageSummary = null
+  }
+
   async function pin(conversationId: string, pinned: boolean): Promise<void> {
     const result = await conversationApi.pin(conversationId, pinned)
     const target = byId.value.get(conversationId)
@@ -239,6 +244,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     bumpUnread,
     noteLastMessage,
     noteUpdatedMessage,
+    noteDeletedMessage,
     pin,
     reset,
   }

@@ -132,6 +132,12 @@ export const useSyncStore = defineStore('sync', () => {
         }
         case 'message': {
           const message = payload as unknown as Message
+          if (change.op === 'delete') {
+            messageRows.delete(message.id)
+            conversations.noteDeletedMessage(message.conversationId, message.id)
+            await messages.removeMessage(message.conversationId, message.id)
+            break
+          }
           // 用 upsert 而非 mergeUpdated：追批里可能含离线期间的新消息，
           // 该会话可能从未加载过，mergeUpdated 在消息不存在时会直接丢弃。
           messages.mergeIncoming(message)
@@ -216,6 +222,11 @@ export const useSyncStore = defineStore('sync', () => {
         }
         void useSystemNotificationsStore().onMessageCreated(payload.message as Message)
         conversations.noteLastMessage(payload.message as Message)
+      }),
+
+      wsClient.on('message.deleted', (payload) => {
+        conversations.noteDeletedMessage(payload.conversationId, payload.id)
+        void messages.removeMessage(payload.conversationId, payload.id)
       }),
 
       wsClient.on('message.updated', (payload) => {

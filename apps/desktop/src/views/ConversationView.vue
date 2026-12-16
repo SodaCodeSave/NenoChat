@@ -225,6 +225,20 @@ function toggleSelect(messageId: string): void {
   selectedIds.value = next
 }
 
+async function deleteSelectedMessages(ids: string[], confirmed = false): Promise<void> {
+  const conversationId = conversation.value?.id
+  if (!conversationId || !ids.length) return
+  if (!confirmed && !window.confirm(`删除选中的 ${ids.length} 条消息？仅对自己生效。`)) return
+  try {
+    await messages.deleteMessages(conversationId, ids)
+    for (const id of ids) conversations.noteDeletedMessage(conversationId, id)
+    exitSelectionMode()
+    showToast('已删除消息')
+  } catch {
+    showToast('删除失败，请重试')
+  }
+}
+
 /** 打开转发对话框；超出服务端单次上限时直接提示 */
 function openForward(messageIds: string[]): void {
   if (messageIds.length === 0) return
@@ -861,6 +875,7 @@ onBeforeUnmount(() => {
           v-if="selectionMode"
           :count="selectedIds.size"
           @cancel="exitSelectionMode"
+          @delete="deleteSelectedMessages([...selectedIds])"
           @forward="openForward([...selectedIds])"
           @screenshot="openScreenshot([...selectedIds])"
         />
@@ -1015,6 +1030,7 @@ onBeforeUnmount(() => {
       @edit="handleEdit(contextMenu!.message.id)"
       @pin="handlePin(contextMenu!.message.id)"
       @recall="handleRecall(contextMenu!.message.id)"
+      @delete="deleteSelectedMessages([contextMenu!.message.id], true)"
       @copied="showToast('已复制', { icon: 'check', duration: 2500 })"
       @forward="openForward([contextMenu!.message.id])"
       @select="enterSelectionMode(contextMenu!.message.id)"

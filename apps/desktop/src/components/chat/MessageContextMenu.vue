@@ -22,6 +22,7 @@ const emit = defineEmits<{
   (e: 'edit'): void
   (e: 'pin'): void
   (e: 'recall'): void
+  (e: 'delete'): void
   (e: 'copied'): void
   (e: 'forward'): void
   (e: 'select'): void
@@ -31,14 +32,14 @@ const emit = defineEmits<{
 }>()
 
 const menu = ref<HTMLElement | null>(null)
-const confirming = ref(false)
+const confirming = ref<'recall' | 'delete' | null>(null)
 /** 长按弹出后，抬手产生的合成 click 不能立刻把面板关掉 */
 const openedAt = ref(Date.now())
 
 watch(
   () => props.message.id,
   () => {
-    confirming.value = false
+    confirming.value = null
     openedAt.value = Date.now()
   },
 )
@@ -175,11 +176,11 @@ onBeforeUnmount(() => {
           <Icon name="forward" :size="ui.isMobile ? 17 : 14" /> 接着写
         </button>
         <div class="my-1 h-px bg-line" />
-        <button v-if="isOwn" type="button" :class="dangerClass" @click="confirming = true">
+        <button v-if="isOwn" type="button" :class="dangerClass" @click="confirming = 'recall'">
           <Icon name="trash" :size="ui.isMobile ? 17 : 14" /> 撤回
         </button>
-        <button v-else type="button" :class="itemClass" @click="emit('close')">
-          关闭
+        <button type="button" :class="dangerClass" @click="confirming = 'delete'">
+          <Icon name="trash" :size="ui.isMobile ? 17 : 14" /> 删除
         </button>
         <button
           v-if="ui.isMobile"
@@ -193,22 +194,22 @@ onBeforeUnmount(() => {
 
       <template v-else>
         <p class="px-3 py-1.5 text-[12px] text-text" :class="ui.isMobile ? 'px-4 pt-3 text-[14px]' : ''">
-          撤回这条消息？
+          {{ confirming === 'delete' ? '删除这条消息？仅对自己生效。' : '撤回这条消息？' }}
         </p>
         <div class="flex gap-1 px-2 pb-1" :class="ui.isMobile ? 'px-4 pb-3 pt-2' : ''">
           <button
             type="button"
             class="flex-1 rounded-lg bg-danger px-2 py-1 text-[12px] font-medium text-white"
             :class="ui.isMobile ? 'py-2.5 text-[14px]' : ''"
-            @click="emit('recall'); emit('close')"
+            @click="confirming === 'delete' ? emit('delete') : emit('recall'); emit('close')"
           >
-            撤回
+            {{ confirming === 'delete' ? '删除' : '撤回' }}
           </button>
           <button
             type="button"
             class="flex-1 rounded-lg border border-line px-2 py-1 text-[12px] text-muted hover:text-text"
             :class="ui.isMobile ? 'py-2.5 text-[14px]' : ''"
-            @click="confirming = false"
+            @click="confirming = null"
           >
             取消
           </button>

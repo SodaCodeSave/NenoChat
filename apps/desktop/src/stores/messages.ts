@@ -11,6 +11,7 @@ import { messageApi } from '@/api/endpoints'
 import {
   confirmPending,
   deleteByNonce,
+  deleteLocal,
   deleteConversationMessages,
   insertPending,
   listMessages,
@@ -401,6 +402,16 @@ export const useMessagesStore = defineStore('messages', () => {
     await applyUpdated(result.message)
   }
 
+  async function removeMessage(conversationId: string, messageId: string): Promise<void> {
+    patchBucket(conversationId, (bucket) => ({ ...bucket, messages: bucket.messages.filter((m) => m.id !== messageId) }))
+    if (hasLocalDb() && serverId.value) await deleteLocal(serverId.value, messageId)
+  }
+
+  async function deleteMessages(conversationId: string, ids: string[]): Promise<void> {
+    await messageApi.deleteMessages(conversationId, ids)
+    for (const id of ids) await removeMessage(conversationId, id)
+  }
+
   async function recall(messageId: string): Promise<void> {
     const result = await messageApi.recall(messageId)
     await applyUpdated(result.message)
@@ -460,6 +471,8 @@ export const useMessagesStore = defineStore('messages', () => {
     applyUpdated,
     edit,
     recall,
+    removeMessage,
+    deleteMessages,
     pin,
     forwardMessages,
     removeConversation,

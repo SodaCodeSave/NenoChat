@@ -152,6 +152,8 @@ export const messageApi = {
       p('/messages/forward'),
       { messageIds, targetConversationIds },
     ),
+  deleteMessages: (conversationId: string, messageIds: string[]) =>
+    http.post<{ ok: boolean }>(p(`/conversations/${conversationId}/messages/delete`), { messageIds }),
   edit: (messageId: string, content: string) =>
     http.patch<{ message: Message }>(p(`/messages/${messageId}`), { content }),
   recall: (messageId: string) => http.delete<{ message: Message }>(p(`/messages/${messageId}`)),
