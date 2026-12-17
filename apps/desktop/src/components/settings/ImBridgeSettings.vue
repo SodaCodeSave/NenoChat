@@ -6,6 +6,9 @@ import Button from '@/components/ui/form/Button.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import Textarea from '@/components/ui/form/Textarea.vue'
+import QqScanSetup from './QqScanSetup.vue'
+
+type QqMode = 'websocket' | 'webhook'
 
 interface Connection {
   id: string
@@ -17,6 +20,7 @@ interface Connection {
   endpoint: string | null
   hasSecret: boolean
   sandbox: boolean
+  qqMode: QqMode | null
   webhook: string | null
   lastEventAt: number | null
   boundId: string | null
@@ -36,6 +40,8 @@ interface ReplyEvent { id: string; kind: 'private' | 'group'; status: string; re
 const statusLabels: Record<string, string> = {
   disabled: '已停用', waiting: '等待连接', verified: '回调已验证', connected: '已连接',
   disconnected: '连接中断', credential_error: '凭证无效', endpoint_blocked: '地址未获准',
+  qq_gateway_blocked: '网关地址未获准', qq_gateway_intents_denied: '腾讯网关未授权私聊或群消息',
+  qq_gateway_rate_limited: '腾讯网关限频，稍后重连',
   identity_error: '机器人不匹配', ingress_error: '入站失败',
   pending: '已入队', generating: '生成中', ready: '待发送', sending: '发送中',
   sent: '已确认发送', failed: '失败', expired: '回复已超期', unknown: '发送结果未知',
@@ -57,7 +63,7 @@ const endpoint = API_PREFIX + '/im/connections'
 const enabled = ref(false)
 const connectionLimit = ref(0)
 const editor = ref<'create' | 'edit' | null>(null)
-const draft = ref({ label: '', adapter: 'onebot11' as Connection['adapter'], botId: '', endpoint: '', secret: '', sandbox: true })
+const draft = ref({ label: '', adapter: 'onebot11' as Connection['adapter'], botId: '', endpoint: '', secret: '', sandbox: true, qqMode: 'websocket' as QqMode })
 const connections = ref<Connection[]>([])
 const sessions = ref<Session[]>([])
 const currentId = ref('')
@@ -126,7 +132,7 @@ function editConnection(mode: 'create' | 'edit') {
   const row = mode === 'edit' ? selected.value : undefined
   draft.value = {
     label: row?.label ?? '', adapter: row?.adapter ?? 'onebot11',
-    botId: row?.botId ?? '', endpoint: row?.endpoint ?? '', secret: '', sandbox: row?.sandbox ?? true,
+    botId: row?.botId ?? '', endpoint: row?.endpoint ?? '', secret: '', sandbox: row?.sandbox ?? true, qqMode: row?.qqMode ?? 'websocket',
   }
   editor.value = mode
 }
@@ -137,6 +143,7 @@ function saveTransport() {
       label: draft.value.label.trim(),
       endpoint: draft.value.adapter === 'onebot11' ? draft.value.endpoint.trim() : undefined,
       sandbox: draft.value.adapter === 'qq' ? draft.value.sandbox : undefined,
+      qqMode: draft.value.adapter === 'qq' ? draft.value.qqMode : undefined,
       secret: draft.value.secret || undefined,
     }
     if (editor.value === 'create') {
@@ -153,6 +160,14 @@ function saveTransport() {
       clearPairingDisplay()
       notice.value = '连接设置已保存'
     }
+  })
+}
+
+function onQqAuthorized(id: string) {
+  void act(async () => {
+    applyConnections(await http.get<ConnectionsResponse>(endpoint))
+    await select(id)
+    notice.value = 'QQ 机器人已添加。请选择 AI 私聊，然后启用并配对。'
   })
 }
 
@@ -278,9 +293,10 @@ onBeforeUnmount(() => {
       <div class="space-y-3">
         <p v-if="!enabled" class="text-sm text-muted">服务器的外部 IM 已关闭。可先保存配置，由服务器管理员开启后运行。</p>
         <div class="flex flex-wrap gap-2">
-          <Button icon="plus" :disabled="busy || connections.length >= connectionLimit" @click="editConnection('create')">添加机器人</Button>
+          <Button icon="plus" :disabled="busy || connections.length >= connectionLimit" @click="editConnection('create')">手动添加机器人</Button>
           <Button icon="refresh" :disabled="busy" @click="act(selected ? refreshStatus : load)">刷新状态</Button>
         </div>
+        <QqScanSetup :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onQqAuthorized" />
         <p v-if="connectionLimit && connections.length >= connectionLimit" class="text-xs text-muted">
           已达到每个账号 {{ connectionLimit }} 个机器人的上限。
         </p>
@@ -302,8 +318,11 @@ onBeforeUnmount(() => {
             <span>QQ 官方 HTTPS 回调地址</span>
             <TextInput :model-value="selected.webhook" readonly />
           </label>
-          <p v-else-if="selected.adapter === 'qq'" class="text-xs text-muted">
+          <p v-else-if="selected.qqMode === 'webhook'" class="text-xs text-muted">
             请让管理员将服务器的 PUBLIC_BASE_URL 设为公网 HTTPS 地址，系统会在这里生成回调地址。
+          </p>
+          <p v-else-if="selected.qqMode === 'websocket'" class="text-xs text-muted">
+            由服务器主动连接腾讯网关，无需公网 IP 或回调地址。
           </p>
           <div class="flex flex-wrap gap-2">
             <Button icon="edit" :disabled="busy" @click="editConnection('edit')">编辑连接</Button>
@@ -334,10 +353,19 @@ onBeforeUnmount(() => {
             <TextInput v-model="draft.endpoint" placeholder="ws://127.0.0.1:3001/" :maxlength="300" required />
             <span class="block text-xs text-muted">填写管理员允许的完整内网地址，包括端口和路径。更换地址时请填写新地址的 Token。</span>
           </label>
-          <label v-else class="flex gap-2 text-sm">
-            <input v-model="draft.sandbox" type="checkbox" />
-            机器人已在 QQ 开放平台配置沙箱
-          </label>
+          <template v-else>
+            <label class="block space-y-1 text-sm">
+              <span>QQ 接收方式</span>
+              <select v-model="draft.qqMode" class="block w-full rounded-md border border-line bg-surface-2 p-2">
+                <option value="websocket">出站 WebSocket（无需公网 IP）</option>
+                <option value="webhook">签名 Webhook（需要公网 HTTPS）</option>
+              </select>
+            </label>
+            <label class="flex gap-2 text-sm">
+              <input v-model="draft.sandbox" type="checkbox" />
+              机器人已在 QQ 开放平台配置沙箱
+            </label>
+          </template>
           <label class="block space-y-1 text-sm">
             <span>{{ draft.adapter === 'onebot11' ? 'NapCat Token' : 'QQ AppSecret' }}</span>
             <input v-model="draft.secret" type="password" autocomplete="new-password" :minlength="8" :maxlength="256"

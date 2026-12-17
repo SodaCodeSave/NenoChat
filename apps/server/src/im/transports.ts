@@ -182,6 +182,26 @@ export class QqTransport {
   private readonly rateUntil = new Map<string, number>()
   constructor(private readonly fetchHttp: typeof fetch) {}
 
+  forgetToken(id: string) {
+    this.tokens.delete(id)
+  }
+
+  async discoverGateway(row: Connection, signal: AbortSignal) {
+    const token = await this.token(row, signal)
+    if (!token) return { status: Date.now() < (this.rateUntil.get(row.id) ?? 0) ? 'rate_limited' : 'credential_error' } as const
+    const response = await this.fetchHttp('https://api.bot.qq.com/gateway', {
+      redirect: 'error', headers: { authorization: 'QQBot ' + token },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(7500)]),
+    })
+    if (response.status === 401 || response.status === 403) {
+      this.forgetToken(row.id)
+      return { status: 'credential_error' } as const
+    }
+    if (response.status === 429) return { status: 'rate_limited' } as const
+    if (!response.ok) return { status: 'disconnected' } as const
+    return { status: 'ok', token, url: object(await response.json()).url } as const
+  }
+
   private async token(row: Connection, signal: AbortSignal): Promise<string | null> {
     const cached = this.tokens.get(row.id)
     if (cached?.encryptedSecret === row.secret_enc && cached.expiresAt > Date.now() + 60_000) return cached.token

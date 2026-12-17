@@ -14,6 +14,7 @@ import { privateMemoryFloor } from './private-facts'
 import { imGate } from './gate'
 import { connection, ownerSession, policy, type Connection, type ImEvent } from './store'
 import { NapCatTransport, QqTransport } from './transports'
+import { QqGatewayTransport, type QqSocketFactory } from './qq-gateway'
 
 type FinalStatus = 'sent' | 'failed' | 'unknown' | 'expired'
 
@@ -74,9 +75,10 @@ async function finish(db: DB, event: ImEvent, status: FinalStatus, reason: strin
   if (changes?.created) await emitMessageCreated(db, changes.created, null).catch(() => undefined)
 }
 
-export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof fetch) {
+export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof fetch, qqSocket?: QqSocketFactory) {
   const napcat = new NapCatTransport(db)
   const qq = new QqTransport(qqFetch)
+  const gateway = new QqGatewayTransport(db, qq, qqSocket)
   const lockKey = 183238467
   let leader: PoolClient | null = null
   let detachLeaderError: (() => void) | null = null
@@ -92,6 +94,7 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
   function pause() {
     activeTurn?.abort()
     napcat.close()
+    gateway.close()
   }
 
   async function refreshGate() {
@@ -102,8 +105,11 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
     if (!current.enabled || !leader || running) return
     const rows = await all<Connection>(db, `
       SELECT c.* FROM im_connections c JOIN users u ON u.id = c.owner_id
-      WHERE c.adapter = 'onebot11' AND c.enabled AND u.status = 'active'`)
-    if (leader && !stopping) napcat.refresh(rows, current.revision)
+      WHERE c.enabled AND u.status = 'active' AND (c.adapter = 'onebot11' OR c.qq_mode = 'websocket')`)
+    if (leader && !stopping) {
+      napcat.refresh(rows.filter((row) => row.adapter === 'onebot11'), current.revision)
+      gateway.refresh(rows.filter((row) => row.qq_mode === 'websocket'), current.revision)
+    }
   }
 
   async function work(event: ImEvent, signal: AbortSignal) {

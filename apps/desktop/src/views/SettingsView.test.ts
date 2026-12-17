@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import source from './SettingsView.vue?raw'
 import layoutSource from '../layouts/MainLayout.vue?raw'
 import imSource from '../components/settings/ImBridgeSettings.vue?raw'
+import qqScanSource from '../components/settings/QqScanSetup.vue?raw'
 
 describe('手机端设置：分类列表 + 独立设置页', () => {
   it('未选分类时渲染列表页，选中分类后切到详情页', () => {
@@ -108,6 +109,16 @@ describe('设置页分组与统一保存反馈', () => {
     expect(imSource).toContain('不知道 OpenID 可留空，由配对识别')
     expect(imSource).toContain('验证后的 QQ 私聊身份代表当前登录的 NenoChat 用户，将继续上面选定的 AI 私聊')
     expect(imSource).toContain('解除当前绑定并生成配对码')
+  })
+
+  it('外部 IM 设置提供腾讯扫码、手动添加和两种官方机器人接收方式', () => {
+    expect(imSource).toContain('<QqScanSetup')
+    expect(imSource).toContain('手动添加机器人')
+    expect(imSource).toContain('出站 WebSocket（无需公网 IP）')
+    expect(imSource).toContain('签名 Webhook（需要公网 HTTPS）')
+    expect(qqScanSource).toContain('手机 QQ 扫码添加')
+    expect(qqScanSource).toContain('在此设备打开腾讯授权页')
+    expect(qqScanSource).toContain('取消扫码')
   })
 
   it('关闭扮演后，角色、表情包与 NenoWorld 三个分区整体消失', () => {

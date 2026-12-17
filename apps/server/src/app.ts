@@ -34,6 +34,8 @@ import { skillRoutes } from './http/routes/skills'
 import { adminRoutes } from './http/routes/admin'
 import { imManagementRoutes, qqWebhookRoutes } from './http/routes/im'
 import { registerImWorker } from './im/worker'
+import type { QqSocketFactory } from './im/qq-gateway'
+import type { QqScanService } from './im/qq-scan'
 import { worldRoutes } from './http/routes/world'
 import { registerWs } from './ws/server'
 import { initConnectorRuntime } from './connectors/bootstrap'
@@ -45,7 +47,12 @@ import { startAttachmentReclaimer } from './services/attachment-gc'
 import { startHousekeepingCron } from './services/housekeeping'
 import { startWorldScheduler } from './services/world-scheduler'
 
-export async function buildApp(options: { qqFetch?: typeof fetch } = {}): Promise<FastifyInstance> {
+export async function buildApp(options: {
+  qqFetch?: typeof fetch
+  qqSocket?: QqSocketFactory
+  qqScanConnect?: ConstructorParameters<typeof QqScanService>[1]
+  qqScanNow?: () => number
+} = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
@@ -176,7 +183,7 @@ export async function buildApp(options: { qqFetch?: typeof fetch } = {}): Promis
       await scope.register(skillRoutes)
       await scope.register(worldRoutes)
       await scope.register(adminRoutes)
-      await scope.register(imManagementRoutes)
+      await scope.register(imManagementRoutes, { connect: options.qqScanConnect, now: options.qqScanNow })
       await scope.register(qqWebhookRoutes)
     },
     { prefix: API_PREFIX },
@@ -184,7 +191,7 @@ export async function buildApp(options: { qqFetch?: typeof fetch } = {}): Promis
 
   await app.register(serverInfoRoutes, { prefix: API_PREFIX })
   await registerWs(app)
-  registerImWorker(app, getDb(), options.qqFetch ?? fetch)
+  registerImWorker(app, getDb(), options.qqFetch ?? fetch, options.qqSocket)
 
   // 主动消息调度：由服务端统一判定与生成，多端看到的是同一条
   const stopProactive = await startProactiveScheduler(app, getDb())

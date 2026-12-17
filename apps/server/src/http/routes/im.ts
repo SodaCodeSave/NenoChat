@@ -5,6 +5,7 @@ import { withTx } from '../../db/tx'
 import { decryptSecret } from '../../util/crypto'
 import { err } from '../../util/errors'
 import { imGate } from '../../im/gate'
+import { QqScanService } from '../../im/qq-scan'
 import { clearPairing, connection, createConnection, enqueue, issuePairing, ownedConnection,
   IM_CONNECTION_LIMIT, publicConnection, updateRouting, updateTransport, type Connection } from '../../im/store'
 import { changeSharedFact, readSharedSettings, updateSharedSettings } from '../../im/shared-facts'
@@ -14,15 +15,16 @@ import { parse } from '../plugins/validate'
 
 const id = z.string().min(1).max(128)
 const secret = z.string().min(8).max(256).regex(/^[!-~]+$/, '凭证须为可见 ASCII 字符')
+const qqMode = z.enum(['websocket', 'webhook'])
 const fact = z.string().trim().min(1).max(500)
 const create = z.strictObject({
   label: z.string().trim().min(1).max(80), adapter: z.enum(['onebot11', 'qq']),
   botId: z.string().trim().min(1).max(20), endpoint: z.string().max(300).optional(),
-  secret, sandbox: z.boolean().default(true),
+  secret, sandbox: z.boolean().default(true), qqMode: qqMode.optional(),
 })
 const transport = z.strictObject({
   enabled: z.boolean().optional(), secret: z.union([secret, z.literal('')]).optional(), label: z.string().trim().min(1).max(80).optional(),
-  endpoint: z.string().max(300).optional(), sandbox: z.boolean().optional(),
+  endpoint: z.string().max(300).optional(), sandbox: z.boolean().optional(), qqMode: qqMode.optional(),
 })
 const routing = z.strictObject({
   personaId: id, conversationId: id, whiteList: z.array(id).max(50), allowVisitors: z.boolean(),
@@ -37,8 +39,25 @@ async function requireImOwner(db: DB, request: FastifyRequest): Promise<string> 
   return owner
 }
 
-export async function imManagementRoutes(app: FastifyInstance): Promise<void> {
+export async function imManagementRoutes(app: FastifyInstance, options: {
+  connect?: ConstructorParameters<typeof QqScanService>[1]
+  now?: () => number
+}): Promise<void> {
   const db = getDb()
+  const scans = new QqScanService(db, options.connect, options.now)
+  app.addHook('onClose', () => scans.close())
+  app.post('/im/qq-scans', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return reply.code(201).send(await scans.start(await requireImOwner(db, request)))
+  })
+  app.get<{ Params: { id: string } }>('/im/qq-scans/:id', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return scans.get(await requireImOwner(db, request), parse(id, request.params.id))
+  })
+  app.delete<{ Params: { id: string } }>('/im/qq-scans/:id', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return scans.cancel(await requireImOwner(db, request), parse(id, request.params.id))
+  })
   app.post('/im/connections', async (request, reply) => {
     const owner = await requireImOwner(db, request)
     const row = await createConnection(db, owner, parse(create, request.body))
@@ -109,7 +128,7 @@ export async function qqWebhookRoutes(app: FastifyInstance): Promise<void> {
     const gate = await imGate(db)
     if (!gate.enabled) throw err.notFound('回调不存在')
     const row = await connection(db, request.params.id)
-    if (!row?.enabled || row.adapter !== 'qq'
+    if (!row?.enabled || row.qq_mode !== 'webhook'
         || !(await one(db, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) {
       throw err.notFound('回调不存在')
     }

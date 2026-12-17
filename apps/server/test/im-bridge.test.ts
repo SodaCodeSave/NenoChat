@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
+import type { QrConnectCallbacks, QrConnectOptions } from '@tencent-connect/qqbot-connector'
 import WebSocket, { WebSocketServer } from 'ws'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import type { Message } from '@nenochat/shared'
@@ -48,6 +49,16 @@ let onebotId: string
 let qqId: string
 let otherQqId: string
 let nap: WebSocketServer
+let gateway: WebSocketServer
+const scannedAppId = '110000070'
+const gatewayClients = new Map<string, WebSocket>()
+const gatewayLog: Array<{ appId: string; op: number; d: Record<string, unknown> }> = []
+const gatewayPings = new Set<WebSocket>()
+let onResume: ((socket: WebSocket, frame: { op: number; d: Record<string, unknown> }) => void) | undefined
+const scanAttempts: Array<{ callbacks: QrConnectCallbacks; options?: QrConnectOptions }> = []
+let scanClock = 0
+let blockedDiscovery = false
+let scannedConnection: string
 let napEndpoint: string
 let alternativeNapEndpoint: string
 let napSocket: WebSocket
@@ -83,6 +94,11 @@ const upstream = createServer((req, res) => {
 })
 const qqFetch: typeof fetch = async (input, init) => {
   const url = String(input)
+  if (url === 'https://api.bot.qq.com/gateway') {
+    expect(init?.redirect).toBe('error')
+    expect(new Headers(init?.headers).get('authorization')).toMatch(/^QQBot token-/)
+    return Response.json({ url: blockedDiscovery ? 'wss://api.sgroup.qq.com.example.org/websocket/' : 'wss://api.sgroup.qq.com/websocket/' })
+  }
   const body = JSON.parse(String(init?.body)) as Record<string, unknown>
   if (url.endsWith('/app/getAppAccessToken')) {
     qqTokens.push(String(body.appId))
@@ -97,7 +113,19 @@ const qqFetch: typeof fetch = async (input, init) => {
 }
 
 async function startApp() {
-  app = await buildApp({ qqFetch })
+  app = await buildApp({
+    qqFetch,
+    qqSocket(url) {
+      expect(url).toBe('wss://api.sgroup.qq.com/websocket/')
+      return new WebSocket('ws://127.0.0.1:' + (gateway.address() as { port: number }).port)
+    },
+    qqScanNow: () => Date.now() + scanClock,
+    qqScanConnect(callbacks, options) {
+      scanAttempts.push({ callbacks, options })
+      callbacks.onQrDisplayed?.('https://q.qq.com/qqbot/openclaw/connect.html?task_id=fixture-' + scanAttempts.length + '&source=&_wv=2')
+      return () => undefined
+    },
+  })
   origin = await app.listen({ host: '127.0.0.1', port: 0 })
 }
 
@@ -126,7 +154,7 @@ async function register(username: string) {
 
 async function configure(adapter: 'qq' | 'onebot11', id: string, secret: string) {
   const row = await ok('POST', '/im/connections', owner.token, { label: adapter + id, botId: id, secret, adapter,
-    endpoint: adapter === 'onebot11' ? napEndpoint : undefined,
+    endpoint: adapter === 'onebot11' ? napEndpoint : undefined, qqMode: adapter === 'qq' ? 'webhook' : undefined,
   })
   expect(row.enabled).toBe(false)
   expect(row.secret).toBeUndefined()
@@ -183,6 +211,29 @@ async function statuses(id = qqId) {
 const lastPrompt = () => JSON.stringify(prompts.at(-1))
 
 beforeAll(async () => {
+  gateway = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  await once(gateway, 'listening')
+  gateway.on('connection', (socket) => {
+    socket.send(JSON.stringify({ op: 10, d: { heartbeat_interval: 125 } }))
+    socket.on('message', (raw) => {
+      const frame = JSON.parse(raw.toString())
+      if (frame.op === 1) {
+        gatewayPings.add(socket)
+        socket.send(JSON.stringify({ op: 11 }))
+      } else if (frame.op === 2 || frame.op === 6) {
+        const appId = String(frame.d.token).replace('QQBot token-', '')
+        gatewayClients.set(appId, socket)
+        gatewayLog.push({ appId, ...frame })
+        if (frame.op === 2) {
+          socket.send(JSON.stringify({ op: 0, t: 'READY', s: 1, d: { session_id: 'fixture-' + appId } }))
+        } else if (onResume) {
+          onResume(socket, frame)
+        } else {
+          socket.send(JSON.stringify({ op: 0, t: 'RESUMED', s: frame.d.seq + 1, d: '' }))
+        }
+      }
+    })
+  })
   upstream.listen(0, '127.0.0.1')
   await once(upstream, 'listening')
   nap = new WebSocketServer({ port: 0, host: '127.0.0.1' })
@@ -218,6 +269,8 @@ beforeAll(async () => {
   outsider = await register('im_other')
   expect(await ok('GET', '/admin/settings/im', admin.token)).toEqual({ enabled: false })
   expect((await ok('GET', '/im/connections', owner.token)).enabled).toBe(false)
+  expect((await api('POST', '/im/qq-scans', owner.token, {})).status).toBe(409)
+  expect(scanAttempts).toHaveLength(0)
   const draft = await ok('POST', '/im/connections', owner.token, {
     adapter: 'qq', botId: '110000009', label: '停用时配置的草稿', secret: 'fixture-draft-qq-secret',
   })
@@ -255,6 +308,8 @@ afterAll(async () => {
   for (const send of waits.values()) send()
   await app?.close()
   await db?.closeDb()
+  for (const socket of gateway?.clients ?? []) socket.terminate()
+  await new Promise<void>((resolve) => gateway?.close(() => resolve()) ?? resolve())
   for (const socket of nap?.clients ?? []) socket.terminate()
   await new Promise<void>((resolve) => nap?.close(() => resolve()) ?? resolve())
   upstream.closeAllConnections()
@@ -881,4 +936,209 @@ it('replaces the verified owner and pending codes while keeping the same NenoCha
   await qqTurn('NEW_OWNER_IN_GROUP', 'new_openid', 'group_QQ', true)
   expect(lastPrompt()).not.toContain('PRIVATE_PROFILE')
   expect((await history()).some((item) => item.content === 'NEW_OWNER_IN_GROUP')).toBe(false)
+})
+
+async function scanStatus(id: string, token = owner.token) {
+  return ok('GET', '/im/qq-scans/' + id, token)
+}
+
+it('creates a private, write-only third-party QQ scan and imports exactly one disabled bot', async () => {
+  expect((await api('POST', '/im/qq-scans', undefined, {})).status).toBe(401)
+  const scan = await ok('POST', '/im/qq-scans', owner.token, {})
+  const sdk = scanAttempts.at(-1)!
+  expect(sdk.options?.displayQrCodeToConsole).toBe(false)
+  expect(sdk.options?.source).toBeUndefined()
+  expect((await ok('POST', '/im/qq-scans', owner.token, {})).id).toBe(scan.id)
+  expect((await api('GET', '/im/qq-scans/' + scan.id, outsider.token)).status).toBe(404)
+  expect((await api('DELETE', '/im/qq-scans/' + scan.id, outsider.token)).status).toBe(404)
+  await until(async () => {
+    expect(await scanStatus(scan.id)).toMatchObject({
+      status: 'waiting', authorizeUrl: expect.stringMatching(/^https:\/\/q\.qq\.com\/qqbot\/openclaw\/connect\.html\?/),
+      qrPng: expect.stringMatching(/^data:image\/png;base64,/),
+    })
+  })
+  const credentials = [{ appId: scannedAppId, appSecret: 'fixture-scanned-not-a-credential', userOpenid: 'not-the-owner' }]
+  sdk.callbacks.onSuccess(credentials)
+  sdk.callbacks.onSuccess(credentials)
+  await until(async () => expect(await scanStatus(scan.id)).toMatchObject({ status: 'authorized', authorizeUrl: null, qrPng: null }))
+  scannedConnection = (await scanStatus(scan.id)).connectionId
+  const connections = (await ok('GET', '/im/connections', owner.token)).connections
+  const scanned = connections.filter((row: { botId: string }) => row.botId === scannedAppId)
+  expect(scanned).toEqual([expect.objectContaining({
+    id: scannedConnection, qqMode: 'websocket', webhook: null, enabled: false, boundId: null,
+    conversationId: null, hasSecret: true, allowVisitors: false,
+  })])
+  expect(JSON.stringify(scanned)).not.toMatch(/fixture-scanned|not-the-owner/)
+  const row = await db.one<{ secret_enc: string }>(db.getDb(), 'SELECT secret_enc FROM im_connections WHERE id = ?', [scannedConnection])
+  expect(row?.secret_enc).toBeTruthy()
+  expect(row?.secret_enc).not.toBe(credentials[0]!.appSecret)
+  expect(gatewayClients.has(scannedAppId)).toBe(false)
+  expect((await api('PATCH', '/im/connections/' + scannedConnection + '/transport', owner.token, { enabled: true })).status).toBe(400)
+})
+
+it('cancels, expires and rate-limits scans and rejects a bot already owned by a different account', async () => {
+  const account = await register('im_scan_spare')
+  const start = () => ok('POST', '/im/qq-scans', account.token, {})
+  const cancelled = await start()
+  const first = scanAttempts.at(-1)!
+  expect(await ok('DELETE', '/im/qq-scans/' + cancelled.id, account.token)).toMatchObject({ status: 'cancelled', authorizeUrl: null })
+  first.callbacks.onSuccess([{ appId: '110000072', appSecret: 'fixture-cancelled-secret' }])
+  expect(first.options?.signal?.aborted).toBe(true)
+
+  const expiring = await start()
+  const second = scanAttempts.at(-1)!
+  await until(async () => expect((await scanStatus(expiring.id, account.token)).status).toBe('waiting'))
+  second.callbacks.onQrExpired?.()
+  second.callbacks.onSuccess([{ appId: '110000073', appSecret: 'fixture-expired-secret' }])
+  await until(async () => expect(await scanStatus(expiring.id, account.token)).toMatchObject({ status: 'expired', authorizeUrl: null }))
+  expect(second.options?.signal?.aborted).toBe(true)
+
+  const duplicate = await start()
+  const third = scanAttempts.at(-1)!
+  await until(async () => expect((await scanStatus(duplicate.id, account.token)).status).toBe('waiting'))
+  third.callbacks.onSuccess([{ appId: scannedAppId, appSecret: 'fixture-second-owner-secret' }])
+  await until(async () => expect(await scanStatus(duplicate.id, account.token)).toMatchObject({ status: 'failed', connectionId: null }))
+  expect((await ok('GET', '/im/connections', account.token)).connections).toEqual([])
+  expect((await api('POST', '/im/qq-scans', account.token, {})).status).toBe(429)
+
+  scanClock += 61_000
+  const deadline = await start()
+  const fourth = scanAttempts.at(-1)!
+  await until(async () => expect((await scanStatus(deadline.id, account.token)).status).toBe('waiting'))
+  scanClock += 181_000
+  fourth.callbacks.onSuccess([{ appId: '110000074', appSecret: 'fixture-late-secret' }])
+  expect(await scanStatus(deadline.id, account.token)).toMatchObject({ status: 'expired', authorizeUrl: null })
+  expect((await ok('GET', '/im/connections', account.token)).connections).toEqual([])
+
+  const turnedOff = await start()
+  const fifth = scanAttempts.at(-1)!
+  await until(async () => expect((await scanStatus(turnedOff.id, account.token)).status).toBe('waiting'))
+  await ok('PATCH', '/admin/settings/im', admin.token, { enabled: false })
+  fifth.callbacks.onSuccess([{ appId: '110000075', appSecret: 'fixture-disabled-secret' }])
+  expect(await scanStatus(turnedOff.id, account.token)).toMatchObject({ status: 'cancelled', authorizeUrl: null })
+  expect((await ok('GET', '/im/connections', account.token)).connections).toEqual([])
+  await ok('PATCH', '/admin/settings/im', admin.token, { enabled: true })
+  scanClock = 0
+})
+
+function gatewayFrame(name: string, kind: 'private' | 'group', sequence: number, content: string, sender = 'new_gateway_owner') {
+  const body = JSON.parse(qqPayload(content, sender, kind === 'group' ? 'gateway_group' : undefined))
+  return { ...body, s: sequence, d: { ...body.d, id: name } }
+}
+
+it('runs the scanned bot on outbound-only WSS, resumes durable dispatches, and excludes its webhook', async () => {
+  const { env } = await import('../src/env')
+  const savedUrl = env.PUBLIC_BASE_URL
+  env.PUBLIC_BASE_URL = 'http://localhost:8787'
+  try {
+    const path = '/im/connections/' + scannedConnection
+    await ok('PATCH', path, owner.token, {
+      personaId, conversationId, whiteList: ['gateway_group'], allowVisitors: false,
+    })
+    await ok('PATCH', path + '/transport', owner.token, { enabled: true })
+    await until(() => expect(gatewayClients.get(scannedAppId)).toBeDefined())
+    const socket = gatewayClients.get(scannedAppId)!
+    await until(() => expect(gatewayPings.has(socket)).toBe(true))
+    expect(gatewayLog.find((entry) => entry.appId === scannedAppId)).toMatchObject({
+      op: 2, d: { token: 'QQBot token-' + scannedAppId, intents: 1 << 25, shard: [0, 1] },
+    })
+    expect((await callback(qqPayload('wrong ingress'), { id: scannedConnection, bot: scannedAppId })).status).toBe(404)
+    const { command } = await ok('POST', path + '/pairing', owner.token, { openid: 'new_gateway_owner' })
+    const prePair = gatewayFrame('gateway_before_pair', 'private', 2, 'BEFORE_GATEWAY_PAIR', 'not-the-owner')
+    socket.send(JSON.stringify(prePair))
+    socket.send(JSON.stringify(gatewayFrame('gateway_pair', 'private', 3, command)))
+    await until(async () => {
+      const row = await db.one(db.getDb(), 'SELECT bound_id FROM im_connections WHERE id = ?', [scannedConnection])
+      expect(row).toEqual({ bound_id: 'new_gateway_owner' })
+    })
+    const ownerMessage = gatewayFrame('gateway_owner_turn', 'private', 4, 'ORIGINAL_GATEWAY_PRIVATE_CHAT')
+    socket.send(JSON.stringify(ownerMessage))
+    await until(async () => expect((await history()).find((message) => message.content === 'ORIGINAL_GATEWAY_PRIVATE_CHAT')?.meta?.im?.status).toBe('sent'))
+    expect(lastPrompt()).toContain('PRIVATE_PROFILE')
+
+    const groupMessage = gatewayFrame('gateway_group_turn', 'group', 6, 'GATEWAY_GROUP_CONTEXT')
+    onResume = (reconnected, frame) => {
+      expect(frame.d).toMatchObject({ seq: 4, session_id: 'fixture-' + scannedAppId })
+      // A replay of the same external ID can also arrive with a new packet sequence.
+      reconnected.send(JSON.stringify({ ...ownerMessage, s: 5 }))
+      reconnected.send(JSON.stringify(groupMessage))
+      reconnected.send(JSON.stringify({ op: 0, t: 'RESUMED', s: 7, d: '' }))
+    }
+    await until(async () => {
+      expect(await db.one(db.getDb(), 'SELECT last_seq FROM im_qq_gateway_sessions WHERE connection_id = ?', [scannedConnection]))
+        .toEqual({ last_seq: 4 })
+    })
+    socket.send(JSON.stringify({ op: 7, d: null }))
+    await until(() => expect(qqSends.filter((item) => item.body.msg_id === 'gateway_group_turn')).toHaveLength(1), 10_000)
+    expect(lastPrompt()).not.toContain('PRIVATE_PROFILE')
+    await until(async () => {
+      expect(await db.one(db.getDb(), 'SELECT last_seq FROM im_qq_gateway_sessions WHERE connection_id = ?', [scannedConnection]))
+        .toEqual({ last_seq: 7 })
+    })
+    expect(gatewayLog.filter((entry) => entry.appId === scannedAppId).map((entry) => entry.op)).toEqual([2, 6])
+    expect(qqSends.filter((item) => item.body.msg_id === 'gateway_owner_turn')).toHaveLength(1)
+    expect((await history()).filter((message) => message.content === 'ORIGINAL_GATEWAY_PRIVATE_CHAT')).toHaveLength(1)
+    expect((await history()).some((message) => message.content === 'GATEWAY_GROUP_CONTEXT')).toBe(false)
+    expect(await db.one(db.getDb(), 'SELECT id FROM im_events WHERE external_id = ?', ['gateway_before_pair'])).toBeUndefined()
+
+    onResume = undefined
+    await app.close()
+    await startApp()
+    await until(() => expect(gatewayLog.filter((entry) => entry.appId === scannedAppId).at(-1)).toMatchObject({ op: 6, d: { seq: 7 } }))
+    const afterRestart = gatewayClients.get(scannedAppId)!
+    const tokensBefore = qqTokens.filter((id) => id === scannedAppId).length
+    afterRestart.close(4004)
+    await until(() => {
+      expect(gatewayClients.get(scannedAppId)).not.toBe(afterRestart)
+      expect(gatewayLog.filter((entry) => entry.appId === scannedAppId).at(-1)).toMatchObject({ op: 2 })
+    })
+    expect(qqTokens.filter((id) => id === scannedAppId)).toHaveLength(tokensBefore + 1)
+    const afterRefresh = gatewayClients.get(scannedAppId)!
+    await ok('PATCH', '/admin/settings/im', admin.token, { enabled: false })
+    await until(() => expect(afterRefresh.readyState).toBe(WebSocket.CLOSED))
+    expect((await api('POST', '/im/qq-scans', owner.token, {})).status).toBe(409)
+    await ok('PATCH', '/admin/settings/im', admin.token, { enabled: true })
+    await until(() => expect(gatewayClients.get(scannedAppId)).not.toBe(afterRefresh))
+    await ok('PATCH', path + '/transport', owner.token, { enabled: false })
+    await until(() => expect(gatewayClients.get(scannedAppId)?.readyState).toBe(WebSocket.CLOSED))
+  } finally {
+    env.PUBLIC_BASE_URL = savedUrl
+    onResume = undefined
+  }
+})
+
+it('keeps manual WebSocket and optional signed webhook configuration available and blocks untrusted discovery URLs', async () => {
+  const account = await register('im_manual_spare')
+  const { qqGatewayUrl } = await import('../src/im/qq-gateway')
+  for (const url of [
+    'ws://api.sgroup.qq.com/websocket/', 'wss://user@api.sgroup.qq.com/websocket/', 'wss://api.sgroup.qq.com:9999/websocket/',
+    'wss://api.sgroup.qq.com.example.org/websocket/', 'wss://127.0.0.1/websocket/', 'wss://api.sgroup.qq.com/other-path/',
+  ]) expect(qqGatewayUrl(url)).toBeNull()
+  const manual = await ok('POST', '/im/connections', account.token, {
+    adapter: 'qq', label: '手动设置的腾讯机器人', botId: '110000071', secret: 'fixture-manual-not-a-secret',
+  })
+  expect(manual).toMatchObject({ qqMode: 'websocket', webhook: null, enabled: false })
+  const old = (await ok('GET', '/im/connections', owner.token)).connections.find((row: { id: string }) => row.id === otherQqId)
+  expect(old.qqMode).toBe('webhook')
+  expect(old.webhook).toContain('/api/v1/im/qq/')
+  expect(gatewayClients.has('110000002')).toBe(false)
+  const path = '/im/connections/' + scannedConnection + '/transport'
+  blockedDiscovery = true
+  try {
+    const attempts = gatewayLog.length
+    await ok('PATCH', path, owner.token, { enabled: true })
+    await until(async () => {
+      expect(await db.one(db.getDb(), 'SELECT status FROM im_connections WHERE id = ?', [scannedConnection]))
+        .toEqual({ status: 'qq_gateway_blocked' })
+    })
+    expect(gatewayLog).toHaveLength(attempts)
+    await ok('PATCH', path, owner.token, { enabled: false, qqMode: 'webhook' })
+    expect((await ok('PATCH', path, owner.token, { enabled: true })).webhook).toContain(scannedConnection)
+    expect((await callback(qqPayload('back to signed webhook'), {
+      id: scannedConnection, bot: scannedAppId, key: fixtureQqKey('fixture-scanned-not-a-credential'),
+    })).status).toBe(200)
+    expect(gatewayLog).toHaveLength(attempts)
+  } finally {
+    blockedDiscovery = false
+  }
 })
