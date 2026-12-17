@@ -888,7 +888,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
     </div>
 
     <!-- 翻历史时新消息只在底部提示，不抢视野 -->
-    <Transition name="fade">
+    <Transition name="float-pop">
       <button
         v-if="!stickBottom || newBelow > 0"
         type="button"

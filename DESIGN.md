@@ -31,11 +31,15 @@
 - **浅色底跟着主题色染色**：彩度压到 1% 上下，只换色相不换明度阶梯（`surface` 0.99 → `selected` 0.89），所以层级差与正文对比度都不变。Claude 与背景图取色失败时落在上面那套中性暖灰；暗色一律不染色，深底叠色相会发浑。
 - 输入框聚焦不加 outline，套一圈灰环（`--field-ring`）并把投影加重一档（`--field-shadow-focus`）；手写 input/textarea 一律套 `.field-shell`，不要再写 `focus:border-accent`。
 - 暗色下整套字重降 40（`.dark` 覆盖 `--font-weight-*`：360 / 460 / 560 / 660），浅色字压在深底上会发胖。
-- 动画只用于反馈（spinner、骨架屏），不加漂浮、循环等装饰动画。
-  - 时长 100–180ms，位移不超过 4px（抽屉与底部面板从自身边缘滑入），只动 `opacity` / `transform`，不动宽高与布局。
+- **动效分层**（2026-12 放宽）：高频微反馈克制，结构转场与列表重排允许明显的物理过渡；仍不加漂浮、循环等纯装饰动画。
+  - 微反馈（spinner、骨架屏、轻提示）：100–180ms，位移不超过 4px，只动 `opacity` / `transform`，不动宽高与布局。
+  - 结构转场：一级导航之间走 `nav-forward` / `nav-back`（180ms、位移 8px、方向按导航层级），设置分区切换走 `section-swap`（160ms、位移 4px）。曲线统一 `--ease-page`（`cubic-bezier(0.22, 1, 0.36, 1)`）；只做进入动画，离开直接替换，不让两整页同时在屏上。
+  - 列表重排：会话置顶 / 新消息上移走 FLIP（WAAPI 只动 `transform`，`--dur-reorder` 260ms，同一条 `--ease-page`），不走回弹，避免多行同时晃；侧栏与底栏的选中指示器用独立高亮块滑动（`--ease-spring-firm`）。
+  - 交互反馈：消息入场 `animate-fade-up` 带 `scale(0.97→1)`；回到底部按钮 `float-pop`；输入框发送按钮四态用 `send-slot` 叠在同一格里交叉淡入（缩小旋出 → 弹入）；附件 `attach-pop`；未读徽标 `badge-bump`。
+  - World 地图：人物圆点用 `transform` 260ms 平移（`map-dot`），新出现的圆点 `map-dot-in` 弹性 pop，地点描边 `map-location` 与营业状态 `map-status` 只做颜色过渡。
   - 例外是带物理感的点击反馈：拖拽遮罩用过阻尼弹簧（1200/80，零回弹），点赞与对勾用欠阻尼（380/18，收尾微弹一次）。曲线是 `index.css` 里的 `--ease-spring-firm` / `--ease-spring-soft`，改参数要重新采样 `linear()`，不要手调 cubic-bezier。
-  - 统一用 `index.css` 里的 `animate-fade-in` / `animate-rise-in` / `animate-sheet-up` / `animate-sheet-side`；不要再写裸 keyframes 或内联 animation。
-  - 新消息入场只要 120ms 淡入。消息列表是虚拟滚动，动画只能按「新到的 id」临时触发（`MessageList` 的 `freshIds`），挂整行上会随滚动反复重播。
+  - 统一用 `index.css` 里现成的类（`animate-fade-in` / `animate-rise-in` / `animate-sheet-up` / `animate-sheet-side` 及上列各类）；不要再写裸 keyframes 或内联 animation。
+  - 新消息入场默认 140ms 淡入 + 轻微上浮与缩放。消息列表是虚拟滚动，动画只能按「新到的 id」临时触发（`MessageList` 的 `freshIds`），挂整行上会随滚动反复重播。
   - 图片（头像、附件、贴纸、链接封面）统一 `.img-fade` + `data-loaded`，加载完淡入；不要留占位跳动。
   - 首屏加载用骨架屏（`Skeleton.vue` + `.skeleton`），不做扫光渐变。
   - 所有动效必须能被「减少动效」开关关掉。CSS 之外的滚动（`scrollTo` / `scrollIntoView` 的 `smooth`）CSS 拦不住，要用 `composables/motion.ts` 判断。
@@ -61,7 +65,9 @@
 
 ## 排版细节
 
-- 流式出字：单字 90ms 从 `blur(6px)` 落到清晰，缓动 `cubic-bezier(.215,.61,.355,1)`，相邻字错开 30ms。只给这一帧新出的字播动画，已经稳定的字不重播；拉丁单词整体成块，不要拆到字母。
+- 流式出字：单字 260ms 从 `blur(10px)` 经中间挡落到清晰（45% 处仍是 `blur(5px)`、`opacity .78`），缓动 `cubic-bezier(0.2, 0.6, 0.3, 1)`，相邻字错开 24ms，总错开时长封顶 160ms。只给新出的字和仍在淡入的字播动画，已经稳定的字不重播；拉丁单词整体成块，不要拆到字母。
+  - 生成中**不画闪烁光标**，模糊出字本身就是生成中的反馈；加光标会在快速输出时被看成「光标打字」。
+  - Markdown 路径每帧用 `v-html` 整段重建，仍在淡入的字必须原样重新包回来并用负的 `animation-delay` 续播（`stream-reveal.ts` 的 pending 队列）。只包这一帧新增的字，模糊会被下一帧重写清掉，输出越快越看不到模糊。
 - 行内图标 `vertical-align: -0.125em`（`.inline-icon`，`Icon` 组件已内置）；数字统一 `tabular-nums`（`body` 上已设），流式输出与计时不会左右抖。
 - 正文 `text-wrap: pretty`，段落收尾不留孤字。
 - 折叠一律 `grid-template-rows: 0fr → 1fr` 过渡，不要用 JS 量高度。

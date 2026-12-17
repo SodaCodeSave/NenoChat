@@ -19,6 +19,7 @@ import { useUiStore, type ConversationFilter } from '@/stores/ui'
 import { useConversationTitle } from '@/composables/conversation'
 import { conversationApi, type ConversationSummary } from '@/api/endpoints'
 import { copyToClipboard } from '@/api/error-display'
+import { useFlipReorder } from '@/composables/flip'
 
 const router = useRouter()
 const conversations = useConversationsStore()
@@ -42,6 +43,8 @@ const filterOptions: { value: ConversationFilter; label: string }[] = [
 ]
 
 const keyword = ref('')
+/** 列表滚动容器：重排时按它量每行的旧位置 */
+const scrollerEl = ref<HTMLElement | null>(null)
 const menu = ref<{ id: string; x: number; y: number } | null>(null)
 const pendingDelete = ref<ConversationSummary | null>(null)
 const deleting = ref(false)
@@ -85,6 +88,12 @@ const listSections = computed(() =>
     { key: 'directs', label: '私聊', items: directs.value },
   ].filter((section) => section.items.length > 0),
 )
+
+/** 当前渲染的会话 id 顺序：顺序或成员变化时触发重排过渡 */
+const listedIds = computed(() =>
+  listSections.value.flatMap((section) => section.items.map((item) => item.id)),
+)
+useFlipReorder(scrollerEl, () => listedIds.value)
 
 const menuTarget = computed(() => (menu.value ? conversations.byId.get(menu.value.id) : null))
 /** Agent 模式下每条助手对话都可以删；角色扮演模式保持原样，只允许删真人私聊 */
@@ -448,6 +457,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div
+      ref="scrollerEl"
       class="scroll-area flex-1 overflow-x-hidden pb-3"
       :class="props.mobile ? 'px-2 pb-[calc(var(--mobile-tab-h)+var(--safe-bottom)+0.75rem)]' : 'px-2'"
     >
@@ -485,16 +495,23 @@ onBeforeUnmount(() => {
             <Badge :count="unreadOf(section.items)" tone="muted" />
           </span>
         </button>
-        <div v-show="collapsed || !ui.isListSectionCollapsed(section.key)">
-          <ConversationItem
-            v-for="item in section.items"
-            :key="item.id"
-            :conversation="item"
-            :active="item.id === conversations.activeId"
-            :collapsed="collapsed"
-            @select="open"
-            @context="openMenu"
-          />
+        <!-- 分组折叠：grid 行高 0fr → 1fr 过渡，不靠 JS 量高度 -->
+        <div
+          class="grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
+          :class="collapsed || !ui.isListSectionCollapsed(section.key) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+        >
+          <div class="min-h-0 overflow-hidden">
+            <ConversationItem
+              v-for="item in section.items"
+              :key="item.id"
+              :data-flip-id="item.id"
+              :conversation="item"
+              :active="item.id === conversations.activeId"
+              :collapsed="collapsed"
+              @select="open"
+              @context="openMenu"
+            />
+          </div>
         </div>
       </section>
 

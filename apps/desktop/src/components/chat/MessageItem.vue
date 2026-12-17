@@ -641,7 +641,6 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
                   @click="onMarkdownClick"
                   v-html="renderedMarkdown"
                 />
-                <span v-if="streaming" class="typing-caret ml-0.5" />
               </template>
               <p
                 v-else
@@ -689,7 +688,6 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
                     <span v-else>{{ segment.text }}</span>
                   </template>
                 </template>
-                <span v-if="streaming" class="typing-caret ml-0.5" />
               </p>
 
               <!-- 链接卡片：仅卡片模式追加在正文后；流式生成中的半截链接不请求元信息 -->

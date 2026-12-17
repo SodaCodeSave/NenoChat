@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
 import ContextMenu from '@/components/ui/ContextMenu.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import MainLayout from '@/layouts/MainLayout.vue'
 import BareLayout from '@/layouts/BareLayout.vue'
 import LoadingScreen from '@/components/layout/LoadingScreen.vue'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
 import { bootstrap } from '@/app/bootstrap'
+import { navTransitionName } from '@/app/nav-transition'
 import { firstRunGuidePath } from '@/app/first-run-guide'
 import { lastConversationOf } from '@/app/last-conversation'
 import { applyPairLink, listenPairLink, takeStartupPairLink } from '@/app/pairing'
@@ -31,6 +32,15 @@ const fatal = ref<string | null>(null)
 const fatalAction = ref<'retry' | 'login'>('retry')
 
 const layout = computed(() => (route.meta.layout === 'bare' ? BareLayout : MainLayout))
+
+/** 一级导航之间的进入方向：同一层级内（开会话、子页）留空，直接替换 */
+const navTransition = ref('')
+watch(
+  () => route.fullPath,
+  (to, from) => {
+    navTransition.value = navTransitionName(from ?? '', to)
+  },
+)
 
 /**
  * 用户上次停留的会话：冷启动直接落回去，省得每次都从欢迎页再点一次。
@@ -153,8 +163,8 @@ onMounted(async () => {
     </div>
     <component :is="layout" v-else key="main">
       <RouterView v-slot="{ Component, route: viewRoute }">
-        <!-- 只在裸页面（选服务器 ↔ 登录）之间渐隐渐出，主界面路由照常直切 -->
-        <Transition :name="viewRoute.meta.layout === 'bare' ? 'page-fade' : ''">
+        <!-- 裸页面（选服务器 ↔ 登录）渐隐渐出；一级导航之间按层级方向滑入，子页面直切 -->
+        <Transition :name="viewRoute.meta.layout === 'bare' ? 'page-fade' : navTransition">
           <component
             :is="Component"
             :key="viewRoute.meta.layout === 'bare' ? viewRoute.path : undefined"

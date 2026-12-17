@@ -684,7 +684,10 @@ function submitSearch(): void {
               </h2>
             </div>
 
-            <component :is="currentComponent" :key="activeSection" />
+            <!-- 分区切换：新内容轻微上浮淡入 -->
+            <Transition name="section-swap">
+              <component :is="currentComponent" :key="activeSection" />
+            </Transition>
           </div>
         </div>
 

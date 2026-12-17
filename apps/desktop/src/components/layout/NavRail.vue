@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -133,6 +133,50 @@ function openSettings(): void {
   router.push('/settings')
 }
 
+/* --------------------- 选中指示器 --------------------- */
+
+const navEl = ref<HTMLElement | null>(null)
+const itemEls = new Map<string, HTMLElement>()
+const indicator = reactive({ visible: false, ready: false, x: 0, y: 0, w: 0, h: 0 })
+let navObserver: ResizeObserver | null = null
+
+/** 按钮挂载/卸载时登记，指示器靠它量位置 */
+function setItemEl(key: string, el: unknown): void {
+  if (el instanceof HTMLElement) itemEls.set(key, el)
+  else itemEls.delete(key)
+}
+
+function measureIndicator(): void {
+  const el = itemEls.get(activeKey.value)
+  if (!navEl.value || !el || el.offsetParent === null) {
+    indicator.visible = false
+    return
+  }
+  indicator.x = el.offsetLeft
+  indicator.y = el.offsetTop
+  indicator.w = el.offsetWidth
+  indicator.h = el.offsetHeight
+  indicator.visible = true
+}
+
+const indicatorStyle = computed(() => ({
+  width: `${indicator.w}px`,
+  height: `${indicator.h}px`,
+  transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
+}))
+
+watch(
+  [
+    activeKey,
+    () => visibleItems.value.map((item) => item.key).join(','),
+    () => ui.showNavLabels,
+    () => ui.avatarPosition,
+  ],
+  () => {
+    void nextTick(measureIndicator)
+  },
+)
+
 function onDocumentPointerDown(event: PointerEvent): void {
   const target = event.target as Node
   // 点在头像按钮上时交给 click 切换，避免「关掉又立刻打开」
@@ -154,19 +198,39 @@ watch(
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointerDown)
   document.addEventListener('keydown', onKeydown)
+  void nextTick(() => {
+    measureIndicator()
+    // 首帧量好位置后再开过渡，避免指示器从左上角滑到当前项
+    requestAnimationFrame(() => {
+      indicator.ready = true
+    })
+    navObserver = new ResizeObserver(measureIndicator)
+    if (navEl.value) navObserver.observe(navEl.value)
+  })
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown)
   document.removeEventListener('keydown', onKeydown)
+  navObserver?.disconnect()
+  navObserver = null
 })
 </script>
 
 <template>
   <nav
-    class="flex shrink-0 flex-col items-center gap-1 border-r border-line bg-rail py-3 transition-[width] duration-200 ease-out"
+    ref="navEl"
+    class="relative flex shrink-0 flex-col items-center gap-1 border-r border-line bg-rail py-3 transition-[width] duration-200 ease-out"
     :class="ui.showNavLabels ? 'w-[64px]' : 'w-[56px]'"
   >
+    <!-- 选中态高亮块：独立一层跟着当前项滑动 -->
+    <span
+      v-if="indicator.visible"
+      class="nav-indicator"
+      :class="{ 'nav-indicator--static': !indicator.ready }"
+      :style="indicatorStyle"
+      aria-hidden="true"
+    />
     <!-- 头像入口：位置可在设置里切换为顶部或底部 -->
     <button
       v-if="ui.avatarPosition === 'top'"
@@ -192,11 +256,12 @@ onBeforeUnmount(() => {
     <button
       v-for="item in visibleItems"
       :key="item.key"
+      :ref="(el) => setItemEl(item.key, el)"
       type="button"
-      class="group relative flex h-11 w-11 flex-col items-center justify-center rounded-xl transition-colors"
+      class="group relative z-[1] flex h-11 w-11 flex-col items-center justify-center rounded-xl transition-colors"
       :class="
         activeKey === item.key
-          ? 'bg-selected text-accent'
+          ? 'text-accent'
           : 'text-muted hover:bg-rail-active hover:text-text'
       "
       :title="item.label"
@@ -286,11 +351,12 @@ onBeforeUnmount(() => {
           <Icon :name="ui.resolvedTheme === 'dark' ? 'sun' : 'moon'" :size="18" />
         </button>
         <button
+          :ref="(el) => setItemEl('settings', el)"
           type="button"
-          class="grid h-9 w-9 place-items-center rounded-xl transition-colors"
+          class="relative z-[1] grid h-9 w-9 place-items-center rounded-xl transition-colors"
           :class="
             activeKey === 'settings'
-              ? 'bg-selected text-accent'
+              ? 'text-accent'
               : 'text-muted hover:bg-rail-active hover:text-text'
           "
           title="设置"

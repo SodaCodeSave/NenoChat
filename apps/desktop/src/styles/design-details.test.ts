@@ -90,12 +90,17 @@ describe('暗色字重补偿', () => {
 })
 
 describe('流式出字', () => {
-  it('单字 90ms、相邻错开 30ms、总错开封顶 120ms、指定缓动', () => {
-    expect(styles).toContain('--dur-char-in: 90ms')
-    expect(styles).toContain('--stagger-char-in: 30ms')
-    expect(styles).toContain('--stagger-char-budget: 120ms')
-    expect(styles).toContain('--ease-char-in: cubic-bezier(0.215, 0.61, 0.355, 1)')
-    expect(styles).toMatch(/@keyframes neno-char-in[\s\S]*blur\(6px\)[\s\S]*blur\(0\)/)
+  it('单字 260ms、相邻错开 24ms、总错开封顶 160ms、模糊要停留得够久', () => {
+    expect(styles).toContain('--dur-char-in: 260ms')
+    expect(styles).toContain('--stagger-char-in: 24ms')
+    expect(styles).toContain('--stagger-char-budget: 160ms')
+    expect(styles).toContain('--ease-char-in: cubic-bezier(0.2, 0.6, 0.3, 1)')
+    expect(styles).toMatch(/@keyframes neno-char-in[\s\S]*blur\(10px\)[\s\S]*blur\(5px\)[\s\S]*blur\(0\)/)
+  })
+
+  it('生成中不画闪烁光标，模糊出字本身就是反馈', () => {
+    expect(messageItem).not.toContain('typing-caret')
+    expect(styles).not.toContain('.typing-caret')
   })
 
   it('逐字成块，已经稳定下来的字不重播', () => {

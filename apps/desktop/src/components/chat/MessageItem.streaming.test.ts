@@ -80,10 +80,11 @@ describe('流式正文逐字浮现', () => {
     expect(host.textContent).toContain('你好世界')
     expect(chars()).toEqual(['世', '界'])
 
-    // 下一帧整段重写，只包这一帧新出的字
+    // 下一帧整段重写，上一帧还在淡入的字一起续播，模糊不会被清掉
     message.content = '你好世界，今天'
     await flush()
-    expect(chars()).toEqual(['，', '今', '天'])
+    expect(chars()).toEqual(['世', '界', '，', '今', '天'])
+    expect(host.querySelector('.typing-caret')).toBeNull()
   })
 
   it('带 Markdown 语法时，包裹不破坏渲染结果', async () => {
@@ -100,6 +101,7 @@ describe('流式正文逐字浮现', () => {
     await flush()
     expect(host.querySelector('.ai-md')).toBeNull()
     expect(chars()).toEqual(['a'])
+    expect(host.querySelector('.typing-caret')).toBeNull()
 
     message.content = 'ab'
     await flush()

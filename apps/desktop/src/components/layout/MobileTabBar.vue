@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -50,12 +50,33 @@ function go(tab: { key: string; to: string }): void {
   ui.mobileTab = tab.key as typeof ui.mobileTab
   void router.push(tab.to)
 }
+
+/* 选中指示条：按底栏等分宽度换算位置，只动 transform */
+const indicatorReady = ref(false)
+onMounted(() => {
+  requestAnimationFrame(() => {
+    indicatorReady.value = true
+  })
+})
+const activeIndex = computed(() =>
+  Math.max(0, visibleTabs.value.findIndex((tab) => tab.key === active.value)),
+)
+const indicatorStyle = computed(() => ({
+  width: `${100 / Math.max(1, visibleTabs.value.length)}%`,
+  transform: `translateX(${activeIndex.value * 100}%)`,
+}))
 </script>
 
 <template>
   <nav
     class="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface/95 pb-[var(--safe-bottom)] backdrop-blur"
   >
+    <span
+      class="tab-indicator"
+      :class="{ 'tab-indicator--static': !indicatorReady }"
+      :style="indicatorStyle"
+      aria-hidden="true"
+    />
     <button
       v-for="tab in visibleTabs"
       :key="tab.key"

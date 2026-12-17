@@ -89,9 +89,12 @@ describe('头像位置设置', () => {
 })
 
 describe('导航栏选中态', () => {
-  it('不再用投影抬升选中项，改成灰色填充底', () => {
+  it('选中态由独立高亮块滑动承担，按钮只保留主题色文字', () => {
     expect(navRail).not.toContain('shadow-sm')
-    expect(navRail).toContain("'bg-selected text-accent'")
+    expect(navRail).toContain('class="nav-indicator"')
+    expect(navRail).toContain('indicatorStyle')
+    expect(navRail).toContain("activeKey === item.key\n          ? 'text-accent'")
+    expect(navRail).not.toContain("'bg-selected text-accent'")
   })
 
   it('选中时切实心图标，未选中保持线性', () => {

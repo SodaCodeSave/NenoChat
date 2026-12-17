@@ -469,6 +469,16 @@ const {
 const asrReady = computed(() => voice.asrReady)
 const asrError = ref<string | null>(null)
 
+/** 胶囊发送键当前该显示哪个状态；一件都没命中就不占位 */
+const capsuleAction = computed<'sending' | 'error' | 'recording' | 'send' | 'mic' | null>(() => {
+  if (sending.value) return 'sending'
+  if (sendError.value) return 'error'
+  if (recorderState.value === 'recording' || asrTranscribing.value) return 'recording'
+  if (canSend.value) return 'send'
+  if (asrReady.value) return 'mic'
+  return null
+})
+
 function formatRecordSeconds(total: number): string {
   const minutes = Math.floor(total / 60)
   const rest = total % 60
@@ -800,7 +810,12 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- AI 会话：待发送的图片，随正文一起发出 -->
-    <div v-if="aiMode && pendingAttachments.length > 0" class="mb-1.5 flex flex-wrap gap-1.5">
+    <TransitionGroup
+      v-if="aiMode && pendingAttachments.length > 0"
+      name="attach-pop"
+      tag="div"
+      class="mb-1.5 flex flex-wrap gap-1.5"
+    >
       <div
         v-for="attachment in pendingAttachments"
         :key="attachment.id"
@@ -819,7 +834,7 @@ onBeforeUnmount(() => {
           <Icon name="close" :size="10" />
         </button>
       </div>
-    </div>
+    </TransitionGroup>
 
     <input
       ref="fileInput"
@@ -870,55 +885,60 @@ onBeforeUnmount(() => {
         />
 
         <template v-if="capsule">
-          <button
-            v-if="sending"
-            type="button"
-            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
-            aria-label="发送中"
-            disabled
-          >
-            <Icon name="refresh" :size="14" class="animate-spin" />
-          </button>
-          <button
-            v-else-if="sendError"
-            type="button"
-            class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger text-white transition-opacity hover:opacity-90"
-            aria-label="重试发送"
-            :title="sendError"
-            @click="retrySend"
-          >
-            <Icon name="refresh" :size="14" />
-          </button>
-          <button
-            v-else-if="recorderState === 'recording' || asrTranscribing"
-            type="button"
-            class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
-            :aria-label="asrTranscribing ? '正在识别语音' : '结束语音输入'"
-            :disabled="asrTranscribing"
-            @click="toggleAsr"
-          >
-            <Icon v-if="asrTranscribing" name="refresh" :size="14" class="animate-spin" />
-            <Icon v-else name="mic" :size="14" class="animate-pulse" />
-          </button>
-          <button
-            v-else-if="canSend"
-            type="button"
-            class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
-            aria-label="发送"
-            @click="submit"
-          >
-            <Icon name="arrowUp" :size="14" />
-          </button>
-          <button
-            v-else-if="asrReady"
-            type="button"
-            class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted transition-colors hover:text-text"
-            :disabled="disabled"
-            aria-label="语音转文字"
-            @click="toggleAsr"
-          >
-            <Icon name="mic" :size="14" />
-          </button>
+          <!-- 状态切换时旧按钮旋出、新按钮弹入，叠在同一格里避免挤动输入框 -->
+          <span v-if="capsuleAction" class="send-slot">
+            <Transition name="send-morph">
+              <button
+                v-if="sending"
+                type="button"
+                class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
+                aria-label="发送中"
+                disabled
+              >
+                <Icon name="refresh" :size="14" class="animate-spin" />
+              </button>
+              <button
+                v-else-if="sendError"
+                type="button"
+                class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger text-white transition-opacity hover:opacity-90"
+                aria-label="重试发送"
+                :title="sendError"
+                @click="retrySend"
+              >
+                <Icon name="refresh" :size="14" />
+              </button>
+              <button
+                v-else-if="recorderState === 'recording' || asrTranscribing"
+                type="button"
+                class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
+                :aria-label="asrTranscribing ? '正在识别语音' : '结束语音输入'"
+                :disabled="asrTranscribing"
+                @click="toggleAsr"
+              >
+                <Icon v-if="asrTranscribing" name="refresh" :size="14" class="animate-spin" />
+                <Icon v-else name="mic" :size="14" class="animate-pulse" />
+              </button>
+              <button
+                v-else-if="canSend"
+                type="button"
+                class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text transition-opacity hover:opacity-90"
+                aria-label="发送"
+                @click="submit"
+              >
+                <Icon name="arrowUp" :size="14" />
+              </button>
+              <button
+                v-else-if="asrReady"
+                type="button"
+                class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-muted transition-colors hover:text-text"
+                :disabled="disabled"
+                aria-label="语音转文字"
+                @click="toggleAsr"
+              >
+                <Icon name="mic" :size="14" />
+              </button>
+            </Transition>
+          </span>
         </template>
       </div>
 

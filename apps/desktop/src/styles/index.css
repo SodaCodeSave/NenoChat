@@ -168,11 +168,17 @@ html[data-native-insets='true'] {
   );
   --dur-spring-firm: 220ms;
   --dur-spring-soft: 480ms;
-  /* 流式出字：单字从虚到实，相邻字错开一个节拍；节拍总量封顶，来得再快也不会积压 */
-  --dur-char-in: 90ms;
-  --stagger-char-in: 30ms;
-  --stagger-char-budget: 120ms;
-  --ease-char-in: cubic-bezier(0.215, 0.61, 0.355, 1);
+  /* 流式出字：单字从虚到实，模糊要停留得够久才看得出来；相邻字错开一个节拍，总错开封顶 */
+  --dur-char-in: 260ms;
+  --stagger-char-in: 24ms;
+  --stagger-char-budget: 160ms;
+  --ease-char-in: cubic-bezier(0.2, 0.6, 0.3, 1);
+  /* 结构转场：一级页面切换与分区块切换，比微反馈长一点、位移放宽到 8px */
+  --dur-page: 180ms;
+  --shift-page: 8px;
+  --ease-page: cubic-bezier(0.22, 1, 0.36, 1);
+  /* 列表重排：FLIP 位移，收尾不回弹，避免多行同时晃 */
+  --dur-reorder: 260ms;
 }
 
 /* 主题色变体：设置里切换后由 useTheme 写到 <html data-accent> */
@@ -685,7 +691,7 @@ a {
 @keyframes neno-fade-up {
   from {
     opacity: 0;
-    transform: translate(var(--enter-x, 0px), 3px);
+    transform: translate(var(--enter-x, 0px), 3px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -833,25 +839,6 @@ a {
 }
 .enter-other {
   --enter-x: -3px;
-}
-
-@keyframes neno-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.2;
-  }
-}
-
-.typing-caret {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  vertical-align: -0.125em;
-  background: var(--accent);
-  animation: neno-blink 1s steps(2, start) infinite;
 }
 
 /* ---------------------------- 行内图标 ---------------------------- */
@@ -1094,11 +1081,15 @@ a {
 /* ---------------------------- 流式出字 ---------------------------- */
 
 @keyframes neno-char-in {
-  from {
+  0% {
     opacity: 0;
-    filter: blur(6px);
+    filter: blur(10px);
   }
-  to {
+  45% {
+    opacity: 0.78;
+    filter: blur(5px);
+  }
+  100% {
     opacity: 1;
     filter: blur(0);
   }
@@ -1196,6 +1187,188 @@ a {
   80% {
     transform: translateX(4px);
   }
+}
+
+/* ---------------------------- 结构转场 ---------------------------- */
+
+/*
+ * 一级导航之间的方向转场：往编号更大的入口走从右滑入，往回走从左滑入。
+ * 只做进入动画，离开一帧切掉，避免两个整页同时占屏。
+ */
+.nav-forward-enter-active,
+.nav-back-enter-active {
+  transition:
+    opacity var(--dur-page) ease-out,
+    transform var(--dur-page) var(--ease-page);
+}
+.nav-forward-enter-from {
+  opacity: 0;
+  transform: translateX(var(--shift-page));
+}
+.nav-back-enter-from {
+  opacity: 0;
+  transform: translateX(calc(var(--shift-page) * -1));
+}
+
+/* 设置分区切换：新内容轻微上浮淡入，离开直接替换 */
+.section-swap-enter-active {
+  transition:
+    opacity 160ms ease-out,
+    transform 160ms var(--ease-page);
+}
+.section-swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+/*
+ * 侧栏与底栏的选中指示器：单独一层高亮块，只动 transform/宽度/高度，
+ * 位置由 JS 量出按钮矩形后写入，首帧量好之前关掉过渡，避免从角落滑过去。
+ */
+.nav-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 12px;
+  background: var(--selected);
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm),
+    height var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.nav-indicator--static {
+  transition: none;
+}
+.tab-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+  transition: transform var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.tab-indicator--static {
+  transition: none;
+}
+
+/* ---------------------------- 交互反馈补充 ---------------------------- */
+
+/* 回到底部按钮：弹出时轻微放大并上浮 */
+.float-pop-enter-active,
+.float-pop-leave-active {
+  transition:
+    opacity 140ms ease-out,
+    scale var(--dur-spring-firm) var(--ease-spring-firm),
+    transform var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.float-pop-enter-from,
+.float-pop-leave-to {
+  opacity: 0;
+  scale: 0.9;
+  transform: translateY(4px);
+}
+
+/*
+ * 输入框发送按钮的状态变形：四个状态叠在同一格里交叉淡入，
+ * 旧态缩小并旋出，新态用欠阻尼曲线弹进来。
+ */
+.send-slot {
+  position: relative;
+  display: block;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+}
+.send-slot > * {
+  position: absolute;
+  inset: 0;
+}
+.send-morph-enter-active {
+  transition:
+    opacity 140ms ease-out,
+    scale var(--dur-spring-soft) var(--ease-spring-soft),
+    rotate 200ms var(--ease-page);
+}
+.send-morph-leave-active {
+  transition:
+    opacity 110ms ease-in,
+    scale 110ms ease-in,
+    rotate 110ms ease-in;
+}
+.send-morph-enter-from {
+  opacity: 0;
+  scale: 0.5;
+  rotate: -60deg;
+}
+.send-morph-leave-to {
+  opacity: 0;
+  scale: 0.6;
+  rotate: 45deg;
+}
+
+/* 待发送附件：新图弹入，删除后其余图平滑让位 */
+.attach-pop-enter-active {
+  transition:
+    opacity 140ms ease-out,
+    scale var(--dur-spring-soft) var(--ease-spring-soft);
+}
+.attach-pop-leave-active {
+  transition:
+    opacity 100ms ease-in,
+    scale 100ms ease-in;
+}
+.attach-pop-enter-from,
+.attach-pop-leave-to {
+  opacity: 0;
+  scale: 0.85;
+}
+.attach-pop-move {
+  transition: transform var(--dur-spring-firm) var(--ease-spring-firm);
+}
+
+/* 未读数字变化：从略大回弹到原位 */
+.badge-bump {
+  animation: neno-badge-bump 380ms var(--ease-spring-soft) 1;
+}
+@keyframes neno-badge-bump {
+  from {
+    scale: 1.25;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+/* ---------------------------- World 地图 ---------------------------- */
+
+/* 人物圆点用 transform 平移，换地点时滑过去而不是瞬移 */
+.map-dot {
+  transition: transform 260ms var(--ease-page);
+}
+.map-dot-in {
+  animation: neno-map-dot-in 240ms var(--ease-spring-soft) both;
+}
+@keyframes neno-map-dot-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.map-location {
+  transition: stroke 180ms ease-out;
+}
+.map-status {
+  transition:
+    fill 200ms ease-out,
+    opacity 200ms ease-out;
 }
 
 /* ---------------------------- 反馈动效 ---------------------------- */

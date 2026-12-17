@@ -27,7 +27,8 @@ function centerOf(locationId: string | null): { x: number; y: number } | null {
   return { x: location.x + location.w / 2, y: location.y + location.h / 2 }
 }
 
-/** 同一地点的人横向排开，避免圆点叠在一起 */
+/** 同一地点的人横向排开，避免圆点叠在一起；刚出现的人物标成 fresh 播一次入场 */
+const seenDots = new Set<string>()
 const dots = computed(() => {
   const groups = new Map<string, WorldMapView['actors']>()
   for (const actor of map.value?.actors ?? []) {
@@ -37,7 +38,16 @@ const dots = computed(() => {
     groups.set(key, list)
   }
 
-  const out: Array<{ id: string; name: string; x: number; y: number; self: boolean; kind: string }> = []
+  const out: Array<{
+    id: string
+    name: string
+    x: number
+    y: number
+    self: boolean
+    kind: string
+    fresh: boolean
+    delay: number
+  }> = []
   for (const [locationId, actors] of groups) {
     const center = locationId === 'nowhere' ? null : centerOf(locationId)
     if (!center) continue
@@ -51,9 +61,12 @@ const dots = computed(() => {
         y: center.y,
         self: actor.isSelf,
         kind: actor.kind,
+        fresh: !seenDots.has(actor.id),
+        delay: Math.min(index * 24, 240),
       })
     })
   }
+  for (const dot of out) seenDots.add(dot.id)
   return out
 })
 
@@ -188,8 +201,11 @@ watch(worldId, async () => {
                   :width="location.w"
                   :height="location.h"
                   rx="10"
-                  class="fill-surface-3"
-                  :class="selfActor?.locationId === location.id ? 'stroke-[3] stroke-accent' : 'stroke-none'"
+                  class="map-location fill-surface-3"
+                  :style="{
+                    stroke: selfActor?.locationId === location.id ? 'var(--accent)' : 'transparent',
+                    strokeWidth: 3,
+                  }"
                 />
                 <text
                   :x="location.x + 12"
@@ -209,23 +225,32 @@ watch(worldId, async () => {
                 <text
                   :x="(map.locations.find((row) => row.id === business.locationId)?.x ?? 0) + 12"
                   :y="(map.locations.find((row) => row.id === business.locationId)?.y ?? 0) + 66"
-                  class="text-[12px]"
+                  class="map-status text-[12px]"
                   :class="business.open ? 'fill-text' : 'fill-muted'"
                 >
                   {{ business.open ? '营业中' : '未营业' }}
                 </text>
               </g>
 
-              <g v-for="dot in dots" :key="dot.id">
+              <g
+                v-for="dot in dots"
+                :key="dot.id"
+                class="map-dot"
+                :class="{ 'map-dot-in': dot.fresh }"
+                :style="{
+                  transform: `translate(${dot.x}px, ${dot.y}px)`,
+                  animationDelay: dot.fresh ? `${dot.delay}ms` : undefined,
+                }"
+              >
                 <circle
-                  :cx="dot.x"
-                  :cy="dot.y"
+                  :cx="0"
+                  :cy="0"
                   :r="dot.self ? 9 : 7"
                   :class="dot.self ? 'fill-accent' : dot.kind === 'npc' ? 'fill-text' : 'fill-muted'"
                 />
                 <text
-                  :x="dot.x"
-                  :y="dot.y + 26"
+                  :x="0"
+                  :y="26"
                   text-anchor="middle"
                   class="fill-text text-[12px]"
                   :style="dot.self ? 'font-weight:600' : ''"
