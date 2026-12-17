@@ -59,6 +59,7 @@ export function fillSeries(stats: AiUsageStats): AiUsageBucket[] {
         promptTokens: 0,
         completionTokens: 0,
         cachedTokens: 0,
+        cost: 0,
       },
     )
   }
@@ -79,6 +80,13 @@ export function labelStep(bucketCount: number): number {
   if (bucketCount <= 9) return 3
   if (bucketCount <= 13) return 4
   return Math.ceil(bucketCount / 8)
+}
+
+/** 费用格式化：0 显示占位；小额保留 4 位避免都是 ¥0.00，常规保留 2 位 */
+export function formatCost(cost: number): string {
+  if (!Number.isFinite(cost) || cost <= 0) return '-'
+  if (cost < 0.01) return `¥${cost.toFixed(4)}`
+  return `¥${cost.toFixed(2)}`
 }
 
 /** 柱的 hover 提示：一行时间 + 一行明细 */

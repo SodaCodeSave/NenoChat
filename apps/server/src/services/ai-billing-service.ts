@@ -1,8 +1,8 @@
-import type { AiProviderModel } from '@nenochat/shared'
 import type { DB, Executor } from '../db'
 import { all, one, run } from '../db'
 import { now } from '../util/clock'
 import { err } from '../util/errors'
+import { costOfModels } from '../util/ai-pricing'
 import * as aiRepo from '../db/repo/ai'
 import type * as aiService from './ai-service'
 
@@ -46,28 +46,6 @@ export async function assertSharedBalance(db: Executor, userId: string, provider
 }
 
 /**
- * 按模型单价计算费用（元）；未配置价格的模型返回 0。
- * 缓存命中的 prompt 部分按缓存价计（未配缓存价则按输入价），
- * 剩余部分按输入价，completion 按输出价。
- */
-function costOf(models: AiProviderModel[] | null, model: string, usage: aiService.UpstreamUsage): number {
-  const entry = models?.find((m) => m.model === model)
-  if (!entry) return 0
-  const priceIn = entry.priceInput
-  const priceOut = entry.priceOutput
-  if (priceIn === null && priceOut === null) return 0
-  const prompt = usage.promptTokens ?? 0
-  const cached = Math.min(usage.cachedTokens ?? 0, prompt)
-  const uncached = prompt - cached
-  const cachedPrice = entry.priceCached ?? priceIn
-  const cost =
-    uncached / 1_000_000 * (priceIn ?? 0) +
-    cached / 1_000_000 * (cachedPrice ?? 0) +
-    (usage.completionTokens ?? 0) / 1_000_000 * (priceOut ?? 0)
-  return cost
-}
-
-/**
  * 按真实 usage 扣减余额。扣费发生在用量落库之后（同一条上游调用链），
  * 原子 UPDATE 由数据库保序；并发极端情况下允许小幅负值，保持账实相符。
  */
@@ -78,7 +56,7 @@ export async function chargeUsage(
   model: string,
   usage: aiService.UpstreamUsage,
 ): Promise<number> {
-  const cost = costOf(aiRepo.parseProviderModels(provider.models_json), model, usage)
+  const cost = costOfModels(aiRepo.parseProviderModels(provider.models_json), model, usage)
   if (cost <= 0) return await getBalance(db, userId)
   const ts = now()
   await run(

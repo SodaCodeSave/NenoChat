@@ -51,6 +51,7 @@ async function seedUsage(input: {
   kind: string
   model?: string | null
   personaId?: string | null
+  providerId?: string | null
   promptTokens: number
   completionTokens: number
   cachedTokens?: number
@@ -62,11 +63,12 @@ async function seedUsage(input: {
     `INSERT INTO ai_usage_log
        (id, owner_id, conversation_id, persona_id, provider_id, kind, ref_id, model,
         prompt_tokens, completion_tokens, cached_tokens, created_at)
-     VALUES (?, ?, NULL, ?, NULL, ?, NULL, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
     [
       ulid(),
       input.ownerId,
       input.personaId ?? null,
+      input.providerId ?? null,
       input.kind,
       input.model ?? null,
       input.promptTokens,
@@ -77,27 +79,63 @@ async function seedUsage(input: {
   )
 }
 
+/** 插一个带模型单价的服务商，供费用断言使用 */
+async function seedProvider(input: {
+  ownerId: string
+  models: Array<{ model: string; priceInput: number | null; priceOutput: number | null; priceCached?: number | null }>
+}): Promise<string> {
+  const { run } = await import('../src/db')
+  const id = ulid()
+  const ts = Date.now()
+  await run(
+    db,
+    `INSERT INTO ai_providers
+       (id, owner_id, name, base_url, key_location, model, temperature, max_tokens,
+        is_default, models_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id, input.ownerId, '计费服务商', 'https://example.com/v1', 'env',
+      input.models[0]?.model ?? 'm', 0.7, 4096, 0,
+      JSON.stringify(input.models.map((m) => ({ enabled: true, priceCached: null, ...m }))),
+      ts, ts,
+    ],
+  )
+  return id
+}
+
 function decodeSub(tokenValue: string): string {
   const payload = JSON.parse(Buffer.from(tokenValue.split('.')[1], 'base64url').toString())
   return payload.sub as string
 }
 
+/** 种子记录的费用：与 repo/util 同公式，仅 m-big 配了单价 */
+function seedCost(seed: { model?: string | null; promptTokens: number; completionTokens: number; cachedTokens?: number }): number {
+  if (seed.model !== 'm-big') return 0
+  const cached = Math.min(seed.cachedTokens ?? 0, seed.promptTokens)
+  return (
+    (seed.promptTokens - cached) / 1_000_000 * M_BIG_IN +
+    cached / 1_000_000 * M_BIG_CACHED +
+    seed.completionTokens / 1_000_000 * M_BIG_OUT
+  )
+}
+
 /** 与 repo 同公式：把种子记录按桶聚合，得到期望的 series */
 function expectedSeries(
-  seeds: Array<{ createdAt: number; promptTokens: number; completionTokens: number; cachedTokens?: number }>,
+  seeds: SeedRow[],
   from: number,
   bucketMs: number,
   offsetMs: number,
-): Array<{ bucketStart: number; calls: number; promptTokens: number; completionTokens: number; cachedTokens: number }> {
-  const buckets = new Map<number, { calls: number; promptTokens: number; completionTokens: number; cachedTokens: number }>()
+): Array<{ bucketStart: number; calls: number; promptTokens: number; completionTokens: number; cachedTokens: number; cost: number }> {
+  const buckets = new Map<number, { calls: number; promptTokens: number; completionTokens: number; cachedTokens: number; cost: number }>()
   for (const seed of seeds) {
     if (seed.createdAt < from) continue
     const bucketStart = Math.floor((seed.createdAt + offsetMs) / bucketMs) * bucketMs - offsetMs
-    const acc = buckets.get(bucketStart) ?? { calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 }
+    const acc = buckets.get(bucketStart) ?? { calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 }
     acc.calls += 1
     acc.promptTokens += seed.promptTokens
     acc.completionTokens += seed.completionTokens
     acc.cachedTokens += seed.cachedTokens ?? 0
+    acc.cost += seedCost(seed)
     buckets.set(bucketStart, acc)
   }
   return [...buckets.entries()]
@@ -107,6 +145,7 @@ function expectedSeries(
 
 interface SeedRow {
   createdAt: number
+  model?: string | null
   promptTokens: number
   completionTokens: number
   cachedTokens?: number
@@ -117,6 +156,12 @@ const inWindowSeeds: SeedRow[] = []
 
 let personaId = ''
 let deletedPersonaId = ''
+let pricedProviderId = ''
+
+// m-big：输入 1.5 / 输出 3 / 缓存 0.5（元每百万 token）
+const M_BIG_IN = 1.5
+const M_BIG_OUT = 3
+const M_BIG_CACHED = 0.5
 
 beforeAll(async () => {
   const { buildApp } = await import('../src/app')
@@ -152,19 +197,25 @@ beforeAll(async () => {
   ).json.persona.id
   await api('DELETE', `/ai/personas/${deletedPersonaId}`, { token })
 
+  pricedProviderId = await seedProvider({
+    ownerId: userId,
+    models: [{ model: 'm-big', priceInput: M_BIG_IN, priceOutput: M_BIG_OUT, priceCached: M_BIG_CACHED }],
+  })
+
   const now = Date.now()
   // 7d 窗口内的记录：两个模型、四种功能、角色归属 + 一条无角色归属
   const seeds = [
-    { kind: 'chat', model: 'm-big', personaId, promptTokens: 1000, completionTokens: 500, cachedTokens: 300, offset: 2 * HOUR },
-    { kind: 'chat', model: 'm-big', personaId: deletedPersonaId, promptTokens: 600, completionTokens: 400, offset: 3 * HOUR },
-    { kind: 'summary', model: 'm-small', personaId, promptTokens: 100, completionTokens: 50, offset: 1 * DAY },
-    { kind: 'vision', model: 'm-small', personaId: null, promptTokens: 80, completionTokens: 20, offset: 3 * DAY },
-    { kind: 'proactive', model: null, personaId: null, promptTokens: 10, completionTokens: 5, offset: 3 * DAY + HOUR },
+    { kind: 'chat', model: 'm-big', personaId, providerId: pricedProviderId, promptTokens: 1000, completionTokens: 500, cachedTokens: 300, offset: 2 * HOUR },
+    { kind: 'chat', model: 'm-big', personaId: deletedPersonaId, providerId: pricedProviderId, promptTokens: 600, completionTokens: 400, offset: 3 * HOUR },
+    { kind: 'summary', model: 'm-small', personaId, providerId: null, promptTokens: 100, completionTokens: 50, offset: 1 * DAY },
+    { kind: 'vision', model: 'm-small', personaId: null, providerId: null, promptTokens: 80, completionTokens: 20, offset: 3 * DAY },
+    { kind: 'proactive', model: null, personaId: null, providerId: null, promptTokens: 10, completionTokens: 5, offset: 3 * DAY + HOUR },
   ]
   for (const seed of seeds) {
     const createdAt = now - seed.offset
     inWindowSeeds.push({
       createdAt,
+      model: seed.model,
       promptTokens: seed.promptTokens,
       completionTokens: seed.completionTokens,
       cachedTokens: seed.cachedTokens,
@@ -174,6 +225,7 @@ beforeAll(async () => {
       kind: seed.kind,
       model: seed.model,
       personaId: seed.personaId,
+      providerId: seed.providerId,
       promptTokens: seed.promptTokens,
       completionTokens: seed.completionTokens,
       cachedTokens: seed.cachedTokens,
@@ -228,12 +280,21 @@ describe('GET /ai/usage/stats', () => {
     expect(stats.to).lessThanOrEqual(Date.now() + 1000)
 
     // 总量只含窗口内自己的记录（9 天前的与其他用户的被排除）
+    const mBigCost = seedCost({ model: 'm-big', promptTokens: 1000, completionTokens: 500, cachedTokens: 300 }) +
+      seedCost({ model: 'm-big', promptTokens: 600, completionTokens: 400 })
     expect(stats.totals).toEqual({
       calls: 5,
       promptTokens: 1000 + 600 + 100 + 80 + 10,
       completionTokens: 500 + 400 + 50 + 20 + 5,
       cachedTokens: 300,
+      cost: mBigCost,
     })
+    // 费用同步落到按模型 / 功能 / 角色各维度
+    expect(stats.byModel.find((row) => row.model === 'm-big')?.cost).toBeCloseTo(mBigCost, 10)
+    expect(stats.byModel.find((row) => row.model === 'm-small')?.cost).toBe(0)
+    expect(stats.byKind.find((row) => row.kind === 'chat')?.cost).toBeCloseTo(mBigCost, 10)
+    expect(stats.byPersona.find((row) => row.personaName === '统计酱')?.cost)
+      .toBeCloseTo(seedCost({ model: 'm-big', promptTokens: 1000, completionTokens: 500, cachedTokens: 300 }), 10)
 
     // series 与按同公式重算的分桶一致，且求和等于总量
     expect(stats.series).toEqual(expectedSeries(inWindowSeeds, stats.from, DAY, TZ_OFFSET * 60_000))

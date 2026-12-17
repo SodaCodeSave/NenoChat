@@ -3,6 +3,7 @@ import type {
   AiGenerationDebug,
   AiGenerationToolCall,
   AiGroupDecision,
+  AiProviderModel,
   AiUsageEntry,
   AiUsageKind,
   AiUsageStats,
@@ -11,6 +12,8 @@ import type {
 import { ulid } from '@nenochat/shared'
 import { all, one, run, type Executor } from '../index'
 import { now } from '../../util/clock'
+import { costOfModels } from '../../util/ai-pricing'
+import { parseProviderModels } from './ai'
 
 /* ------------------------------ usage 落库 ------------------------------ */
 
@@ -322,6 +325,78 @@ export async function usageStats(
     [ownerId, from],
   )
 
+  /* 费用：token 聚合查询保持不变，额外取明细行按模型单价估算后累加到各维度。
+     价格取服务商 models_json（元/百万 token），provider_id 精确命中优先，
+     缺失/被删时回退按 model 名从任意服务商找第一个配置了价格的条目。 */
+  const detailRows = await all<{
+    provider_id: string | null
+    model: string | null
+    persona_id: string | null
+    kind: string
+    prompt_tokens: number
+    completion_tokens: number
+    cached_tokens: number
+    created_at: number
+  }>(
+    db,
+    `SELECT provider_id, model, persona_id, kind, prompt_tokens, completion_tokens, cached_tokens, created_at
+       FROM ai_usage_log
+     WHERE ${where}`,
+    [ownerId, from],
+  )
+  const providerRows = await all<{ id: string; models_json: string | null }>(
+    db,
+    'SELECT id, models_json FROM ai_providers WHERE deleted_at IS NULL',
+  )
+  const modelsById = new Map<string, AiProviderModel[]>()
+  const modelsByName = new Map<string, AiProviderModel[]>()
+  for (const provider of providerRows) {
+    const models = parseProviderModels(provider.models_json)
+    modelsById.set(provider.id, models)
+    for (const model of models) {
+      if (model.priceInput === null && model.priceOutput === null) continue
+      const existing = modelsByName.get(model.model)
+      if (!existing) modelsByName.set(model.model, [model])
+    }
+  }
+  const costOfRow = (row: {
+    provider_id: string | null
+    model: string | null
+    prompt_tokens: number
+    completion_tokens: number
+    cached_tokens: number
+  }): number => {
+    const usage = {
+      promptTokens: row.prompt_tokens,
+      completionTokens: row.completion_tokens,
+      cachedTokens: row.cached_tokens,
+    }
+    const byProvider = row.provider_id ? modelsById.get(row.provider_id) : undefined
+    const direct = costOfModels(byProvider ?? null, row.model, usage)
+    if (direct > 0 || !row.model) return direct
+    return costOfModels(modelsByName.get(row.model) ?? null, row.model, usage)
+  }
+
+  // 各维度费用累加器，键与对应聚合行的分组键一致
+  const bucketCost = new Map<number, number>()
+  const modelCost = new Map<string | null, number>()
+  const kindCost = new Map<string, number>()
+  const personaCost = new Map<string, number>()
+  let totalCost = 0
+  const addTo = <K>(map: Map<K, number>, key: K, value: number): void => {
+    map.set(key, (map.get(key) ?? 0) + value)
+  }
+  for (const row of detailRows) {
+    const cost = costOfRow(row)
+    if (cost <= 0) continue
+    totalCost += cost
+    const bucketIndex = Math.floor((row.created_at + offsetMs) / bucketMs)
+    addTo(bucketCost, bucketIndex, cost)
+    addTo(modelCost, row.model, cost)
+    addTo(kindCost, row.kind, cost)
+    if (row.persona_id) addTo(personaCost, row.persona_id, cost)
+  }
+
   const totalTokens = (row: UsageSumRow): number => row.prompt_tokens + row.completion_tokens
   const descByTokens = <T extends UsageSumRow>(rows: T[]): T[] =>
     [...rows].sort((a, b) => totalTokens(b) - totalTokens(a))
@@ -338,18 +413,28 @@ export async function usageStats(
     to,
     bucketMs,
     totals: totals
-      ? toSum(totals)
-      : { calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 },
+      ? { ...toSum(totals), cost: totalCost }
+      : { calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 },
     series: seriesRows.map((row) => ({
       bucketStart: row.bucket_index * bucketMs - offsetMs,
       ...toSum(row),
+      cost: bucketCost.get(row.bucket_index) ?? 0,
     })),
-    byModel: descByTokens(byModel).map((row) => ({ model: row.model, ...toSum(row) })),
-    byKind: descByTokens(byKind).map((row) => ({ kind: row.kind as AiUsageKind, ...toSum(row) })),
+    byModel: descByTokens(byModel).map((row) => ({
+      model: row.model,
+      ...toSum(row),
+      cost: modelCost.get(row.model) ?? 0,
+    })),
+    byKind: descByTokens(byKind).map((row) => ({
+      kind: row.kind as AiUsageKind,
+      ...toSum(row),
+      cost: kindCost.get(row.kind) ?? 0,
+    })),
     byPersona: descByTokens(byPersona).map((row) => ({
       personaId: row.persona_id,
       personaName: row.persona_name,
       ...toSum(row),
+      cost: personaCost.get(row.persona_id) ?? 0,
     })),
   }
 }

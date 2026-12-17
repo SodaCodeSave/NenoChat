@@ -716,6 +716,8 @@ export interface AiUsageTotals {
   promptTokens: number
   completionTokens: number
   cachedTokens: number
+  /** 按服务商配置的模型单价估算的费用（元），未配置价格的 token 按 0 计 */
+  cost: number
 }
 
 /** 柱状图的一个时间桶（bucketStart 为桶起点，已含客户端时区偏移） */

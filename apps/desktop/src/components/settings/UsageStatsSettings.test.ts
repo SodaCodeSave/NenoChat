@@ -36,11 +36,23 @@ describe('UsageStatsSettings', () => {
     expect(source).toContain("row.key === 'vision' ? 'image'")
   })
 
-  it('榜单行有调用次数、token 数与占比条', () => {
+  it('榜单行有调用次数、token 数、估算费用与占比条', () => {
     expect(source).toContain('{{ row.calls }} 次')
     expect(source).toContain('formatTokens(row.promptTokens + row.completionTokens)')
+    expect(source).toContain('formatCost(row.cost)')
     expect(source).toContain('function share(row')
     expect(source).toContain('function rowMax(rows')
+  })
+
+  it('总览展示估算费用与计费口径说明', () => {
+    expect(source).toContain('估算费用')
+    expect(source).toContain('formatCost(current.totals.cost)')
+    expect(source).toContain('按服务商配置的模型单价估算')
+    expect(source).toContain('未配置价格的模型不计入')
+  })
+
+  it('行 hover 提示带估算费用', () => {
+    expect(source).toContain('估算 ${formatCost(row.cost)}')
   })
 
   it('空态与数据边界说明', () => {
@@ -52,6 +64,7 @@ describe('UsageStatsSettings', () => {
   it('helpers 提供窗口选项与补零分桶', () => {
     expect(helpersSource).toContain("value: '24h'")
     expect(helpersSource).toContain('export function fillSeries')
+    expect(helpersSource).toContain('export function formatCost')
     expect(helpersSource).toContain('export function usageKindLabel')
     expect(helpersSource).toContain('client_report')
   })

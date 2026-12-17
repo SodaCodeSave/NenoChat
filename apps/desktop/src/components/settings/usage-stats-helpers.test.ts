@@ -6,6 +6,7 @@ import {
   bucketTooltip,
   bucketTotal,
   fillSeries,
+  formatCost,
   labelStep,
   usageKindLabel,
 } from './usage-stats-helpers'
@@ -18,7 +19,7 @@ function makeStats(partial: Partial<AiUsageStats>): AiUsageStats {
     from: 0,
     to: 0,
     bucketMs: HOUR,
-    totals: { calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 },
+    totals: { calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 },
     series: [],
     byModel: [],
     byKind: [],
@@ -33,14 +34,14 @@ describe('fillSeries', () => {
       from: 10 * HOUR,
       to: 20 * HOUR + 30 * 60_000,
       series: [
-        { bucketStart: 11 * HOUR, calls: 2, promptTokens: 100, completionTokens: 50, cachedTokens: 10 },
-        { bucketStart: 13 * HOUR, calls: 1, promptTokens: 10, completionTokens: 5, cachedTokens: 0 },
+        { bucketStart: 11 * HOUR, calls: 2, promptTokens: 100, completionTokens: 50, cachedTokens: 10, cost: 0 },
+        { bucketStart: 13 * HOUR, calls: 1, promptTokens: 10, completionTokens: 5, cachedTokens: 0, cost: 0 },
       ],
     })
     const filled = fillSeries(stats)
     // from=10H 到 to 对齐后的 20H，共 11 桶
     expect(filled).toHaveLength(11)
-    expect(filled[0]).toEqual({ bucketStart: 10 * HOUR, calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0 })
+    expect(filled[0]).toEqual({ bucketStart: 10 * HOUR, calls: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, cost: 0 })
     expect(filled[1]).toMatchObject({ bucketStart: 11 * HOUR, calls: 2, promptTokens: 100 })
     expect(filled[2]).toMatchObject({ calls: 0 })
     expect(filled[3]).toMatchObject({ bucketStart: 13 * HOUR, calls: 1 })
@@ -58,7 +59,7 @@ describe('fillSeries', () => {
     const stats = makeStats({
       from: 0,
       to: 2 * HOUR,
-      series: [{ bucketStart: 5 * HOUR, calls: 1, promptTokens: 1, completionTokens: 1, cachedTokens: 0 }],
+      series: [{ bucketStart: 5 * HOUR, calls: 1, promptTokens: 1, completionTokens: 1, cachedTokens: 0, cost: 0 }],
     })
     const filled = fillSeries(stats)
     expect(filled).toHaveLength(6)
@@ -76,12 +77,27 @@ describe('bucketLabel / bucketTooltip', () => {
 
   it('tooltip 带输入/输出/调用次数明细', () => {
     const at = new Date(2026, 10, 21, 9, 0, 0).getTime()
-    expect(bucketTooltip({ bucketStart: at, calls: 2, promptTokens: 100, completionTokens: 50, cachedTokens: 0 }, '24h')).toBe(
+    expect(bucketTooltip({ bucketStart: at, calls: 2, promptTokens: 100, completionTokens: 50, cachedTokens: 0, cost: 0 }, '24h')).toBe(
       '11/21 09:00\n输入 100 · 输出 50 · 调用 2 次',
     )
-    expect(bucketTooltip({ bucketStart: at, calls: 3, promptTokens: 1, completionTokens: 2, cachedTokens: 0 }, '30d')).toBe(
+    expect(bucketTooltip({ bucketStart: at, calls: 3, promptTokens: 1, completionTokens: 2, cachedTokens: 0, cost: 0 }, '30d')).toBe(
       '11/21\n输入 1 · 输出 2 · 调用 3 次',
     )
+  })
+})
+
+describe('费用格式化', () => {
+  it('零与非法值显示占位', () => {
+    expect(formatCost(0)).toBe('-')
+    expect(formatCost(-1)).toBe('-')
+    expect(formatCost(Number.NaN)).toBe('-')
+  })
+
+  it('小额保留四位，常规保留两位', () => {
+    expect(formatCost(0.0027)).toBe('¥0.0027')
+    expect(formatCost(0.0099)).toBe('¥0.0099')
+    expect(formatCost(0.01)).toBe('¥0.01')
+    expect(formatCost(12.345)).toBe('¥12.35')
   })
 })
 

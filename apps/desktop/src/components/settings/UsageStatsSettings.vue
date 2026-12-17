@@ -13,6 +13,7 @@ import {
   bucketTooltip,
   bucketTotal,
   fillSeries,
+  formatCost,
   labelStep,
   usageKindLabel,
 } from './usage-stats-helpers'
@@ -56,6 +57,7 @@ interface StatRow {
   promptTokens: number
   completionTokens: number
   cachedTokens: number
+  cost: number
 }
 
 function rowsOf(
@@ -70,6 +72,7 @@ function rowsOf(
       promptTokens: row.promptTokens,
       completionTokens: row.completionTokens,
       cachedTokens: row.cachedTokens,
+      cost: row.cost,
     }))
   }
   return source.byPersona.map((row) => ({
@@ -79,6 +82,7 @@ function rowsOf(
     promptTokens: row.promptTokens,
     completionTokens: row.completionTokens,
     cachedTokens: row.cachedTokens,
+    cost: row.cost,
   }))
 }
 
@@ -92,6 +96,7 @@ const kindRows = computed<StatRow[]>(() =>
         promptTokens: row.promptTokens,
         completionTokens: row.completionTokens,
         cachedTokens: row.cachedTokens,
+        cost: row.cost,
       }))
     : [],
 )
@@ -105,7 +110,7 @@ function share(row: StatRow, max: number): number {
 }
 
 function rowTooltip(row: StatRow): string {
-  return `输入 ${row.promptTokens} · 输出 ${row.completionTokens} · 缓存 ${row.cachedTokens}`
+  return `输入 ${row.promptTokens} · 输出 ${row.completionTokens} · 缓存 ${row.cachedTokens} · 估算 ${formatCost(row.cost)}`
 }
 
 /* ------------------------------ 加载 ------------------------------ */
@@ -128,7 +133,7 @@ function refresh(): void {
     <SettingsCard
       id="overview"
       title="用量总览"
-      description="AI 调用的 token 消耗与调用次数"
+      description="AI 调用的 token 消耗、调用次数与估算费用"
       icon="chart"
     >
       <template #actions>
@@ -162,6 +167,16 @@ function refresh(): void {
             · 调用 {{ current.totals.calls }} 次
           </p>
         </div>
+
+        <div class="mt-2 flex items-baseline justify-between rounded-lg bg-surface-2 px-3.5 py-2.5">
+          <span class="text-[12px] text-muted">估算费用</span>
+          <span class="text-[18px] font-semibold leading-tight tracking-tight tabular-nums text-text-strong">
+            {{ formatCost(current.totals.cost) }}
+          </span>
+        </div>
+        <p class="mt-1.5 text-[11px] leading-relaxed text-muted">
+          按服务商配置的模型单价估算（含缓存折扣）；未配置价格的模型不计入，自有密钥代跑的费用需自行核对。
+        </p>
 
         <div class="mt-3">
           <div class="flex items-center gap-3 pb-2 text-[11px] text-muted">
@@ -217,7 +232,7 @@ function refresh(): void {
     <SettingsCard
       id="by-ai"
       title="按 AI 统计"
-      description="每个角色与模型各自消耗的 token"
+      description="每个角色与模型消耗的 token 与估算费用"
       icon="brain"
     >
       <template #actions>
@@ -246,6 +261,7 @@ function refresh(): void {
             <span class="shrink-0 tabular-nums text-text-strong">
               {{ formatTokens(row.promptTokens + row.completionTokens) }}
             </span>
+            <span class="shrink-0 text-[11px] tabular-nums text-muted">{{ formatCost(row.cost) }}</span>
           </div>
           <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2">
             <div
@@ -260,7 +276,7 @@ function refresh(): void {
     <SettingsCard
       id="by-kind"
       title="按功能统计"
-      description="对话、记忆、识图等各场景消耗的 token"
+      description="对话、记忆、识图等各场景消耗的 token 与估算费用"
       icon="grid"
     >
       <div v-if="loading && !current" class="py-4 text-center text-[12px] text-muted">统计中…</div>
@@ -274,6 +290,7 @@ function refresh(): void {
             <span class="shrink-0 tabular-nums text-text-strong">
               {{ formatTokens(row.promptTokens + row.completionTokens) }}
             </span>
+            <span class="shrink-0 text-[11px] tabular-nums text-muted">{{ formatCost(row.cost) }}</span>
           </div>
           <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2">
             <div
