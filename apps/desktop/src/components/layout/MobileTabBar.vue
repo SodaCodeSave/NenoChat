@@ -92,7 +92,7 @@ const pillStyle = computed(() => ({
       v-for="tab in visibleTabs"
       :key="tab.key"
       type="button"
-      class="tab-btn relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center transition-colors active:bg-surface-2"
+      class="tab-btn relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center transition-colors"
       :class="[active === tab.key ? 'text-accent' : 'text-muted', ui.showNavLabels ? 'gap-0.5' : '']"
       :aria-label="tab.label"
       :aria-current="active === tab.key ? 'page' : undefined"

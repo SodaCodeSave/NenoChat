@@ -460,6 +460,8 @@ describe('移动端专属动效', () => {
     expect(styles).toMatch(/\.tab-icon\s*\{[^}]*var\(--ease-spring-soft\)/)
     expect(styles).toContain(".tab-btn[aria-current='page'] .tab-icon")
     expect(styles).toMatch(/\.tab-btn:active \.tab-icon\s*\{[^}]*scale\(0\.88\)/)
+    // 按住页签时不能再铺一层不透明底色，否则会盖住滑动中的高亮底
+    expect(tabBar).not.toContain('active:bg-surface-2')
   })
 
   it('底栏随页面切换整条滑入滑出，主内容底部留白同步过渡', () => {
