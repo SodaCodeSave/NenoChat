@@ -130,6 +130,15 @@ describe('设置页分组与统一保存反馈', () => {
     expect(source).toContain("{ id: 'context', label: '上下文与输入'")
   })
 
+  it('外部 IM 分区补齐页内目录锚点，id 与设置卡片一一对应', () => {
+    for (const id of ['im-connections', 'im-access', 'im-role', 'im-events']) {
+      expect(source).toContain(`{ id: '${id}'`)
+      expect(imSource).toContain(`id="${id}"`)
+    }
+    expect(source).toContain("{ id: 'im-connections'")
+    expect(source).toContain("{ id: 'im-events'")
+  })
+
   it('挂载统一保存状态条，换分区时清掉上一页遗留状态', () => {
     expect(source).toContain("import SettingsSaveBar from '@/components/ui/form/SettingsSaveBar.vue'")
     expect(source).toContain('<SettingsSaveBar />')

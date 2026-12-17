@@ -372,6 +372,29 @@ it('enforces the per-owner connection limit even for concurrent creates', async 
   expect((await ok('GET', '/im/connections', outsider.token)).connections).toHaveLength(5)
 })
 
+it('exposes the persona avatar in the owner session list', async () => {
+  const { sessions } = await ok<{ sessions: Array<{ personaId: string; avatarUrl: string | null }> }>(
+    'GET', '/im/connections', owner.token)
+  expect(sessions.length).toBeGreaterThan(0)
+  expect(sessions.every((session) => 'avatarUrl' in session)).toBe(true)
+  expect(sessions.find((session) => session.personaId === personaId)?.avatarUrl ?? null).toBeNull()
+})
+
+it('lets an owner delete a connection and cascades its records, without letting others delete it', async () => {
+  const before = await ok<{ connections: Array<{ id: string }> }>('GET', '/im/connections', outsider.token)
+  const target = before.connections[0]!.id
+  await db.run(db.getDb(), `INSERT INTO im_events (id, connection_id, kind, target_id, external_id, sender_id,
+    connection_revision, policy_revision, scope, received_at, expires_at, status)
+    VALUES (?, ?, 'private', ?, ?, ?, 0, 0, 'isolated', ?, ?, 'pending')`,
+    ['del-event-' + target, target, '1', '1', Date.now(), Date.now(), Date.now() + 60_000])
+  expect((await api('DELETE', '/im/connections/' + target, owner.token)).status).toBe(404)
+  expect(await ok('DELETE', '/im/connections/' + target, outsider.token)).toEqual({ ok: true })
+  expect((await ok<{ connections: Array<{ id: string }> }>('GET', '/im/connections', outsider.token)).connections)
+    .toHaveLength(before.connections.length - 1)
+  expect(await db.one(db.getDb(), 'SELECT id FROM im_connections WHERE id = ?', [target])).toBeUndefined()
+  expect(await db.one(db.getDb(), 'SELECT id FROM im_events WHERE connection_id = ?', [target])).toBeUndefined()
+})
+
 it('verifies QQ handshake, exact signed bytes, timestamp, AppID and bot credentials', async () => {
   const eventTs = String(Math.floor(Date.now() / 1000))
   const plain = 'challenge_for_test'

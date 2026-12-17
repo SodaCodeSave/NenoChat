@@ -6,7 +6,7 @@ import { decryptSecret } from '../../util/crypto'
 import { err } from '../../util/errors'
 import { imGate } from '../../im/gate'
 import { QqScanService } from '../../im/qq-scan'
-import { clearPairing, connection, createConnection, enqueue, issuePairing, ownedConnection,
+import { clearPairing, connection, createConnection, deleteConnection, enqueue, issuePairing, ownedConnection,
   IM_CONNECTION_LIMIT, publicConnection, updateRouting, updateTransport, type Connection } from '../../im/store'
 import { changeSharedFact, readSharedSettings, updateSharedSettings } from '../../im/shared-facts'
 import { object, qqHandshake, qqMessage, verifyQq } from '../../im/protocol'
@@ -76,8 +76,8 @@ export async function imManagementRoutes(app: FastifyInstance, options: {
       connectionLimit: IM_CONNECTION_LIMIT,
       connections: (await all<Connection>(db, 'SELECT * FROM im_connections WHERE owner_id = ? ORDER BY label, id', [owner]))
         .map((row) => publicConnection(row, enabled)),
-      sessions: await all<{ id: string; personaId: string; name: string; personaName: string }>(db, `
-        SELECT c.id, p.id AS "personaId", c.name, p.name AS "personaName"
+      sessions: await all<{ id: string; personaId: string; name: string; personaName: string; avatarUrl: string | null }>(db, `
+        SELECT c.id, p.id AS "personaId", c.name, p.name AS "personaName", p.avatar_url AS "avatarUrl"
         FROM conversations c JOIN ai_personas p ON p.id = c.ai_persona_id AND p.owner_id = c.ai_owner_user_id
         JOIN conversation_members m ON m.conversation_id = c.id AND m.user_id = c.ai_owner_user_id
         WHERE c.ai_owner_user_id = ? AND c.type = 'ai' AND c.deleted_at IS NULL AND m.left_at IS NULL
@@ -96,6 +96,10 @@ export async function imManagementRoutes(app: FastifyInstance, options: {
   })
   app.delete<{ Params: { id: string } }>('/im/connections/:id/pairing', async (request) => {
     await clearPairing(db, request.params.id, await requireImOwner(db, request))
+    return { ok: true }
+  })
+  app.delete<{ Params: { id: string } }>('/im/connections/:id', async (request) => {
+    await deleteConnection(db, request.params.id, await requireImOwner(db, request))
     return { ok: true }
   })
   app.get<{ Params: { id: string } }>('/im/connections/:id/events', async (request) => {

@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { API_PREFIX } from '@nenochat/shared'
 import { http } from '@/api/http'
 import { isTauri } from '@/platform/device'
+import Icon from '@/components/ui/Icon.vue'
+import Alert from '@/components/ui/form/Alert.vue'
 import Button from '@/components/ui/form/Button.vue'
 
 defineProps<{ disabled: boolean }>()
@@ -109,27 +111,37 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-2">
-    <Button v-if="!pending" icon="plus" :disabled="disabled || busy" @click="start">
-      手机 QQ 扫码添加
-    </Button>
-    <p v-if="error" role="alert" class="text-sm text-red-500">{{ error }}</p>
-    <div v-if="scan && pending" class="space-y-2 rounded-lg border border-line p-3">
-      <p v-if="scan.status === 'starting'" role="status" class="text-sm text-muted">正在向腾讯申请授权二维码…</p>
+  <div class="space-y-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <Button v-if="!pending" icon="plus" size="sm" :disabled="disabled || busy" @click="start">
+        手机 QQ 扫码添加
+      </Button>
+    </div>
+
+    <Alert v-if="error" tone="danger">{{ error }}</Alert>
+
+    <div v-if="scan && pending" class="space-y-3 rounded-lg border border-line bg-surface p-3">
+      <Alert v-if="scan.status === 'starting'">正在向腾讯申请授权二维码…</Alert>
       <template v-else>
         <img v-if="scan.qrPng" :src="scan.qrPng" alt="腾讯 QQ 机器人扫码授权二维码"
-          width="256" height="256" class="h-auto max-w-full rounded bg-white" />
-        <p class="text-sm">请用手机 QQ 扫码并在腾讯页面确认。授权后可以选择 AI 私聊，再单独验证主人身份。</p>
+          width="256" height="256" class="mx-auto h-auto max-w-full rounded-lg bg-white" />
+        <p class="text-[12px] leading-relaxed text-muted">
+          请用手机 QQ 扫码并在腾讯页面确认。授权后可以选择 AI 私聊，再单独验证主人身份。
+        </p>
         <a v-if="scan.authorizeUrl" :href="scan.authorizeUrl" target="_blank" rel="noopener noreferrer"
-          class="text-sm text-accent underline" @click="openOnDevice">在此设备打开腾讯授权页</a>
+          class="inline-flex items-center gap-1 text-[12px] font-medium text-accent hover:underline" @click="openOnDevice">
+          在此设备打开腾讯授权页
+          <Icon name="openExternal" :size="12" />
+        </a>
       </template>
-      <div>
-        <Button icon="close" :disabled="busy" @click="cancel">取消扫码</Button>
+      <div class="flex items-center gap-2 border-t border-line pt-3">
+        <Button icon="close" size="sm" variant="ghost" :disabled="busy" @click="cancel">取消扫码</Button>
       </div>
     </div>
-    <p v-else-if="scan?.status === 'expired'" role="status" class="text-sm text-muted">二维码已过期，可以重新扫码。</p>
-    <p v-else-if="scan?.status === 'failed'" role="alert" class="text-sm text-red-500">
+
+    <Alert v-else-if="scan?.status === 'expired'">二维码已过期，可以重新扫码。</Alert>
+    <Alert v-else-if="scan?.status === 'failed'" tone="danger">
       扫码未完成。请检查该机器人是否已添加，也可以手动填写 AppID 和 AppSecret。
-    </p>
+    </Alert>
   </div>
 </template>

@@ -120,6 +120,13 @@ export async function ownedConnection(db: DB, id: string, ownerId: string, lock 
   return row
 }
 
+export async function deleteConnection(db: DB, id: string, ownerId: string): Promise<void> {
+  await withTx(db, async (tx) => {
+    await ownedConnection(tx, id, ownerId, true)
+    await run(tx, 'DELETE FROM im_connections WHERE id = ? AND owner_id = ?', [id, ownerId])
+  })
+}
+
 export async function assertPersona(db: DB, ownerId: string, personaId: string): Promise<void> {
   if (!(await one(db, `SELECT id FROM ai_personas WHERE id = ? AND owner_id = ? AND deleted_at IS NULL
         AND is_system = 0`, [personaId, ownerId]))) throw err.notFound('可接入的角色不存在')
