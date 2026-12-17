@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { highlightCode, renderMarkdown } from './markdown'
+import { highlightCode, renderMarkdown, renderReleaseNotes } from './markdown'
 import source from './markdown.ts?raw'
 
 describe('AI 消息 Markdown 渲染', () => {
@@ -69,6 +69,27 @@ describe('代码块高亮与复制', () => {
   it('复制按钮不绑事件，交给正文容器做委托', () => {
     expect(source).not.toContain('onclick')
     expect(source).toContain('data-copy-code')
+  })
+})
+
+describe('更新说明渲染', () => {
+  it('版本标题、重大更新与普通小节各带样式钩子', () => {
+    const html = renderReleaseNotes('# v1.2.0 更新说明\n\n## 重大更新\n\n- 重点功能\n\n## 问题修复\n\n- 修了问题')
+    expect(html).toContain('<h1 class="rn-title">v1.2.0 更新说明</h1>')
+    expect(html).toContain('<h2 class="rn-major">重大更新</h2>')
+    expect(html).toContain('<h2 class="rn-section">问题修复</h2>')
+  })
+
+  it('重大更新标题含附加词时也能识别', () => {
+    const html = renderReleaseNotes('## 本次重大更新\n\n内容')
+    expect(html).toContain('<h2 class="rn-major">本次重大更新</h2>')
+  })
+
+  it('普通正文复用基础渲染，列表与链接照常输出', () => {
+    const html = renderReleaseNotes('## 新增功能\n\n- 见 https://example.com')
+    expect(html).toContain('<h2 class="rn-section">新增功能</h2>')
+    expect(html).toContain('<li>')
+    expect(html).toContain('target="_blank"')
   })
 })
 

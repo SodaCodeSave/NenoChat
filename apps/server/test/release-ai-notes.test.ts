@@ -66,11 +66,23 @@ describe('cleanNotes', () => {
 })
 
 describe('SYSTEM_PROMPT', () => {
-  it('约束三类小节与措辞', () => {
-    expect(SYSTEM_PROMPT).toContain('### 新增功能')
-    expect(SYSTEM_PROMPT).toContain('### 问题修复')
-    expect(SYSTEM_PROMPT).toContain('### 体验优化')
-    expect(SYSTEM_PROMPT).toContain('修复了一些已知的问题')
+  it('约束版本抬头、总体概述与四类小节', () => {
+    expect(SYSTEM_PROMPT).toContain('# v1.2.0 更新说明')
+    expect(SYSTEM_PROMPT).toContain('总体概述')
+    expect(SYSTEM_PROMPT).toContain('## 重大更新')
+    expect(SYSTEM_PROMPT).toContain('## 新增功能')
+    expect(SYSTEM_PROMPT).toContain('## 问题修复')
+    expect(SYSTEM_PROMPT).toContain('## 体验优化')
+  })
+
+  it('要求修复与优化逐条具体写，不再笼统概括', () => {
+    expect(SYSTEM_PROMPT).not.toContain('修复了一些已知的问题')
+    expect(SYSTEM_PROMPT).toContain('逐条写清楚修复了什么')
+    expect(SYSTEM_PROMPT).toContain('逐条写清楚优化了哪里的体验')
+  })
+
+  it('重大更新只在确实存在时才输出', () => {
+    expect(SYSTEM_PROMPT).toContain('只有确实存在值得强调的重要更新时才输出这一节')
   })
 })
 

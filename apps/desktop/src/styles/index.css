@@ -1533,3 +1533,86 @@ html[data-density='compact'] {
   max-width: 100%;
   border-radius: var(--radius-bubble);
 }
+
+/* ---------------------------- 更新说明 ---------------------------- */
+
+/*
+ * 更新弹窗里的发布说明：整体放进可滚动卡片，字号比聊天正文略小，
+ * 版本标题、重大更新与各小节按层级做视觉区分，读起来像一份正经公告。
+ */
+.release-notes {
+  max-height: 15rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-bubble);
+  background: var(--surface-2);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.release-notes > :first-child {
+  margin-top: 0;
+}
+.release-notes > :last-child {
+  margin-bottom: 0;
+}
+.release-notes .rn-title {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0 0 0.7em;
+  padding-bottom: 0.55em;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.12em;
+}
+.release-notes .rn-title::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: 1.1em;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.release-notes .rn-major {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  margin: 0.9em 0 0.5em;
+  padding: 0.45em 0.7em;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-bubble);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 1.02em;
+}
+.release-notes .rn-major::before {
+  content: '✦';
+  flex: none;
+  font-size: 1.05em;
+  line-height: 1;
+}
+.release-notes .rn-major + ul,
+.release-notes .rn-major + ol {
+  margin-top: 0.35em;
+}
+.release-notes .rn-section {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0.9em 0 0.4em;
+  font-size: 1em;
+}
+.release-notes .rn-section::before {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.release-notes li {
+  margin: 0.3em 0;
+}
+.release-notes ul,
+.release-notes ol {
+  padding-left: 1.5em;
+}

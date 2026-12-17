@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed } from 'vue'
+import { renderReleaseNotes } from '@/composables/markdown'
 import Dialog from '@/components/ui/form/Dialog.vue'
 import Button from '@/components/ui/form/Button.vue'
 import {
@@ -36,6 +37,9 @@ const dismissible = computed(() => state.status !== 'downloading' && state.statu
 
 const percent = computed(() => Math.round(state.progress * 100))
 
+/** 更新说明按 Markdown 渲染，版本日志的标题与列表都有对应样式 */
+const renderedNotes = computed(() => (state.notes ? renderReleaseNotes(state.notes) : ''))
+
 /** 只有发现新版本或可以补装时才给主按钮 */
 const primaryLabel = computed(() => {
   if (state.status === 'needs-permission') return '去授权'
@@ -58,7 +62,7 @@ function runPrimary(): void {
     v-model:open="state.dialogOpen"
     :title="title"
     :dismissible="dismissible"
-    width="sm"
+    width="md"
     @update:open="(open: boolean) => !open && dismissUpdateDialog()"
   >
     <div class="space-y-3">
@@ -83,10 +87,7 @@ function runPrimary(): void {
         <span v-if="state.mirror">经 {{ state.mirror.replace(/^https?:\/\//, '').replace(/\/$/, '') }} 下载</span>
       </p>
 
-      <p
-        v-if="state.notes"
-        class="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2.5 text-[13px] leading-relaxed text-text"
-      >{{ state.notes }}</p>
+      <div v-if="renderedNotes" class="ai-md scroll-area release-notes" v-html="renderedNotes" />
 
       <div v-if="state.status === 'downloading' || state.status === 'installing'">
         <div class="h-1.5 overflow-hidden rounded-full bg-surface-2">

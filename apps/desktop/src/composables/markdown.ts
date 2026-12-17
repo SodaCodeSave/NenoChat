@@ -65,3 +65,14 @@ export function codeOfCopyButton(button: Element): string | null {
   const code = button.closest('.code-block')?.querySelector('code')
   return code ? (code.textContent ?? '') : null
 }
+
+/** 渲染更新说明，按标题层级给版本标题、重大更新与普通小节加样式钩子 */
+export function renderReleaseNotes(content: string): string {
+  return renderMarkdown(content)
+    .replace(/<h1>/g, '<h1 class="rn-title">')
+    .replace(/<h2>([^<]*)<\/h2>/g, (_match, text: string) =>
+      /重大更新/.test(text)
+        ? `<h2 class="rn-major">${text}</h2>`
+        : `<h2 class="rn-section">${text}</h2>`,
+    )
+}
