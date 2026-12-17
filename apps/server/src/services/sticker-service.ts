@@ -1,5 +1,5 @@
 import type { Sticker, StickerPackImportResult, StickerPackWithStickers } from '@nenochat/shared'
-import { MAX_STICKER_PACK_FILES } from '@nenochat/shared'
+import { MAX_STICKER_PACK_FILES, stickerEmotionOfKeywords } from '@nenochat/shared'
 import { Unzip, UnzipInflate } from 'fflate'
 import type { DB } from '../db'
 import { withTx } from '../db/tx'
@@ -251,13 +251,15 @@ function extractTags(description: unknown): string[] {
   return out
 }
 
-/** 分类名（英文 slug）+ 描述里提取的中文标签，AI 挑表情时按这些匹配 */
+/** 分类名（英文 slug）+ 描述里提取的中文标签；能识别成标准情绪词时只存该情绪 */
 function buildKeywords(category: string, description: unknown): string[] {
   const out: string[] = []
   if (category) out.push(category.toLowerCase())
   for (const tag of extractTags(description)) {
     if (!out.includes(tag)) out.push(tag)
   }
+  const emotion = stickerEmotionOfKeywords(out)
+  if (emotion) return [emotion]
   return out.slice(0, 10)
 }
 

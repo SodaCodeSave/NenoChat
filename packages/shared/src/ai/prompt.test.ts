@@ -250,7 +250,7 @@ describe('buildChatMessages', () => {
       kind: 'rolling',
       createdAt: 0,
     }
-    const stickers: StickerOption[] = [{ id: 'stk1', tags: ['开心'] }]
+    const stickers: StickerOption[] = [{ id: 'stk1', emotion: 'happy' }]
     const schedule: AiSchedule = {
       personaId: 'p1',
       dayKey: '2026-11-17',
@@ -1374,7 +1374,7 @@ describe('稳定附加块与来源标注', () => {
       recent: [{ ...baseMessage, id: 'h1', content: '早上好' }],
       userInput: '在吗',
       userName: '阿岚',
-      stickers: [{ id: 'stk1', tags: ['开心'] }],
+      stickers: [{ id: 'stk1', emotion: 'happy' }],
       voiceBlock: '【语音消息】\n用 [[voice]] 发语音。',
       skillCatalog: '【技能】\nread_skill',
       connectorContext: '【联网检索资料】\n一段资料。',
@@ -1958,7 +1958,7 @@ describe('提示词细节', () => {
 })
 
 describe('表情消息的历史注记', () => {
-  const stickers: StickerOption[] = [{ id: 'stk1', tags: ['开心'] }]
+  const stickers: StickerOption[] = [{ id: 'stk1', emotion: 'happy' }]
 
   it('助手自己的表情消息不进历史', () => {
     const messages = buildChatMessages({

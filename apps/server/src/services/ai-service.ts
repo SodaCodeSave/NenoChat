@@ -15,11 +15,14 @@ import {
   extractNenoActions,
   extractStickerMarker,
   stripImageMarkers,
+  pickStickerId,
   prepareStickerOptions,
   PLATFORM_RULES_ROLEPLAY,
   WORLD_TIME_RULES,
-  stickerIdOfNumber,
-  stickerValidNumbers,
+  STICKER_EMOTIONS,
+  stickerEmotionOfKeywords,
+  stickerValidEmotions,
+  parseStickerEmotionOutput,
   packProviderMessages,
   resolveProviderProfile,
   segmentDelay,
@@ -1502,16 +1505,19 @@ export async function appendAiSegment(
   const stickerOptions = ownerId
     ? personaRow
       ? await aiStickerOptionsForPersona(db, personaRow)
-      : (await stickersRepo.listAiStickers(db, ownerId)).map((row) => ({ id: row.id, tags: row.keywords }))
+      : (await stickersRepo.listAiStickers(db, ownerId)).flatMap((row) => {
+          const emotion = stickerEmotionOfKeywords(row.keywords)
+          return emotion ? [{ id: row.id, emotion }] : []
+        })
     : []
   const stickerSettings = ownerId ? await aiRepo.readGlobalSettings(db, ownerId) : null
-  const numbered = prepareStickerOptions(
+  const emotionGroups = prepareStickerOptions(
     stickerOptions,
     deriveContextBudget(stickerSettings?.contextLimits).stickers,
   )
-  const validNumbers = stickerValidNumbers(numbered)
-  const marker = validNumbers.size > 0 ? extractStickerMarker(body, validNumbers) : null
-  const stickerId = stickerIdOfNumber(numbered, marker ? marker.stickerId : null)
+  const validEmotions = stickerValidEmotions(emotionGroups)
+  const marker = validEmotions.size > 0 ? extractStickerMarker(body, validEmotions) : null
+  const stickerId = pickStickerId(emotionGroups, marker ? marker.emotion : null)
 
   // 语音：[[voice]] 标记（工具模式）或连接器概率命中时整条分段转语音；
   // 与表情标记同段出现时表情优先，语音只吃纯文字分段，合成失败降级为文字。
@@ -3342,8 +3348,9 @@ async function prepareImageInput(
 /* ---------------------------- 表情包情绪分析 ---------------------------- */
 
 const STICKER_TAG_PROMPT =
-  '这是聊天软件里的一张表情包。请给出 3~5 个描述它的情绪或使用场景的中文标签，' +
-  '用逗号分隔（例如：开心,庆祝,可爱）。只输出标签，不要任何解释。'
+  '这是聊天软件里的一张表情包。请判断它表达的主要情绪，从下面的英文情绪词里选最贴切的一个：\n' +
+  `${STICKER_EMOTIONS.map((item) => `${item.word}（${item.label}）`).join('、')}\n` +
+  '只输出这个英文单词，不要任何解释或标点。'
 
 /**
  * 按角色取提示词里的表情清单：角色配了 stickerPackIds 白名单时只在白名单分组里挑，
@@ -3352,10 +3359,15 @@ const STICKER_TAG_PROMPT =
 export async function aiStickerOptionsForPersona(
   db: DB,
   persona: aiRepo.PersonaRow,
-): Promise<Array<{ id: string; tags: string[] }>> {
+): Promise<Array<{ id: string; emotion: string }>> {
   const packFilter = aiRepo.parseStickerPackIds(persona.sticker_pack_ids)
   const rows = await stickersRepo.listAiStickers(db, persona.owner_id, packFilter)
-  return rows.map((row) => ({ id: row.id, tags: row.keywords }))
+  const out: Array<{ id: string; emotion: string }> = []
+  for (const row of rows) {
+    const emotion = stickerEmotionOfKeywords(row.keywords)
+    if (emotion) out.push({ id: row.id, emotion })
+  }
+  return out
 }
 
 /** 落库校验用的有效表情 id 集合，口径与 aiStickerOptionsForPersona 一致 */
@@ -3365,20 +3377,8 @@ export async function aiEnabledStickerIds(db: DB, persona: aiRepo.PersonaRow): P
   return new Set(rows.map((row) => row.id))
 }
 
-/** "开心,庆祝、 可爱" 这类上游输出收敛成干净的标签数组 */
-function parseStickerTags(raw: string): string[] {
-  const seen = new Set<string>()
-  for (const piece of raw.split(/[，,、;；\s]+/)) {
-    const tag = piece.trim().slice(0, 24)
-    if (!tag) continue
-    seen.add(tag)
-    if (seen.size >= 5) break
-  }
-  return [...seen]
-}
-
 /**
- * 服务端识图分析一张表情包的情绪标签，结果合并进 keywords。
+ * 服务端识图分析一张表情包的情绪词，结果覆写 keywords。
  * 需要服务商配了识图模型。
  */
 export async function analyzeStickerOnServer(db: DB, userId: string, stickerId: string): Promise<string[]> {
@@ -3434,15 +3434,11 @@ export async function analyzeStickerOnServer(db: DB, userId: string, stickerId: 
     .content
     .trim()
 
-  const tags = parseStickerTags(raw)
-  if (tags.length === 0) throw err.upstreamAi('识图模型没有返回有效的情绪标签')
+  const emotion = parseStickerEmotionOutput(raw)
+  if (!emotion) throw err.upstreamAi('识图模型没有返回有效的情绪词')
 
-  const existing = sticker.keywords
-    ? (JSON.parse(sticker.keywords) as unknown[]).filter((k): k is string => typeof k === 'string')
-    : []
-  const merged = [...new Set([...existing, ...tags])].slice(0, 10)
-  await stickersRepo.updateStickerKeywords(db, stickerId, merged)
-  return merged
+  await stickersRepo.updateStickerKeywords(db, stickerId, [emotion])
+  return [emotion]
 }
 
 /** 上游返回的真实 token 用量；上游不给时字段为 null */

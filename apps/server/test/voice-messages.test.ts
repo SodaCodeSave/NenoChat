@@ -525,7 +525,7 @@ describe('appendAiSegment 语音分条落库', () => {
     return (res.json() as { attachment: { id: string } }).attachment.id
   }
 
-  it('提示词里的表情序号映射回真实 id 后落库', async () => {
+  it('提示词里的表情情绪映射到真实表情后落库', async () => {
     const packs = await api<{ packs: Array<{ pack: { id: string } }> }>('GET', '/stickers/packs', { token })
     const packId = packs.json.packs[0]!.pack.id
     const updated = await api('PATCH', `/stickers/packs/${packId}`, {
@@ -536,7 +536,7 @@ describe('appendAiSegment 语音分条落库', () => {
     const attachmentId = await uploadSticker()
     const created = await api<{ sticker: { id: string } }>('POST', '/stickers', {
       token,
-      body: { packId, attachmentId, keywords: ['开心'] },
+      body: { packId, attachmentId, keywords: ['happy'] },
     })
     expect(created.status).toBe(200)
 
@@ -544,11 +544,42 @@ describe('appendAiSegment 语音分条落库', () => {
     const message = await appendAiSegment(db, conversationId, {
       generationId: ulid(),
       index: 0,
-      content: '[[sticker:1]] 太好了',
+      content: '[[sticker:happy]] 太好了',
       clientNonce: `sticker-seg-${ulid()}`,
     })
     expect(message.type).toBe('sticker')
     expect(message.meta?.stickerId).toBe(created.json.sticker.id)
+  })
+
+  it('同一情绪有多张表情时按随机数挑一张', async () => {
+    const packs = await api<{ packs: Array<{ pack: { id: string } }> }>('GET', '/stickers/packs', { token })
+    const packId = packs.json.packs[0]!.pack.id
+    await api('PATCH', `/stickers/packs/${packId}`, { token, body: { allowAi: true } })
+    const firstAttachment = await uploadSticker()
+    const secondAttachment = await uploadSticker()
+    const first = await api<{ sticker: { id: string } }>('POST', '/stickers', {
+      token,
+      body: { packId, attachmentId: firstAttachment, keywords: ['sad'] },
+    })
+    const second = await api<{ sticker: { id: string } }>('POST', '/stickers', {
+      token,
+      body: { packId, attachmentId: secondAttachment, keywords: ['sad'] },
+    })
+    expect(first.status).toBe(200)
+    expect(second.status).toBe(200)
+    const ids = new Set([first.json.sticker.id, second.json.sticker.id])
+
+    const conversationId = await insertAiConversation(userId)
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.99)
+    const picked = await appendAiSegment(db, conversationId, {
+      generationId: ulid(),
+      index: 0,
+      content: '[[sticker:sad]] 唉',
+      clientNonce: `sticker-random-${ulid()}`,
+    })
+    random.mockRestore()
+    expect(picked.type).toBe('sticker')
+    expect(ids.has(picked.meta?.stickerId ?? '')).toBe(true)
   })
 
   it('落库前剥掉与上下文注记同形的括号文案', async () => {

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import type { Sticker, StickerPackImportResult, StickerPackWithStickers } from '@nenochat/shared'
+import { stickerEmotionOfKeywords } from '@nenochat/shared'
 import { stickerApi } from '@/api/stickers'
 import { uploadFile } from '@/api/files'
 
@@ -117,18 +118,13 @@ export const useStickersStore = defineStore('stickers', () => {
     return null
   }
 
-  function mergeKeywords(existing: string[], tags: string[]): string[] {
-    return [...new Set([...existing, ...tags])].slice(0, 10)
-  }
-
-  /** 用服务端识图模型分析一张表情包的情绪标签并写回 */
+  /** 用服务端识图模型分析一张表情包的情绪词并写回 */
   async function analyzeSticker(stickerId: string): Promise<string[]> {
     const result = await stickerApi.serverAnalyze(stickerId)
     const fresh = findStickerById(stickerId)
     const tags = result.tags
     if (fresh) {
-      const merged = [...new Set([...fresh.keywords, ...tags])].slice(0, 10)
-      upsertSticker({ ...fresh, keywords: merged })
+      upsertSticker({ ...fresh, keywords: tags })
     }
     return tags
   }
@@ -164,14 +160,14 @@ export const useStickersStore = defineStore('stickers', () => {
   }
 
   /**
-   * 一键补扫：把所有还没有情绪标签的图片表情排队分析。
+   * 一键补扫：把所有还没有标准情绪词的图片表情排队分析。
    * 返回成功与失败张数，进度通过 analyzing 反映。
    */
   async function backfillAnalysis(): Promise<{ ok: number; failed: number }> {
     const pending = allStickers.value.filter(
       (sticker) =>
         (sticker.kind === 'image' || sticker.kind === 'gif') &&
-        sticker.keywords.length === 0 &&
+        stickerEmotionOfKeywords(sticker.keywords) === null &&
         sticker.url,
     )
     let ok = 0

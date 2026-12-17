@@ -6,10 +6,10 @@ import {
   extractStickerMarker,
   groupHistoryContent,
   isSkipReply,
+  pickStickerId,
   prepareStickerOptions,
   splitSegments,
-  stickerIdOfNumber,
-  stickerValidNumbers,
+  stickerValidEmotions,
   stripPlaceholderNotes,
   ulid,
   type AiGlobalSettings,
@@ -493,11 +493,11 @@ async function appendGroupSegmentCore(
 
   const options = await aiStickerOptionsForPersona(db, input.persona)
   const settings = await aiRepo.readGlobalSettings(db, input.persona.owner_id)
-  const numbered = prepareStickerOptions(options, deriveContextBudget(settings.contextLimits).stickers)
-  const validNumbers = stickerValidNumbers(numbered)
+  const emotionGroups = prepareStickerOptions(options, deriveContextBudget(settings.contextLimits).stickers)
+  const validEmotions = stickerValidEmotions(emotionGroups)
   const content = stripPlaceholderNotes(input.content)
-  const marker = validNumbers.size > 0 ? extractStickerMarker(content, validNumbers) : null
-  const stickerId = stickerIdOfNumber(numbered, marker ? marker.stickerId : null)
+  const marker = validEmotions.size > 0 ? extractStickerMarker(content, validEmotions) : null
+  const stickerId = pickStickerId(emotionGroups, marker ? marker.emotion : null)
   const text = stickerId && marker ? marker.text : content
 
   const buildMeta = (index: number): MessageMeta => ({

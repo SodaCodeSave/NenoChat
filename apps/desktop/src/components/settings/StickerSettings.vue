@@ -191,7 +191,7 @@ onMounted(() => {
 
     <p class="text-[12px] leading-relaxed text-muted">
       上传的图片会存到服务器，所有设备共用同一套表情；聊天输入框的表情面板里可以直接发送。
-      开启「允许 AI 使用」后，AI 聊天时会按情绪自己挑表情发，也可以导入 AstrBot 格式的表情包压缩包。
+      开启「允许 AI 使用」后，AI 聊天时会按情绪随机挑一张表情发，也可以导入 AstrBot 格式的表情包压缩包。
     </p>
 
     <SettingsCard
@@ -206,7 +206,7 @@ onMounted(() => {
           icon="sparkles"
           :loading="backfilling || stickers.analyzing > 0"
           :disabled="backfilling || stickers.analyzing > 0"
-          title="用识图模型分析表情情绪，AI 挑表情靠这些标签"
+          title="用识图模型把表情归到通用英文情绪词，AI 按情绪随机挑表情"
           @click="backfill"
         >
           {{ stickers.analyzing > 0 ? `分析中 ${stickers.analyzing}` : 'AI 分析情绪' }}
@@ -350,7 +350,7 @@ onMounted(() => {
             v-for="sticker in activePack.stickers"
             :key="sticker.id"
             class="group relative grid aspect-square place-items-center rounded-lg border border-line bg-surface p-1"
-            :title="sticker.keywords.length > 0 ? sticker.keywords.join('、') : '还没有情绪标签'"
+            :title="sticker.keywords.length > 0 ? sticker.keywords.join('、') : '还没有情绪词'"
           >
             <img
               v-if="sticker.url"
