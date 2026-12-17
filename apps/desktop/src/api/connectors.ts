@@ -1,5 +1,7 @@
 import {
   API_PREFIX,
+  type BilibiliQrGenerateResult,
+  type BilibiliQrPollResult,
   type BilibiliVideoMaterial,
   type Connector,
   type ConnectorPluginView,
@@ -93,6 +95,14 @@ export const connectorApi = {
   /** 兼容旧调用：网页正文现在走通用抓取，不依赖任何搜索服务商 */
   fetchPage: (url: string) =>
     http.post<{ page: FetchedPage }>(p('/connectors/deepseek/fetch'), { url }),
+
+  /** 扫码登录 B 站：申请二维码，客户端本地渲染 */
+  generateBilibiliQr: () =>
+    http.post<BilibiliQrGenerateResult>(p('/connectors/bilibili/qrcode/generate')),
+
+  /** 扫码登录 B 站：轮询扫码状态，成功后服务端自动写入 Cookie */
+  pollBilibiliQr: (qrcodeKey: string) =>
+    http.post<BilibiliQrPollResult>(p('/connectors/bilibili/qrcode/poll'), { qrcodeKey }),
 
   /** 抓取 B 站视频材料；服务端会做缓存 */
   prepareBilibili: (url: string) =>

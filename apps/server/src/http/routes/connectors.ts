@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import {
   AsrTranscribeSchema,
   BilibiliPrepareSchema,
+  BilibiliQrPollSchema,
   BilibiliSummaryQuerySchema,
   BilibiliSummarySaveSchema,
   ConnectorCreateSchema,
@@ -21,6 +22,7 @@ import * as connectorService from '../../services/connector-service'
 import * as webSearchService from '../../services/web-search-service'
 import * as voiceSettingsService from '../../services/voice-provider-service'
 import * as bilibiliService from '../../services/bilibili-service'
+import * as bilibiliQrService from '../../services/bilibili-qr-service'
 import * as linkPreviewService from '../../services/link-preview-service'
 import * as rssService from '../../services/rss-service'
 import { getExternalConnectorsEnabled } from '../../services/server-settings-service'
@@ -135,6 +137,21 @@ export async function connectorRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(ConnectorFetchSchema, request.body)
     await connectorService.takeRateLimit(`fetch:${userId}`, 20, 60_000)
     return { page: await webSearchService.fetchWebPage(input.url) }
+  })
+
+  /** 扫码登录：申请二维码，url 交给客户端本地渲染 */
+  app.post('/connectors/bilibili/qrcode/generate', async (request) => {
+    const userId = await requireUserId(request)
+    await connectorService.takeRateLimit(`bili-qr-gen:${userId}`, 10, 60_000)
+    return await bilibiliQrService.generateBilibiliQrcode(userId)
+  })
+
+  /** 扫码登录：轮询状态，成功后自动写入 Cookie 并启用 B 站连接器 */
+  app.post('/connectors/bilibili/qrcode/poll', async (request) => {
+    const userId = await requireUserId(request)
+    await connectorService.takeRateLimit(`bili-qr-poll:${userId}`, 60, 60_000)
+    const input = parse(BilibiliQrPollSchema, request.body)
+    return await bilibiliQrService.pollBilibiliQrcode(db, userId, input.qrcodeKey)
   })
 
   /** 抓取 B 站视频信息、字幕/热评与已缓存的总结 */

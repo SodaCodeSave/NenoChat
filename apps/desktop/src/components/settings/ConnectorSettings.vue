@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import QRCode from 'qrcode'
 import {
   DEFAULT_WEATHER_KEYWORDS,
   describeTriggerKeywords,
@@ -20,6 +21,7 @@ import Select from '@/components/ui/form/Select.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import Alert from '@/components/ui/form/Alert.vue'
+import Dialog from '@/components/ui/form/Dialog.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import { connectorApi } from '@/api/connectors'
 import {
@@ -78,6 +80,87 @@ const form = ref({
   keywordAlways: false,
 })
 const keywordText = ref('')
+
+/* ------------------------ B 站扫码登录 ------------------------ */
+
+const qrOpen = ref(false)
+const qrGenerating = ref(false)
+/** 二维码 SVG，由服务端返回的登录链接在本地生成 */
+const qrSvg = ref<string | null>(null)
+const qrKey = ref<string | null>(null)
+const qrStatus = ref<'wait' | 'scanned' | 'expired' | 'success'>('wait')
+const qrMessage = ref('')
+let qrTimer: ReturnType<typeof setInterval> | null = null
+
+function stopQrPolling(): void {
+  if (qrTimer !== null) {
+    clearInterval(qrTimer)
+    qrTimer = null
+  }
+}
+
+/** 二维码过期或登录完成后重置，下次打开重新申请 */
+function resetQr(): void {
+  stopQrPolling()
+  qrSvg.value = null
+  qrKey.value = null
+  qrStatus.value = 'wait'
+  qrMessage.value = ''
+}
+
+async function startQrLogin(): Promise<void> {
+  error.value = null
+  notice.value = null
+  qrGenerating.value = true
+  resetQr()
+  qrOpen.value = true
+  try {
+    const result = await connectorApi.generateBilibiliQr()
+    qrKey.value = result.qrcodeKey
+    qrSvg.value = await QRCode.toString(result.url, {
+      type: 'svg',
+      margin: 0,
+      errorCorrectionLevel: 'M',
+    })
+    qrStatus.value = 'wait'
+    qrMessage.value = '请用手机 B 站 App 扫码，扫码后在手机上确认登录'
+    qrTimer = setInterval(() => void pollQr(), 2000)
+  } catch (e) {
+    qrMessage.value = e instanceof Error ? e.message : '获取二维码失败'
+    qrStatus.value = 'expired'
+  } finally {
+    qrGenerating.value = false
+  }
+}
+
+async function pollQr(): Promise<void> {
+  const key = qrKey.value
+  if (!key || qrStatus.value === 'success' || qrStatus.value === 'expired') return
+  try {
+    const result = await connectorApi.pollBilibiliQr(key)
+    qrStatus.value = result.status
+    qrMessage.value = result.message
+    if (result.status === 'success' && result.connector) {
+      stopQrPolling()
+      replaceConnector(result.connector)
+      await connectorStore.load(true)
+      closeForm()
+      notice.value = 'B 站登录成功，Cookie 已自动保存'
+      qrOpen.value = false
+    } else if (result.status === 'expired') {
+      stopQrPolling()
+    }
+  } catch {
+    // 单次轮询失败不打断，下一次继续
+  }
+}
+
+function closeQr(): void {
+  resetQr()
+  qrOpen.value = false
+}
+
+onBeforeUnmount(stopQrPolling)
 
 function defaultKeywordsFor(type: string): string[] {
   if (type === 'heweather') return [...DEFAULT_WEATHER_KEYWORDS]
@@ -1144,6 +1227,25 @@ onMounted(() => {
                 </Field>
               </template>
               <template v-else>
+                <div class="rounded-lg border border-line bg-surface-2 p-3">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="text-[13px] font-medium text-text-strong">扫码登录</p>
+                      <p class="mt-0.5 text-[11px] leading-relaxed text-muted">
+                        用手机 B 站 App 扫码登录，Cookie 自动保存并启用连接器；也可以手动填下面的 Cookie。
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon="smartphone"
+                      :loading="qrGenerating"
+                      @click="startQrLogin"
+                    >
+                      扫码登录
+                    </Button>
+                  </div>
+                </div>
                 <Field
                   label="B 站 Cookie"
                   for-id="connector-cookie"
@@ -1211,6 +1313,39 @@ onMounted(() => {
       </div>
 
     </SettingsCard>
+
+    <Dialog
+      v-model:open="qrOpen"
+      title="扫码登录 B 站"
+      description="用手机 B 站 App 扫描二维码，并在手机上确认登录。"
+      width="sm"
+      @update:open="(value) => !value && closeQr()"
+    >
+      <div class="flex flex-col items-center gap-3 py-1">
+        <div
+          v-if="qrSvg"
+          class="rounded-xl bg-white p-3"
+        >
+          <SvgIcon :source="qrSvg" label="B 站登录二维码" class="block h-[180px] w-[180px]" />
+        </div>
+        <p v-else class="py-16 text-[13px] text-muted">{{ qrMessage || '正在获取二维码…' }}</p>
+        <p class="min-h-[2.5em] text-center text-[12px] leading-relaxed text-muted">
+          {{ qrMessage }}
+        </p>
+        <div class="flex items-center gap-2">
+          <Button
+            v-if="qrStatus === 'expired'"
+            size="sm"
+            variant="secondary"
+            icon="refresh"
+            @click="startQrLogin"
+          >
+            重新获取
+          </Button>
+          <Button size="sm" variant="ghost" icon="close" @click="closeQr">关闭</Button>
+        </div>
+      </div>
+    </Dialog>
 
     <ConfirmDialog
       :open="Boolean(pendingFeedRemove)"

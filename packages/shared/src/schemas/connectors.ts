@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { ConnectorPluginIdSchema } from '../connectors/spec'
+import type { Connector } from '../entities'
 
 /** 连接器类型：内置类型与外部插件 id 共用同一条规则 */
 export const ConnectorTypeSchema = ConnectorPluginIdSchema
@@ -87,6 +88,30 @@ export const AsrTranscribeSchema = z.object({
   base64: z.string().min(32).max(14_000_000),
   mime: z.string().trim().min(3).max(64),
 })
+
+/** B 站扫码登录：qrcodeKey 为 B 站返回的 32 位十六进制扫码密钥 */
+export const BilibiliQrPollSchema = z.object({
+  qrcodeKey: z.string().trim().regex(/^[0-9a-f]{32}$/i, '扫码密钥格式不正确'),
+})
+
+export type BilibiliQrPollInput = z.infer<typeof BilibiliQrPollSchema>
+
+/** 扫码状态：wait 未扫 / scanned 已扫待确认 / expired 过期 / success 已登录 */
+export type BilibiliQrStatus = 'wait' | 'scanned' | 'expired' | 'success'
+
+export interface BilibiliQrGenerateResult {
+  url: string
+  qrcodeKey: string
+  /** 二维码过期时间戳（毫秒） */
+  expiresAt: number
+}
+
+export interface BilibiliQrPollResult {
+  status: BilibiliQrStatus
+  message: string
+  /** 登录成功后写入的 B 站连接器；失败时为 null */
+  connector: Connector | null
+}
 
 export const BilibiliPrepareSchema = z.object({
   url: z.string().trim().min(8).max(1024),

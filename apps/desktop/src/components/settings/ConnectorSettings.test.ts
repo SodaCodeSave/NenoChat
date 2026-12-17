@@ -68,4 +68,23 @@ describe('ConnectorSettings', () => {
     expect(source).toContain('v-if="feedFormOpen && !feedEditingId"')
     expect(source).not.toContain('<div v-if="feedFormOpen" class="space-y-3 rounded-lg')
   })
+
+  it('B 站连接器支持扫码登录，且保留手动填 Cookie', () => {
+    expect(source).toContain('connectorApi.generateBilibiliQr()')
+    expect(source).toContain('connectorApi.pollBilibiliQr(key)')
+    expect(source).toContain('QRCode.toString(result.url')
+    expect(source).toContain('qrTimer = setInterval(() => void pollQr(), 2000)')
+    expect(source).toContain('id="connector-cookie"')
+    expect(source).toContain('扫码登录')
+    // 登录成功后立即刷新列表并收起表单，不要求用户再点保存
+    expect(source).toContain('await connectorStore.load(true)')
+    expect(source).toContain('Cookie 已自动保存')
+  })
+
+  it('扫码弹窗按状态给出扫码、过期与重试引导', () => {
+    expect(source).toContain('qrStatus.value === \'expired\'')
+    expect(source).toContain('重新获取')
+    expect(source).toContain('v-model:open="qrOpen"')
+    expect(source).toContain('请用手机 B 站 App 扫码')
+  })
 })
