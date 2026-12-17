@@ -63,7 +63,7 @@ const resolvedType = computed(() =>
     <button
       v-if="type === 'password'"
       type="button"
-      class="mr-1.5 rounded-md px-1.5 py-0.5 text-[11px] text-muted hover:bg-surface-3 hover:text-text"
+      class="press mr-1.5 rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-surface-3 hover:text-text"
       :disabled="disabled"
       @click="revealed = !revealed"
     >

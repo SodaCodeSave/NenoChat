@@ -7,7 +7,7 @@ defineProps<{ meta: PersonaSectionMeta }>()
 </script>
 
 <template>
-  <section :id="meta.id" class="scroll-mt-6">
+  <section :id="meta.id" class="enter-rise scroll-mt-6">
     <header class="mb-3 flex items-center gap-2">
       <span class="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
         <Icon :name="meta.icon" :size="13" />

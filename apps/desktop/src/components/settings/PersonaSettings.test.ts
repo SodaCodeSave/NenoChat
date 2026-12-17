@@ -136,7 +136,7 @@ describe('角色设定格式：旧版与新版互不干扰', () => {
 
   it('AI 迁移入口只在旧版格式下出现', () => {
     const wrapper = editorSource.indexOf(
-      'class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"',
+      'class="animate-rise-in mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"',
     )
     const button = editorSource.indexOf('用 AI 迁移到新版')
     const close = editorSource.indexOf('</div>', wrapper)

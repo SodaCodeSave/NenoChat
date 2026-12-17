@@ -289,7 +289,7 @@ onMounted(() => {
         </section>
 
         <!-- 伪工具触发词 -->
-        <section v-if="form.triggerMode === 'keyword'" class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+        <section v-if="form.triggerMode === 'keyword'" class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface-2 p-3">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <span class="flex h-6 w-6 items-center justify-center rounded-md bg-accent-soft text-accent">
@@ -348,7 +348,7 @@ onMounted(() => {
             <Switch v-model="form.appearanceEnabled" size="sm" aria-label="允许生图携带角色外貌" />
           </label>
 
-          <p v-if="form.appearanceEnabled" class="text-[11px] leading-relaxed text-muted">
+          <p v-if="form.appearanceEnabled" class="animate-rise-in text-[11px] leading-relaxed text-muted">
             参考图只在 OpenAI、Azure、Gemini、Stability 这几套协议下走图生图；其他预设会忽略参考图，按文字描述生成。
           </p>
 

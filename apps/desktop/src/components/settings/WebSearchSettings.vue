@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref } from 'vue'
+import { useSlidingIndicator } from '@/composables/sliding-indicator'
 import {
   DEFAULT_SEARCH_KEYWORDS,
   describeTriggerKeywords,
@@ -47,6 +48,14 @@ const MODE_OPTIONS = [
 ]
 
 const activeCard = computed(() => webSearchProviderCardOf(selectedProvider.value))
+
+/** 服务商卡片选中高亮：整块跟着选中的卡片滑动 */
+const pickerEl = ref<HTMLElement | null>(null)
+const { state: pickerState, style: pickerStyle } = useSlidingIndicator(
+  pickerEl,
+  '[data-active="true"]',
+  () => selectedProvider.value,
+)
 const keywordSummary = computed(() =>
   describeTriggerKeywords(parseKeywords(keywordText.value), form.value.keywordAlways),
 )
@@ -213,16 +222,24 @@ onMounted(() => {
         </div>
 
         <p class="mb-2 text-[12px] font-medium text-text-strong">选择服务商</p>
-        <div class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div ref="pickerEl" class="relative mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <span
+            v-if="pickerState.visible"
+            class="pick-indicator"
+            :class="{ 'pick-indicator--static': !pickerState.ready }"
+            :style="pickerStyle"
+            aria-hidden="true"
+          />
           <button
             v-for="(card, index) in WEB_SEARCH_PROVIDER_CARDS"
             :key="card.id"
             type="button"
-            class="press stagger-rise flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+            class="stagger-rise relative z-10 flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
             :style="{ '--i': index }"
+            :data-active="selectedProvider === card.id ? 'true' : 'false'"
             :class="
               selectedProvider === card.id
-                ? 'border-accent bg-accent-soft/50'
+                ? 'border-transparent bg-transparent'
                 : 'border-line bg-surface-2 hover:border-accent/50'
             "
             @click="selectProvider(card.id)"

@@ -1539,6 +1539,25 @@ a {
   transition: none;
 }
 
+/* 服务商卡片选中高亮：整块跟着选中的卡片滑动，卡片自身不再切换边框底色 */
+.pick-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: color-mix(in oklab, var(--accent-soft) 50%, transparent);
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm),
+    height var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.pick-indicator--static {
+  transition: none;
+}
+
 /* 表情 / 贴纸面板里的格子：悬停放大、按下回缩 */
 .tile-tap {
   transition:
@@ -2031,9 +2050,50 @@ a {
   }
 }
 
-/* 预设滑块填充：换档时裁切宽度跟着弹过去 */
+/* 登录 / 引导页背景光晕：缓慢漂移，不强到抢焦 */
+.bare-glow {
+  animation: neno-bare-glow 16s ease-in-out infinite alternate;
+}
+.bare-glow--late {
+  animation-duration: 20s;
+  animation-delay: -6s;
+}
+@keyframes neno-bare-glow {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(18px, 14px, 0) scale(1.08);
+  }
+}
+
+/* 预设滑块填充：换档时裁切宽度缓动过去 */
 .slider-fill {
-  transition: clip-path 280ms var(--ease-spring-soft);
+  transition: clip-path 320ms var(--ease-page);
+}
+
+/* 预设滑块圆钮：点击档位时缓动滑到新位置，悬停与按下有轻微弹性 */
+.preset-thumb {
+  transition:
+    left 320ms var(--ease-page),
+    scale 200ms var(--ease-page),
+    box-shadow 200ms ease;
+}
+.preset-thumb:hover {
+  scale: 1.06;
+}
+.preset-thumb:active {
+  scale: 1.12;
+}
+
+/* 预设档位节点：经过时点亮并带一点弹簧放大 */
+.preset-dot {
+  transition:
+    scale 260ms var(--ease-spring-soft),
+    background-color 200ms ease;
+}
+.preset-dot--on {
+  scale: 1.5;
 }
 
 /* 复制成功的小图标：轻弹一下 */

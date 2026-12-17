@@ -34,6 +34,13 @@ describe('PresetSlider 预设进度条', () => {
     expect(source).toContain('compact ? \'h-7 w-7\' : \'h-9 w-9\'')
   })
 
+  it('圆钮与档位节点带缓动，切换档位时始终有过渡', () => {
+    expect(source).toContain('class="preset-thumb block rounded-full')
+    expect(source).toContain('class="preset-dot absolute top-1/2 h-[5px] w-[5px]')
+    expect(source).toContain("index <= thumbIndex ? 'preset-dot--on bg-white/85' : 'bg-text/30'")
+    expect(source).not.toContain('slider-live')
+  })
+
   it('滑杆可键盘操作，读屏能念出当前档位名', () => {
     expect(source).toContain('aria-label="ariaLabel || undefined"')
     expect(source).toContain(':aria-valuetext="title"')

@@ -23,7 +23,7 @@ const usageTokens = computed(() => {
 </script>
 
 <template>
-  <div class="mx-4 my-0.5 flex items-baseline gap-1.5 text-[11px] leading-relaxed text-muted/80">
+  <div class="animate-fade-in mx-4 my-0.5 flex items-baseline gap-1.5 text-[11px] leading-relaxed text-muted/80">
     <span class="shrink-0 rounded bg-surface-2 px-1 font-mono text-[10px] text-muted">debug</span>
     <span class="min-w-0">{{ text }}</span>
     <span v-if="usageTokens" class="shrink-0 text-muted/60">{{ usageTokens }}</span>

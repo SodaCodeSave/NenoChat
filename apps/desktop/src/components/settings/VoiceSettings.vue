@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import { useSlidingIndicator } from '@/composables/sliding-indicator'
 import {
   MIMO_VOICES,
   VOICE_LANGUAGES,
@@ -60,6 +61,14 @@ const VOLCENGINE_ONLY = computed(() => form.value.provider === 'volcengine')
 const credentialLabel = computed(() => findVoicePreset(form.value.provider).credentialLabel)
 const credentialHint = computed(() => findVoicePreset(form.value.provider).credentialHint)
 const voiceHint = computed(() => findVoicePreset(form.value.provider).voiceHint)
+
+/** 服务商卡片选中高亮：整块跟着选中的卡片滑动 */
+const pickerEl = ref<HTMLElement | null>(null)
+const { state: pickerState, style: pickerStyle } = useSlidingIndicator(
+  pickerEl,
+  '[data-active="true"]',
+  () => form.value.provider,
+)
 
 function applySettings(settings: VoiceSettingsView): void {
   saved.value = settings
@@ -217,17 +226,25 @@ onMounted(() => {
 
           <div id="voice-provider">
             <p class="mb-2 text-[12px] font-medium text-text-strong">服务商</p>
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div ref="pickerEl" class="relative grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <span
+                v-if="pickerState.visible"
+                class="pick-indicator"
+                :class="{ 'pick-indicator--static': !pickerState.ready }"
+                :style="pickerStyle"
+                aria-hidden="true"
+              />
               <button
                 v-for="(card, index) in VOICE_PROVIDER_CARDS"
                 :key="card.id"
                 type="button"
                 :aria-pressed="form.provider === card.id"
-                class="press stagger-rise flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+                :data-active="form.provider === card.id ? 'true' : 'false'"
+                class="stagger-rise relative z-10 flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
                 :style="{ '--i': index }"
                 :class="
                   form.provider === card.id
-                    ? 'border-accent bg-accent-soft/50'
+                    ? 'border-transparent bg-transparent'
                     : 'border-line bg-surface-2 hover:border-accent/50'
                 "
                 @click="form.provider = card.id"

@@ -64,6 +64,15 @@ import contactsView from '@/views/ContactsView.vue?raw'
 import personaEditorView from '@/views/PersonaEditorView.vue?raw'
 import conversationSettingsView from '@/views/ConversationSettingsView.vue?raw'
 import titleBar from '@/components/layout/TitleBar.vue?raw'
+import decisionStrip from '@/components/chat/DecisionStrip.vue?raw'
+import linkInline from '@/components/chat/LinkInline.vue?raw'
+import imageGenerationSettings from '@/components/settings/ImageGenerationSettings.vue?raw'
+import notificationSettings from '@/components/settings/NotificationSettings.vue?raw'
+import proactiveSettings from '@/components/settings/ProactiveSettings.vue?raw'
+import personaEditor from '@/components/settings/PersonaEditor.vue?raw'
+import personaSection from '@/components/settings/PersonaSection.vue?raw'
+import textInput from '@/components/ui/form/TextInput.vue?raw'
+import bareLayout from '@/layouts/BareLayout.vue?raw'
 import { navTier, navTransitionName } from '@/app/nav-transition'
 import { computeFlipMoves, FLIP_DURATION, FLIP_EASING } from '@/composables/flip'
 import { popoverOrigin } from '@/composables/popover-origin'
@@ -401,7 +410,7 @@ describe('设置与周边控件微动', () => {
   })
 
   it('预设滑块填充与文字换档有过渡，普通滑块填充跟手', () => {
-    expect(styles).toMatch(/\.slider-fill\s*\{[^}]*clip-path 280ms var\(--ease-spring-soft\)/)
+    expect(styles).toMatch(/\.slider-fill\s*\{[^}]*clip-path 320ms var\(--ease-page\)/)
     expect(presetSlider).toContain('slider-fill absolute inset-0')
     expect(presetSlider).toContain(':key="title" class="animate-rise-in font-medium text-accent"')
     expect(presetSlider).toContain(':key="caption"')
@@ -511,7 +520,8 @@ describe('桌面端设置与细节微动', () => {
     expect(stickerSettings).toContain('class="stagger-rise group relative grid aspect-square')
     expect(stickerSettings).toContain('opacity-0 transition-[opacity,background-color] hover:bg-danger group-hover:pointer-events-auto group-hover:opacity-100')
     expect(modeSettings).toContain('class="stagger-rise flex items-start gap-1.5 text-[11.5px]')
-    expect(voiceSettings).toContain('class="press stagger-rise flex flex-col items-start gap-2 rounded-lg')
+    expect(voiceSettings).toContain('class="stagger-rise relative z-10 flex flex-col items-start gap-2 rounded-lg border p-3')
+    expect(voiceSettings).not.toContain('class="press stagger-rise flex flex-col')
     expect(storageSettings).toContain('class="stagger-rise"')
   })
 
@@ -560,7 +570,8 @@ describe('桌面端导航、弹层与设置细节', () => {
   })
 
   it('连接器之外的设置列表也错峰入场', () => {
-    expect(webSearchSettings).toContain('class="press stagger-rise flex flex-col items-start gap-2 rounded-lg border p-3')
+    expect(webSearchSettings).toContain('class="stagger-rise relative z-10 flex flex-col items-start gap-2 rounded-lg border p-3')
+    expect(webSearchSettings).not.toContain('class="press stagger-rise flex flex-col')
     expect(webSearchSettings).toContain('class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface-2 p-3"')
     expect(imBridgeSettings).toContain('v-for="(row, index) in connections"')
     expect(imBridgeSettings).toContain('class="stagger-rise rounded-lg border transition-colors"')
@@ -606,5 +617,63 @@ describe('列表滑动选中高亮与其他补全', () => {
     expect(conversationSettingsView).toContain('class="animate-rise-in border-t border-line px-4 pb-4 pt-3"')
     expect(titleBar).toContain('press grid h-full w-11 place-items-center')
     expect(searchDialog).toContain('text-left transition-colors hover:bg-surface-2')
+  })
+})
+
+describe('服务商滑动切换与窗口档位缓动', () => {
+  it('网络搜索与语音的服务商卡片用独立高亮层滑动，点击不再缩放弹一下', () => {
+    expect(styles).toMatch(/\.pick-indicator\s*\{[^}]*var\(--ease-spring-firm\)/)
+    expect(styles).toMatch(/\.pick-indicator--static\s*\{[^}]*transition: none/)
+    expect(styles).toContain('border: 1px solid var(--accent)')
+    expect(webSearchSettings).toContain('useSlidingIndicator')
+    expect(webSearchSettings).toContain('ref="pickerEl"')
+    expect(webSearchSettings).toContain('class="pick-indicator"')
+    expect(webSearchSettings).toContain(`:data-active="selectedProvider === card.id ? 'true' : 'false'"`)
+    expect(webSearchSettings).toContain("'border-transparent bg-transparent'")
+    expect(voiceSettings).toContain('useSlidingIndicator')
+    expect(voiceSettings).toContain('ref="pickerEl"')
+    expect(voiceSettings).toContain('class="pick-indicator"')
+    expect(voiceSettings).toContain(`:data-active="form.provider === card.id ? 'true' : 'false'"`)
+    expect(voiceSettings).toContain("'border-transparent bg-transparent'")
+  })
+
+  it('窗口档位进度条缓动，圆钮与档位节点也有过渡', () => {
+    expect(styles).toMatch(/\.preset-thumb\s*\{[^}]*left 320ms var\(--ease-page\)/)
+    expect(styles).toMatch(/\.preset-thumb:hover\s*\{[^}]*scale: 1\.06/)
+    expect(styles).toMatch(/\.preset-thumb:active\s*\{[^}]*scale: 1\.12/)
+    expect(styles).not.toContain('.slider-live')
+    expect(styles).toMatch(/\.preset-dot\s*\{[^}]*scale 260ms var\(--ease-spring-soft\)/)
+    expect(styles).toMatch(/\.preset-dot--on\s*\{[^}]*scale: 1\.5/)
+    expect(presetSlider).toContain('preset-thumb block rounded-full')
+    expect(presetSlider).toContain('preset-dot absolute top-1/2')
+    expect(presetSlider).toContain('preset-dot--on bg-white/85')
+    expect(presetSlider).not.toContain('slider-live')
+  })
+})
+
+describe('补全剩余动效缺口', () => {
+  it('调试行、链接与设置里的条件区块有入场过渡', () => {
+    expect(decisionStrip).toContain('class="animate-fade-in mx-4 my-0.5 flex items-baseline')
+    expect(linkInline).toContain(':key="title" class="animate-fade-in truncate"')
+    expect(linkInline).toContain('hover:underline hover:opacity-90')
+    expect(imageGenerationSettings).toContain('class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface-2 p-3"')
+    expect(imageGenerationSettings).toContain('class="animate-rise-in text-[11px] leading-relaxed text-muted"')
+    expect(notificationSettings).toContain('class="animate-rise-in flex items-center gap-2 pb-2"')
+    expect(notificationSettings).toContain('class="animate-rise-in pb-2 text-[12px] text-danger"')
+    expect(proactiveSettings).toContain('class="animate-rise-in rounded-lg bg-surface-2 p-3 text-[12px] text-text"')
+    expect(proactiveSettings).toContain('class="animate-rise-in grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2"')
+  })
+
+  it('角色编辑的条件区与兴趣标签、分区、密码切换与引导页光晕也有动效', () => {
+    expect(personaEditor).toContain('class="animate-rise-in mt-2 text-[11px] leading-relaxed text-muted"')
+    expect(personaEditor).toContain('class="animate-rise-in mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"')
+    expect(personaEditor).toContain('v-for="(item, index) in interests"')
+    expect(personaEditor).toContain('class="stagger-rise flex items-center gap-1 rounded-md bg-accent/12')
+    expect(personaSection).toContain('class="enter-rise scroll-mt-6"')
+    expect(textInput).toContain('class="press mr-1.5 rounded-md px-1.5 py-0.5 text-[11px] text-muted transition-colors')
+    expect(bareLayout).toContain('bare-glow pointer-events-none absolute -top-24 -left-24')
+    expect(bareLayout).toContain('bare-glow bare-glow--late pointer-events-none absolute -right-24 -bottom-24')
+    expect(styles).toMatch(/\.bare-glow\s*\{[^}]*neno-bare-glow 16s ease-in-out infinite alternate/)
+    expect(styles).toMatch(/@keyframes neno-bare-glow[\s\S]*translate3d\(18px, 14px, 0\) scale\(1\.08\)/)
   })
 })

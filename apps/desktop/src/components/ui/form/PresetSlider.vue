@@ -118,13 +118,15 @@ function onSlide(next: number[] | number | undefined): void {
         <span
           v-for="(step, index) in steps"
           :key="`${index}-${String(step.value)}`"
-          class="absolute top-1/2 h-[5px] w-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full transition-colors"
-          :class="index <= thumbIndex ? 'bg-white/85' : 'bg-text/30'"
+          class="preset-dot absolute top-1/2 h-[5px] w-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+          :class="[
+            index <= thumbIndex ? 'preset-dot--on bg-white/85' : 'bg-text/30',
+          ]"
           :style="dotStyle(index)"
         />
       </SliderTrack>
       <SliderThumb
-        class="block rounded-full border border-black/5 bg-white shadow-[0_1px_3px_rgb(0_0_0/0.18),0_4px_10px_rgb(0_0_0/0.12)] outline-none transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-accent/30"
+        class="preset-thumb block rounded-full border border-black/5 bg-white shadow-[0_1px_3px_rgb(0_0_0/0.18),0_4px_10px_rgb(0_0_0/0.12)] outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
         :class="compact ? 'h-7 w-7' : 'h-9 w-9'"
         :aria-label="ariaLabel || undefined"
         :aria-valuetext="title"

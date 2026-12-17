@@ -787,14 +787,14 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
 
         <p
           v-if="promptFormat === 'legacy' && hasStructuredDefinition"
-          class="mt-2 text-[11px] leading-relaxed text-muted"
+          class="animate-rise-in mt-2 text-[11px] leading-relaxed text-muted"
         >
           简介 / 性格 / 场景 里已有内容，只是收起来了；切回新版就能继续编辑。
         </p>
 
         <div
           v-if="promptFormat === 'legacy'"
-          class="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"
+          class="animate-rise-in mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2"
         >
           <span class="text-[11px] leading-relaxed text-muted">
             旧版内容可以交给 AI 拆成新版字段，原文在保存前不会变。
@@ -876,12 +876,13 @@ defineExpose({ save, saving, dirty, canSave, editing, openPreview })
           class="flex flex-wrap items-center gap-1 rounded-lg border border-transparent bg-surface-2 px-2 py-1.5"
         >
           <span
-            v-for="item in interests"
+            v-for="(item, index) in interests"
             :key="item"
-            class="flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[12px] text-accent"
+            class="stagger-rise flex items-center gap-1 rounded-md bg-accent/12 px-1.5 py-0.5 text-[12px] text-accent"
+            :style="{ '--i': index }"
           >
             {{ item }}
-            <button type="button" class="text-accent/70 hover:text-accent" @click="removeInterest(item)">
+            <button type="button" class="press text-accent/70 hover:text-accent" @click="removeInterest(item)">
               <Icon name="close" :size="10" />
             </button>
           </span>

@@ -320,13 +320,13 @@ onBeforeUnmount(() => {
         </div>
       </Field>
       <Alert v-if="previewError" tone="danger"><ErrorText :error="previewError" /></Alert>
-      <div v-if="previewResult" aria-live="polite" class="rounded-lg bg-surface-2 p-3 text-[12px] text-text">
+      <div v-if="previewResult" aria-live="polite" class="animate-rise-in rounded-lg bg-surface-2 p-3 text-[12px] text-text">
         <p>{{ previewResult.personaName }}：{{ previewReasons[previewResult.reason] ?? previewResult.reason }}<span v-if="previewResult.trigger">：{{ previewResult.trigger }}</span></p>
         <p v-for="(segment, index) in previewResult.segments" :key="index" class="mt-2 whitespace-pre-wrap">{{ segment }}</p>
       </div>
     </div>
 
-    <div v-if="form.proactiveEnabled" class="grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
+    <div v-if="form.proactiveEnabled" class="animate-rise-in grid grid-cols-1 gap-3 border-t border-line pt-3 sm:grid-cols-2">
       <Field label="触发方式">
         <Select
           :model-value="form.triggerMode ?? 'idle'"

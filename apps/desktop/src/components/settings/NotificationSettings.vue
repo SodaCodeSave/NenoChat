@@ -298,7 +298,7 @@ onBeforeUnmount(() => {
         </SettingRow>
 
         <template v-if="form.dndEnabled">
-          <div class="flex items-center gap-2 pb-2">
+          <div class="animate-rise-in flex items-center gap-2 pb-2">
             <input
               type="time"
               :value="form.dndStart"
@@ -315,10 +315,10 @@ onBeforeUnmount(() => {
           </div>
           <p
             v-if="fieldError('dndStart') || fieldError('dndEnd')"
-            class="pb-2 text-[12px] text-danger"
+            class="animate-rise-in pb-2 text-[12px] text-danger"
           >
             {{ fieldError('dndStart') || fieldError('dndEnd') }}
-            <button type="button" class="font-medium underline underline-offset-2" @click="retryPatch">
+            <button type="button" class="press font-medium underline underline-offset-2" @click="retryPatch">
               重试
             </button>
           </p>

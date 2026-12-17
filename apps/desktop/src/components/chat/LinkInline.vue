@@ -60,7 +60,7 @@ const title = computed(() => preview.value?.title ?? shortUrl.value)
     target="_blank"
     rel="noreferrer"
     :title="url"
-    class="inline-flex max-w-[320px] items-center gap-1 align-middle hover:underline"
+    class="inline-flex max-w-[320px] items-center gap-1 align-middle transition-opacity hover:underline hover:opacity-90"
     :class="inheritColor ? 'text-current' : 'text-accent'"
   >
     <SvgIcon
@@ -79,7 +79,7 @@ const title = computed(() => preview.value?.title ?? shortUrl.value)
     />
     <Icon v-else name="globe" :size="13" class="shrink-0 opacity-70" />
 
-    <span class="truncate">{{ title }}</span>
+    <span :key="title" class="animate-fade-in truncate">{{ title }}</span>
     <span
       v-if="isBilibili"
       class="shrink-0 rounded bg-[#fb7299]/12 px-1 text-[10px] text-[#fb7299]"
