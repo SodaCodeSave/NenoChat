@@ -142,6 +142,27 @@ describe('外部 IM 设置：添加机器人按钮排版', () => {
   })
 })
 
+describe('外部 IM 设置：配对指令复制按钮', () => {
+  it('私聊和群配对码都带复制按钮，复用错误提示的剪贴板工具', () => {
+    expect(source).toContain("import { copyToClipboard } from '@/api/error-display'")
+    expect(source).toContain("const copiedCommand = ref<'pairing' | 'group' | null>(null)")
+    expect(source).toContain('async function copyCommand(text: string, key:')
+    expect(source).toContain('if (!(await copyToClipboard(text))) return')
+    expect(source).toContain("copiedCommand.value = key")
+    expect(source).toContain("copiedCommand.value = null")
+    expect(source).toContain('clearTimeout(copyResetTimer)')
+  })
+
+  it('两处按钮各自显示复制/已复制状态，且卸载时清理定时器', () => {
+    expect(source).toContain("@click.stop.prevent=\"copyCommand(pairing!.command, 'pairing')\"")
+    expect(source).toContain("@click.stop.prevent=\"copyCommand(groupPairing!.command, 'group')\"")
+    expect(source.match(/copiedCommand === 'pairing' \? 'copy-pop' : ''/g)?.length).toBeGreaterThanOrEqual(1)
+    expect(source.match(/copiedCommand === 'group' \? 'copy-pop' : ''/g)?.length).toBeGreaterThanOrEqual(1)
+    expect(source.match(/:name="copiedCommand === 'pairing' \? 'check' : 'copy'"/g)?.length).toBeGreaterThanOrEqual(1)
+    expect(source.match(/:name="copiedCommand === 'group' \? 'check' : 'copy'"/g)?.length).toBeGreaterThanOrEqual(1)
+  })
+})
+
 describe('外部 IM 设置：群配对与名单模式', () => {
   it('提供白名单与黑名单切换，标签随模式变化', () => {
     expect(source).toContain("const GROUP_MODE_OPTIONS = [")

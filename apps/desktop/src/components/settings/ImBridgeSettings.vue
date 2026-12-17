@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { API_PREFIX } from '@nenochat/shared'
 import { http } from '@/api/http'
+import { copyToClipboard } from '@/api/error-display'
 import Icon from '@/components/ui/Icon.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -118,6 +119,8 @@ const ownerIdentity = ref('')
 const changingOwner = ref(false)
 const pairing = ref<{ command: string; expiresAt: number } | null>(null)
 const groupPairing = ref<{ command: string; expiresAt: number } | null>(null)
+const copiedCommand = ref<'pairing' | 'group' | null>(null)
+let copyResetTimer: ReturnType<typeof setTimeout> | undefined
 const qqScan = ref<InstanceType<typeof QqScanSetup> | null>(null)
 const weixinScan = ref<InstanceType<typeof WeixinScanSetup> | null>(null)
 const pendingDelete = ref<Connection | null>(null)
@@ -154,6 +157,16 @@ function clearPairingDisplay() {
 function clearGroupPairingDisplay() {
   clearTimeout(groupPairingTimer)
   groupPairing.value = null
+}
+
+/** 复制配对指令到剪贴板，短暂显示已复制反馈 */
+async function copyCommand(text: string, key: 'pairing' | 'group'): Promise<void> {
+  if (!(await copyToClipboard(text))) return
+  copiedCommand.value = key
+  clearTimeout(copyResetTimer)
+  copyResetTimer = setTimeout(() => {
+    copiedCommand.value = null
+  }, 1500)
 }
 
 async function loadRole(personaId: string | null | undefined) {
@@ -393,6 +406,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   clearInterval(timer)
+  clearTimeout(copyResetTimer)
   clearPairingDisplay()
   clearGroupPairingDisplay()
 })
@@ -735,7 +749,19 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="pairing" class="space-y-1">
             <p class="text-[12px] text-muted">在 {{ new Date(pairing.expiresAt).toLocaleTimeString() }} 前将以下指令私发给机器人。</p>
-            <code class="block select-all break-all rounded-lg bg-surface-2 p-2.5 text-[12px] leading-relaxed text-text">{{ pairing.command }}</code>
+            <div class="flex items-start gap-1.5 rounded-lg bg-surface-2 p-2.5">
+              <code class="min-w-0 flex-1 select-all break-all text-[12px] leading-relaxed text-text">{{ pairing.command }}</code>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center rounded p-0.5 text-muted opacity-60 transition-opacity hover:opacity-100"
+                :class="copiedCommand === 'pairing' ? 'copy-pop' : ''"
+                :title="copiedCommand === 'pairing' ? '已复制' : '复制配对指令'"
+                :aria-label="copiedCommand === 'pairing' ? '已复制' : '复制配对指令'"
+                @click.stop.prevent="copyCommand(pairing!.command, 'pairing')"
+              >
+                <Icon :name="copiedCommand === 'pairing' ? 'check' : 'copy'" :size="12" />
+              </button>
+            </div>
           </div>
         </form>
 
@@ -750,7 +776,19 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="groupPairing" class="space-y-1">
             <p class="text-[12px] text-muted">在 {{ new Date(groupPairing.expiresAt).toLocaleTimeString() }} 前，在目标群里 @机器人发送：</p>
-            <code class="block select-all break-all rounded-lg bg-surface-2 p-2.5 text-[12px] leading-relaxed text-text">{{ groupPairing.command }}</code>
+            <div class="flex items-start gap-1.5 rounded-lg bg-surface-2 p-2.5">
+              <code class="min-w-0 flex-1 select-all break-all text-[12px] leading-relaxed text-text">{{ groupPairing.command }}</code>
+              <button
+                type="button"
+                class="inline-flex shrink-0 items-center rounded p-0.5 text-muted opacity-60 transition-opacity hover:opacity-100"
+                :class="copiedCommand === 'group' ? 'copy-pop' : ''"
+                :title="copiedCommand === 'group' ? '已复制' : '复制配对指令'"
+                :aria-label="copiedCommand === 'group' ? '已复制' : '复制配对指令'"
+                @click.stop.prevent="copyCommand(groupPairing!.command, 'group')"
+              >
+                <Icon :name="copiedCommand === 'group' ? 'check' : 'copy'" :size="12" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
