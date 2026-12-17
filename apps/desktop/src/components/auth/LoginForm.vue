@@ -2,6 +2,8 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { firstRunGuidePath } from '@/app/first-run-guide'
+import { aiApi } from '@/api/ai'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
 import { readLastUser, useAuthStore } from '@/stores/auth'
 import { useConversationsStore } from '@/stores/conversations'
@@ -57,6 +59,25 @@ watch(() => servers.currentId, () => {
   if (hasServer.value) syncServer()
 })
 
+async function landAfterLogin(): Promise<void> {
+  if (auth.isOffline) {
+    await router.replace('/')
+    return
+  }
+  const serverId = servers.currentId ?? ''
+  const userId = auth.user?.id ?? ''
+  const isCurrent = () =>
+    auth.isAuthenticated && servers.currentId === serverId && auth.user?.id === userId
+  await servers.refreshInfo().catch(() => undefined)
+  const guidePath = await firstRunGuidePath({
+    serverId, userId, aiEnabled: servers.serverInfo?.features.ai,
+    readSettings: async () => (await aiApi.settings()).settings,
+    readManagedMode: async () => (await aiApi.balance()).enabled,
+    isCurrent,
+  })
+  if (isCurrent()) await router.replace(guidePath ?? '/')
+}
+
 /** 断网导致自动登录失败时，凭证仍保留，可直接重试而不必重新输入密码 */
 async function retryAutoLogin(): Promise<void> {
   if (retrying.value) return
@@ -65,7 +86,7 @@ async function retryAutoLogin(): Promise<void> {
     if (await auth.bootstrap()) {
       await conversations.refresh().catch(() => undefined)
       void sync.connect()
-      await router.replace('/')
+      await landAfterLogin()
     }
   } finally {
     retrying.value = false
@@ -93,7 +114,7 @@ async function submit(): Promise<void> {
 
     await conversations.refresh()
     void sync.connect()
-    await router.replace('/')
+    await landAfterLogin()
   } catch (e) {
     error.value = e instanceof Error ? e : '操作失败'
   } finally {

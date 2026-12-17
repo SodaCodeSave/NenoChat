@@ -73,7 +73,7 @@ async function toggleAgent(enabled: boolean): Promise<void> {
     const res = await adminApi.settings.setAgentEnabled(enabled)
     agentEnabled.value = res.agentEnabled
     notice.value = enabled
-      ? '内置助手已开启：客户端下次启动即可使用'
+      ? '内置助手已开启：仍可从客户端设置页手动打开'
       : '内置助手已关闭：客户端不再显示助手，已有数据保留'
   } catch (e) {
     errorMessage.value = e instanceof Error ? e.message : '保存失败'
@@ -161,12 +161,15 @@ function modeDescription(mode: string): string {
       </section>
 
       <section class="mb-3 rounded-xl border border-line bg-surface p-4">
-        <h2 class="mb-3 text-[14px] font-semibold text-text-strong">内置助手</h2>
+        <h2 class="mb-3 flex items-center gap-2 text-[14px] font-semibold text-text-strong">
+          内置助手
+          <span class="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">即将移除</span>
+        </h2>
         <SettingRow
           label="Neno 助手"
           :description="
             agentEnabled
-              ? '已开启：客户端启动时会准备好助手会话，设置页显示入口'
+              ? '已开启：可从客户端「设置 → 关于」手动打开。新手引导不依赖此功能'
               : '已关闭：客户端不再创建或显示助手会话，已有数据保留，随时可重新开启'
           "
         >
