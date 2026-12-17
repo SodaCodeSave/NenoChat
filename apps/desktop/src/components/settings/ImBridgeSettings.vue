@@ -6,7 +6,7 @@ import { copyToClipboard } from '@/api/error-display'
 import Icon from '@/components/ui/Icon.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import Button from '@/components/ui/form/Button.vue'
-import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
+import TypeToConfirmDialog from '@/components/ui/form/TypeToConfirmDialog.vue'
 import Field from '@/components/ui/form/Field.vue'
 import Select from '@/components/ui/form/Select.vue'
 import SettingsCard from '@/components/ui/form/SettingsCard.vue'
@@ -873,11 +873,13 @@ onBeforeUnmount(() => {
       </ul>
     </SettingsCard>
 
-    <ConfirmDialog
+    <TypeToConfirmDialog
       v-model:open="deleteOpen"
       title="删除机器人连接"
-      :description="`确定删除「${pendingDelete?.label ?? ''}」吗？该连接的消息记录与访客记忆会一并清除，无法恢复。`"
-      confirm-text="删除"
+      :description="`该连接的消息记录与访客记忆会一并清除，无法恢复。`"
+      :confirm-text="pendingDelete?.label ?? ''"
+      subject-label="连接名称"
+      confirm-label="删除连接"
       :loading="busy"
       @confirm="confirmDelete"
     />

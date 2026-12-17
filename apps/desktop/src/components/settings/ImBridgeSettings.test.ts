@@ -63,11 +63,12 @@ describe('外部 IM 设置：UI 与组件库对齐', () => {
     expect(source).toContain('avatar: { src: item.avatarUrl, name: item.personaName, seed: item.personaId }')
   })
 
-  it('每个机器人可删除，删除走确认弹窗', () => {
-    expect(source).toContain("import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'")
+  it('每个机器人可删除，删除走手输确认弹窗', () => {
+    expect(source).toContain("import TypeToConfirmDialog from '@/components/ui/form/TypeToConfirmDialog.vue'")
     expect(source).toContain('icon="trash" size="sm" variant="danger-ghost"')
     expect(source).toContain('@click="pendingDelete = row"')
-    expect(source).toContain('<ConfirmDialog')
+    expect(source).toContain('<TypeToConfirmDialog')
+    expect(source).toContain(':confirm-text="pendingDelete?.label ?? \'\'"')
     expect(source).toContain('v-model:open="deleteOpen"')
     expect(source).toContain("http.delete(`${API_PREFIX}/im/connections/${row.id}`)")
     expect(source).toContain('await select(connections.value[0]?.id ?? \'\')')

@@ -10,7 +10,7 @@ import SettingRow from '@/components/ui/form/SettingRow.vue'
 import Switch from '@/components/ui/form/Switch.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
-import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
+import TypeToConfirmDialog from '@/components/ui/form/TypeToConfirmDialog.vue'
 import ProactiveSettings from './ProactiveSettings.vue'
 import { aiApi } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
@@ -264,11 +264,13 @@ onMounted(() => {
 
     <ProactiveSettings />
 
-    <ConfirmDialog
+    <TypeToConfirmDialog
       :open="Boolean(pendingRemovePersona)"
       title="删除这个 AI 角色？"
       :description="`「${pendingRemovePersona?.name ?? ''}」的聊天记录会一起移除，此操作不可撤销。`"
-      confirm-text="删除角色"
+      :confirm-text="pendingRemovePersona?.name ?? ''"
+      subject-label="角色名"
+      confirm-label="删除角色"
       :loading="removingPersona"
       @update:open="(value) => !value && (pendingRemovePersona = null)"
       @confirm="removePersona"

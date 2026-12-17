@@ -20,6 +20,7 @@ import Select from '@/components/ui/form/Select.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
+import TypeToConfirmDialog from '@/components/ui/form/TypeToConfirmDialog.vue'
 import { hasLocalDb } from '@/platform/db'
 import {
   attachmentCacheStats,
@@ -394,25 +395,25 @@ onMounted(refresh)
         </Button>
       </div>
 
-      <ConfirmDialog
+      <TypeToConfirmDialog
         v-model:open="confirmDeleteHistory"
         title="删除全部聊天记录？"
         description="会删除服务端所有会话的聊天记录，AI 也会忘记这段历史，之后不会再拿这些内容回答问题。此操作不可撤销。"
-        confirm-text="确认删除"
+        confirm-text="删除全部聊天记录"
         :loading="busy === 'history'"
         @confirm="deleteServerHistory"
       >
-        <label class="flex cursor-pointer items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-text">
+        <label class="mt-3 flex cursor-pointer items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-text">
           <input v-model="alsoDeleteLocal" type="checkbox" class="accent-accent" />
           <span>同时删除本机聊天记录</span>
         </label>
-      </ConfirmDialog>
+      </TypeToConfirmDialog>
 
-      <ConfirmDialog
+      <TypeToConfirmDialog
         v-model:open="confirmDeleteMemory"
         title="删除全部 AI 记忆？"
         description="AI 会忘掉记住的偏好、事实与近期回忆，聊天记录会保留。忘掉的内容不会找回来，此操作不可撤销。"
-        confirm-text="确认删除"
+        confirm-text="删除全部 AI 记忆"
         :loading="busy === 'memory'"
         @confirm="deleteAiMemories"
       />

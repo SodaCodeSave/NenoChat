@@ -34,6 +34,7 @@ import Switch from '@/components/ui/form/Switch.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
+import TypeToConfirmDialog from '@/components/ui/form/TypeToConfirmDialog.vue'
 import { aiApi, type ProviderInput, type ProviderKeyInput } from '@/api/ai'
 import { uploadFile } from '@/api/files'
 import { resolveFileUrl } from '@/api/http'
@@ -2063,11 +2064,13 @@ onBeforeUnmount(() => {
       </div>
     </SettingsCard>
 
-    <ConfirmDialog
+    <TypeToConfirmDialog
       :open="Boolean(pendingRemoveProvider)"
       title="删除这个服务商？"
-      description="角色如果在用它，需要改到其它服务商后才能继续聊天。服务端保存的密钥也会一并清除。"
-      confirm-text="删除服务商"
+      description="角色如果在用它，需要改到其它服务商后才能继续聊天。服务端保存的密钥也会一并清除。此操作不可撤销。"
+      :confirm-text="pendingRemoveProvider?.name ?? ''"
+      subject-label="服务商名称"
+      confirm-label="删除服务商"
       :loading="removingProvider"
       @update:open="(value) => !value && (pendingRemoveProvider = null)"
       @confirm="removeProvider"
