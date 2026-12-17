@@ -67,9 +67,10 @@ describe('一级导航方向判定', () => {
     expect(navTransitionName('/', '/setup')).toBe('')
   })
 
-  it('App.vue 把方向接到 RouterView 的 Transition 上', () => {
+  it('App.vue 把方向接到 RouterView 的 Transition 上，并用 out-in 避免两页同在文档流', () => {
     expect(appSource).toContain("import { navTransitionName } from '@/app/nav-transition'")
     expect(appSource).toContain(":name=\"viewRoute.meta.layout === 'bare' ? 'page-fade' : navTransition\"")
+    expect(appSource).toContain('mode="out-in"')
   })
 })
 

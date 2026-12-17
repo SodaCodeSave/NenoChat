@@ -163,8 +163,12 @@ onMounted(async () => {
     </div>
     <component :is="layout" v-else key="main">
       <RouterView v-slot="{ Component, route: viewRoute }">
-        <!-- 裸页面（选服务器 ↔ 登录）渐隐渐出；一级导航之间按层级方向滑入，子页面直切 -->
-        <Transition :name="viewRoute.meta.layout === 'bare' ? 'page-fade' : navTransition">
+        <!-- 裸页面（选服务器 ↔ 登录）渐隐渐出；一级导航之间按层级方向滑入，子页面直切。
+             out-in 保证旧页面先卸载，新旧两页不会同时占文档流把新页顶到下方 -->
+        <Transition
+          :name="viewRoute.meta.layout === 'bare' ? 'page-fade' : navTransition"
+          mode="out-in"
+        >
           <component
             :is="Component"
             :key="viewRoute.meta.layout === 'bare' ? viewRoute.path : undefined"
