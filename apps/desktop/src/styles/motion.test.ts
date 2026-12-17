@@ -36,6 +36,9 @@ import errorText from '@/components/ui/ErrorText.vue?raw'
 import saveBar from '@/components/ui/form/SettingsSaveBar.vue?raw'
 import searchDialog from '@/components/layout/SearchDialog.vue?raw'
 import advancedModeToggle from '@/components/settings/AdvancedModeToggle.vue?raw'
+import conversationItem from '@/components/layout/ConversationItem.vue?raw'
+import memberSidebar from '@/components/chat/MemberSidebar.vue?raw'
+import newChatDialog from '@/components/layout/NewChatDialog.vue?raw'
 import { navTier, navTransitionName } from '@/app/nav-transition'
 import { computeFlipMoves, FLIP_DURATION, FLIP_EASING } from '@/composables/flip'
 import { popoverOrigin } from '@/composables/popover-origin'
@@ -398,13 +401,56 @@ describe('设置与周边控件微动', () => {
   })
 
   it('搜索面板结果错峰滑入，上传与复制给即时反馈', () => {
-    expect(searchDialog).toContain('class="stagger-rise flex w-full items-start gap-2.5 px-4 py-2')
-    expect(searchDialog).toContain('class="stagger-rise flex w-full items-center gap-2.5 px-4 py-2')
+    expect(searchDialog).toContain('class="press stagger-rise flex w-full items-start gap-2.5 px-4 py-2')
+    expect(searchDialog).toContain('class="press stagger-rise flex w-full items-center gap-2.5 px-4 py-2')
     expect(avatarUploader).toContain('<Transition name="fade">')
     expect(avatarUploader).toContain('class="animate-shake mt-1 text-[12px] text-danger"')
     expect(errorText).toContain("copied ? 'copy-pop' : ''")
     expect(styles).toMatch(/\.copy-pop\s*\{[^}]*neno-copy-pop 320ms/)
     expect(linkCard).toContain('group animate-rise-in block max-w-[420px]')
     expect(saveBar).toContain('ease-[cubic-bezier(0.22,1,0.36,1)]')
+  })
+})
+
+describe('移动端专属动效', () => {
+  it('小屏页面转场位移放宽到 28px，方向感更明确', () => {
+    expect(styles).toMatch(/@media \(max-width: 767px\)\s*\{\s*:root\s*\{[^}]*--shift-page: 28px/)
+    expect(styles).toMatch(/@media \(max-width: 767px\)\s*\{\s*:root\s*\{[^}]*--dur-page: 200ms/)
+  })
+
+  it('底栏选中位有滑动高亮底，图标抬起、按下收缩', () => {
+    expect(tabBar).toContain('class="tab-pill"')
+    expect(tabBar).toContain(':style="pillStyle"')
+    expect(tabBar).toContain('scale(0.86)')
+    expect(styles).toMatch(/\.tab-pill\s*\{[^}]*var\(--ease-spring-firm\)/)
+    expect(styles).toMatch(/\.tab-icon\s*\{[^}]*var\(--ease-spring-soft\)/)
+    expect(styles).toContain(".tab-btn[aria-current='page'] .tab-icon")
+    expect(styles).toMatch(/\.tab-btn:active \.tab-icon\s*\{[^}]*scale\(0\.88\)/)
+  })
+
+  it('底栏随页面切换整条滑入滑出，主内容底部留白同步过渡', () => {
+    expect(mainLayout).toContain('<Transition name="tabbar-drop">')
+    expect(mainLayout).toContain('transition-[padding-bottom] duration-200 ease-out')
+    expect(styles).toMatch(/\.tabbar-drop-enter-from,[\s\S]*translateY\(100%\)/)
+    expect(styles).toMatch(/\.tabbar-drop-enter-active[\s\S]*var\(--ease-spring-firm\)/)
+  })
+
+  it('成员抽屉从右侧滑回，长按面板下滑收起且条目依次浮起', () => {
+    expect(conversationView).toContain('function closeMobileMembers(): void')
+    expect(conversationView).toContain("mobileMembersClosing ? 'pointer-events-none translate-x-full' : 'animate-sheet-side'")
+    expect(conversationView).toContain('@click.self="closeMobileMembers"')
+    expect(conversationList).toContain('function dismissMenu(): void')
+    expect(conversationList).toContain("menuClosing ? 'pointer-events-none translate-y-full' : 'animate-sheet-up'")
+    expect(conversationList).toContain('press sheet-item flex w-full items-center gap-3 px-4 py-3.5')
+    expect(styles).toMatch(/\.sheet-item\s*\{[^}]*min\(var\(--sheet-i, 0\), 6\)/)
+  })
+
+  it('触控目标按下有缩放反馈，新对话面板切换与列表有入场', () => {
+    expect(conversationItem).toContain('press group relative flex w-full')
+    expect(memberSidebar).toContain('press stagger-rise flex w-full')
+    expect(newChatDialog).toContain('class="animate-rise-in min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3"')
+    expect(newChatDialog).toContain('class="animate-rise-in min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3"')
+    expect(newChatDialog).toContain('class="press flex w-full items-center gap-2.5 rounded-lg')
+    expect(searchDialog).toContain('class="press stagger-rise flex w-full')
   })
 })

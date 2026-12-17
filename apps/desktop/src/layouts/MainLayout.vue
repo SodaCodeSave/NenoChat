@@ -89,13 +89,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
         <main
           v-if="showMain"
-          class="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+          class="relative flex min-w-0 flex-1 flex-col overflow-hidden transition-[padding-bottom] duration-200 ease-out"
           :class="tabVisible ? 'pb-[calc(var(--mobile-tab-h)+var(--safe-bottom))]' : ''"
         >
           <slot />
         </main>
 
-        <MobileTabBar v-if="tabVisible" />
+        <Transition name="tabbar-drop">
+          <MobileTabBar v-if="tabVisible" />
+        </Transition>
 
         <SearchDialog />
       </div>

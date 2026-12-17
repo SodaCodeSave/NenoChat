@@ -1443,6 +1443,67 @@ a {
   transition: none;
 }
 
+/* 手机端：屏幕窄，页面转场位移放宽一点，方向感更明确 */
+@media (max-width: 767px) {
+  :root {
+    --shift-page: 28px;
+    --dur-page: 200ms;
+  }
+}
+
+/* 手机底栏：选中位后方高亮底随页签滑动，图标跟着抬起，按下时缩一下 */
+.tab-pill {
+  position: absolute;
+  top: 4px;
+  bottom: calc(4px + var(--safe-bottom));
+  left: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+  transition: transform var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.tab-pill--static {
+  transition: none;
+}
+.tab-icon {
+  transition: transform 240ms var(--ease-spring-soft);
+}
+.tab-btn[aria-current='page'] .tab-icon {
+  transform: translateY(-1px) scale(1.06);
+}
+.tab-btn:active .tab-icon {
+  transform: scale(0.88);
+}
+.tab-label {
+  transition: transform 200ms var(--ease-page);
+}
+.tab-btn[aria-current='page'] .tab-label {
+  transform: translateY(-0.5px);
+}
+
+/* 底部导航出现 / 退出整条滑下去，给切页留个明确的「换了场景」信号 */
+.tabbar-drop-enter-active {
+  transition:
+    transform 280ms var(--ease-spring-firm),
+    opacity 180ms ease-out;
+}
+.tabbar-drop-leave-active {
+  transition:
+    transform 180ms ease-in,
+    opacity 140ms ease-in;
+}
+.tabbar-drop-enter-from,
+.tabbar-drop-leave-to {
+  transform: translateY(100%);
+  opacity: 0;
+}
+
+/* 手机底部操作面板的条目：依次从下方浮起，最多等 108ms 全到齐 */
+.sheet-item {
+  animation: neno-panel-rise 220ms var(--ease-page) both;
+  animation-delay: calc(min(var(--sheet-i, 0), 6) * 18ms);
+}
+
 /* ---------------------------- 交互反馈补充 ---------------------------- */
 
 /* 回到底部按钮：弹出时轻微放大并上浮 */

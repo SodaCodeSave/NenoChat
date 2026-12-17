@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
                 v-for="(hit, index) in result.messages"
                 :key="hit.message.id"
                 type="button"
-                class="stagger-rise flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                class="press stagger-rise flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
                 :style="{ '--i': index }"
                 :class="indexOf({ kind: 'message', hit }) === activeIndex ? 'bg-surface-2' : ''"
                 @mouseenter="activeIndex = indexOf({ kind: 'message', hit })"
@@ -264,7 +264,7 @@ onBeforeUnmount(() => {
                 v-for="(user, index) in result.users"
                 :key="user.id"
                 type="button"
-                class="stagger-rise flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                class="press stagger-rise flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
                 :style="{ '--i': index }"
                 :class="
                   indexOf({ kind: 'user', id: user.id, name: user.displayName, username: user.username }) ===
@@ -297,7 +297,7 @@ onBeforeUnmount(() => {
                 v-for="(conversation, index) in result.conversations"
                 :key="conversation.id"
                 type="button"
-                class="stagger-rise flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                class="press stagger-rise flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
                 :style="{ '--i': index }"
                 :class="
                   indexOf({ kind: 'conversation', id: conversation.id, name: conversation.name ?? '' }) ===

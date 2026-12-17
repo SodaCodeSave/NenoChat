@@ -43,10 +43,11 @@ const members = useMembersStore()
           {{ group.label }} — {{ group.members.length }}
         </p>
         <button
-          v-for="member in group.members"
+          v-for="(member, index) in group.members"
           :key="member.userId"
           type="button"
-          class="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-surface-3 active:bg-surface-3"
+          class="press stagger-rise flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-surface-3 active:bg-surface-3"
+          :style="{ '--i': index }"
           @click="emit('open-profile', member.userId)"
         >
           <Avatar

@@ -65,6 +65,11 @@ const indicatorStyle = computed(() => ({
   width: `${100 / Math.max(1, visibleTabs.value.length)}%`,
   transform: `translateX(${activeIndex.value * 100}%)`,
 }))
+/** 选中位高亮底：同一份宽度比例，略微内缩避免贴边 */
+const pillStyle = computed(() => ({
+  width: `${100 / Math.max(1, visibleTabs.value.length)}%`,
+  transform: `translateX(${activeIndex.value * 100}%) scale(0.86)`,
+}))
 </script>
 
 <template>
@@ -77,18 +82,24 @@ const indicatorStyle = computed(() => ({
       :style="indicatorStyle"
       aria-hidden="true"
     />
+    <span
+      class="tab-pill"
+      :class="{ 'tab-pill--static': !indicatorReady }"
+      :style="pillStyle"
+      aria-hidden="true"
+    />
     <button
       v-for="tab in visibleTabs"
       :key="tab.key"
       type="button"
-      class="relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center transition-colors active:bg-surface-2"
+      class="tab-btn relative flex h-[var(--mobile-tab-h)] flex-1 flex-col items-center justify-center transition-colors active:bg-surface-2"
       :class="[active === tab.key ? 'text-accent' : 'text-muted', ui.showNavLabels ? 'gap-0.5' : '']"
       :aria-label="tab.label"
       :aria-current="active === tab.key ? 'page' : undefined"
       @click="go(tab)"
     >
       <!-- 角标跟着图标走：隐藏文字后图标居中，固定偏移会飘 -->
-      <span class="relative grid place-items-center">
+      <span class="tab-icon relative grid place-items-center">
         <Icon
           :name="tab.icon"
           :size="ui.showNavLabels ? 21 : 23"
@@ -101,7 +112,7 @@ const indicatorStyle = computed(() => ({
           <Badge :count="conversations.totalUnread" />
         </span>
       </span>
-      <span v-if="ui.showNavLabels" class="text-[11px] leading-none">{{ tab.label }}</span>
+      <span v-if="ui.showNavLabels" class="tab-label text-[11px] leading-none">{{ tab.label }}</span>
     </button>
   </nav>
 </template>

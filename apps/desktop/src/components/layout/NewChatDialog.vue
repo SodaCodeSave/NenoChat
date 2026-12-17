@@ -192,7 +192,7 @@ async function submit(): Promise<void> {
             v-for="tab in tabs"
             :key="tab.key"
             type="button"
-            class="rounded-lg px-3 py-1 text-[13px] transition-colors"
+            class="press rounded-lg px-3 py-1 text-[13px] transition-colors"
             :class="
               mode === tab.key ? 'bg-accent text-accent-text' : 'text-muted hover:bg-surface-2'
             "
@@ -207,7 +207,7 @@ async function submit(): Promise<void> {
           </button>
         </div>
 
-        <div v-if="mode === 'ai'" class="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
+        <div v-if="mode === 'ai'" class="animate-rise-in min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3">
           <p v-if="ai.userPersonas.length === 0" class="py-6 text-center text-[13px] text-muted">
             还没有角色，先到「设置 → AI 与模型」创建一个
           </p>
@@ -215,7 +215,7 @@ async function submit(): Promise<void> {
             v-for="persona in ai.userPersonas"
             :key="persona.id"
             type="button"
-            class="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-60"
+            class="press flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2 disabled:opacity-60"
             :disabled="busy"
             @click="openPersona(persona)"
           >
@@ -236,7 +236,7 @@ async function submit(): Promise<void> {
           <p v-if="error" class="text-[13px] text-danger"><ErrorText :error="error" /></p>
         </div>
 
-        <div v-else class="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+        <div v-else class="animate-rise-in min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
           <input
             v-if="mode === 'group'"
             v-model="groupName"
@@ -278,7 +278,7 @@ async function submit(): Promise<void> {
               v-for="user in results"
               :key="user.id"
               type="button"
-              class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+              class="press flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
               @click="toggle(user)"
             >
               <Avatar :name="user.displayName" :src="user.avatarUrl" :seed="user.id" :size="28" />
@@ -310,7 +310,7 @@ async function submit(): Promise<void> {
                 v-for="persona in groupPersonas"
                 :key="persona.id"
                 type="button"
-                class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
+                class="press flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-surface-2"
                 @click="togglePersona(persona)"
               >
                 <Avatar :name="persona.name" :src="persona.avatarUrl" :seed="persona.id" :size="28" />

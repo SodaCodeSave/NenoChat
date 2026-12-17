@@ -59,7 +59,7 @@ describe('主页会话侧栏流体收起', () => {
   it('主布局保持侧栏挂载并将剩余空间交给聊天主区', () => {
     expect(mainLayout).toContain('ui.isMobile ? isMobileHome.value : isChatArea.value')
     expect(mainLayout).not.toContain('!ui.conversationListCollapsed')
-    expect(mainLayout).toContain('class="relative flex min-w-0 flex-1 flex-col overflow-hidden"')
+    expect(mainLayout).toContain('class="relative flex min-w-0 flex-1 flex-col overflow-hidden transition-[padding-bottom] duration-200 ease-out"')
   })
 
   it('头像固定在左侧，名称与摘要单行渐入；头像态保留未读提示', () => {

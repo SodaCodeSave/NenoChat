@@ -84,7 +84,7 @@ const phaseClass = computed(() =>
       <button
         v-if="backable"
         type="button"
-        class="shrink-0 rounded-md p-1.5 text-muted active:bg-surface-2"
+        class="press shrink-0 rounded-md p-1.5 text-muted active:bg-surface-2"
         title="返回"
         @click="emit('back')"
       >

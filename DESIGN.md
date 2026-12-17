@@ -36,7 +36,7 @@
   - 结构转场：一级导航之间走 `nav-forward` / `nav-back`（180ms、位移 8px、方向按导航层级），设置分区切换走 `section-swap`（160ms、位移 4px）。曲线统一 `--ease-page`（`cubic-bezier(0.22, 1, 0.36, 1)`）；只做进入动画，离开直接替换，不让两整页同时在屏上。
   - 列表重排：会话置顶 / 新消息上移走 FLIP（WAAPI 只动 `transform`，`--dur-reorder` 260ms，同一条 `--ease-page`），不走回弹，避免多行同时晃；侧栏与底栏的选中指示器用独立高亮块滑动（`--ease-spring-firm`）。
   - 交互反馈：消息收发入场（发出从右下弹起、收到从左下浮入，气泡叠加 `--ease-msg-spring` 欠阻尼缩放，整行用 480ms 弹簧位移淡入）；回到底部按钮 `float-pop`；输入框发送按钮四态用 `send-slot` 叠在同一格里交叉淡入（缩小旋出 → 弹入）；附件 `attach-pop`；未读徽标 `badge-bump`。
-  - 设置与控件：统计柱状图 `.bar-grow` 从底部长出并按列错峰；预设滑块填充 `.slider-fill` 跟档位弹过去，换档文字 `animate-rise-in`；基础 / 高级切换用 `.segmented-thumb` 滑动底块；复制成功 `.copy-pop` 轻弹；保存状态条与浮层用弹簧缓出。
+  - 手机端：小屏页面转场位移放宽到 28px / 200ms；底栏选中位有 `.tab-pill` 滑动高亮底，图标选中抬起、按下收缩；底栏随页面切换 `tabbar-drop` 整条滑入滑出，主内容底部留白同步过渡；成员抽屉收起 `translate-x-full`、长按面板 `translate-y-full` 下滑，面板条目 `.sheet-item` 依次浮起；会话条目、搜索结果、成员列表等触控目标按下轻微缩放。\n  - 设置与控件：统计柱状图 `.bar-grow` 从底部长出并按列错峰；预设滑块填充 `.slider-fill` 跟档位弹过去，换档文字 `animate-rise-in`；基础 / 高级切换用 `.segmented-thumb` 滑动底块；复制成功 `.copy-pop` 轻弹；保存状态条与浮层用弹簧缓出。
   - 列表与结果：搜索面板结果、转发目标、统计榜单按 `--i` 错峰 `stagger-rise`；引导步骤、截图结果、成员资料入场 `animate-rise-in`；上传遮罩 `fade`，错误提示 `animate-shake`。
   - 会话周边：引用 / 编辑 / 上传 / 录音提示条用 `.composer-bar-in` 从输入区升起；录音按钮 `rec-pulse` 外圈涟漪；会话标题切换 `title-swap`、普通头部与多选条切换 `header-swap`；会话内搜索 `search-drop`；桌面成员栏 `panel-slide` 挤出 / 收起宽度；点赞成功 `like-bump` 弹一下，置顶列表 `stagger-rise` 错峰。
   - 浮层与控件：对话框 / 右键菜单 / 下拉面板统一 `pop-in`（`--dur-pop` 170ms，`scale 0.96→1`，菜单以光标或锚点位置作 `transform-origin`；Select 与全局模型选择器的下拉内容挂 `pop-state` 并按 reka 暴露的 content 原点缩放，触发器箭头随展开旋转）；开关滑块用 `--ease-spring-soft` 过渡；Tabs 下划线走 `.tabs-indicator`、Segmented 选中块走 `.segmented-thumb`，按按钮实际矩形滑动；侧栏展开收起时内容用 `.sidebar-slide` 平移淡出，不硬裁切。

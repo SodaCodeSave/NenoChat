@@ -8,7 +8,7 @@ import { iconComponents } from '@/components/ui/icons'
 
 describe('手机端底栏与侧边栏同款行为', () => {
   it('菜单文字复用侧边栏的「显示菜单文字」开关，关掉后不再渲染', () => {
-    expect(tabBar).toContain('v-if="ui.showNavLabels" class="text-[11px] leading-none"')
+    expect(tabBar).toContain('class="tab-label text-[11px] leading-none"')
     // 开关来自同一个 ui store 字段，不再单独存一份偏好
     expect(uiStore).toContain("const NAV_LABELS_KEY = 'nenochat.showNavLabels'")
   })
@@ -34,7 +34,7 @@ describe('手机端底栏与侧边栏同款行为', () => {
   it('隐藏文字后仍有可读的无障碍名称，角标跟着图标走', () => {
     expect(tabBar).toContain(':aria-label="tab.label"')
     // 角标挂在图标容器上，图标居中时不会飘到按钮角落
-    expect(tabBar).toContain('<span class="relative grid place-items-center">')
+    expect(tabBar).toContain('<span class="tab-icon relative grid place-items-center">')
   })
 })
 

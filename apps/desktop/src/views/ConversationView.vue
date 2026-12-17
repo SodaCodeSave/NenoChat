@@ -135,6 +135,19 @@ const showMembers = computed({
 })
 /** 手机端用抽屉承载成员面板 */
 const mobileMembersOpen = ref(false)
+/** 抽屉收起动画：先滑回右侧再卸载 */
+const mobileMembersClosing = ref(false)
+let mobileMembersTimer = 0
+
+function closeMobileMembers(): void {
+  if (!mobileMembersOpen.value || mobileMembersClosing.value) return
+  mobileMembersClosing.value = true
+  window.clearTimeout(mobileMembersTimer)
+  mobileMembersTimer = window.setTimeout(() => {
+    mobileMembersOpen.value = false
+    mobileMembersClosing.value = false
+  }, 200)
+}
 
 const membersPanelActive = computed(() =>
   ui.isMobile ? mobileMembersOpen.value : showMembers.value,
@@ -709,7 +722,13 @@ watch(
 /** 手机端没有常驻侧栏，头部按钮改为开关抽屉 */
 function toggleMembers(): void {
   if (ui.isMobile) {
-    mobileMembersOpen.value = !mobileMembersOpen.value
+    if (mobileMembersOpen.value) {
+      closeMobileMembers()
+      return
+    }
+    window.clearTimeout(mobileMembersTimer)
+    mobileMembersClosing.value = false
+    mobileMembersOpen.value = true
     return
   }
   ui.toggleMembersPanel()
@@ -901,7 +920,7 @@ function goBack(): void {
 }
 
 function mentionFromMobile(userId: string, name: string): void {
-  mobileMembersOpen.value = false
+  closeMobileMembers()
   messageInput.value?.insertMention(userId, name)
 }
 
@@ -958,6 +977,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('drop', preventFileNavigation)
   window.clearTimeout(toastTimer)
   window.clearTimeout(previewCloseTimer)
+  window.clearTimeout(mobileMembersTimer)
   // 直接退出会话页时 watch 不会再触发，补清最后一个会话的 typing 状态
   if (activeConversationId) typing.clear(activeConversationId)
 })
@@ -1112,16 +1132,18 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="ui.isMobile && mobileMembersOpen"
-        class="animate-fade-in fixed inset-0 z-40 flex justify-end bg-[var(--scrim)]"
-        @click.self="mobileMembersOpen = false"
+        class="fixed inset-0 z-40 flex justify-end bg-[var(--scrim)] transition-opacity duration-200"
+        :class="mobileMembersClosing ? 'pointer-events-none opacity-0' : 'animate-fade-in'"
+        @click.self="closeMobileMembers"
       >
         <MemberSidebar
           mobile
-          class="animate-sheet-side h-full w-[82vw] max-w-[320px] shadow-xl"
+          class="h-full w-[82vw] max-w-[320px] shadow-xl transition-transform duration-200"
+          :class="mobileMembersClosing ? 'pointer-events-none translate-x-full' : 'animate-sheet-side'"
           :groups="memberGroups"
           @open-profile="openMemberProfile"
           @mention="mentionFromMobile"
-          @close="mobileMembersOpen = false"
+          @close="closeMobileMembers"
         />
       </div>
 

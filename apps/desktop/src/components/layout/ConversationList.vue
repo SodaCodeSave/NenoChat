@@ -64,6 +64,19 @@ const deleteOpen = computed({
 })
 /** 长按弹出面板后，抬手产生的合成 click 不能立刻把面板关掉 */
 let menuOpenedAt = 0
+/** 手机端底部面板收起动画：先滑下去再卸载 */
+const menuClosing = ref(false)
+let menuCloseTimer = 0
+
+function dismissMenu(): void {
+  if (!menu.value || menuClosing.value) return
+  menuClosing.value = true
+  window.clearTimeout(menuCloseTimer)
+  menuCloseTimer = window.setTimeout(() => {
+    menu.value = null
+    menuClosing.value = false
+  }, 160)
+}
 
 const filtered = computed(() => {
   const q = keyword.value.trim().toLowerCase()
@@ -124,20 +137,22 @@ function open(id: string): void {
 }
 
 function openMenu(payload: { id: string; x: number; y: number }): void {
+  window.clearTimeout(menuCloseTimer)
+  menuClosing.value = false
   menuOpenedAt = Date.now()
   menu.value = payload
 }
 
 function closeMenu(): void {
   if (Date.now() - menuOpenedAt < 350) return
-  menu.value = null
+  dismissMenu()
 }
 
 async function handlePin(): Promise<void> {
   const target = menuTarget.value
   if (!target) return
   await conversations.pin(target.id, !target.pinnedAt)
-  menu.value = null
+  dismissMenu()
 }
 
 async function handleMarkRead(): Promise<void> {
@@ -145,21 +160,21 @@ async function handleMarkRead(): Promise<void> {
   if (!target) return
   const last = messages.lastMessageOf(target.id)
   await conversations.markRead(target.id, last?.seq ?? 0)
-  menu.value = null
+  dismissMenu()
 }
 
 function copyName(): void {
   const target = menuTarget.value
   if (!target) return
   void copyToClipboard(titleOf(target))
-  menu.value = null
+  dismissMenu()
 }
 
 function askDeleteDirect(): void {
   const target = menuTarget.value
   if (!target || !canDeleteTarget.value) return
   pendingDelete.value = target
-  menu.value = null
+  dismissMenu()
 }
 
 async function confirmDeleteDirect(): Promise<void> {
@@ -274,6 +289,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('click', close)
   window.removeEventListener('scroll', close, true)
+  window.clearTimeout(menuCloseTimer)
   finishResize()
 })
 </script>
@@ -540,9 +556,15 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <template v-if="menu">
         <!-- 手机端：底部操作面板，比坐标浮层更好点 -->
-        <div v-if="ui.isMobile" class="animate-fade-in fixed inset-0 z-50 bg-[var(--scrim)]" @click="closeMenu">
+        <div
+          v-if="ui.isMobile"
+          class="fixed inset-0 z-50 bg-[var(--scrim)] transition-opacity duration-150"
+          :class="menuClosing ? 'pointer-events-none opacity-0' : 'animate-fade-in'"
+          @click="closeMenu"
+        >
           <div
-            class="animate-sheet-up absolute inset-x-0 bottom-0 overflow-hidden rounded-t-2xl border-t border-line bg-surface pb-[var(--safe-bottom)]"
+            class="absolute inset-x-0 bottom-0 overflow-hidden rounded-t-2xl border-t border-line bg-surface pb-[var(--safe-bottom)] transition-transform duration-150"
+            :class="menuClosing ? 'pointer-events-none translate-y-full' : 'animate-sheet-up'"
             @click.stop
           >
             <p class="truncate border-b border-line px-4 py-3 text-center text-[12px] text-muted">
@@ -550,7 +572,8 @@ onBeforeUnmount(() => {
             </p>
             <button
               type="button"
-              class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              class="press sheet-item flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              :style="{ '--sheet-i': 0 }"
               @click="handlePin"
             >
               <Icon name="pin" :size="17" />
@@ -558,7 +581,8 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              class="press sheet-item flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              :style="{ '--sheet-i': 1 }"
               @click="copyName"
             >
               <Icon name="copy" :size="17" />
@@ -566,7 +590,8 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              class="press sheet-item flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-text active:bg-surface-2"
+              :style="{ '--sheet-i': 2 }"
               @click="handleMarkRead"
             >
               <Icon name="check" :size="17" />
@@ -575,7 +600,8 @@ onBeforeUnmount(() => {
             <button
               v-if="canDeleteTarget"
               type="button"
-              class="flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-danger active:bg-surface-2"
+              class="press sheet-item flex w-full items-center gap-3 px-4 py-3.5 text-left text-[15px] text-danger active:bg-surface-2"
+              :style="{ '--sheet-i': 3 }"
               @click="askDeleteDirect"
             >
               <Icon name="trash" :size="17" />
@@ -583,8 +609,9 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="w-full border-t border-line py-3.5 text-[15px] text-muted active:bg-surface-2"
-              @click="menu = null"
+              class="press sheet-item w-full border-t border-line py-3.5 text-[15px] text-muted active:bg-surface-2"
+              :style="{ '--sheet-i': 4 }"
+              @click="dismissMenu"
             >
               取消
             </button>
