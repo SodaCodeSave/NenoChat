@@ -310,7 +310,7 @@ onMounted(refresh)
       </div>
 
       <div class="mt-3 space-y-2.5">
-        <div v-for="category in report?.categories ?? []" :key="category.key">
+        <div v-for="(category, index) in report?.categories ?? []" :key="category.key" class="stagger-rise" :style="{ '--i': index }">
           <div class="flex items-center gap-2 text-[12px]">
             <Icon :name="categoryIcons[category.key] ?? 'folder'" :size="13" class="text-muted" />
             <span class="min-w-0 flex-1 truncate text-text">{{ category.label }}</span>

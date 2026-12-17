@@ -219,11 +219,12 @@ onMounted(() => {
             <p class="mb-2 text-[12px] font-medium text-text-strong">服务商</p>
             <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
-                v-for="card in VOICE_PROVIDER_CARDS"
+                v-for="(card, index) in VOICE_PROVIDER_CARDS"
                 :key="card.id"
                 type="button"
                 :aria-pressed="form.provider === card.id"
-                class="flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+                class="press stagger-rise flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+                :style="{ '--i': index }"
                 :class="
                   form.provider === card.id
                     ? 'border-accent bg-accent-soft/50'

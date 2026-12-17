@@ -38,14 +38,16 @@ async function copy(): Promise<void> {
         <span class="text-muted/60">生图提示词 </span>
         <span :class="expanded ? 'break-all' : 'truncate'">{{ prompt }}</span>
         <Icon
-          :name="expanded ? 'chevronDown' : 'chevronRight'"
+          name="chevronRight"
           :size="12"
-          class="ml-1 inline-block align-[-1px]"
+          class="ml-1 inline-block align-[-1px] transition-transform duration-200"
+          :class="expanded ? 'rotate-90' : ''"
         />
       </button>
       <button
         type="button"
-        class="shrink-0 rounded p-0.5 text-muted hover:bg-surface-2 hover:text-text"
+        class="shrink-0 rounded p-0.5 text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        :class="copied ? 'copy-pop' : ''"
         :title="copied ? '已复制' : '复制提示词'"
         @click="copy"
       >

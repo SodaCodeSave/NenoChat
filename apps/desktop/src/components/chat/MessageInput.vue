@@ -1068,7 +1068,7 @@ onBeforeUnmount(() => {
         <div class="flex items-center gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
           <button
             type="button"
-            class="rounded-md px-2 py-0.5 text-[12px] transition-colors"
+            class="press rounded-md px-2 py-0.5 text-[12px] transition-colors"
             :class="panelTab === 'emoji' ? 'bg-accent text-accent-text' : 'text-muted hover:bg-surface-2'"
             @click="panelTab = 'emoji'"
           >
@@ -1078,7 +1078,7 @@ onBeforeUnmount(() => {
             v-for="entry in stickers.packs"
             :key="entry.pack.id"
             type="button"
-            class="max-w-[72px] truncate rounded-md px-2 py-0.5 text-[12px] transition-colors"
+            class="press max-w-[72px] truncate rounded-md px-2 py-0.5 text-[12px] transition-colors"
             :class="
               panelTab === entry.pack.id ? 'bg-accent text-accent-text' : 'text-muted hover:bg-surface-2'
             "
@@ -1089,25 +1089,25 @@ onBeforeUnmount(() => {
           <span v-if="stickers.loading" class="ml-auto text-[11px] text-muted">加载中…</span>
         </div>
 
-        <div v-if="panelTab === 'emoji'" class="grid grid-cols-8 gap-1 p-2">
+        <div v-if="panelTab === 'emoji'" class="animate-rise-in grid grid-cols-8 gap-1 p-2">
           <button
             v-for="emoji in QUICK_EMOJI"
             :key="emoji"
             type="button"
-            class="send-tap grid h-8 w-8 place-items-center rounded-md text-lg hover:bg-surface-2"
+            class="tile-tap grid h-8 w-8 place-items-center rounded-md text-lg hover:bg-surface-2"
             @click="insertEmoji(emoji)"
           >
             {{ emoji }}
           </button>
         </div>
 
-        <div v-else class="p-2">
+        <div v-else class="animate-rise-in p-2">
           <div v-if="activePack && activePack.stickers.length > 0" class="grid grid-cols-4 gap-1.5">
             <button
               v-for="sticker in activePack.stickers"
               :key="sticker.id"
               type="button"
-              class="send-tap grid aspect-square place-items-center rounded-lg p-1 hover:bg-surface-2"
+              class="tile-tap grid aspect-square place-items-center rounded-lg p-1 hover:bg-surface-2"
               :title="sticker.keywords.join('、')"
               @click="sendSticker(sticker)"
             >

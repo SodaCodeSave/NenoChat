@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -51,6 +51,29 @@ const filterOptions: { value: ConversationFilter; label: string }[] = [
 ]
 
 const keyword = ref('')
+/** 桌面端筛选高亮底：按当前选中按钮矩形滑动 */
+const filterBarEl = ref<HTMLElement | null>(null)
+const filterReady = ref(false)
+const filterThumb = ref({ left: 0, top: 0, width: 0, height: 0 })
+let filterObserver: ResizeObserver | null = null
+
+const filterThumbStyle = computed(() => ({
+  width: `${filterThumb.value.width}px`,
+  height: `${filterThumb.value.height}px`,
+  transform: `translate(${filterThumb.value.left}px, ${filterThumb.value.top}px)`,
+}))
+
+function measureFilter(): void {
+  const active = filterBarEl.value?.querySelector<HTMLElement>('[aria-selected="true"]')
+  if (!active) return
+  filterThumb.value = {
+    left: active.offsetLeft,
+    top: active.offsetTop,
+    width: active.offsetWidth,
+    height: active.offsetHeight,
+  }
+}
+
 /** 列表滚动容器：重排时按它量每行的旧位置 */
 const scrollerEl = ref<HTMLElement | null>(null)
 const menu = ref<{ id: string; x: number; y: number } | null>(null)
@@ -91,6 +114,15 @@ const filtered = computed(() => {
 
 /** 全部未读数：筛选条上的角标，0 时不显示 */
 const unreadTotal = computed(() => unreadOf(conversations.ordered))
+
+watch(
+  () => [ui.conversationFilter, unreadTotal.value, ui.conversationListWidth] as const,
+  async () => {
+    await nextTick()
+    measureFilter()
+  },
+  { immediate: true },
+)
 
 const pinnedAi = computed(() => filtered.value.filter((c) => c.type === 'ai' && c.pinnedAt))
 const aiRest = computed(() => filtered.value.filter((c) => c.type === 'ai' && !c.pinnedAt))
@@ -283,6 +315,14 @@ function close(): void {
 onMounted(() => {
   window.addEventListener('click', close)
   window.addEventListener('scroll', close, true)
+  requestAnimationFrame(() => {
+    measureFilter()
+    filterReady.value = true
+  })
+  if (typeof ResizeObserver !== 'undefined' && filterBarEl.value) {
+    filterObserver = new ResizeObserver(() => measureFilter())
+    filterObserver.observe(filterBarEl.value)
+  }
 })
 
 // 组件被 MainLayout 条件挂载，监听不摘会随每次挂载泄漏一对
@@ -290,6 +330,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('click', close)
   window.removeEventListener('scroll', close, true)
   window.clearTimeout(menuCloseTimer)
+  filterObserver?.disconnect()
+  filterObserver = null
   finishResize()
 })
 </script>
@@ -430,17 +472,23 @@ onBeforeUnmount(() => {
           新对话
         </button>
 
-        <div class="mt-1.5 flex items-center gap-0.5 rounded-lg bg-surface p-0.5" role="tablist" aria-label="会话筛选">
+        <div ref="filterBarEl" class="relative mt-1.5 flex items-center gap-0.5 rounded-lg bg-surface p-0.5" role="tablist" aria-label="会话筛选">
+          <span
+            class="filter-thumb"
+            :class="{ 'filter-thumb--static': !filterReady }"
+            :style="filterThumbStyle"
+            aria-hidden="true"
+          />
           <button
             v-for="option in filterOptions"
             :key="option.value"
             type="button"
             role="tab"
             :aria-selected="ui.conversationFilter === option.value"
-            class="flex h-6 flex-1 items-center justify-center gap-1 rounded-md whitespace-nowrap text-[11.5px] transition-colors"
+            class="press relative z-10 flex h-6 flex-1 items-center justify-center gap-1 rounded-md whitespace-nowrap text-[11.5px] transition-colors"
             :class="
               ui.conversationFilter === option.value
-                ? 'bg-surface-3 font-medium text-text-strong'
+                ? 'font-medium text-text-strong'
                 : 'text-muted hover:text-text'
             "
             @click="ui.setConversationFilter(option.value)"

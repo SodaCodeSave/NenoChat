@@ -765,10 +765,11 @@ onMounted(() => {
 
         <div v-else class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <div
-            v-for="preset in filteredPresets"
+            v-for="(preset, index) in filteredPresets"
             :key="preset.id"
-            class="flex flex-col rounded-lg border border-line bg-surface-2 p-3"
+            class="stagger-rise flex flex-col rounded-lg border border-line bg-surface-2 p-3"
             :class="activePreset?.type === preset.type ? 'sm:col-span-2' : ''"
+            :style="{ '--i': index }"
           >
             <div class="flex items-start gap-2.5">
               <span class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface">
@@ -880,7 +881,7 @@ onMounted(() => {
             </div>
             <div
               v-if="activePreset?.type === preset.type"
-              class="mt-3 space-y-3 border-t border-line pt-3"
+              class="animate-rise-in mt-3 space-y-3 border-t border-line pt-3"
             >
               <div class="flex items-center justify-between gap-2">
                 <p class="text-[13px] font-medium text-text-strong">

@@ -121,14 +121,16 @@ onBeforeUnmount(() => {
         </Field>
       </div>
 
-      <p v-if="error" class="mt-3 text-[12px] text-danger"><ErrorText :error="error" /></p>
+      <p v-if="error" class="animate-shake mt-3 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
       <div class="mt-4 flex items-center gap-2.5">
         <Button icon="check" variant="primary" :loading="saving" :disabled="!dirty" @click="saveProfile">
           {{ saving ? '保存中…' : '保存资料' }}
         </Button>
-        <span v-if="saved && !dirty" class="text-[12px] text-success">已保存</span>
-        <span v-else-if="dirty" class="text-[12px] text-muted">有未保存的修改</span>
+        <Transition name="fade" mode="out-in">
+          <span v-if="saved && !dirty" key="saved" class="animate-rise-in text-[12px] text-success">已保存</span>
+          <span v-else-if="dirty" key="dirty" class="animate-rise-in text-[12px] text-muted">有未保存的修改</span>
+        </Transition>
       </div>
     </SettingsCard>
 

@@ -144,7 +144,7 @@ async function togglePin(event: MouseEvent): Promise<void> {
     <button
       v-if="!ui.isMobile && !props.collapsed"
       type="button"
-      class="absolute top-1.5 right-1.5 hidden rounded-md bg-surface/80 p-1 text-muted backdrop-blur group-hover:block hover:text-text"
+      class="press pointer-events-none absolute top-1.5 right-1.5 rounded-md bg-surface/80 p-1 text-muted opacity-0 backdrop-blur transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-text focus-visible:pointer-events-auto focus-visible:opacity-100"
       :title="pinned ? '取消置顶' : '置顶会话'"
       @click.stop="togglePin"
     >

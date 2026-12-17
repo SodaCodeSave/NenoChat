@@ -1504,6 +1504,75 @@ a {
   animation-delay: calc(min(var(--sheet-i, 0), 6) * 18ms);
 }
 
+/* 会话筛选切换：高亮底随选中项滑动，宽度跟着文案与角标走 */
+.filter-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 6px;
+  background: var(--surface-3);
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm),
+    height var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.filter-thumb--static {
+  transition: none;
+}
+
+/* 表情 / 贴纸面板里的格子：悬停放大、按下回缩 */
+.tile-tap {
+  transition:
+    transform 160ms var(--ease-page),
+    background-color 120ms ease;
+}
+.tile-tap:hover {
+  transform: scale(1.08);
+}
+.tile-tap:active {
+  transform: scale(0.9);
+}
+
+/* 会话头部对话模式切换：强调色高亮底随当前模式滑动 */
+.mode-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm),
+    height var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.mode-thumb--static {
+  transition: none;
+}
+
+/* 选择器与手填输入之间切换：轻微上下错位淡入淡出 */
+.field-swap-enter-active {
+  transition:
+    opacity 140ms ease-out,
+    transform 150ms var(--ease-page);
+}
+.field-swap-leave-active {
+  transition:
+    opacity 90ms ease-in,
+    transform 90ms ease-in;
+}
+.field-swap-enter-from {
+  opacity: 0;
+  transform: translateY(3px);
+}
+.field-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
 /* ---------------------------- 交互反馈补充 ---------------------------- */
 
 /* 回到底部按钮：弹出时轻微放大并上浮 */

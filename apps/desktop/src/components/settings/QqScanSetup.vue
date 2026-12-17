@@ -122,11 +122,11 @@ defineExpose({ start, pending, busy })
 
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
 
-    <div v-if="scan && pending" class="space-y-3 rounded-lg border border-line bg-surface p-3">
+    <div v-if="scan && pending" class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface p-3">
       <Alert v-if="scan.status === 'starting'">正在向腾讯申请授权二维码…</Alert>
       <template v-else>
         <img v-if="scan.qrPng" :src="scan.qrPng" alt="腾讯 QQ 机器人扫码授权二维码"
-          width="256" height="256" class="mx-auto h-auto max-w-full rounded-lg bg-white" />
+          width="256" height="256" class="animate-rise-in mx-auto h-auto max-w-full rounded-lg bg-white" />
         <p class="text-[12px] leading-relaxed text-muted">
           请用手机 QQ 扫码并在腾讯页面确认。授权后可以选择 AI 私聊，再单独验证主人身份。
         </p>

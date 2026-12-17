@@ -39,6 +39,28 @@ import advancedModeToggle from '@/components/settings/AdvancedModeToggle.vue?raw
 import conversationItem from '@/components/layout/ConversationItem.vue?raw'
 import memberSidebar from '@/components/chat/MemberSidebar.vue?raw'
 import newChatDialog from '@/components/layout/NewChatDialog.vue?raw'
+import modelPicker from '@/components/settings/ModelPicker.vue?raw'
+import fieldShell from '@/components/ui/form/Field.vue?raw'
+import settingRow from '@/components/ui/form/SettingRow.vue?raw'
+import updateDialog from '@/components/update/UpdateDialog.vue?raw'
+import qqScan from '@/components/settings/QqScanSetup.vue?raw'
+import weixinScan from '@/components/settings/WeixinScanSetup.vue?raw'
+import mobilePairing from '@/components/settings/sections/MobilePairing.vue?raw'
+import connectorSettings from '@/components/settings/ConnectorSettings.vue?raw'
+import stickerSettings from '@/components/settings/StickerSettings.vue?raw'
+import modeSettings from '@/components/settings/sections/ModeSettings.vue?raw'
+import voiceSettings from '@/components/settings/VoiceSettings.vue?raw'
+import storageSettings from '@/components/settings/StorageSettings.vue?raw'
+import generationDebugRow from '@/components/chat/GenerationDebugRow.vue?raw'
+import imagePromptDebug from '@/components/chat/ImagePromptDebug.vue?raw'
+import debugInfoBar from '@/components/chat/DebugInfoBar.vue?raw'
+import modeSettingsPanel from '@/components/settings/sections/ModeSettings.vue?raw'
+import accountSettings from '@/components/settings/sections/AccountSettings.vue?raw'
+import serverSettings from '@/components/settings/sections/ServerSettings.vue?raw'
+import webSearchSettings from '@/components/settings/WebSearchSettings.vue?raw'
+import imBridgeSettings from '@/components/settings/ImBridgeSettings.vue?raw'
+import mcpSkillSettings from '@/components/settings/McpSkillSettings.vue?raw'
+import contactsView from '@/views/ContactsView.vue?raw'
 import { navTier, navTransitionName } from '@/app/nav-transition'
 import { computeFlipMoves, FLIP_DURATION, FLIP_EASING } from '@/composables/flip'
 import { popoverOrigin } from '@/composables/popover-origin'
@@ -452,5 +474,105 @@ describe('移动端专属动效', () => {
     expect(newChatDialog).toContain('class="animate-rise-in min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3"')
     expect(newChatDialog).toContain('class="press flex w-full items-center gap-2.5 rounded-lg')
     expect(searchDialog).toContain('class="press stagger-rise flex w-full')
+  })
+})
+
+describe('桌面端设置与细节微动', () => {
+  it('会话筛选换高亮底滑动，置顶按钮悬停渐显', () => {
+    expect(styles).toMatch(/\.filter-thumb\s*\{[^}]*var\(--ease-spring-firm\)/)
+    expect(conversationList).toContain('ref="filterBarEl"')
+    expect(conversationList).toContain('class="filter-thumb"')
+    expect(conversationList).toContain(':style="filterThumbStyle"')
+    expect(conversationList).toContain('[aria-selected="true"]')
+    expect(conversationItem).toContain('opacity-0 backdrop-blur transition-opacity group-hover:pointer-events-auto group-hover:opacity-100')
+  })
+
+  it('模型选择器与手填输入切换有淡入错位过渡', () => {
+    expect(modelPicker).toContain('<Transition name="field-swap" mode="out-in">')
+    expect(modelPicker).toContain('<Select\n        v-if="!customMode"')
+    expect(modelPicker).toContain('<TextInput\n        v-else')
+    expect(styles).toMatch(/\.field-swap-enter-from\s*\{[^}]*translateY\(3px\)/)
+    expect(styles).toMatch(/\.field-swap-leave-to\s*\{[^}]*translateY\(-3px\)/)
+  })
+
+  it('表单错误提示浮入，重试按钮有按压反馈', () => {
+    expect(fieldShell).toContain('class="animate-rise-in mt-1.5 text-[12px] leading-relaxed text-danger"')
+    expect(settingRow).toContain('class="animate-rise-in mt-1 flex items-start gap-1.5 text-[12px]')
+    expect(settingRow).toContain('class="press shrink-0 font-medium underline underline-offset-2"')
+  })
+
+  it('设置面板列表错峰入场，展开区与悬停操作有过渡', () => {
+    expect(connectorSettings).toContain('v-for="(preset, index) in filteredPresets"')
+    expect(connectorSettings).toContain('class="stagger-rise flex flex-col rounded-lg')
+    expect(connectorSettings).toContain('class="animate-rise-in mt-3 space-y-3 border-t border-line pt-3"')
+    expect(stickerSettings).toContain('class="stagger-rise group relative grid aspect-square')
+    expect(stickerSettings).toContain('opacity-0 transition-[opacity,background-color] hover:bg-danger group-hover:pointer-events-auto group-hover:opacity-100')
+    expect(modeSettings).toContain('class="stagger-rise flex items-start gap-1.5 text-[11.5px]')
+    expect(voiceSettings).toContain('class="press stagger-rise flex flex-col items-start gap-2 rounded-lg')
+    expect(storageSettings).toContain('class="stagger-rise"')
+  })
+
+  it('扫码面板、手机配对与更新结果都有入场过渡', () => {
+    expect(qqScan).toContain('class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface p-3"')
+    expect(weixinScan).toContain('class="animate-rise-in space-y-2"')
+    expect(mobilePairing).toContain('class="animate-rise-in mt-4 flex flex-col gap-4')
+    expect(updateDialog).toContain('class="animate-rise-in text-[13px] text-danger"')
+    expect(updateDialog).toContain('class="animate-rise-in text-[13px] text-muted"')
+  })
+
+  it('调试行展开用行高过渡，复制成功轻弹，上下文水位条宽度渐变', () => {
+    expect(generationDebugRow).toContain('class="grid transition-[grid-template-rows] duration-200 ease-out"')
+    expect(generationDebugRow).toContain(':class="expanded ? \'rotate-90\' : \'\'"')
+    expect(generationDebugRow).toContain(":class=\"copied ? 'copy-pop' : ''\"")
+    expect(imagePromptDebug).toContain(':class="expanded ? \'rotate-90\' : \'\'"')
+    expect(debugInfoBar).toContain('transition-[width] duration-300 ease-out')
+  })
+})
+
+describe('桌面端导航、弹层与设置细节', () => {
+  it('会话头部对话模式切换用滑动高亮底', () => {
+    expect(styles).toMatch(/\.mode-thumb\s*\{[^}]*var\(--ease-spring-firm\)/)
+    expect(styles).toMatch(/\.mode-thumb--static\s*\{[^}]*transition: none/)
+    expect(chatHeader).toContain('ref="modeEl"')
+    expect(chatHeader).toContain('class="mode-thumb"')
+    expect(chatHeader).toContain(':style="modeThumbStyle"')
+    expect(chatHeader).toContain('class="press relative z-10 rounded-full px-3 py-1')
+  })
+
+  it('侧栏与设置导航按下有反馈，设置搜索结果错峰入场', () => {
+    expect(navRail).toContain('press group relative z-[1] flex h-11 w-11')
+    expect(navRail).toContain('press grid h-9 w-9 place-items-center rounded-xl')
+    expect(settingsView).toContain('class="press stagger-rise mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2')
+    expect(settingsView).toContain('class="press mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5')
+  })
+
+  it('通讯录、账号与服务器设置补上状态与入场过渡', () => {
+    expect(contactsView).toContain('class="press flex items-center gap-1 rounded-lg border border-line')
+    expect(contactsView).toContain('class="animate-rise-in mt-1 w-full rounded-md')
+    expect(accountSettings).toContain('<Transition name="fade" mode="out-in">')
+    expect(accountSettings).toContain('class="animate-rise-in text-[12px] text-success"')
+    expect(serverSettings).toContain('v-for="(server, index) in servers.servers"')
+    expect(serverSettings).toContain('class="stagger-rise flex items-center gap-2.5 rounded-lg border px-3 py-2.5 transition-colors"')
+    expect(serverSettings).toContain('class="animate-rise-in mt-3 rounded-lg bg-surface-2 px-3 py-2"')
+  })
+
+  it('连接器之外的设置列表也错峰入场', () => {
+    expect(webSearchSettings).toContain('class="press stagger-rise flex flex-col items-start gap-2 rounded-lg border p-3')
+    expect(webSearchSettings).toContain('class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface-2 p-3"')
+    expect(imBridgeSettings).toContain('v-for="(row, index) in connections"')
+    expect(imBridgeSettings).toContain('class="stagger-rise rounded-lg border transition-colors"')
+    expect(mcpSkillSettings).toContain('v-for="(server, index) in servers"')
+    expect(mcpSkillSettings).toContain('v-for="(skill, index) in skills"')
+    expect(mcpSkillSettings).toContain('class="stagger-rise rounded-lg border border-line bg-surface-2 p-3"')
+    expect(modeSettingsPanel).toContain('class="stagger-rise flex items-start gap-1.5 text-[11.5px]')
+  })
+
+  it('表情面板切换与格子悬停有弹性反馈', () => {
+    expect(styles).toMatch(/\.tile-tap\s*\{[^}]*var\(--ease-page\)/)
+    expect(styles).toMatch(/\.tile-tap:hover\s*\{[^}]*scale\(1\.08\)/)
+    expect(styles).toMatch(/\.tile-tap:active\s*\{[^}]*scale\(0\.9\)/)
+    expect(messageInput).toContain('class="animate-rise-in grid grid-cols-8 gap-1 p-2"')
+    expect(messageInput).toContain('class="tile-tap grid h-8 w-8 place-items-center rounded-md')
+    expect(messageInput).toContain('class="tile-tap grid aspect-square place-items-center rounded-lg')
   })
 })

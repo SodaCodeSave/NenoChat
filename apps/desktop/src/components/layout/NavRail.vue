@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
     <button
       v-if="ui.avatarPosition === 'top'"
       type="button"
-      class="relative mb-2"
+      class="press relative mb-2"
       title="我的账号"
       @click="router.push('/settings/account')"
     >
@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
       :key="item.key"
       :ref="(el) => setItemEl(item.key, el)"
       type="button"
-      class="group relative z-[1] flex h-11 w-11 flex-col items-center justify-center rounded-xl transition-colors"
+      class="press group relative z-[1] flex h-11 w-11 flex-col items-center justify-center rounded-xl transition-colors"
       :class="
         activeKey === item.key
           ? 'text-accent'
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
       <button
         v-if="isChatArea && (ui.conversationListWidth === 72 || ui.conversationListHidden)"
         type="button"
-        class="grid h-9 w-9 place-items-center rounded-xl text-accent transition-colors hover:bg-rail-active hover:text-text"
+        class="press grid h-9 w-9 place-items-center rounded-xl text-accent transition-colors hover:bg-rail-active hover:text-text"
         :title="
           ui.conversationListHidden
             ? '显示会话列表'
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
       <template v-if="ui.avatarPosition === 'top'">
         <button
           type="button"
-          class="grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
+          class="press grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
           title="搜索（Ctrl+K）"
           @click="ui.commandOpen = true"
         >
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
+          class="press grid h-9 w-9 place-items-center rounded-xl text-muted transition-colors hover:bg-rail-active hover:text-text"
           :title="ui.resolvedTheme === 'dark' ? '切换到浅色' : '切换到深色'"
           @click="ui.toggleTheme()"
         >
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
         <button
           :ref="(el) => setItemEl('settings', el)"
           type="button"
-          class="relative z-[1] grid h-9 w-9 place-items-center rounded-xl transition-colors"
+          class="press relative z-[1] grid h-9 w-9 place-items-center rounded-xl transition-colors"
           :class="
             activeKey === 'settings'
               ? 'text-accent'

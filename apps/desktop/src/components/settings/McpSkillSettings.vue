@@ -328,9 +328,10 @@ onMounted(() => {
 
         <div class="space-y-2.5">
           <div
-            v-for="server in servers"
+            v-for="(server, index) in servers"
             :key="server.id"
-            class="rounded-lg border border-line bg-surface-2 p-3"
+            class="stagger-rise rounded-lg border border-line bg-surface-2 p-3"
+            :style="{ '--i': index }"
           >
             <div class="flex items-start gap-2.5">
               <div class="min-w-0 flex-1">
@@ -466,9 +467,10 @@ onMounted(() => {
 
         <div class="space-y-2.5">
           <div
-            v-for="skill in skills"
+            v-for="(skill, index) in skills"
             :key="skill.id"
-            class="rounded-lg border border-line bg-surface-2 p-3"
+            class="stagger-rise rounded-lg border border-line bg-surface-2 p-3"
+            :style="{ '--i': index }"
           >
             <div class="flex items-start gap-2.5">
               <div class="min-w-0 flex-1">

@@ -22,7 +22,7 @@ describe('外部 IM 设置：UI 与组件库对齐', () => {
   })
 
   it('机器人以列表展示，每行可编辑并在行内展开表单', () => {
-    expect(source).toContain('v-for="row in connections"')
+    expect(source).toContain('v-for="(row, index) in connections"')
     expect(source).toContain("editConnection('edit', row.id)")
     expect(source).toContain("editor === 'edit' && editingId === row.id")
     expect(source).toContain(':id="`im-label-${row.id}`"')

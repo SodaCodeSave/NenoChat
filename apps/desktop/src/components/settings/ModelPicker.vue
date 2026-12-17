@@ -58,27 +58,31 @@ function toggleMode(): void {
 
 <template>
   <div class="flex items-center gap-1.5">
-    <Select
-      v-if="!customMode"
-      :id="id"
-      :model-value="modelValue || null"
-      :options="options"
-      :placeholder="placeholder"
-      :size="size"
-      :trigger-icon="providerIcon"
-      :disabled="disabled || models.length === 0"
-      @update:model-value="onSelect"
-    />
-    <TextInput
-      v-else
-      :id="id"
-      :model-value="modelValue"
-      :placeholder="placeholder"
-      :size="size"
-      :disabled="disabled"
-      spellcheck="false"
-      @update:model-value="emit('update:modelValue', $event)"
-    />
+    <Transition name="field-swap" mode="out-in">
+      <Select
+        v-if="!customMode"
+        key="select"
+        :id="id"
+        :model-value="modelValue || null"
+        :options="options"
+        :placeholder="placeholder"
+        :size="size"
+        :trigger-icon="providerIcon"
+        :disabled="disabled || models.length === 0"
+        @update:model-value="onSelect"
+      />
+      <TextInput
+        v-else
+        key="input"
+        :id="id"
+        :model-value="modelValue"
+        :placeholder="placeholder"
+        :size="size"
+        :disabled="disabled"
+        spellcheck="false"
+        @update:model-value="emit('update:modelValue', $event)"
+      />
+    </Transition>
     <IconButton
       :icon="customMode ? 'chevronDown' : 'edit'"
       :size="size === 'sm' ? 14 : 18"

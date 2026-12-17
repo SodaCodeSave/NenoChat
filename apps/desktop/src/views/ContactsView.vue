@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
       <button
         v-if="ui.roleplayEnabled"
         type="button"
-        class="flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] text-text hover:bg-surface-2 active:bg-surface-3"
+        class="press flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] text-text hover:bg-surface-2 active:bg-surface-3"
         title="创建 AI 角色"
         @click="router.push('/persona/new')"
       >
@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
+        <p v-if="error" class="animate-rise-in mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
         <!-- 首次加载：联系人列表骨架屏 -->
         <div
@@ -491,7 +491,7 @@ onBeforeUnmount(() => {
               <input
                 v-if="editingId === contact.contactUserId"
                 v-model="aliasDraft"
-                class="mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[12px] outline-none focus:border-accent"
+                class="animate-rise-in mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[12px] outline-none focus:border-accent"
                 placeholder="备注名，回车保存"
                 @click.stop
                 @keydown.enter.prevent="commitRename(contact)"
@@ -507,7 +507,7 @@ onBeforeUnmount(() => {
             >
               <button
                 type="button"
-                class="rounded-md p-1 text-muted hover:bg-surface-3 hover:text-text"
+                class="press rounded-md p-1 text-muted hover:bg-surface-3 hover:text-text"
                 title="修改备注"
                 @click.stop="beginRename(contact)"
               >
@@ -515,7 +515,7 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="rounded-md p-1 text-muted hover:bg-surface-3 hover:text-danger"
+                class="press rounded-md p-1 text-muted hover:bg-surface-3 hover:text-danger"
                 title="从通讯录移除"
                 @click.stop="askRemoveContact(contact)"
               >

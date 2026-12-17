@@ -612,7 +612,8 @@ function submitSearch(): void {
             v-for="(result, index) in searchResults"
             :key="`${result.section.key}-${result.anchor?.id ?? 'root'}-${index}`"
             type="button"
-            class="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-3"
+            class="press stagger-rise mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-surface-3"
+            :style="{ '--i': index }"
             @click="goToSection(result.section.key, result.anchor?.id ?? '')"
           >
             <Icon :name="result.section.icon" :size="14" class="shrink-0 text-muted" />
@@ -632,7 +633,7 @@ function submitSearch(): void {
               v-for="key in group.keys"
               :key="key"
               type="button"
-              class="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors"
+              class="press mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors"
               :class="
                 activeSection === key
                   ? 'bg-surface font-medium text-text-strong shadow-sm'
@@ -707,7 +708,7 @@ function submitSearch(): void {
             v-for="anchor in anchors"
             :key="anchor.id"
             type="button"
-            class="mb-0.5 flex w-full items-center gap-1.5 rounded-md border-l-2 px-2 py-1 text-left text-[12px] transition-colors"
+            class="press mb-0.5 flex w-full items-center gap-1.5 rounded-md border-l-2 px-2 py-1 text-left text-[12px] transition-colors"
             :class="
               activeAnchor === anchor.id
                 ? 'rounded-l-none border-accent bg-accent-soft/50 font-medium text-accent'

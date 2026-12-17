@@ -69,14 +69,14 @@ async function toggleRoleplay(next: boolean): Promise<void> {
         />
       </SettingRow>
 
-      <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
+      <p v-if="error" class="animate-shake mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
       <div class="mt-3 rounded-xl bg-surface-2 p-3">
         <p class="mb-2 text-[12px] font-medium text-text-strong">
           {{ ui.roleplayEnabled ? '关掉之后会发生什么' : '当前是 Agent 模式' }}
         </p>
         <ul class="space-y-1">
-          <li v-for="item in affected" :key="item" class="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted">
+          <li v-for="(item, index) in affected" :key="item" class="stagger-rise flex items-start gap-1.5 text-[11.5px] leading-relaxed text-muted" :style="{ '--i': index }">
             <Icon name="check" :size="12" class="mt-0.5 shrink-0 text-accent" />
             <span>{{ item }}</span>
           </li>

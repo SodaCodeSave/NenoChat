@@ -129,16 +129,16 @@ defineExpose({ start, pending, busy })
 
     <Alert v-if="error" tone="danger">{{ error }}</Alert>
 
-    <div v-if="scan && pending" class="space-y-3 rounded-lg border border-line bg-surface p-3">
+    <div v-if="scan && pending" class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface p-3">
       <Alert v-if="scan.status === 'starting'">正在获取微信登录二维码…</Alert>
       <template v-else>
         <img v-if="scan.qrPng" :src="scan.qrPng" alt="微信 ClawBot 扫码登录二维码"
-          width="256" height="256" class="mx-auto h-auto max-w-full rounded-lg bg-white" />
+          width="256" height="256" class="animate-rise-in mx-auto h-auto max-w-full rounded-lg bg-white" />
         <p class="text-[12px] leading-relaxed text-muted">
           请用手机微信扫码，并在手机微信中确认连接。添加后还需选择 AI 私聊、启用并完成主人配对。
         </p>
         <Alert v-if="scan.status === 'scaned'">已扫码，请在手机微信中确认。</Alert>
-        <form v-if="scan.status === 'need_verifycode'" class="space-y-2" @submit.prevent="submitVerifyCode">
+        <form v-if="scan.status === 'need_verifycode'" class="animate-rise-in space-y-2" @submit.prevent="submitVerifyCode">
           <p class="text-[12px] leading-relaxed text-muted">请输入手机微信显示的数字验证码。</p>
           <div class="flex flex-wrap items-center gap-2">
             <TextInput id="im-weixin-verify-code" v-model="verifyCode" inputmode="numeric" :maxlength="16"

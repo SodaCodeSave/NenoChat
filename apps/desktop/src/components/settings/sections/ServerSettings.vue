@@ -102,9 +102,10 @@ async function removeServer(): Promise<void> {
 
       <div v-else class="space-y-2">
         <div
-          v-for="server in servers.servers"
+          v-for="(server, index) in servers.servers"
           :key="server.id"
-          class="flex items-center gap-2.5 rounded-lg border px-3 py-2.5 transition-colors"
+          class="stagger-rise flex items-center gap-2.5 rounded-lg border px-3 py-2.5 transition-colors"
+          :style="{ '--i': index }"
           :class="
             server.id === servers.currentId
               ? 'border-accent/45 bg-accent-soft/40'
@@ -148,7 +149,7 @@ async function removeServer(): Promise<void> {
         </div>
       </div>
 
-      <div v-if="servers.serverInfo" class="mt-3 rounded-lg bg-surface-2 px-3 py-2">
+      <div v-if="servers.serverInfo" class="animate-rise-in mt-3 rounded-lg bg-surface-2 px-3 py-2">
         <p class="text-[12px] text-muted">
           {{ servers.serverInfo.name }} · 服务端版本 {{ servers.serverInfo.version }} · 注册
           {{ servers.serverInfo.registration.open ? '开放' : '关闭' }}
@@ -181,7 +182,7 @@ async function removeServer(): Promise<void> {
           添加并连接
         </Button>
       </form>
-      <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
+      <p v-if="error" class="animate-shake mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
       <button
         v-if="permissionBlocked"
         type="button"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChatMode } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -67,6 +67,54 @@ const subtitle = computed(() => {
 const phaseClass = computed(() =>
   props.generationPhase ? `header-typing--${props.generationPhase}` : '',
 )
+
+/* 桌面端对话模式切换：选中高亮底按按钮矩形滑动 */
+const modeEl = ref<HTMLElement | null>(null)
+const modeReady = ref(false)
+const modeThumb = ref({ left: 0, top: 0, width: 0, height: 0 })
+let modeObserver: ResizeObserver | null = null
+
+const modeThumbStyle = computed(() => ({
+  width: `${modeThumb.value.width}px`,
+  height: `${modeThumb.value.height}px`,
+  transform: `translate(${modeThumb.value.left}px, ${modeThumb.value.top}px)`,
+}))
+
+function measureMode(): void {
+  const active = modeEl.value?.querySelector<HTMLElement>('[aria-pressed="true"]')
+  if (!active) return
+  modeThumb.value = {
+    left: active.offsetLeft,
+    top: active.offsetTop,
+    width: active.offsetWidth,
+    height: active.offsetHeight,
+  }
+}
+
+watch(
+  () => [props.chatMode, ui.isMobile, ui.roleplayEnabled, isAi.value] as const,
+  async () => {
+    await nextTick()
+    measureMode()
+  },
+  { immediate: true },
+)
+
+onMounted(() => {
+  requestAnimationFrame(() => {
+    measureMode()
+    modeReady.value = true
+  })
+  if (typeof ResizeObserver !== 'undefined' && modeEl.value) {
+    modeObserver = new ResizeObserver(() => measureMode())
+    modeObserver.observe(modeEl.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  modeObserver?.disconnect()
+  modeObserver = null
+})
 </script>
 
 <template>
@@ -134,18 +182,21 @@ const phaseClass = computed(() =>
     <div v-if="isAi && ui.roleplayEnabled" class="flex justify-center">
       <div
         v-if="!ui.isMobile"
-        class="flex items-center rounded-full bg-surface-2 p-0.5"
+        ref="modeEl"
+        class="relative flex items-center rounded-full bg-surface-2 p-0.5"
         role="group"
         aria-label="对话模式"
       >
+        <span
+          class="mode-thumb"
+          :class="{ 'mode-thumb--static': !modeReady }"
+          :style="modeThumbStyle"
+          aria-hidden="true"
+        />
         <button
           type="button"
-          class="rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
-          :class="
-            chatMode === ChatMode.Daily
-              ? 'bg-accent text-accent-text'
-              : 'text-muted hover:text-text'
-          "
+          class="press relative z-10 rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
+          :class="chatMode === ChatMode.Daily ? 'text-accent-text' : 'text-muted hover:text-text'"
           :aria-pressed="chatMode === ChatMode.Daily"
           aria-label="切换到日常对话"
           @click="emit('change-mode', ChatMode.Daily)"
@@ -154,8 +205,8 @@ const phaseClass = computed(() =>
         </button>
         <button
           type="button"
-          class="rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
-          :class="isRoleplay ? 'bg-accent text-accent-text' : 'text-muted hover:text-text'"
+          class="press relative z-10 rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
+          :class="isRoleplay ? 'text-accent-text' : 'text-muted hover:text-text'"
           :aria-pressed="isRoleplay"
           aria-label="切换到场景扮演"
           @click="emit('change-mode', ChatMode.Roleplay)"

@@ -45,13 +45,13 @@ withDefaults(
         {{ description }}
       </p>
       <slot name="hint" />
-      <p v-if="error" class="mt-1 flex items-start gap-1.5 text-[12px] leading-relaxed text-danger">
+      <p v-if="error" class="animate-rise-in mt-1 flex items-start gap-1.5 text-[12px] leading-relaxed text-danger">
         <Icon name="close" :size="11" class="mt-[3px] shrink-0" />
         <span class="min-w-0 flex-1"><ErrorText :error="error" /></span>
         <button
           v-if="retry"
           type="button"
-          class="shrink-0 font-medium underline underline-offset-2"
+          class="press shrink-0 font-medium underline underline-offset-2"
           @click="retry()"
         >
           重试

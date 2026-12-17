@@ -133,7 +133,7 @@ onBeforeUnmount(() => {
 
       <p v-if="error" class="mt-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
 
-      <div v-if="enabled && qrSvg" class="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
+      <div v-if="enabled && qrSvg" class="animate-rise-in mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
         <!-- 二维码必须保持深码浅底，深色主题下也只是外面套一层白卡 -->
         <div class="w-fit rounded-xl bg-white p-3 shadow-sm">
           <SvgIcon :source="qrSvg" class="block h-[168px] w-[168px]" label="手机接入二维码" />

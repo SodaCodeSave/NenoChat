@@ -34,7 +34,8 @@ describe('调试行组件能力', () => {
   it('整轮汇总行支持展开与复制', () => {
     expect(generationRowSource).toContain('generationDebugText')
     expect(generationRowSource).toContain('navigator.clipboard.writeText')
-    expect(generationRowSource).toContain("name=\"expanded ? 'chevronDown' : 'chevronRight'\"")
+    expect(generationRowSource).toContain("name=\"chevronRight\"")
+    expect(generationRowSource).toContain("expanded ? 'rotate-90' : ''")
   })
 
   it('汇总行展示模型/服务商/耗时/首字延迟', () => {

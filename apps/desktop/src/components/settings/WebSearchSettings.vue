@@ -215,10 +215,11 @@ onMounted(() => {
         <p class="mb-2 text-[12px] font-medium text-text-strong">选择服务商</p>
         <div class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <button
-            v-for="card in WEB_SEARCH_PROVIDER_CARDS"
+            v-for="(card, index) in WEB_SEARCH_PROVIDER_CARDS"
             :key="card.id"
             type="button"
-            class="flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+            class="press stagger-rise flex flex-col items-start gap-2 rounded-lg border p-3 text-left transition-colors"
+            :style="{ '--i': index }"
             :class="
               selectedProvider === card.id
                 ? 'border-accent bg-accent-soft/50'
@@ -236,7 +237,7 @@ onMounted(() => {
           </button>
         </div>
 
-        <div class="space-y-3 rounded-lg border border-line bg-surface-2 p-3">
+        <div class="animate-rise-in space-y-3 rounded-lg border border-line bg-surface-2 p-3">
           <div class="flex items-center justify-between gap-2">
             <p class="text-[13px] font-medium text-text-strong">
               {{ activeCard.label }} 配置

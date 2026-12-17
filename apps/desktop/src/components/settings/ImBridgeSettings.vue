@@ -458,9 +458,10 @@ onBeforeUnmount(() => {
 
         <div v-if="connections.length" class="space-y-2">
           <div
-            v-for="row in connections"
+            v-for="(row, index) in connections"
             :key="row.id"
-            class="rounded-lg border transition-colors"
+            class="stagger-rise rounded-lg border transition-colors"
+            :style="{ '--i': index }"
             :class="row.id === currentId ? 'border-accent/50 bg-surface' : 'border-line bg-surface'"
           >
             <div class="flex items-center gap-2 px-3 py-2.5">

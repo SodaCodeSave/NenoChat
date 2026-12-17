@@ -240,7 +240,7 @@ onMounted(() => {
           v-for="entry in stickers.packs"
           :key="entry.pack.id"
           type="button"
-          class="rounded-lg px-2.5 py-1 text-[13px] transition-colors"
+          class="press rounded-lg px-2.5 py-1 text-[13px] transition-colors"
           :class="
             activePack?.pack.id === entry.pack.id
               ? 'bg-accent text-accent-text'
@@ -347,9 +347,10 @@ onMounted(() => {
 
         <div v-else class="grid grid-cols-5 gap-2 sm:grid-cols-6">
           <div
-            v-for="sticker in activePack.stickers"
+            v-for="(sticker, index) in activePack.stickers"
             :key="sticker.id"
-            class="group relative grid aspect-square place-items-center rounded-lg border border-line bg-surface p-1"
+            class="stagger-rise group relative grid aspect-square place-items-center rounded-lg border border-line bg-surface p-1"
+            :style="{ '--i': index }"
             :title="sticker.keywords.length > 0 ? sticker.keywords.join('、') : '还没有情绪词'"
           >
             <img
@@ -367,7 +368,7 @@ onMounted(() => {
             </span>
             <button
               type="button"
-              class="absolute right-1 top-1 hidden rounded-full bg-[#0b0b0a]/60 p-1 text-white transition-colors hover:bg-danger group-hover:block"
+              class="press pointer-events-none absolute right-1 top-1 rounded-full bg-[#0b0b0a]/60 p-1 text-white opacity-0 transition-[opacity,background-color] hover:bg-danger group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
               title="删除"
               aria-label="删除表情"
               @click="removeSticker(sticker.id)"

@@ -66,14 +66,16 @@ async function copy(): Promise<void> {
         <span v-if="errorSummary" class="text-danger">{{ errorSummary }} · </span>
         <span class="truncate">{{ summary }}</span>
         <Icon
-          :name="expanded ? 'chevronDown' : 'chevronRight'"
+          name="chevronRight"
           :size="12"
-          class="ml-1 inline-block align-[-1px]"
+          class="ml-1 inline-block align-[-1px] transition-transform duration-200"
+          :class="expanded ? 'rotate-90' : ''"
         />
       </button>
       <button
         type="button"
-        class="shrink-0 rounded p-0.5 text-muted hover:bg-surface-2 hover:text-text"
+        class="shrink-0 rounded p-0.5 text-muted transition-colors hover:bg-surface-2 hover:text-text"
+        :class="copied ? 'copy-pop' : ''"
         :title="copied ? '已复制' : '复制调试信息'"
         @click="copy"
       >
@@ -81,7 +83,13 @@ async function copy(): Promise<void> {
       </button>
     </div>
 
-    <div v-if="expanded" class="mt-1 space-y-1 rounded bg-surface-2/50 px-2 py-1.5">
+    <div
+      class="grid transition-[grid-template-rows] duration-200 ease-out"
+      :class="expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+      :aria-hidden="!expanded"
+    >
+      <div class="overflow-hidden">
+        <div class="mt-1 space-y-1 rounded bg-surface-2/50 px-2 py-1.5">
       <div class="flex flex-wrap gap-x-4 gap-y-0.5 font-mono text-[10px]">
         <span>服务商 {{ debug.providerName ?? '-' }}</span>
         <span>模型 {{ debug.model ?? '-' }}</span>
@@ -119,6 +127,8 @@ async function copy(): Promise<void> {
           </li>
         </ul>
       </template>
+        </div>
+      </div>
     </div>
   </div>
 </template>

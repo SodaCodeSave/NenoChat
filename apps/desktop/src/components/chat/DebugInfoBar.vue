@@ -61,7 +61,7 @@ watch(() => props.conversationId, reload)
         </span>
         <span class="ml-1.5 inline-block h-1 w-16 overflow-hidden rounded-full bg-surface-3 align-middle">
           <span
-            class="block h-full"
+            class="block h-full transition-[width] duration-300 ease-out"
             :class="levelTone"
             :style="{ width: `${Math.min(100, Math.round((contextLevel ?? 0) * 100))}%` }"
           />
