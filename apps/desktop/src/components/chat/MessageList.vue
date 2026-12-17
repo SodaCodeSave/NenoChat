@@ -628,6 +628,18 @@ function backToBottom(): void {
   scrollToBottom(true)
 }
 
+/**
+ * 发送消息后强制回到底部：即使正在翻历史也拉回来，平滑滚动。
+ * 清掉待跳转/补偿/新消息计数，避免它们把刚滚到的位置又顶走。
+ */
+function scrollToBottomOnSend(): void {
+  pendingJump.value = null
+  pendingAnchor = null
+  stickBottom.value = true
+  newBelow.value = 0
+  scrollToBottom(true)
+}
+
 let lastScrollTop = 0
 let lastVisibleSeq = 0
 function onScroll(): void {
@@ -844,7 +856,7 @@ function onBranchNext(): void {
   emit('branch', 1)
 }
 
-defineExpose({ scrollToBottom, jumpTo, fadeBranch })
+defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
 </script>
 
 <template>

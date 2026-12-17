@@ -156,6 +156,7 @@ const aiError = ref<unknown>(null)
 
 const messageList = ref<{
   scrollToBottom: (smooth?: boolean) => void
+  scrollToBottomOnSend: () => void
   jumpTo: (id: string) => void
   fadeBranch: (id: string) => void
 } | null>(null)
@@ -773,6 +774,8 @@ async function handleSend(
       const target = replyTo.value
       replyTo.value = null
       turnBusy.value = true
+      // 发送即恢复贴底并平滑滚到底，哪怕此刻正在翻历史
+      messageList.value?.scrollToBottomOnSend()
       // 用户消息一旦落地，后面的失败只可能是生成这一环：
       // 此时绝不能把正文回填到输入框，否则用户会以为没发出去而再发一遍，AI 就回两遍
       let sent = false
@@ -809,7 +812,7 @@ async function handleSend(
     })
     replyTo.value = null
     messageInput.value?.finishSend()
-    void nextTick(() => messageList.value?.scrollToBottom(true))
+    void nextTick(() => messageList.value?.scrollToBottomOnSend())
   } catch (e) {
     fail(e, '发送失败')
   }
@@ -828,7 +831,7 @@ async function handleAttachment(payload: {
     replyToId: replyTo.value?.id ?? null,
   })
   replyTo.value = null
-  void nextTick(() => messageList.value?.scrollToBottom(true))
+  void nextTick(() => messageList.value?.scrollToBottomOnSend())
 }
 
 async function handleSticker(sticker: Sticker): Promise<void> {
@@ -850,7 +853,7 @@ async function handleSticker(sticker: Sticker): Promise<void> {
     replyToId: replyTo.value?.id ?? null,
   })
   replyTo.value = null
-  void nextTick(() => messageList.value?.scrollToBottom(true))
+  void nextTick(() => messageList.value?.scrollToBottomOnSend())
 }
 
 function handleContext(payload: { id: string; x: number; y: number }): void {
