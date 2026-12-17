@@ -1847,10 +1847,11 @@ export async function compactMemoryAfterGeneration(
     persona: aiRepo.PersonaRow
     provider: aiRepo.ProviderRow
     userName: string
+    signal?: AbortSignal
   },
 ): Promise<void> {
   // 内置助手不沉淀记忆：它的对话只关于设置，写进画像只会污染后续所有角色
-  if (input.persona.is_system === 1) return
+  if (input.persona.is_system === 1 || input.signal?.aborted) return
   // 通用助手：Agent 模式没有角色私事，记忆永远写全局，也不参与关系系统
   const isAssistant = input.persona.is_assistant === 1
   try {
@@ -1931,6 +1932,7 @@ export async function compactMemoryAfterGeneration(
               temperature: 0.2,
               maxTokens: 1200,
               messages,
+              signal: input.signal,
               record: {
                 db,
                 ownerId: input.userId,

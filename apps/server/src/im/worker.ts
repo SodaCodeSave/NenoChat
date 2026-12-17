@@ -11,12 +11,14 @@ import { emitMessageCreated, emitMessageUpdated } from '../ws/emitter'
 import { insertMessage, source } from './mirror'
 import { generateReply, GenerationFailure } from './generation'
 import { privateMemoryFloor } from './private-facts'
-import { bridgeEnabled, connection, ownerSession, policy, type Connection, type ImEvent } from './store'
+import { imGate } from './gate'
+import { connection, ownerSession, policy, type Connection, type ImEvent } from './store'
 import { NapCatTransport, QqTransport } from './transports'
 
 type FinalStatus = 'sent' | 'failed' | 'unknown' | 'expired'
 
 async function permitted(db: DB, event: ImEvent): Promise<Connection | null> {
+  if (!(await imGate(db)).enabled) return null
   const row = await connection(db, event.connection_id)
   if (!row?.enabled || row.revision !== event.connection_revision) return null
   if (!(await one(db, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) return null
@@ -73,7 +75,6 @@ async function finish(db: DB, event: ImEvent, status: FinalStatus, reason: strin
 }
 
 export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof fetch) {
-  if (!bridgeEnabled()) return
   const napcat = new NapCatTransport(db)
   const qq = new QqTransport(qqFetch)
   const lockKey = 183238467
@@ -85,8 +86,27 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
   let stopping = false
   let timer: ReturnType<typeof setInterval> | undefined
   let nextRefreshAt = 0
+  let gate: Awaited<ReturnType<typeof imGate>> | null = null
+  let activeTurn: AbortController | null = null
 
-  async function work(event: ImEvent) {
+  function pause() {
+    activeTurn?.abort()
+    napcat.close()
+  }
+
+  async function refreshGate() {
+    const current = await imGate(db)
+    if (stopping) return
+    if (!current.enabled || gate?.revision !== current.revision) pause()
+    gate = current
+    if (!current.enabled || !leader || running) return
+    const rows = await all<Connection>(db, `
+      SELECT c.* FROM im_connections c JOIN users u ON u.id = c.owner_id
+      WHERE c.adapter = 'onebot11' AND c.enabled AND u.status = 'active'`)
+    if (leader && !stopping) napcat.refresh(rows, current.revision)
+  }
+
+  async function work(event: ImEvent, signal: AbortSignal) {
     const row = await permitted(db, event)
     if (!row) return finish(db, event, 'failed', 'settings_changed')
     if (event.status === 'pending') {
@@ -100,8 +120,8 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
       if (!(await run(db, "UPDATE im_events SET status = 'generating' WHERE id = ? AND status = 'pending'", [event.id])).changes) return
       try {
         const task = async () => {
-          if (!leader || stopping || !(await permitted(db, event))) throw new GenerationFailure('settings_changed')
-          return generateReply(db, row, event)
+          if (signal.aborted || !leader || stopping || !(await permitted(db, event))) throw new GenerationFailure('settings_changed')
+          return generateReply(db, row, event, signal, async () => Boolean(leader && await permitted(db, event)) && !stopping)
         }
         const reply = event.scope === 'owner' && event.conversation_id
           ? await enqueueGeneration(event.conversation_id, task) : await task()
@@ -118,9 +138,9 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
     if (!event.reply || !leader || stopping) return
     if (!(await run(db, "UPDATE im_events SET status = 'sending' WHERE id = ? AND status = 'ready'", [event.id])).changes) return
     if (!(await permitted(db, event))) return finish(db, event, 'failed', 'settings_changed')
-    if (!leader || stopping) return
+    if (signal.aborted || !leader || stopping) return finish(db, event, 'failed', 'settings_changed')
     const result = row.adapter === 'onebot11' ? await napcat.send(row, event)
-      : await qq.send(row, event, async () => Boolean(leader && await permitted(db, event)) && !stopping)
+      : await qq.send(row, event, async () => Boolean(leader && await permitted(db, event)) && !stopping, signal)
     if (result.status === 'retry') {
       await run(db, "UPDATE im_events SET status = 'ready', reason = ?, retry_at = ? WHERE id = ? AND status = 'sending'",
         [result.reason, Date.now() + 1000, event.id])
@@ -133,9 +153,9 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
         const session = await ai.findSession(db, event.conversation_id)
         const provider = session?.provider_id ? await ai.findProvider(db, session.provider_id) : undefined
         const user = await one<{ display_name: string }>(db, 'SELECT display_name FROM users WHERE id = ?', [row.owner_id])
-        if (persona && provider?.key_location === 'server' && provider.owner_id === row.owner_id) {
+        if (persona && provider?.key_location === 'server' && provider.owner_id === row.owner_id && await permitted(db, event)) {
           await compactMemoryAfterGeneration(db, { conversationId: event.conversation_id,
-            userId: row.owner_id, persona, provider, userName: user?.display_name ?? '用户' })
+            userId: row.owner_id, persona, provider, userName: user?.display_name ?? '用户', signal })
         }
       }
     } else {
@@ -157,7 +177,7 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
     const onError = () => {
       if (leader === client) leader = null
       detachLeaderError = null
-      napcat.close()
+      pause()
       released = true
       client.release(true)
     }
@@ -185,6 +205,15 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
 
   function tick() {
     if (stopping) return
+    if (!refresh && Date.now() >= nextRefreshAt) {
+      nextRefreshAt = Date.now() + 500
+      refresh = refreshGate().catch(() => {
+        gate = null
+        pause()
+        app.log.warn('IM bridge could not refresh its runtime settings')
+      }).finally(() => { refresh = null })
+    }
+    if (!gate?.enabled) return
     if (!leader) {
       if (!running && !busy && !refresh) {
         running = takeLeadership().catch(() => {
@@ -194,22 +223,19 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
       return
     }
     if (running) return
-    if (!refresh && Date.now() >= nextRefreshAt) {
-      nextRefreshAt = Date.now() + 500
-      refresh = all<Connection>(db, "SELECT * FROM im_connections WHERE adapter = 'onebot11' AND enabled")
-        .then((rows) => { if (leader && !stopping) napcat.refresh(rows) })
-        .catch(() => { app.log.warn('IM bridge could not refresh NapCat connections') })
-        .finally(() => { refresh = null })
-    }
     if (!busy) {
       busy = one<ImEvent>(db, `SELECT * FROM im_events WHERE status IN ('pending','ready') AND retry_at <= ?
         ORDER BY received_at, id LIMIT 1`, [Date.now()])
-        .then((event) => event && leader && !stopping ? work(event) : undefined)
+        .then((event) => {
+          if (!event || !leader || stopping || !gate?.enabled) return
+          activeTurn = new AbortController()
+          return work(event, activeTurn.signal)
+        })
         .catch(() => {
           // Recover in-flight markers before processing anything else. Provider payloads stay out of logs.
           app.log.warn('IM bridge could not process a queued event')
           return watchdog().catch(() => undefined)
-        }).finally(() => { busy = null })
+        }).finally(() => { activeTurn = null; busy = null })
     }
   }
 
@@ -221,7 +247,7 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
   app.addHook('onClose', async () => {
     stopping = true
     clearInterval(timer)
-    napcat.close()
+    pause()
     await Promise.allSettled([busy, running, refresh])
     const client = leader
     if (client) {

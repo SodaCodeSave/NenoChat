@@ -31,7 +31,7 @@ export class NapCatTransport {
       [status, row.id, row.secret_enc, row.endpoint]).catch(() => undefined)
   }
 
-  refresh(rows: Connection[]) {
+  refresh(rows: Connection[], gateRevision: number) {
     for (const [id, state] of this.sockets) {
       const row = rows.find((item) => item.id === id)
       if (!row || state.secret !== row.secret_enc || state.endpoint !== row.endpoint) {
@@ -50,7 +50,7 @@ export class NapCatTransport {
     for (const row of rows) {
       if (this.sockets.has(row.id) || Date.now() < (this.retryAt.get(row.id) ?? 0)) continue
       this.retryAt.set(row.id, Date.now() + 2000)
-      this.connect(row)
+      this.connect(row, gateRevision)
     }
   }
 
@@ -60,7 +60,7 @@ export class NapCatTransport {
     this.retryAt.clear()
   }
 
-  private connect(row: Connection) {
+  private connect(row: Connection, gateRevision: number) {
     const url = napcatEndpoint(row.endpoint ?? '', env.IM_NAPCAT_ENDPOINTS)
     if (!url) {
       void this.status(row, 'endpoint_blocked')
@@ -116,8 +116,11 @@ export class NapCatTransport {
       if (!event || !state.verified || queuedFrames >= 100) return
       queuedFrames++
       intake = intake.then(async () => {
+        if (this.sockets.get(row.id) !== state) return
         const current = await connection(this.db, row.id)
-        if (current?.enabled && current.secret_enc === row.secret_enc && current.endpoint === url) await enqueue(this.db, current, event)
+        if (current?.enabled && current.secret_enc === row.secret_enc && current.endpoint === url) {
+          await enqueue(this.db, current, event, gateRevision)
+        }
       }).catch(() => this.status(row, 'ingress_error')).then(() => { queuedFrames-- })
     })
     socket.once('open', () => {
@@ -179,7 +182,7 @@ export class QqTransport {
   private readonly rateUntil = new Map<string, number>()
   constructor(private readonly fetchHttp: typeof fetch) {}
 
-  private async token(row: Connection): Promise<string | null> {
+  private async token(row: Connection, signal: AbortSignal): Promise<string | null> {
     const cached = this.tokens.get(row.id)
     if (cached?.encryptedSecret === row.secret_enc && cached.expiresAt > Date.now() + 60_000) return cached.token
     const res = await this.fetchHttp('https://api.bot.qq.com/app/getAppAccessToken', {
@@ -187,7 +190,7 @@ export class QqTransport {
       redirect: 'error',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ appId: row.bot_id, clientSecret: decryptSecret(row.secret_enc) }),
-      signal: AbortSignal.timeout(7500),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(7500)]),
     })
     if (res.status === 429) {
       this.backoff(row.id, res)
@@ -208,17 +211,17 @@ export class QqTransport {
     this.rateUntil.set(id, Date.now() + (Number.isFinite(delay) ? Math.max(1000, delay) : 60_000))
   }
 
-  async send(row: Connection, event: ImEvent, authorize: () => Promise<boolean>): Promise<Delivery> {
+  async send(row: Connection, event: ImEvent, authorize: () => Promise<boolean>, signal: AbortSignal): Promise<Delivery> {
     if (Date.now() < (this.rateUntil.get(row.id) ?? 0)) return { status: 'retry', reason: 'qq_rate_limited' }
     if (!openId(event.target_id)) return { status: 'failed', reason: 'invalid_target' }
     let token: string | null
     try {
-      token = await this.token(row)
+      token = await this.token(row, signal)
     } catch {
-      return { status: 'failed', reason: 'qq_token_unavailable' }
+      return { status: 'failed', reason: signal.aborted ? 'settings_changed' : 'qq_token_unavailable' }
     }
     if (!token) return { status: 'failed', reason: Date.now() < (this.rateUntil.get(row.id) ?? 0) ? 'qq_rate_limited' : 'qq_token_unavailable' }
-    if (!(await authorize())) return { status: 'failed', reason: 'settings_changed' }
+    if (!(await authorize()) || signal.aborted) return { status: 'failed', reason: 'settings_changed' }
     if (Date.now() >= event.expires_at) return { status: 'expired', reason: 'reply_window_expired' }
     const base = 'https://api.bot.qq.com'
     const path = event.kind === 'group' ? 'groups' : 'users'
@@ -229,7 +232,7 @@ export class QqTransport {
         redirect: 'error',
         headers: { authorization: 'QQBot ' + token, 'content-type': 'application/json' },
         body: JSON.stringify({ msg_type: 0, content: event.reply, msg_id: event.external_id, msg_seq: 1 }),
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
       })
       if (response.status >= 500) return { status: 'unknown', reason: 'qq_result_unknown' }
       if (response.status === 401) this.tokens.delete(row.id)

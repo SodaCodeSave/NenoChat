@@ -31,13 +31,13 @@ process.env.NODE_ENV = 'test'
 process.env.DATA_DIR = dataDir
 process.env.DATABASE_URL = testDatabaseUrl(import.meta.url)
 process.env.LOG_LEVEL = 'fatal'
-process.env.IM_BRIDGE_ENABLED = 'true'
 process.env.PUBLIC_BASE_URL = 'https://example.test'
 
 let app: FastifyInstance
 let origin: string
 let db: typeof import('../src/db')
 let buildApp: typeof import('../src/app').buildApp
+let admin: { id: string; token: string }
 let owner: { id: string; token: string }
 let outsider: { id: string; token: string }
 let providerId: string
@@ -48,7 +48,10 @@ let onebotId: string
 let qqId: string
 let otherQqId: string
 let nap: WebSocketServer
+let napEndpoint: string
+let alternativeNapEndpoint: string
 let napSocket: WebSocket
+let napIdentified: WebSocket | undefined
 let napAuth: string | undefined
 let serial = 0
 const napSends: string[] = []
@@ -56,6 +59,7 @@ const qqSends: Array<{ url: string; auth: string | null; body: Record<string, un
 const qqTokens: string[] = []
 const prompts: Array<{ messages: Array<{ role: string; content: string }>; tools?: unknown }> = []
 const waits = new Map<string, () => void>()
+const abortedWaits = new Set<string>()
 let breakNapReply = false
 let breakQqReply = false
 const upstream = createServer((req, res) => {
@@ -71,8 +75,10 @@ const upstream = createServer((req, res) => {
       }))
     }
     const delayed = /WAIT_[A-Z]+/.exec(body)?.[0]
-    if (delayed && !waits.has(delayed)) waits.set(delayed, send)
-    else send()
+    if (delayed && !waits.has(delayed)) {
+      waits.set(delayed, send)
+      res.once('close', () => { if (!res.writableEnded) abortedWaits.add(delayed) })
+    } else send()
   })
 })
 const qqFetch: typeof fetch = async (input, init) => {
@@ -119,9 +125,8 @@ async function register(username: string) {
 }
 
 async function configure(adapter: 'qq' | 'onebot11', id: string, secret: string) {
-  const row = await ok('POST', '/admin/im/connections', owner.token, {
-    ownerId: owner.id, label: adapter + id, botId: id, secret, adapter,
-    endpoint: adapter === 'onebot11' ? process.env.IM_NAPCAT_ENDPOINTS : undefined,
+  const row = await ok('POST', '/im/connections', owner.token, { label: adapter + id, botId: id, secret, adapter,
+    endpoint: adapter === 'onebot11' ? napEndpoint : undefined,
   })
   expect(row.enabled).toBe(false)
   expect(row.secret).toBeUndefined()
@@ -129,7 +134,7 @@ async function configure(adapter: 'qq' | 'onebot11', id: string, secret: string)
     personaId, conversationId, whiteList: adapter === 'onebot11' ? [groupId] : ['group_QQ'],
     allowVisitors: true,
   })
-  await ok('PATCH', '/admin/im/connections/' + row.id, owner.token, { enabled: true })
+  await ok('PATCH', '/im/connections/' + row.id + '/transport', owner.token, { enabled: true })
   return row.id as string
 }
 
@@ -182,7 +187,9 @@ beforeAll(async () => {
   await once(upstream, 'listening')
   nap = new WebSocketServer({ port: 0, host: '127.0.0.1' })
   await once(nap, 'listening')
-  process.env.IM_NAPCAT_ENDPOINTS = 'ws://127.0.0.1:' + (nap.address() as { port: number }).port + '/'
+  napEndpoint = 'ws://127.0.0.1:' + (nap.address() as { port: number }).port + '/'
+  alternativeNapEndpoint = new URL('/alternative', napEndpoint).href
+  process.env.IM_NAPCAT_ENDPOINTS = [napEndpoint, alternativeNapEndpoint].join(',')
   nap.on('connection', (socket, req) => {
     napSocket = socket
     napAuth = req.headers.authorization
@@ -190,6 +197,7 @@ beforeAll(async () => {
       const text = raw.toString()
       const frame = JSON.parse(text)
       if (frame.action === 'get_login_info') {
+        napIdentified = socket
         socket.send(`{"status":"ok","retcode":0,"data":{"user_id":${botId}},"echo":${JSON.stringify(frame.echo)}}`)
       } else {
         napSends.push(text)
@@ -205,9 +213,17 @@ beforeAll(async () => {
   ;({ buildApp } = await import('../src/app'))
   db = await import('../src/db')
   await startApp()
+  admin = await register('im_admin')
   owner = await register('im_owner')
   outsider = await register('im_other')
-  await db.run(db.getDb(), 'UPDATE users SET is_admin = 1 WHERE id = ?', [owner.id])
+  expect(await ok('GET', '/admin/settings/im', admin.token)).toEqual({ enabled: false })
+  expect((await ok('GET', '/im/connections', owner.token)).enabled).toBe(false)
+  const draft = await ok('POST', '/im/connections', owner.token, {
+    adapter: 'qq', botId: '110000009', label: '停用时配置的草稿', secret: 'fixture-draft-qq-secret',
+  })
+  expect((await api('PATCH', '/im/connections/' + draft.id + '/transport', owner.token, { enabled: true })).status).toBe(409)
+  expect(nap.clients.size).toBe(0)
+  expect(await ok('PATCH', '/admin/settings/im', admin.token, { enabled: true })).toEqual({ enabled: true })
   providerId = (await ok('POST', '/ai/providers', owner.token, {
     name: 'Mock model', baseUrl: 'http://127.0.0.1:' + (upstream.address() as { port: number }).port + '/v1',
     model: 'test', keyLocation: 'server', apiKey: 'fixture-model-key',
@@ -246,21 +262,59 @@ afterAll(async () => {
   rmSync(dataDir, { recursive: true, force: true })
 })
 
-it('protects connection configuration and rejects out-of-allowlist endpoints', async () => {
-  expect((await api('GET', '/admin/im/connections', outsider.token)).status).toBe(403)
+it('lets ordinary owners self-configure both transports and keeps credentials write-only', async () => {
+  expect((await api('GET', '/im/connections')).status).toBe(401)
+  expect((await api('GET', '/admin/settings/im', owner.token)).status).toBe(403)
+  expect((await api('PATCH', '/admin/settings/im', owner.token, { enabled: false })).status).toBe(403)
+  expect((await api('GET', '/admin/im/connections', admin.token)).status).toBe(404)
   expect((await api('GET', '/im/connections/' + qqId + '/events', outsider.token)).status).toBe(404)
+  expect((await api('PATCH', '/im/connections/' + qqId + '/transport', outsider.token, {
+    enabled: false, secret: 'fixture-unauthorized',
+  })).status).toBe(404)
+  expect((await api('PATCH', '/im/connections/' + qqId, outsider.token, {
+    personaId, conversationId, whiteList: [], allowVisitors: true,
+  })).status).toBe(404)
   expect((await api('POST', '/im/connections/' + qqId + '/pairing', outsider.token, {})).status).toBe(404)
-  expect((await api('POST', '/admin/im/connections', owner.token, {
-    label: 'bad', ownerId: owner.id, adapter: 'onebot11', botId: '123',
+  expect((await api('POST', '/im/connections', owner.token, {
+    label: 'bad owner', ownerId: outsider.id, adapter: 'qq', botId: '123', secret: 'fixture-qq-token',
+  })).status).toBe(400)
+  expect((await api('POST', '/im/connections', owner.token, {
+    label: 'bad endpoint', adapter: 'onebot11', botId: '123',
     endpoint: 'ws://127.0.0.1:1234/', secret: 'fixture-ws-token',
   })).status).toBe(400)
-  expect((await api('PATCH', '/admin/im/connections/' + onebotId, owner.token, {
-    enabled: true, endpoint: 'ws://127.0.0.1:1234/',
+  expect((await api('PATCH', '/im/connections/' + onebotId + '/transport', owner.token, {
+    endpoint: 'ws://127.0.0.1:1234/',
   })).status).toBe(400)
-  const list = await ok('GET', '/admin/im/connections', owner.token)
-  expect(JSON.stringify(list)).not.toContain(qqSecret)
-  expect(JSON.stringify(list)).not.toContain(napToken)
+  expect((await api('PATCH', '/im/connections/' + onebotId + '/transport', owner.token, {
+    endpoint: alternativeNapEndpoint, secret: '',
+  })).data).toMatchObject({ error: { message: '更换 NapCat 地址时，请为新地址填写 Token' } })
+  expect((await ok('GET', '/im/connections', outsider.token)).connections).toEqual([])
+  const saved = await db.one<{ secret_enc: string }>(db.getDb(), 'SELECT secret_enc FROM im_connections WHERE id = ?', [qqId])
+  const edited = await ok('PATCH', '/im/connections/' + qqId + '/transport', owner.token, {
+    label: '客户端配置的 QQ', secret: '', sandbox: true,
+  })
+  expect(edited).toMatchObject({ label: '客户端配置的 QQ', enabled: true, hasSecret: true })
+  expect(edited.webhook).toBe('https://example.test/api/v1/im/qq/' + qqId)
+  expect(saved?.secret_enc).not.toBe(qqSecret)
+  expect(await db.one(db.getDb(), 'SELECT secret_enc FROM im_connections WHERE id = ?', [qqId])).toEqual(saved)
+  const list = await ok('GET', '/im/connections', owner.token)
+  expect(list).toMatchObject({ connectionLimit: 5 })
+  expect(list.connections).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: onebotId, endpoint: napEndpoint, hasSecret: true }),
+    expect.objectContaining({ id: qqId, endpoint: null, hasSecret: true }),
+  ]))
+  expect(JSON.stringify(list)).not.toMatch(/secret_enc|fixture-secret-qq-2026|fixture-nap-token/)
   expect(napAuth).toBe('Bearer ' + napToken)
+})
+
+it('enforces the per-owner connection limit even for concurrent creates', async () => {
+  const results = await Promise.all(Array.from({ length: 6 }, (_, index) =>
+    api('POST', '/im/connections', outsider.token, {
+      adapter: 'qq', botId: String(110001100 + index), label: '草稿 ' + index,
+      secret: 'fixture-limited-qq-secret',
+    })))
+  expect(results.map(({ status }) => status).sort()).toEqual([201, 201, 201, 201, 201, 409])
+  expect((await ok('GET', '/im/connections', outsider.token)).connections).toHaveLength(5)
 })
 
 it('verifies QQ handshake, exact signed bytes, timestamp, AppID and bot credentials', async () => {
@@ -317,7 +371,14 @@ it('allows a bound private sender to select an existing role and leaves App mess
 })
 
 it('acknowledges QQ before the model finishes, syncs immediately, and deduplicates signed replays', async () => {
-  const pair = await ok('POST', '/im/connections/' + qqId + '/pairing', owner.token, {})
+  const route = '/im/connections/' + qqId + '/pairing'
+  for (const invalid of [{ qq: '123456789' }, { openid: 'invalid openid' }, { ownerId: outsider.id }]) {
+    expect((await api('POST', route, owner.token, invalid)).status).toBe(400)
+  }
+  const pair = await ok('POST', route, owner.token, { openid: 'open_A' })
+  expect((await callback(qqPayload(pair.command, 'open_a'))).data).toEqual({ op: 12 })
+  expect(await db.one(db.getDb(), 'SELECT bound_id, pairing_attempts FROM im_connections WHERE id = ?', [qqId]))
+    .toEqual({ bound_id: null, pairing_attempts: 0 })
   const pairBody = qqPayload(pair.command)
   expect((await callback(pairBody)).data).toEqual({ op: 12 })
   await until(() => expect(qqSends).toHaveLength(1))
@@ -481,7 +542,7 @@ it('does not resend unknown outbound results after reconnect or restart', async 
   await app.close()
   await startApp()
   await callback(body)
-  await until(() => expect(napSocket.readyState).toBe(WebSocket.OPEN))
+  await waitForNap()
   napMessage('NAP_DISCONNECT', { id: napId })
   await until(async () => {
     const page = await history(secondConversationId)
@@ -577,10 +638,21 @@ const privateNote = '记忆测试代号 NEBULA_PRIVATE'
 const qqNote = '机器人作用域代号 QQ_ORCHARD'
 const otherGroup = 'group_OTHER'
 
+async function waitForNap(previousSocket?: WebSocket) {
+  await until(async () => {
+    const list = await ok('GET', '/im/connections', owner.token)
+    expect(list.connections.find((row: { id: string }) => row.id === onebotId)?.status).toBe('connected')
+    expect(napSocket).not.toBe(previousSocket)
+    expect(napSocket).toBe(napIdentified)
+    expect(napSocket.readyState).toBe(WebSocket.OPEN)
+  })
+}
+
 async function napTurn(content: string, sender = noteGuest) {
+  await waitForNap()
   const before = napSends.length
   const id = napMessage(content, { sender })
-  await until(() => expect(napSends).toHaveLength(before + 1))
+  await until(() => expect(napSends, 'OneBot reply for ' + content).toHaveLength(before + 1))
   return { id, reply: napSends.at(-1) }
 }
 
@@ -607,15 +679,11 @@ it('recalls a deliberate private note after the original turn leaves the window 
   expect(lastPrompt()).not.toContain('原始聊天中提过')
 
   const previousSocket = napSocket
-  await ok('PATCH', '/admin/im/connections/' + onebotId, owner.token, { enabled: false })
+  await ok('PATCH', '/im/connections/' + onebotId + '/transport', owner.token, { enabled: false })
   await app.close()
   await startApp()
-  await ok('PATCH', '/admin/im/connections/' + onebotId, owner.token, { enabled: true })
-  await until(async () => {
-    expect(napSocket).not.toBe(previousSocket)
-    const list = await ok('GET', '/im/connections', owner.token)
-    expect(list.connections.find((row: { id: string }) => row.id === onebotId)?.status).toBe('connected')
-  })
+  await ok('PATCH', '/im/connections/' + onebotId + '/transport', owner.token, { enabled: true })
+  await waitForNap(previousSocket)
   await napTurn('以前保存的测试代号是什么？')
   expect(lastPrompt()).toContain('【当前会话的独立记忆】')
   expect(lastPrompt()).toContain(privateNote)
@@ -667,9 +735,9 @@ it('isolates explicit facts by visitor, bot, group, and owner identity', async (
 })
 
 it('keeps private notes hidden in shared mode and inaccessible during disconnect', async () => {
-  await ok('PATCH', '/admin/im/connections/' + qqId, owner.token, { enabled: false })
+  await ok('PATCH', '/im/connections/' + qqId + '/transport', owner.token, { enabled: false })
   expect((await callback(qqPayload('DISABLED_READ', 'note_visitor'))).status).toBe(404)
-  await ok('PATCH', '/admin/im/connections/' + qqId, owner.token, { enabled: true })
+  await ok('PATCH', '/im/connections/' + qqId + '/transport', owner.token, { enabled: true })
   await qqTurn('恢复连接后的记忆是什么？', 'note_visitor')
   expect(lastPrompt()).toContain(qqNote)
 
@@ -742,4 +810,75 @@ it('retires external private notes on role deletion and account-wide memory rese
   expect(lastPrompt()).not.toMatch(/QQ_ORCHARD|换回角色后还能回忆吗/)
   const settings = await ok('GET', '/im/personas/' + personaId, owner.token)
   expect(JSON.stringify(settings)).toContain('PUBLIC_RELATION')
+})
+
+it('globally stops admission, NapCat sockets, and in-flight replies, then resumes owners’ enabled bots', async () => {
+  const before = qqSends.length
+  await callback(qqPayload('WAIT_GATE 已进入生成', 'gate_visitor'))
+  await until(() => expect(waits.has('WAIT_GATE')).toBe(true))
+  const queued = qqPayload('QUEUED_BEFORE_GLOBAL_OFF', 'gate_visitor')
+  expect((await callback(queued)).status).toBe(200)
+  const activeSocket = napSocket
+  expect(await ok('PATCH', '/admin/settings/im', admin.token, { enabled: false })).toEqual({ enabled: false })
+  const disabled = await ok('GET', '/im/connections', owner.token)
+  expect(disabled.enabled).toBe(false)
+  expect(disabled.connections.find((row: { id: string }) => row.id === qqId)).toMatchObject({
+    enabled: true, status: 'disabled', hasSecret: true,
+  })
+  expect((await callback(qqPayload('REJECTED_WHILE_OFF', 'gate_visitor'))).status).toBe(404)
+  expect((await callback(JSON.stringify({ op: 13, d: { plain_token: 'test', event_ts: '1725442341' } }))).status).toBe(404)
+  expect((await api('PATCH', '/im/connections/' + qqId + '/transport', owner.token, { enabled: true })).status).toBe(409)
+  await until(() => expect(activeSocket.readyState).toBe(WebSocket.CLOSED))
+  await until(() => expect(abortedWaits.has('WAIT_GATE')).toBe(true))
+  expect(qqSends).toHaveLength(before)
+
+  await ok('PATCH', '/admin/settings/im', admin.token, { enabled: true })
+  await until(async () => {
+    const queuedEvent = await db.one<{ status: string; reason: string }>(db.getDb(),
+      'SELECT status, reason FROM im_events WHERE external_id = ?', [JSON.parse(queued).d.id])
+    expect(queuedEvent).toEqual({ status: 'failed', reason: 'settings_changed' })
+  })
+  expect(qqSends).toHaveLength(before)
+  expect(prompts.some((prompt) => JSON.stringify(prompt).includes('QUEUED_BEFORE_GLOBAL_OFF'))).toBe(false)
+  // No browser or App WebSocket is connected. A platform callback still generates and sends on the server.
+  expect(await qqTurn('SERVER_REPLIES_WITHOUT_CLIENT', 'gate_visitor')).toBe('这是一条纯文本回复。')
+  expect(lastPrompt()).toContain('SERVER_REPLIES_WITHOUT_CLIENT')
+  await waitForNap(activeSocket)
+})
+
+it('replaces the verified owner and pending codes while keeping the same NenoChat private conversation', async () => {
+  const route = '/im/connections/' + otherQqId + '/pairing'
+  const credentials = { id: otherQqId, bot: '110000002', key: otherQqKey }
+  const readyToReissue = () => db.run(db.getDb(), 'UPDATE im_connections SET pairing_issued_at = 0 WHERE id = ?', [otherQqId])
+  const currentOwner = () => db.one<{ bound_id: string | null }>(db.getDb(), 'SELECT bound_id FROM im_connections WHERE id = ?', [otherQqId])
+  const first = await ok('POST', route, owner.token, { openid: 'original_openid' })
+  await qqTurn(first.command, 'original_openid', undefined, true)
+  expect(await currentOwner()).toEqual({ bound_id: 'original_openid' })
+  expect((await api('POST', route, outsider.token, {
+    openid: 'outsider_openid', replaceBoundId: 'original_openid',
+  })).status).toBe(404)
+  await readyToReissue()
+  const replacement = await ok('POST', route, owner.token, {
+    openid: 'interim_openid', replaceBoundId: 'original_openid',
+  })
+  expect(await currentOwner()).toEqual({ bound_id: null })
+  await qqTurn('OLD_OWNER_BECAME_VISITOR', 'original_openid', undefined, true)
+  expect(lastPrompt()).not.toContain('PRIVATE_PROFILE')
+  expect((await history()).some((item) => item.content === 'OLD_OWNER_BECAME_VISITOR')).toBe(false)
+
+  await readyToReissue()
+  const next = await ok('POST', route, owner.token, { openid: 'new_openid' })
+  await callback(qqPayload(replacement.command, 'interim_openid'), credentials)
+  await callback(qqPayload(next.command, 'original_openid'), credentials)
+  await callback(qqPayload(next.command, 'new_openid', 'group_QQ'), credentials)
+  expect(await currentOwner()).toEqual({ bound_id: null })
+  await qqTurn(next.command, 'new_openid', undefined, true)
+  expect(await currentOwner()).toEqual({ bound_id: 'new_openid' })
+  await qqTurn('NEW_OWNER_CONTINUES_PRIVATE_CHAT', 'new_openid', undefined, true)
+  expect(lastPrompt()).toContain('PRIVATE_PROFILE')
+  expect((await history()).find((item) => item.content === 'NEW_OWNER_CONTINUES_PRIVATE_CHAT')?.meta?.im)
+    .toMatchObject({ senderId: 'new_openid' })
+  await qqTurn('NEW_OWNER_IN_GROUP', 'new_openid', 'group_QQ', true)
+  expect(lastPrompt()).not.toContain('PRIVATE_PROFILE')
+  expect((await history()).some((item) => item.content === 'NEW_OWNER_IN_GROUP')).toBe(false)
 })

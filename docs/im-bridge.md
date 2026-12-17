@@ -1,21 +1,23 @@
 # QQ 外部 IM 接入
 
-NenoChat 服务端接收 QQ 消息、持久化入站事件并调用服务端模型。Web 和桌面客户端负责配置及同步，退出客户端后桥仍由服务端运行。
+NenoChat 服务端接收 QQ 消息、持久化入站事件并调用服务端模型。用户在 Web、桌面或 Android 客户端的「外部 IM」设置中配置自己的机器人。服务端保存凭证、维持连接并处理回复，所有客户端关闭后机器人仍可运行。
 
 ## 服务器配置
 
-1. 升级服务端并应用 PostgreSQL 迁移，然后在服务端环境设置 `IM_BRIDGE_ENABLED=true`。每条连接创建时处于停用状态。
-2. NapCat 使用 **WebSocket 服务端**（正向 WS），开启 Token，消息格式选 **消息段数组**。绑定到回环或受信任内网地址。NenoChat 主动连接 NapCat，不需要对外暴露 NapCat。将完整地址写入服务端的 `IM_NAPCAT_ENDPOINTS`，多个地址用逗号分隔，例如 `ws://127.0.0.1:3001/,wss://192.168.1.20:3001/`。只接受明确列出的内网 IPv4 地址，地址不带凭证、查询参数或片段。容器部署使用 NenoChat 进程实际能访问的内网 IP。 [NapCat 网络配置](https://napneko.pages.dev/config/basic)
-3. QQ 官方机器人先在 QQ 开放平台启用沙箱，并加入可测试的私聊账号和群。NenoChat 的沙箱标签记录配置意图，群和账号资格由 QQ 平台决定。QQ 当前使用统一的 `api.bot.qq.com` API 及访问凭证端点。将 NenoChat 的 `PUBLIC_BASE_URL` 配成公网 HTTPS 地址，将管理面板生成的回调路径转发到同一 Fastify 服务。反向代理必须保留原始请求体和签名请求头。腾讯读取客户端 TLS 终点，无需让 Fastify 在代理之后再次终止 TLS。 [QQ 接口调用与鉴权](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/api-use.html) · [QQ 事件订阅与通知](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html)
-4. 服务器管理员进入 `/admin/#/im` 新建连接，填接入账号的 NenoChat 用户 ID。NapCat 使用机器人自身的 QQ 号与 Token，QQ 官方使用 AppID 与 AppSecret。启用连接后，QQ 开放平台可完成握手。订阅 **C2C_MESSAGE_CREATE** 与 **GROUP_AT_MESSAGE_CREATE**。Token 和 AppSecret 以服务器 `SECRET_KEY` 加密落库，更换凭证时重新输入。
-5. 接入账号进入 **设置 → 能力扩展 → 外部 IM**，选择该角色的一段已有 AI 私聊，按需启用访客私聊。白名单填写 NapCat 的 QQ 群号或 QQ 官方平台事件里的 `group_openid`。群列表留空时所有群都忽略。为所用模型配置服务端可用的模型和凭证，只有客户端能读取密钥时，回复状态会提示配置问题。
+1. 升级服务端并应用 PostgreSQL 迁移。服务器管理员在 `/admin/#/im` 打开「允许外部 IM」。全局开关默认关闭，旧版环境变量 `IM_BRIDGE_ENABLED` 已由此开关替代。已有机器人配置、凭证和绑定保留。
+2. NapCat 使用 **WebSocket 服务端**（正向 WS），开启 Token，消息格式选 **消息段数组**。绑定到回环或受信任内网地址。NenoChat 主动连接 NapCat，不需要对外暴露 NapCat。将完整地址写入服务端的 `IM_NAPCAT_ENDPOINTS`，多个地址用逗号分隔，所列地址可供本服用户在其机器人设置中使用。只填写专供 NapCat 的地址，例如 `ws://127.0.0.1:3001/,wss://192.168.1.20:3001/`。只接受明确列出的内网 IPv4 地址，地址不带凭证、查询参数或片段。容器部署使用 NenoChat 进程实际能访问的内网 IP。 [NapCat 网络配置](https://napneko.pages.dev/config/basic)
+3. QQ 官方机器人先在 QQ 开放平台启用沙箱，并加入可测试的私聊账号和群。NenoChat 的沙箱标签记录配置意图，群和账号资格由 QQ 平台决定。QQ 当前使用统一的 `api.bot.qq.com` API 及访问凭证端点。将 NenoChat 的 `PUBLIC_BASE_URL` 配成公网 HTTPS 地址，将客户端「外部 IM」设置显示的回调路径转发到同一 Fastify 服务。反向代理必须保留原始请求体和签名请求头。腾讯读取客户端 TLS 终点，无需让 Fastify 在代理之后再次终止 TLS。 [QQ 接口调用与鉴权](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/api-use.html) · [QQ 事件订阅与通知](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html)
+4. 用机器人所属的 NenoChat 账号进入 **设置 → 能力扩展 → 外部 IM**，点「添加机器人」。NapCat 填机器人自身的 QQ 号、正向 WebSocket 地址和 Token。QQ 官方填 AppID 和 AppSecret。每个账号最多配置 5 个机器人，新建后默认停用。同一机器人或 NapCat 地址在一个服务端只配置一次。凭证以服务器 `SECRET_KEY` 加密落库，页面仅显示保存状态，编辑留空会沿用原凭证。更换 NapCat 地址时须填写新地址的 Token。机器人类型和标识在创建时确定。
+5. 选择现有 AI 私聊，按需填写群白名单和开启访客私聊，再点「启用机器人」。白名单填写 QQ 群号或官方事件的 `group_openid`。留空时忽略所有群。QQ 官方在开放平台填写客户端显示的公网 HTTPS 回调地址，订阅 **C2C_MESSAGE_CREATE** 与 **GROUP_AT_MESSAGE_CREATE**。为所选角色配置服务器可用的模型和凭证，只存在于客户端的模型密钥无法用于外部 IM。
+
+关闭全局开关后，服务端拒绝新 Webhook，停止接收入队并关闭 NapCat 连接。工作进程每半秒检查全局开关并取消正在生成的旧轮次。连接的启用偏好和设置仍可查看，再次开启会恢复此前启用的连接。已经发出的请求可能已经到达 QQ，发送结果未知时桥不会重发。
 
 | 配对 | 操作 |
 | --- | --- |
 | NapCat | 在 NenoChat 页填你自己的 QQ 数字账号，生成配对码，再用同一 QQ 账号私发给机器人。 |
-| QQ 官方机器人 | 直接生成配对码，从你要绑定的 QQ 私聊发送，服务端记录当前机器人范围内的私聊 openid。 |
+| QQ 官方机器人 | 填写此机器人收到的 C2C 私聊用户 OpenID，生成配对码，再从同一 OpenID 对应的私聊发送。未知时可留空，服务端通过配对识别该机器人的私聊 OpenID。 |
 
-配对码有效期五分钟，单次消费，最多五次验证尝试。连接属于指定的 NenoChat 账号，配对前须选择该账号所属的已有会话。变更接入配置会让尚未消费的码失效。解除绑定后可重新申请。配对指令不会进入会话、模型上下文或消息日志。
+配对身份是你本人的 QQ 私聊账号。服务端从登录会话确定 NenoChat 账号，且只允许选择该账号所属的已有 AI 私聊。配对码有效期五分钟，单次消费，最多五次验证尝试。指定身份后，仅该发送者能验证。更换主人身份会立即撤销原绑定并作废旧配对码，验证新身份后继续所选的原会话。变更接入配置也会作废尚未消费的码。配对指令不会进入会话、模型上下文或消息日志。
 
 ## 对话与记忆
 
@@ -31,16 +33,16 @@ NenoChat 服务端接收 QQ 消息、持久化入站事件并调用服务端模�
 
 QQ 官方 Webhook 按原始字节验签，入队提交后返回 ACK。每轮至多提交一条纯文本被动回复。QQ 官方群、私聊分别有 5 分钟和 60 分钟的被动回复窗口。NapCat 在桥内采用 2 分钟回复窗口。 [QQ 发送消息](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md) · [QQ 回调验签](https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/dev-prepare/interface-framework/sign.md) · [OneBot 11 消息事件](https://github.com/botuniverse/onebot-11/blob/master/event/message.md)
 
-模型生成上限为 25 秒，且不超过本轮剩余回复时间。重复入站按连接及 QQ 会话去重。尚未提交发送的 NapCat 回复可在窗口内等待重连。已经提交发送且结果未知的消息标记为「发送结果未知」，重启会继续待处理队列，不重放这些发送。已确认发送表示平台接口返回了消息 ID。管理员可查看连接状态，接入账号可查看最近回复及失败原因。外部 IM 仅处理文本和白名单群 @，不会运行聊天工具、媒体、资料连接器或主动发送。
+模型生成上限为 25 秒，且不超过本轮剩余回复时间。重复入站按连接及 QQ 会话去重。尚未提交发送的 NapCat 回复可在窗口内等待重连。已经提交发送且结果未知的消息标记为「发送结果未知」，重启会继续待处理队列，不重放这些发送。已确认发送表示平台接口返回了消息 ID。接入账号可在客户端查看自己机器人的连接状态、最近回复及失败原因。外部 IM 仅处理文本和白名单群 @，不会运行聊天工具、媒体、资料连接器或主动发送。
 
 ## 沙箱真人联调清单
 
-- [ ] 管理面板启用一条沙箱 QQ 连接，QQ 开放平台验证 HTTPS 回调地址，再确认两个消息事件已获授权。
+- [ ] 管理面板打开全局开关。用普通账号在客户端新建并启用一条沙箱 QQ 连接，从客户端复制 HTTPS 回调地址到 QQ 开放平台，然后验证回调及两个事件权限。
 - [ ] 使用已加入沙箱的个人账号私聊完成配对。确认一条新消息续接已选的 AI 私聊，NenoChat 两端看到一致的来源与回复状态。关闭 Web 和桌面客户端后再发一条，重开检查同步。
 - [ ] 将沙箱群的 `group_openid` 加入白名单。从两位成员分别发送群 @，验证上下文能区分发言人。再发普通群消息，确认没有进入群镜像。
 - [ ] 使用未绑定的沙箱账号询问主人关系与私聊内容，分别检查各自记忆、共享记忆和撤下共享事实后的行为。用明确的 `/共享` 指令提交一条可公开经历，再由主人审核。
 - [ ] 在各自记忆的访客私聊用 `/记住 内容` 保存一条事实，聊到原话离开近期窗口后再询问。换一个访客、机器人或群检查隔离，再用 `/忘记` 验证撤下。
 - [ ] NapCat 在受信任网络中完成配对和一次群 @。暂停 NapCat 后在可控情况下重启，核对连接状态和待发送回复。QQ 测试群分别覆盖过期、限频和发送失败。
-- [ ] 在 App 手发消息、撤销绑定、尝试错误账号和过期配对码，核对没有新增 QQ 发送。清理沙箱测试连接时可先停用服务端连接。
+- [ ] 在 App 手发消息、撤销绑定、尝试错误账号和过期配对码，核对没有新增 QQ 发送。普通账号停用自己的机器人后确认断开。管理员关闭全局开关时检查其他机器人的回调与发送也停止。
 
 仓库自动用例使用模拟 NapCat、模拟 QQ OpenAPI 和独立 PostgreSQL 数据库，测试从真实 Fastify HTTP、WS 和同步入口运行。沙箱联调需要部署方自己的机器人凭证与沙箱成员。

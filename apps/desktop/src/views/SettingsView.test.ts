@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import source from './SettingsView.vue?raw'
 import layoutSource from '../layouts/MainLayout.vue?raw'
+import imSource from '../components/settings/ImBridgeSettings.vue?raw'
 
 describe('手机端设置：分类列表 + 独立设置页', () => {
   it('未选分类时渲染列表页，选中分类后切到详情页', () => {
@@ -99,6 +100,14 @@ describe('设置页分组与统一保存反馈', () => {
     )
     expect(source).toContain('imageGeneration: ImageGenerationSettings')
     expect(source).toContain('voice: VoiceSettings')
+  })
+
+  it('外部 IM 配对说明区分主人 QQ 号、机器人私聊 OpenID 和当前登录账号', () => {
+    expect(imSource).toContain('主人 QQ 号（你本人的 QQ 数字账号）')
+    expect(imSource).toContain('主人 OpenID（此机器人的私聊用户 OpenID）')
+    expect(imSource).toContain('不知道 OpenID 可留空，由配对识别')
+    expect(imSource).toContain('验证后的 QQ 私聊身份代表当前登录的 NenoChat 用户，将继续上面选定的 AI 私聊')
+    expect(imSource).toContain('解除当前绑定并生成配对码')
   })
 
   it('关闭扮演后，角色、表情包与 NenoWorld 三个分区整体消失', () => {

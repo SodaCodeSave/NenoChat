@@ -43,7 +43,6 @@ services:
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8787}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
-      IM_BRIDGE_ENABLED: ${IM_BRIDGE_ENABLED:-false}
       IM_NAPCAT_ENDPOINTS: ${IM_NAPCAT_ENDPOINTS:-}
       DATABASE_URL: postgres://nenochat:${POSTGRES_PASSWORD:-nenochat}@postgres:5432/nenochat
       # 版本由宿主机 git 派生后注入；镜像内无 .git，留空则回退到 unknown

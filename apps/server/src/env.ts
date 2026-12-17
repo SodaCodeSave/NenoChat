@@ -14,7 +14,6 @@ const EnvSchema = z.object({
   SECRET_KEY: z.string().min(16).default('dev-only-aes-secret-change-me'),
   /** open | invite | closed */
   REGISTRATION_MODE: z.enum(['open', 'invite', 'closed']).default('open'),
-  IM_BRIDGE_ENABLED: z.enum(['true', 'false']).default('false'),
   IM_NAPCAT_ENDPOINTS: z.string().default(''),
   SERVER_NAME: z.string().default('NenoChat'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),

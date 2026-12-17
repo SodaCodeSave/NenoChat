@@ -39,6 +39,7 @@ import {
 import { reloadExternalConnectors } from '../../connectors/bootstrap'
 import * as adminAuditRepo from '../../db/repo/admin-audit'
 import * as aiRepo from '../../db/repo/ai'
+import { imGate, setImEnabled } from '../../im/gate'
 import { err } from '../../util/errors'
 
 /**
@@ -389,6 +390,20 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       loaded: reloaded.loaded,
       failed: reloaded.failed,
     }
+  })
+
+  app.get('/admin/settings/im', async (request) => {
+    await requireAdmin(request)
+    const { enabled } = await imGate(db)
+    return { enabled }
+  })
+
+  app.patch('/admin/settings/im', async (request) => {
+    const admin = await requireAdmin(request)
+    const input = parse(z.strictObject({ enabled: z.boolean() }), request.body)
+    await setImEnabled(db, input.enabled)
+    await recordAudit(db, admin, 'settings.im', 'server_settings', null, { enabled: input.enabled })
+    return { enabled: input.enabled }
   })
 
   /* ------------------------ AI 配置（全服共享供应商与余额） ------------------------ */

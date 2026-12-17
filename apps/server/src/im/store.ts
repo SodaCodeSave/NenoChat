@@ -7,6 +7,7 @@ import { isRoleplayEnabled } from '../db/repo/settings'
 import { env } from '../env'
 import { encryptSecret } from '../util/crypto'
 import { err } from '../util/errors'
+import { imGate } from './gate'
 import { emitMirror, mirrorInbound } from './mirror'
 import { forgetPrivateFacts, rememberPrivateFact } from './private-facts'
 import { type Incoming, type ImAdapter, type ImKind, napcatEndpoint, numericId, openId, passiveDeadline } from './protocol'
@@ -66,10 +67,6 @@ export interface ImEvent {
   delivery_id: string | null
 }
 
-export function bridgeEnabled(): boolean {
-  return env.IM_BRIDGE_ENABLED === 'true'
-}
-
 function qqWebhook(id: string): string | null {
   try {
     const base = new URL(env.PUBLIC_BASE_URL)
@@ -90,17 +87,17 @@ export function policy(db: DB, personaId: string, lock = false) {
   return one<Policy>(db, 'SELECT * FROM im_persona_policies WHERE persona_id = ?' + (lock ? ' FOR SHARE' : ''), [personaId])
 }
 
-export function publicConnection(row: Connection, admin = false) {
+export function publicConnection(row: Connection, bridgeEnabled: boolean) {
   return {
     id: row.id,
     label: row.label,
     adapter: row.adapter,
     botId: row.bot_id,
-    ownerId: row.owner_id,
-    endpoint: admin ? row.endpoint : undefined,
+    endpoint: row.endpoint,
+    hasSecret: Boolean(row.secret_enc),
     sandbox: row.sandbox,
     enabled: row.enabled,
-    status: bridgeEnabled() ? row.status : 'disabled',
+    status: bridgeEnabled ? row.status : 'disabled',
     lastEventAt: row.last_event_at,
     webhook: row.adapter === 'qq' ? qqWebhook(row.id) : null,
     personaId: row.persona_id,
@@ -108,13 +105,14 @@ export function publicConnection(row: Connection, admin = false) {
     selectedConversationId: row.owner_selected_conversation_id ?? row.conversation_id,
     whiteList: row.groups,
     allowVisitors: row.allow_visitors,
-    ...(admin ? {} : { boundId: row.bound_id }),
+    boundId: row.bound_id,
   }
 }
 
 export async function ownedConnection(db: DB, id: string, ownerId: string, lock = false): Promise<Connection> {
-  const row = await connection(db, id, lock)
-  if (!row || row.owner_id !== ownerId) throw err.notFound('接入不存在')
+  const row = await one<Connection>(db,
+    'SELECT * FROM im_connections WHERE id = ? AND owner_id = ?' + (lock ? ' FOR UPDATE' : ''), [id, ownerId])
+  if (!row) throw err.notFound('接入不存在')
   return row
 }
 
@@ -134,8 +132,9 @@ export async function ownerSession(db: DB, ownerId: string, id: string) {
       AND (s.persona_id IS NULL OR s.persona_id = p.id)`, [ownerId, id])
 }
 
-export async function createConnection(db: DB, input: {
-  ownerId: string
+export const IM_CONNECTION_LIMIT = 5
+
+export async function createConnection(db: DB, ownerId: string, input: {
   label: string
   adapter: ImAdapter
   botId: string
@@ -147,49 +146,67 @@ export async function createConnection(db: DB, input: {
     ? napcatEndpoint(input.endpoint ?? '', env.IM_NAPCAT_ENDPOINTS)
     : null
   if (!numericId(input.botId)) throw err.validation('机器人 QQ 号或 AppID 必须是数字字符串')
-  if (input.adapter === 'onebot11' && !endpoint) throw err.validation('请选择服务器明确允许的 NapCat 内网 WebSocket 地址')
-  if (!(await one(db, `SELECT id FROM users WHERE id = ? AND status = 'active' AND is_bot = 0`, [input.ownerId]))) {
-    throw err.notFound('NenoChat 账号不存在')
+  if (input.adapter === 'onebot11' && !endpoint) {
+    throw err.validation('NapCat 地址须为服务器 IM_NAPCAT_ENDPOINTS 中明确允许的内网 WebSocket 地址')
   }
-  const row = await one<Connection>(db, `
-    INSERT INTO im_connections (id, owner_id, adapter, bot_id, label, endpoint, sandbox, secret_enc)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING *`,
-  [ulid(), input.ownerId, input.adapter, input.botId, input.label, endpoint, input.sandbox, encryptSecret(input.secret)])
-  if (!row) throw err.conflict('此机器人或 NapCat 地址已配置')
-  return publicConnection(row, true)
+  if (input.adapter === 'qq' && input.endpoint !== undefined) throw err.validation('QQ 官方机器人使用服务器生成的 HTTPS 回调地址')
+
+  return withTx(db, async (tx) => {
+    if (!(await one(tx, `SELECT id FROM users WHERE id = ? AND status = 'active' AND is_bot = 0 FOR UPDATE`, [ownerId]))) {
+      throw err.unauthenticated('账号不可用')
+    }
+    const total = await one<{ count: number }>(tx, 'SELECT COUNT(*) AS count FROM im_connections WHERE owner_id = ?', [ownerId])
+    if ((total?.count ?? 0) >= IM_CONNECTION_LIMIT) throw err.conflict(`每个账号最多配置 ${IM_CONNECTION_LIMIT} 个机器人`)
+    const row = await one<Connection>(tx, `
+      INSERT INTO im_connections (id, owner_id, adapter, bot_id, label, endpoint, sandbox, secret_enc)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING *`,
+    [ulid(), ownerId, input.adapter, input.botId, input.label, endpoint, input.sandbox, encryptSecret(input.secret)])
+    if (!row) throw err.conflict('此机器人或 NapCat 地址已配置')
+    return publicConnection(row, false)
+  })
 }
 
-export async function updateTransport(db: DB, id: string, input: {
-  enabled: boolean
+export async function updateTransport(db: DB, id: string, ownerId: string, input: {
+  enabled?: boolean
   secret?: string
   label?: string
   endpoint?: string
+  sandbox?: boolean
 }) {
   return withTx(db, async (tx) => {
-    const row = await connection(tx, id, true)
-    if (!row) throw err.notFound('接入不存在')
+    const gate = await imGate(tx, 'share')
+    const row = await ownedConnection(tx, id, ownerId, true)
     const endpoint = input.endpoint === undefined ? row.endpoint : napcatEndpoint(input.endpoint, env.IM_NAPCAT_ENDPOINTS)
     if (input.endpoint !== undefined && (row.adapter !== 'onebot11' || !endpoint)) {
-      throw err.validation('请选择服务器明确允许的 NapCat 内网 WebSocket 地址')
+      throw err.validation('NapCat 地址须为服务器 IM_NAPCAT_ENDPOINTS 中明确允许的内网 WebSocket 地址')
     }
-    if (input.enabled) {
-      if (!bridgeEnabled()) throw err.validation('服务器尚未开启 IM_BRIDGE_ENABLED')
-      if (row.adapter === 'qq' && !qqWebhook(row.id)) throw err.validation('QQ 回调需要配置 HTTPS PUBLIC_BASE_URL')
+    if (endpoint !== row.endpoint && !input.secret) {
+      throw err.validation('更换 NapCat 地址时，请为新地址填写 Token')
+    }
+    const enabled = input.enabled ?? row.enabled
+    if (input.enabled === true) {
+      if (!gate.enabled) throw err.conflict('服务器管理员尚未开启外部 IM')
+      if (row.adapter === 'qq' && !qqWebhook(row.id)) throw err.validation('请让服务器管理员将 PUBLIC_BASE_URL 配置为公网 HTTPS 地址')
       if (row.adapter === 'onebot11' && !napcatEndpoint(endpoint ?? '', env.IM_NAPCAT_ENDPOINTS)) {
-        throw err.validation('NapCat 地址目前不在服务器允许列表内')
+        throw err.validation('NapCat 地址目前不在服务器 IM_NAPCAT_ENDPOINTS 允许列表内')
       }
+      if (!row.secret_enc && !input.secret) throw err.validation('请先填写机器人凭证')
     }
-    const transportChanged = row.enabled !== input.enabled || endpoint !== row.endpoint || Boolean(input.secret)
-    const next = await one<Connection>(tx, `
+    const transportChanged = row.enabled !== enabled || endpoint !== row.endpoint || Boolean(input.secret)
+    const updated = await one<Connection>(tx, `
       UPDATE im_connections SET enabled = ?, secret_enc = COALESCE(?, secret_enc),
-        label = COALESCE(?, label), endpoint = ?, revision = revision + 1,
-        pairing_hash = NULL, pairing_expected_id = NULL, pairing_expires_at = NULL,
+        label = COALESCE(?, label), endpoint = ?, sandbox = ?, revision = revision + ?,
+        pairing_hash = CASE WHEN ? THEN NULL ELSE pairing_hash END,
+        pairing_expected_id = CASE WHEN ? THEN NULL ELSE pairing_expected_id END,
+        pairing_expires_at = CASE WHEN ? THEN NULL ELSE pairing_expires_at END,
         last_event_at = CASE WHEN ? THEN NULL ELSE last_event_at END, status = ?
-      WHERE id = ? RETURNING *`, [
-      input.enabled, input.secret ? encryptSecret(input.secret) : null, input.label ?? null, endpoint,
-      transportChanged, transportChanged ? (input.enabled ? 'waiting' : 'disabled') : row.status, id,
+      WHERE id = ? AND owner_id = ? RETURNING *`, [
+      enabled, input.secret ? encryptSecret(input.secret) : null, input.label ?? null, endpoint,
+      row.adapter === 'qq' ? input.sandbox ?? row.sandbox : row.sandbox, transportChanged ? 1 : 0,
+      transportChanged, transportChanged, transportChanged, transportChanged,
+      transportChanged ? (enabled && gate.enabled ? 'waiting' : 'disabled') : row.status, id, ownerId,
     ])
-    return publicConnection(next!, true)
+    return publicConnection(updated!, gate.enabled)
   }).catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === '23505') {
       throw err.conflict('此 NapCat 地址已配置')
@@ -217,31 +234,42 @@ export async function updateRouting(db: DB, id: string, ownerId: string, input: 
         pairing_hash = NULL, pairing_expected_id = NULL, pairing_expires_at = NULL
       WHERE id = ? RETURNING *`,
       [input.personaId, input.conversationId, [...new Set(input.whiteList)], input.allowVisitors, id])
-    return publicConnection(updated!)
+    return publicConnection(updated!, (await imGate(tx)).enabled)
   })
 }
 
 const hashPairing = (code: string) => createHash('sha256').update(code).digest('hex')
 
-export async function issuePairing(db: DB, id: string, ownerId: string, expectedId: string | undefined) {
+export async function issuePairing(db: DB, id: string, ownerId: string, input: {
+  qq?: string
+  openid?: string
+  replaceBoundId?: string
+}) {
   return withTx(db, async (tx) => {
+    const gate = await imGate(tx, 'share')
     const row = await ownedConnection(tx, id, ownerId, true)
-    if (!bridgeEnabled() || !row.enabled) throw err.conflict('请先启用接入')
+    if (!gate.enabled || !row.enabled) throw err.conflict('请先启用服务器外部 IM 和此机器人')
     if (!row.conversation_id || !(await ownerSession(tx, ownerId, row.conversation_id))) {
       throw err.validation('请先选择现有 AI 私聊')
     }
-    if (row.bound_id) throw err.conflict('此机器人已有绑定，请先解绑')
-    if (row.adapter === 'onebot11' && (!numericId(expectedId) || expectedId === row.bot_id)) {
-      throw err.validation('请输入自己的 QQ 数字账号')
+    if (row.bound_id !== (input.replaceBoundId ?? null)) throw err.conflict('绑定已存在或已变更，请刷新设置')
+    if (row.adapter === 'onebot11' && (!numericId(input.qq) || input.qq === row.bot_id || input.openid !== undefined)) {
+      throw err.validation('请填写你本人的 QQ 数字账号')
     }
+    if (row.adapter === 'qq' && (input.qq !== undefined || (input.openid !== undefined && !openId(input.openid)))) {
+      throw err.validation('请填写此机器人的私聊用户 OpenID，或留空进行配对识别')
+    }
+    const expectedId = row.adapter === 'onebot11' ? input.qq : input.openid
     const now = Date.now()
     if (row.pairing_issued_at && now - row.pairing_issued_at < 10_000) throw err.rateLimited('请稍后再申请配对码')
     const code = randomBytes(12).toString('hex')
     const expiresAt = now + 5 * 60_000
     await run(tx, `
       UPDATE im_connections SET pairing_hash = ?, pairing_expected_id = ?, pairing_expires_at = ?,
-        pairing_attempts = 0, pairing_issued_at = ? WHERE id = ?`,
-    [hashPairing(code), row.adapter === 'onebot11' ? expectedId : null, expiresAt, now, id])
+        pairing_attempts = 0, pairing_issued_at = ?, bound_id = NULL,
+        owner_selected_conversation_id = CASE WHEN bound_id IS NOT NULL THEN NULL ELSE owner_selected_conversation_id END,
+        revision = revision + CASE WHEN bound_id IS NOT NULL THEN 1 ELSE 0 END WHERE id = ?`,
+    [hashPairing(code), expectedId ?? null, expiresAt, now, id])
     return { command: '/绑定 ' + code, expiresAt }
   })
 }
@@ -286,14 +314,16 @@ async function selectSession(db: DB, row: Connection, name: string) {
 }
 
 /** Only the built-in transport calls this after authenticating the bot. */
-export async function enqueue(db: DB, authenticated: Connection, incoming: Incoming): Promise<boolean> {
+export async function enqueue(db: DB, authenticated: Connection, incoming: Incoming, gateRevision: number) {
   const receivedAt = Date.now()
   const expiresAt = passiveDeadline(authenticated.adapter, incoming, receivedAt)
   let mirror: Awaited<ReturnType<typeof mirrorInbound>> = undefined
   const accepted = await withTx(db, async (tx) => {
+    const gate = await imGate(tx, 'share')
+    if (!gate.enabled || gate.revision !== gateRevision) return 'closed' as const
     const row = await connection(tx, authenticated.id, true)
-    if (!row?.enabled || row.revision !== authenticated.revision || !bridgeEnabled()) return false
-    if (!(await one(tx, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) return false
+    if (!row?.enabled || row.revision !== authenticated.revision) return 'closed' as const
+    if (!(await one(tx, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) return 'closed' as const
     await run(tx, "UPDATE im_connections SET status = 'connected', last_event_at = ? WHERE id = ?", [receivedAt, row.id])
     if (incoming.kind === 'group' && !row.groups.includes(incoming.targetId)) return false
     if (incoming.occurredAt < receivedAt - 24 * 60 * 60_000) return false

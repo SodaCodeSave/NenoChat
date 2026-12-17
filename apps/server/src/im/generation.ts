@@ -92,7 +92,9 @@ async function guestContext(db: DB, event: ImEvent, persona: ai.PersonaRow, chat
   return { turns, facts, publicPrompt: currentPolicy?.public_prompt ?? '' }
 }
 
-export async function generateReply(db: DB, row: Connection, event: ImEvent) {
+export async function generateReply(
+  db: DB, row: Connection, event: ImEvent, stop: AbortSignal, authorize: () => Promise<boolean>,
+) {
   if (!event.persona_id) throw new GenerationFailure('role_unavailable')
   const persona = await ai.findPersona(db, event.persona_id)
   if (!persona || persona.owner_id !== row.owner_id || persona.is_system === 1) throw new GenerationFailure('role_unavailable')
@@ -176,8 +178,9 @@ export async function generateReply(db: DB, row: Connection, event: ImEvent) {
   const remaining = event.expires_at - Date.now()
   const duration = Math.min(25_000, remaining)
   if (duration <= 0) throw new GenerationFailure('reply_window_expired')
-  const signal = AbortSignal.timeout(duration)
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(duration)])
   const result = await withProviderKey(db, provider, model, async (apiKey) => {
+    if (stop.aborted || !(await authorize())) throw new GenerationFailure('settings_changed')
     if (event.scope === 'isolated'
         && await privateMemoryFloor(db, { ...event, persona_id: persona.id }) >= event.received_at) {
       throw new GenerationFailure('settings_changed')
@@ -191,6 +194,7 @@ export async function generateReply(db: DB, row: Connection, event: ImEvent) {
     })
   }).catch((error: unknown) => {
     if (error instanceof GenerationFailure) throw error
+    if (stop.aborted) throw new GenerationFailure('settings_changed')
     throw new GenerationFailure(Date.now() >= event.expires_at || (signal.aborted && remaining <= 25_000)
       ? 'reply_window_expired' : signal.aborted ? 'model_timeout' : 'model_failed')
   })
