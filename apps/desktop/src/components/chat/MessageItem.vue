@@ -132,6 +132,13 @@ const bubbleClass = computed(() => {
 })
 
 /** 气泡风格（QQ / 简洁）下内容列改为纵向 flex，按发送方对齐；系统消息居中 */
+const imStatusLabel = computed(() => {
+  const source = props.message.meta?.im
+  if (!source) return ''
+  const statuses = { pending: '等待回复', sent: '回复已发送', failed: '回复失败', unknown: '发送结果未知', expired: '回复已超期' }
+  return source.direction === 'outbound' ? 'QQ · 已发送' : '来自 QQ · ' + statuses[source.status]
+})
+
 const contentAlign = computed(() => {
   if (!isQq.value && !isSimple.value) return ''
   if (props.message.type === 'system') return 'flex flex-col items-center'
@@ -556,6 +563,8 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
           <Icon v-if="message.pinnedAt && !isSimple" name="pin" :size="11" class="text-muted" />
           <span v-if="message.editedAt && !deleted && !isSimple" class="text-[11px] text-muted">（已编辑）</span>
         </div>
+
+        <p v-if="imStatusLabel && !deleted" class="text-[11px] text-muted">{{ imStatusLabel }}</p>
 
         <!-- 气泡容器：QQ 风格下文本消息包进气泡（引用也随气泡对齐），其余风格保持平铺 -->
         <div data-message-content class="min-w-0" :class="bubbleClass">

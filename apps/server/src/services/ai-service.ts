@@ -66,6 +66,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { all, dataDir, one, run, type DB } from '../db'
 import { withTx } from '../db/tx'
+import { retirePrivateFactsForOwner } from '../im/private-facts'
 import { allowPrivateAiEndpoint } from '../env'
 import { assertPublicUrl } from '../util/ssrf'
 import * as aiRepo from '../db/repo/ai'
@@ -855,6 +856,7 @@ export async function deletePersona(db: DB, ownerId: string, id: string): Promis
   if (current.is_assistant === 1) throw err.forbidden('通用助手不可删除')
 
   const result = await withTx(db, async (tx) => {
+    await retirePrivateFactsForOwner(tx, ownerId, id)
     await aiRepo.softDeletePersona(tx, id)
 
     const rows = await all<conversationsRepo.ConversationRow>(
@@ -1837,7 +1839,7 @@ export async function resolveEmbeddingTarget(
  * 产出「近期摘要 + 长期画像 + 记忆操作」，关系系统开着时顺带更新关系。
  * 整个函数自吞错误，失败等下次生成再试。
  */
-async function compactMemoryAfterGeneration(
+export async function compactMemoryAfterGeneration(
   db: DB,
   input: {
     conversationId: string
@@ -1845,10 +1847,11 @@ async function compactMemoryAfterGeneration(
     persona: aiRepo.PersonaRow
     provider: aiRepo.ProviderRow
     userName: string
+    signal?: AbortSignal
   },
 ): Promise<void> {
   // 内置助手不沉淀记忆：它的对话只关于设置，写进画像只会污染后续所有角色
-  if (input.persona.is_system === 1) return
+  if (input.persona.is_system === 1 || input.signal?.aborted) return
   // 通用助手：Agent 模式没有角色私事，记忆永远写全局，也不参与关系系统
   const isAssistant = input.persona.is_assistant === 1
   try {
@@ -1929,6 +1932,7 @@ async function compactMemoryAfterGeneration(
               temperature: 0.2,
               maxTokens: 1200,
               messages,
+              signal: input.signal,
               record: {
                 db,
                 ownerId: input.userId,
@@ -1997,7 +2001,7 @@ const generationQueues = new Map<string, Promise<unknown>>()
  * 后到的排队等前一个落地（成败都算），链排空了就删掉，免得 Map 无限膨胀。
  * 只在 generateOnServer 顶层入队，任务内部绝不再对同一 key 入队，不会死锁。
  */
-function enqueueGeneration<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
+export function enqueueGeneration<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
   const previous = generationQueues.get(conversationId) ?? Promise.resolve()
   const run = previous.then(task, task)
   const settled = run.then(
@@ -3567,6 +3571,7 @@ export async function callUpstream(input: {
   /** 传入后走 function calling，上游可能回 tool_calls 而不是最终回复 */
   tools?: ChatToolDef[]
   record?: UpstreamRecordContext
+  signal?: AbortSignal
 }): Promise<UpstreamResult> {
   const base = input.baseUrl.trimEnd().replace(/\/$/, '')
   const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`
@@ -3595,7 +3600,7 @@ export async function callUpstream(input: {
         stream: false,
         ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
       }),
-      signal: controller.signal,
+      signal: input.signal ? AbortSignal.any([input.signal, controller.signal]) : controller.signal,
     })
 
     if (!response.ok) {

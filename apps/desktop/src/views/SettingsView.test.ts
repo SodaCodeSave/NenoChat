@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import source from './SettingsView.vue?raw'
 import layoutSource from '../layouts/MainLayout.vue?raw'
+import imSource from '../components/settings/ImBridgeSettings.vue?raw'
+import qqScanSource from '../components/settings/QqScanSetup.vue?raw'
 
 describe('手机端设置：分类列表 + 独立设置页', () => {
   it('未选分类时渲染列表页，选中分类后切到详情页', () => {
@@ -86,9 +88,11 @@ describe('设置页分组与统一保存反馈', () => {
 
   it('连接器、MCP 与图像生成收进「能力扩展」分组', () => {
     expect(source).toContain(
-      "{ label: '能力扩展', keys: ['connectors', 'webSearch', 'voice', 'mcpSkill', 'imageGeneration'] }",
+      "{ label: '能力扩展', keys: ['connectors', 'im', 'webSearch', 'voice', 'mcpSkill', 'imageGeneration'] }",
     )
     // 网络搜索作为独立设置区， icon 与右侧目录、卡片保持一致
+    expect(source).toContain("key: 'im'")
+    expect(source).toContain('im: ImBridgeSettings')
     expect(source).toContain("key: 'webSearch'")
     expect(source).toContain("webSearch: WebSearchSettings")
     // 智能组不再直接挂这三个分区
@@ -99,6 +103,24 @@ describe('设置页分组与统一保存反馈', () => {
     expect(source).toContain('voice: VoiceSettings')
   })
 
+  it('外部 IM 配对说明区分主人 QQ 号、机器人私聊 OpenID 和当前登录账号', () => {
+    expect(imSource).toContain('主人 QQ 号（你本人的 QQ 数字账号）')
+    expect(imSource).toContain('主人 OpenID（此机器人的私聊用户 OpenID）')
+    expect(imSource).toContain('不知道 OpenID 可留空，由配对识别')
+    expect(imSource).toContain('验证后的 QQ 私聊身份代表当前登录的 NenoChat 用户，将继续上面选定的 AI 私聊')
+    expect(imSource).toContain('解除当前绑定并生成配对码')
+  })
+
+  it('外部 IM 设置提供腾讯扫码、手动添加和两种官方机器人接收方式', () => {
+    expect(imSource).toContain('<QqScanSetup')
+    expect(imSource).toContain('手动添加机器人')
+    expect(imSource).toContain('出站 WebSocket（无需公网 IP）')
+    expect(imSource).toContain('签名 Webhook（需要公网 HTTPS）')
+    expect(qqScanSource).toContain('手机 QQ 扫码添加')
+    expect(qqScanSource).toContain('在此设备打开腾讯授权页')
+    expect(qqScanSource).toContain('取消扫码')
+  })
+
   it('关闭扮演后，角色、表情包与 NenoWorld 三个分区整体消失', () => {
     expect(source).toContain("new Set<SectionKey>(['persona', 'stickers', 'nenoWorld'])")
     expect(source).toContain('!ui.roleplayEnabled && ROLEPLAY_ONLY_SECTIONS.has(section.key)')
@@ -106,6 +128,15 @@ describe('设置页分组与统一保存反馈', () => {
 
   it('AI 分区的上下文卡片也给出锚点，否则页内目录点不到', () => {
     expect(source).toContain("{ id: 'context', label: '上下文与输入'")
+  })
+
+  it('外部 IM 分区补齐页内目录锚点，id 与设置卡片一一对应', () => {
+    for (const id of ['im-connections', 'im-access', 'im-role', 'im-events']) {
+      expect(source).toContain(`{ id: '${id}'`)
+      expect(imSource).toContain(`id="${id}"`)
+    }
+    expect(source).toContain("{ id: 'im-connections'")
+    expect(source).toContain("{ id: 'im-events'")
   })
 
   it('挂载统一保存状态条，换分区时清掉上一页遗留状态', () => {

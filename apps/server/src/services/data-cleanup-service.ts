@@ -5,6 +5,7 @@ import { err } from '../util/errors'
 import * as conversationsRepo from '../db/repo/conversations'
 import * as memoryRepo from '../db/repo/memory'
 import * as messagesRepo from '../db/repo/messages'
+import { retirePrivateFactsForOwner } from '../im/private-facts'
 import { now } from '../util/clock'
 import { writeChange } from './change-log'
 
@@ -14,6 +15,7 @@ import { writeChange } from './change-log'
  */
 export async function deleteAllChatHistory(db: DB, userId: string): Promise<void> {
   await withTx(db, async (tx) => {
+    await retirePrivateFactsForOwner(tx, userId)
     const at = now()
     const aiConversations = await all<{ id: string }>(
       tx,
@@ -61,6 +63,7 @@ export async function deleteAllChatHistory(db: DB, userId: string): Promise<void
 /** 只清空 AI 记忆，聊天记录保留 */
 export async function deleteAllMemories(db: DB, userId: string): Promise<void> {
   await withTx(db, async (tx) => {
+    await retirePrivateFactsForOwner(tx, userId)
     await memoryRepo.forgetAll(tx, userId, now())
   })
 }

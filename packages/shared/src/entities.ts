@@ -199,7 +199,23 @@ export interface ReplyPreview {
   type?: MessageType
 }
 
+export interface ImMessageSource {
+  adapter: 'onebot11' | 'qq'
+  connectionId: string
+  kind: 'private' | 'group'
+  targetId: string
+  senderId: string
+  senderName?: string | null
+  externalId: string
+  direction: 'inbound' | 'outbound'
+  status: 'pending' | 'sent' | 'failed' | 'unknown' | 'expired'
+  reason?: string | null
+  deliveryId?: string | null
+}
+
 export interface MessageMeta {
+  /** Trusted transport metadata attached only by the IM bridge. */
+  im?: ImMessageSource
   mentions?: string[]
   /** @ 到的 World 人物（actor id）；同名 NPC 靠 id 而不是名字区分 */
   actorMentions?: string[]

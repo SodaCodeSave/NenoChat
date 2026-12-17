@@ -12,6 +12,7 @@ import {
   SelectViewport,
 } from 'reka-ui'
 import { computed } from 'vue'
+import Avatar from '../Avatar.vue'
 import Icon from '../Icon.vue'
 import SvgIcon from '../SvgIcon.vue'
 
@@ -22,6 +23,8 @@ export interface SelectOption {
   disabled?: boolean
   /** 选项左侧图标的 SVG 源码；null 表示显示兜底图标 */
   icon?: string | null
+  /** 选项左侧头像：设置后优先于 icon 显示，与 AI 选择框一致 */
+  avatar?: { src?: string | null; name?: string; seed?: string }
 }
 
 const props = withDefaults(
@@ -50,11 +53,11 @@ const model = defineModel<string | number | null>({ default: null })
  * 它是从「已挂载的 SelectItem」里找 label 的，而选项在 SelectPortal 里，
  * 关闭状态下根本没挂载——于是选择框永远显示占位符「请选择」。
  */
-const currentLabel = computed<string | null>(() => {
+const currentOption = computed(() => {
   if (model.value === null || model.value === undefined) return null
-  const hit = props.options.find((option) => String(option.value) === String(model.value))
-  return hit?.label ?? null
+  return props.options.find((option) => String(option.value) === String(model.value)) ?? null
 })
+const currentLabel = computed<string | null>(() => currentOption.value?.label ?? null)
 </script>
 
 <template>
@@ -64,8 +67,15 @@ const currentLabel = computed<string | null>(() => {
       class="field-shell flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-text outline-none disabled:cursor-not-allowed disabled:opacity-55"
       :class="size === 'sm' ? 'h-8 text-[12px]' : 'h-9 text-[13px]'"
     >
+      <Avatar
+        v-if="currentOption?.avatar"
+        :name="currentOption.avatar.name ?? currentLabel ?? ''"
+        :src="currentOption.avatar.src ?? null"
+        :seed="currentOption.avatar.seed ?? String(currentOption.value)"
+        :size="16"
+      />
       <span
-        v-if="triggerIcon !== undefined"
+        v-else-if="triggerIcon !== undefined"
         class="grid shrink-0 place-items-center"
         :class="size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'"
       >
@@ -98,8 +108,15 @@ const currentLabel = computed<string | null>(() => {
             :disabled="option.disabled"
             class="relative flex cursor-default select-none items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-8 text-[13px] text-text outline-none transition-colors data-[highlighted]:bg-surface-2 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[state=checked]:font-medium data-[state=checked]:text-accent"
           >
+            <Avatar
+              v-if="option.avatar"
+              :name="option.avatar.name ?? option.label"
+              :src="option.avatar.src ?? null"
+              :seed="option.avatar.seed ?? String(option.value)"
+              :size="16"
+            />
             <span
-              v-if="option.icon !== undefined"
+              v-else-if="option.icon !== undefined"
               class="grid shrink-0 place-items-center"
               :class="size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'"
             >

@@ -14,6 +14,7 @@ const EnvSchema = z.object({
   SECRET_KEY: z.string().min(16).default('dev-only-aes-secret-change-me'),
   /** open | invite | closed */
   REGISTRATION_MODE: z.enum(['open', 'invite', 'closed']).default('open'),
+  IM_NAPCAT_ENDPOINTS: z.string().default(''),
   SERVER_NAME: z.string().default('NenoChat'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   /** 允许跨域的来源，逗号分隔；* 表示全部 */

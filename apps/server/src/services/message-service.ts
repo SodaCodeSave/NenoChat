@@ -176,6 +176,7 @@ function buildForwardMeta(source: MessageRow, sourceLabel: string): MessageMeta 
   delete meta.replyTo
   delete meta.clientNonce
   delete meta.ai
+  delete meta.im
   meta.forwardedFrom = sourceLabel
   return meta
 }
