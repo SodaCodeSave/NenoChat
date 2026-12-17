@@ -6,6 +6,7 @@ import {
   type MomentCard,
   SenderType,
   extractUrls,
+  imPlatformName,
   parseMomentShare,
 } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
@@ -136,7 +137,8 @@ const imStatusLabel = computed(() => {
   const source = props.message.meta?.im
   if (!source) return ''
   const statuses = { pending: '等待回复', sent: '回复已发送', failed: '回复失败', unknown: '发送结果未知', expired: '回复已超期' }
-  return source.direction === 'outbound' ? 'QQ · 已发送' : '来自 QQ · ' + statuses[source.status]
+  const platform = imPlatformName(source.adapter)
+  return source.direction === 'outbound' ? `${platform} · 已发送` : `来自 ${platform} · ${statuses[source.status]}`
 })
 
 const contentAlign = computed(() => {

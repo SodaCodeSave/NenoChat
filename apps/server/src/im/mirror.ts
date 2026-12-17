@@ -1,4 +1,4 @@
-import { ConversationType, Permission, Role, estimateTokens, type ImMessageSource } from '@nenochat/shared'
+import { ConversationType, Permission, Role, estimateTokens, imPlatformName, type ImMessageSource } from '@nenochat/shared'
 import { one, run, type DB } from '../db'
 import * as ai from '../db/repo/ai'
 import * as conversations from '../db/repo/conversations'
@@ -46,7 +46,7 @@ export async function mirrorInbound(tx: DB, row: Connection, event: ImEvent) {
     conversationId = mirror?.conversation_id ?? null
     if (!conversationId) {
       created = await conversations.create(tx, { type: ConversationType.Group, ownerId: row.owner_id,
-        name: `QQ 群 ${event.target_id} · ${row.label}` })
+        name: `${imPlatformName(row.adapter)} 群 ${event.target_id} · ${row.label}` })
       conversationId = created.id
       // A private read-only mirror. No bot members means the native group scheduler never selects it.
       await members.upsert(tx, { conversationId, userId: row.owner_id, role: Role.Member })

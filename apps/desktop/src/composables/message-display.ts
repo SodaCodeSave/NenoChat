@@ -1,5 +1,5 @@
 import { computed } from 'vue'
-import type { Message } from '@nenochat/shared'
+import { imPlatformName, type Message } from '@nenochat/shared'
 import { messagePreview } from '@/composables/conversation'
 import { useAiStore } from '@/stores/ai'
 import { useAuthStore } from '@/stores/auth'
@@ -33,7 +33,10 @@ export function useMessageDisplay(getMessages?: () => Message[]) {
   }
 
   function senderName(message: Message): string {
-    if (message.meta?.im?.kind === 'group') return message.meta.im.senderName ?? ('QQ 成员 ' + message.meta.im.senderId)
+    if (message.meta?.im?.kind === 'group') {
+      const im = message.meta.im
+      return im.senderName ?? (imPlatformName(im.adapter) + ' 成员 ' + im.senderId)
+    }
     // 世界人物的名字随消息落下，不依赖会话里的成员表
     if (message.senderType === 'actor') return message.meta?.actor?.name ?? '镇上的人'
     // 旁白没有发言人；落到成员表里会显示成「未知用户」
