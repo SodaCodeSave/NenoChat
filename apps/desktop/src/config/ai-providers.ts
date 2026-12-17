@@ -1,3 +1,21 @@
+import radarHunyuan from '@lobehub/icons-static-svg/icons/hunyuan-color.svg?raw'
+import radarBaidu from '@lobehub/icons-static-svg/icons/baidu-color.svg?raw'
+import radarStepfun from '@lobehub/icons-static-svg/icons/stepfun-color.svg?raw'
+import radarSpark from '@lobehub/icons-static-svg/icons/spark-color.svg?raw'
+import radarTencentCloud from '@lobehub/icons-static-svg/icons/tencentcloud-color.svg?raw'
+import radarHuaweiCloud from '@lobehub/icons-static-svg/icons/huaweicloud-color.svg?raw'
+import radarBaichuan from '@lobehub/icons-static-svg/icons/baichuan-color.svg?raw'
+import radarYi from '@lobehub/icons-static-svg/icons/yi-color.svg?raw'
+import radarSenseNova from '@lobehub/icons-static-svg/icons/sensenova-color.svg?raw'
+import radarPPIO from '@lobehub/icons-static-svg/icons/ppio-color.svg?raw'
+import radarXiaomiMiMo from '@lobehub/icons-static-svg/icons/xiaomimimo.svg?raw'
+import radarQiniu from '@lobehub/icons-static-svg/icons/qiniu-color.svg?raw'
+import radarOpenRouter from '@lobehub/icons-static-svg/icons/openrouter-color.svg?raw'
+import radarOpenCode from '@lobehub/icons-static-svg/icons/opencode.svg?raw'
+import radarTogether from '@lobehub/icons-static-svg/icons/together-color.svg?raw'
+import radarDeepInfra from '@lobehub/icons-static-svg/icons/deepinfra-color.svg?raw'
+import radarBaseten from '@lobehub/icons-static-svg/icons/baseten.svg?raw'
+import radarAi360 from '@lobehub/icons-static-svg/icons/ai360-color.svg?raw'
 import openaiIcon from '@lobehub/icons-static-svg/icons/openai.svg?raw'
 import openaiTextIcon from '@lobehub/icons-static-svg/icons/openai-text.svg?raw'
 import anthropicIcon from '@lobehub/icons-static-svg/icons/anthropic.svg?raw'
@@ -178,4 +196,32 @@ export function matchModelIcon(model: string): string | null {
   if (name.includes('doubao') || name.includes('豆包')) return volcengineIcon
   if (name.includes('llama') || name.includes('mistral')) return ollamaIcon
   return null
+}
+
+// Only bundled SVGs are rendered inline; catalog data is an icon ID, never SVG markup.
+const radarIcons = new Map<string, string>([
+  ['DeepSeek', deepseekIcon], ['SiliconCloud', siliconcloudIcon], ['Alibaba', qwenIcon],
+  ['Zhipu', zhipuIcon], ['Kimi', kimiIcon], ['MiniMax', minimaxIcon], ['ByteDance', volcengineIcon],
+  ['Hunyuan', radarHunyuan],
+  ['Baidu', radarBaidu],
+  ['Stepfun', radarStepfun],
+  ['Spark', radarSpark],
+  ['TencentCloud', radarTencentCloud],
+  ['HuaweiCloud', radarHuaweiCloud],
+  ['Baichuan', radarBaichuan],
+  ['Yi', radarYi],
+  ['SenseNova', radarSenseNova],
+  ['PPIO', radarPPIO],
+  ['XiaomiMiMo', radarXiaomiMiMo],
+  ['Qiniu', radarQiniu],
+  ['OpenRouter', radarOpenRouter],
+  ['OpenCode', radarOpenCode],
+  ['Together', radarTogether],
+  ['DeepInfra', radarDeepInfra],
+  ['Baseten', radarBaseten],
+  ['Ai360', radarAi360],
+])
+
+export function radarProviderIcon(id: string | null | undefined): string | null {
+  return typeof id === 'string' ? radarIcons.get(id) ?? null : null
 }

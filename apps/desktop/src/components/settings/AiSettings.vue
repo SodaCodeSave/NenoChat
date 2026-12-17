@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { runRowRequest } from './async-actions'
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { fillEmptyPrices, lookupPrice, type PriceSuggestion } from '@/services/price-radar'
+import { catalogPrice, fillEmptyPrices, listRadarPresets, loadPriceCatalog, type PriceCatalog, type PriceSuggestion } from '@/services/price-radar'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
 import type {
@@ -39,7 +39,7 @@ import { uploadFile } from '@/api/files'
 import { resolveFileUrl } from '@/api/http'
 import { useAiStore } from '@/stores/ai'
 import { useSettingsStatusStore } from '@/stores/settings-status'
-import { AI_PROVIDER_PRESETS, matchModelIcon, matchProviderIcon } from '@/config/ai-providers'
+import { AI_PROVIDER_PRESETS, matchModelIcon, matchProviderIcon, radarProviderIcon } from '@/config/ai-providers'
 import type { ProviderAdData } from '@/config/provider-ad'
 import { isTauri } from '@/platform/device'
 import ProviderAdBanner from '@/components/settings/ProviderAdBanner.vue'
@@ -102,6 +102,54 @@ const providerForm = ref<ProviderInput>({
   iconUrl: null,
 })
 
+const radarExpanded = ref(false)
+const radarCatalog = ref<PriceCatalog>()
+const radarLoading = ref(false)
+const radarError = ref(false)
+const radarPresets = computed(() => radarCatalog.value ? listRadarPresets(radarCatalog.value, AI_PROVIDER_PRESETS) : [])
+let radarRequest: Promise<PriceCatalog> | undefined
+
+function refreshRadar(): Promise<PriceCatalog> {
+  if (radarRequest) return radarRequest
+  radarLoading.value = true
+  radarError.value = false
+  radarRequest = loadPriceCatalog().then((data) => {
+    radarCatalog.value = data
+    return data
+  }).catch((error: unknown) => {
+    radarError.value = true
+    throw error
+  }).finally(() => {
+    radarLoading.value = false
+    radarRequest = undefined
+  })
+  return radarRequest
+}
+
+function toggleRadar(): void {
+  radarExpanded.value = !radarExpanded.value
+  if (radarExpanded.value) void refreshRadar().catch(() => {})
+}
+
+watch(() => showProviderForm.value && (providerForm.value.models?.length ?? 0) > 0, (visible) => {
+  if (visible) void refreshRadar().catch(() => {})
+})
+
+function canSuggestPrice(entry: AiProviderModel): boolean {
+  const data = radarCatalog.value
+  if (!data || !data.pricesCompatible) return true
+  const { baseUrl, name } = providerForm.value
+  return catalogPrice(data, baseUrl, entry.model, AI_PROVIDER_PRESETS, name) !== null
+}
+
+function selectRadarPreset(preset: (typeof radarPresets.value)[number]): void {
+  // Dynamic endpoints are shown in the normal form before any key is entered or sent.
+  openCustomForm()
+  quickApiKey.value = ''
+  providerForm.value = { ...providerForm.value, name: preset.name, baseUrl: preset.baseUrl, model: preset.model }
+  addFormModel(preset.model)
+}
+
 const priceStates = ref(new Map<AiProviderModel, { loading: boolean; message: string }>())
 let priceGeneration = 0
 const pricePending = ref<{ entry: AiProviderModel; suggestion: PriceSuggestion; name: string; baseUrl: string; model: string } | null>(null)
@@ -112,7 +160,11 @@ async function suggestPrice(entry: AiProviderModel) {
   const model = entry.model
   const valid = () => providerForm.value.name === name && providerForm.value.baseUrl === baseUrl && !!providerForm.value.models?.includes(entry) && entry.model === model
   const suggestion = await runRowRequest(priceStates.value, entry,
-    () => lookupPrice(baseUrl, model, AI_PROVIDER_PRESETS, name), valid, 10000)
+    async () => {
+      const data = await refreshRadar()
+      if (data.pricesError) throw data.pricesError
+      return catalogPrice(data, baseUrl, model, AI_PROVIDER_PRESETS, name)
+    }, valid, 10000)
   if (!valid() || suggestion === undefined) return
   if (!suggestion) priceStates.value.set(entry, { loading: false, message: '未找到唯一且单位兼容的价格；请检查后重试。' })
   else if (generation === priceGeneration) pricePending.value = { entry, suggestion, name, baseUrl, model }
@@ -844,7 +896,8 @@ function applyPreset(presetId: string): void {
 type IconProvider = Pick<AiProvider, 'name' | 'baseUrl'> & { iconUrl?: string | null }
 
 function providerIcon(provider: IconProvider): string | null {
-  return matchProviderIcon(provider.name, provider.baseUrl)
+  const preset = radarPresets.value.find(p => p.name === provider.name && p.baseUrl === provider.baseUrl)
+  return radarProviderIcon(preset?.lobeIconId) ?? matchProviderIcon(provider.name, provider.baseUrl)
 }
 
 /** 自定义图标优先（上传或从站点抓取），没有则退回预设匹配 */
@@ -1176,6 +1229,35 @@ onBeforeUnmount(() => {
             />
             <span v-else>{{ preset.label }}</span>
           </button>
+        </div>
+        <button
+          type="button"
+          class="text-[12px] text-accent hover:underline"
+          :aria-expanded="radarExpanded"
+          aria-controls="radar-provider-presets"
+          @click="toggleRadar"
+        >{{ radarExpanded ? '收起其他供应商' : '展开其他供应商' }}</button>
+        <div v-if="radarExpanded" id="radar-provider-presets" class="space-y-1">
+          <p v-if="radarLoading" role="status" class="text-[12px] text-muted">正在读取价格速查供应商…</p>
+          <div v-else-if="radarError" class="text-[12px] text-muted">
+            价格速查暂不可用。
+            <button type="button" class="text-accent hover:underline" @click="refreshRadar().catch(() => {})">重试</button>
+          </div>
+          <p v-else-if="!radarPresets.length" class="text-[12px] text-muted">暂无其他可导入的供应商。</p>
+          <div v-else class="flex flex-wrap gap-1.5">
+            <button
+              v-for="preset in radarPresets"
+              :key="preset.id"
+              type="button"
+              :title="preset.baseUrl"
+              class="flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-[12px] text-muted hover:border-accent/50 hover:text-text"
+              @click="selectRadarPreset(preset)"
+            >
+              <SvgIcon v-if="radarProviderIcon(preset.lobeIconId)" :source="radarProviderIcon(preset.lobeIconId)!" class="h-4 w-4" />
+              <Icon v-else name="globe" class="h-4 w-4" />
+              {{ preset.label }}
+            </button>
+          </div>
         </div>
         <div class="flex items-center gap-1.5">
           <TextInput
@@ -1530,7 +1612,7 @@ onBeforeUnmount(() => {
                   @update:model-value="entry.priceOutput = $event"
                 />
               </div>
-              <Button size="sm" variant="secondary" icon="download" :disabled="priceStates.get(entry)?.loading" @click="suggestPrice(entry)">{{ priceStates.get(entry)?.loading ? '查询中…' : '从价格速查带入' }}</Button>
+              <Button v-if="canSuggestPrice(entry)" size="sm" variant="secondary" icon="download" :disabled="priceStates.get(entry)?.loading" @click="suggestPrice(entry)">{{ priceStates.get(entry)?.loading ? '查询中…' : '从价格速查带入' }}</Button>
               <p v-if="priceStates.get(entry)?.message" role="status" class="text-[11px] text-muted">{{ priceStates.get(entry)?.message }}</p>
             </div>
           </div>
@@ -1555,7 +1637,7 @@ onBeforeUnmount(() => {
           <Button icon="plug" size="sm" variant="ghost" :loading="testing" @click="testConnection">
             {{ testing ? '测试中…' : '测试连接' }}
           </Button>
-          <Button icon="close" v-if="editingProvider" size="sm" variant="ghost" @click="cancelProviderForm">
+          <Button icon="close" size="sm" variant="ghost" @click="cancelProviderForm">
             取消
           </Button>
           <Button icon="check" size="sm" variant="primary" :loading="savingProvider" @click="saveProvider">
