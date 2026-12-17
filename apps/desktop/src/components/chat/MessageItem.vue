@@ -493,10 +493,16 @@ watch(
   { flush: 'post' },
 )
 
-/** 挂载时先记下基线字数，这样流式的第一批字也能播动画 */
+/** 挂载时先记下基线，这样流式的第一批字也能播动画；非流式历史保持原样不播 */
 onMounted(() => {
   const el = markdownBody.value
-  if (el) takeAppended(el, el.textContent ?? '')
+  if (!el) return
+  if (charStream.value) {
+    takeAppended(el, '')
+    revealAppendedText(el)
+    return
+  }
+  takeAppended(el, el.textContent ?? '')
 })
 
 /* --------------------------- 代码块复制 --------------------------- */

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import {
+  ApiErrorCode,
   ChatMode,
   dayKeyOf,
   estimateTokens,
@@ -95,7 +96,8 @@ export const useAiStore = defineStore('ai', () => {
   const suggestionLoading = ref<Record<string, boolean>>({})
   /** 各 AI 会话的对话模式；服务端是唯一真相，这里只做界面镜像 */
   const sessionModes = ref<Record<string, ChatMode>>({})
-  const lastError = ref<string | null>(null)
+  /** 最近一轮生成的错误，保留结构化字段供前端解释上游状态码 */
+  const lastError = ref<unknown>(null)
   /** 各服务商的模型列表缓存；刷新后由设置页重新拉取 */
   const modelsByProvider = ref<Record<string, string[]>>({})
   const loadingModels = ref<Record<string, boolean>>({})
@@ -653,6 +655,26 @@ export const useAiStore = defineStore('ai', () => {
     target.text = ''
   }
 
+  /** 本轮通过流式气泡逐字展示过、刚落库的消息：列表不再重播整行入场 */
+  const streamedMessageIds = new Set<string>()
+  const STREAMED_ID_LIMIT = 200
+
+  function markStreamedMessage(id: string): void {
+    streamedMessageIds.add(id)
+    while (streamedMessageIds.size > STREAMED_ID_LIMIT) {
+      const oldest = streamedMessageIds.values().next().value
+      if (oldest === undefined) break
+      streamedMessageIds.delete(oldest)
+    }
+  }
+
+  /** 取走并忘掉该消息的流式标记；只需判定一次，避免长期占着集合 */
+  function consumeStreamedMessage(id: string): boolean {
+    if (!streamedMessageIds.has(id)) return false
+    streamedMessageIds.delete(id)
+    return true
+  }
+
   /** 正式消息已上屏：从流式气泡里摘掉它对应的占位文本 */
   function applySegmentDelivered(conversationId: string, message: Message): void {
     const target = streaming.value[conversationId]
@@ -661,6 +683,7 @@ export const useAiStore = defineStore('ai', () => {
     if (generationId !== target.generationId) return
     // 语音、图片等非文字段不占切段气泡
     if (message.type !== 'text') return
+    markStreamedMessage(message.id)
     target.held = target.held.slice(1)
   }
 
@@ -678,9 +701,21 @@ export const useAiStore = defineStore('ai', () => {
     if (!failed) void generateSuggestions(payload.conversationId)
   }
 
-  function applyServerError(payload: { generationId: string; conversationId: string; message: string }): void {
+  function applyServerError(payload: {
+    generationId: string
+    conversationId: string
+    message: string
+    code?: string
+    upstreamStatus?: number
+    details?: string
+  }): void {
     applyServerDone(payload, true)
-    lastError.value = payload.message
+    lastError.value = {
+      code: payload.code ?? ApiErrorCode.UPSTREAM_AI_ERROR,
+      message: payload.message,
+      upstreamStatus: payload.upstreamStatus,
+      details: payload.details,
+    }
   }
 
   /**
@@ -895,6 +930,7 @@ export const useAiStore = defineStore('ai', () => {
     applyServerDelta,
     applyServerSegment,
     applySegmentDelivered,
+    consumeStreamedMessage,
     applyServerDone,
     applyServerError,
     generateSuggestions,

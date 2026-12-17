@@ -80,7 +80,7 @@ describe('分段流式气泡的占位交接', () => {
     expect(readDisplay(store)).toBe('第一段第二段')
   })
 
-  it('正式文字消息上屏后只摘掉它对应的那一段', () => {
+  it('正式文字消息上屏后只摘掉它对应的那一段，并标记为已流式展示', () => {
     const store = useAiStore()
     store.applyServerDelta({ generationId: 'g1', conversationId: 'c1', index: 0, delta: '第一段' })
     vi.advanceTimersByTime(20)
@@ -89,6 +89,15 @@ describe('分段流式气泡的占位交接', () => {
 
     store.applySegmentDelivered('c1', textMessage())
     expect(readDisplay(store)).toBe('第二段')
+    expect(store.consumeStreamedMessage('m-text')).toBe(true)
+    // 只判定一次：列表重渲染不该再把它当新到消息重播入场
+    expect(store.consumeStreamedMessage('m-text')).toBe(false)
+  })
+
+  it('没有经过流式气泡的段落不标记为已流式展示', () => {
+    const store = useAiStore()
+    store.applySegmentDelivered('c1', textMessage())
+    expect(store.consumeStreamedMessage('m-text')).toBe(false)
   })
 
   it('其他生成、语音图片段与非文字消息不动占位', () => {

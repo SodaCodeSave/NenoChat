@@ -706,12 +706,14 @@ watch(
 
     // 贴底时新到的消息是能感知到的「到达」，给一段入场；翻历史补进来的不播。
     // 空会话里自己发出的第一条也要弹一下，首次加载历史（非待发）跳过。
+    // 流式气泡已经逐字演过的消息落库后不重播整行入场，只有整句一次到货才飞入。
     const appendedMessages = props.messages.slice(prev ?? 0)
+    const enterable = appendedMessages.filter((message) => !ai.consumeStreamedMessage(message.id))
     const allowBatch =
       (prev ?? 0) > 0 ||
       (next === 1 && appendedMessages[0]?.localStatus === 'pending')
     if (added > 0 && allowBatch && wasStick && !pendingJump.value) {
-      markFresh(appendedMessages)
+      markFresh(enterable)
     }
 
     await nextTick()

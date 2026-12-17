@@ -158,21 +158,25 @@ describe('导航与底栏选中指示器', () => {
 })
 
 describe('会话内交互', () => {
-  it('消息收发使用欠阻尼弹簧，发出从右下弹起、收到从左下浮入', () => {
-    expect(styles).toMatch(/@keyframes neno-msg-bubble-pop[\s\S]*scale\(var\(--msg-scale-from, 0\.78\)\)/)
-    expect(styles).toMatch(/\.msg-enter-send\s*\{[^}]*--msg-scale-from: 0\.68/)
-    expect(styles).toMatch(/\.msg-enter-receive\s*\{[^}]*--msg-scale-from: 0\.82/)
-    expect(styles).toMatch(/\.msg-enter-send \.msg-bubble\s*\{[^}]*transform-origin: right bottom/)
-    expect(styles).toMatch(/\.msg-enter-receive \.msg-bubble\s*\{[^}]*transform-origin: left bottom/)
+  it('消息收发使用欠阻尼弹簧，发出从右侧飞入、收到从左侧飞入，内容从底角弹簧弹出', () => {
+    expect(styles).toMatch(/@keyframes neno-msg-bubble-pop[\s\S]*scale\(var\(--msg-scale-from, 0\.86\)\)/)
+    expect(styles).toMatch(/\.msg-enter-send\s*\{[^}]*--msg-scale-from: 0\.84/)
+    expect(styles).toMatch(/\.msg-enter-receive\s*\{[^}]*--msg-scale-from: 0\.86/)
+    expect(styles).toMatch(/@keyframes neno-msg-row-send[\s\S]*translate3d\(60px, 16px, 0\)/)
+    expect(styles).toMatch(/@keyframes neno-msg-row-receive[\s\S]*translate3d\(-60px, 16px, 0\)/)
+    expect(styles).toMatch(/\.msg-enter-send \[data-message-content\][\s\S]*transform-origin: right bottom/)
+    expect(styles).toMatch(/\.msg-enter-receive \[data-message-content\][\s\S]*transform-origin: left bottom/)
+    expect(styles).toMatch(/\.msg-enter-send \[data-message-content\][\s\S]*var\(--ease-spring-soft\)/)
     expect(styles).toContain('--ease-msg-spring: linear(')
     expect(styles).toContain('--dur-msg: 480ms')
   })
 
-  it('气泡节点带可定位的类名，消息列表按方向挂入场类', () => {
+  it('气泡节点带可定位的类名，消息列表按方向挂入场类，流式落库的消息不重播整行', () => {
     expect(messageItem).toContain("bubbleNeeded ? 'msg-bubble' : ''")
     expect(messageList).toContain('freshKeys.has(row.key)')
     expect(messageList).toContain("? 'msg-enter-send'")
     expect(messageList).toContain(": 'msg-enter-receive'")
+    expect(messageList).toContain('ai.consumeStreamedMessage(message.id)')
   })
 
   it('乐观消息转正不重播入场：行标识按 clientNonce 保持稳定', () => {

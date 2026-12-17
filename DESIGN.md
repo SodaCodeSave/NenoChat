@@ -35,7 +35,7 @@
   - 微反馈（spinner、骨架屏、轻提示）：100–180ms，位移不超过 4px，只动 `opacity` / `transform`，不动宽高与布局。
   - 结构转场：一级导航之间走 `nav-forward` / `nav-back`（180ms、位移 8px、方向按导航层级），设置分区切换走 `section-swap`（160ms、位移 4px）。曲线统一 `--ease-page`（`cubic-bezier(0.22, 1, 0.36, 1)`）；只做进入动画，离开直接替换，不让两整页同时在屏上。
   - 列表重排：会话置顶 / 新消息上移走 FLIP（WAAPI 只动 `transform`，`--dur-reorder` 260ms，同一条 `--ease-page`），不走回弹，避免多行同时晃；侧栏与底栏的选中指示器用独立高亮块滑动（`--ease-spring-firm`）。
-  - 交互反馈：消息收发入场（发出从右下弹起、收到从左下浮入，气泡叠加 `--ease-msg-spring` 欠阻尼缩放，整行用 480ms 弹簧位移淡入）；回到底部按钮 `float-pop`；输入框发送按钮四态用 `send-slot` 叠在同一格里交叉淡入（缩小旋出 → 弹入）；附件 `attach-pop`；未读徽标 `badge-bump`。
+  - 交互反馈：消息收发入场走 iMessage / WhatsApp 风格（发出从右侧 60px 滑入、收到从左侧 60px 滑入，整行 480ms `--ease-msg-spring`；正文容器以底角为锚点用 `--ease-spring-soft` 从 0.84/0.86 弹到 1）；回到底部按钮 `float-pop`；输入框发送按钮四态用 `send-slot` 叠在同一格里交叉淡入（缩小旋出 → 弹入）；附件 `attach-pop`；未读徽标 `badge-bump`。
   - 手机端：小屏页面转场位移放宽到 28px / 200ms；底栏选中位有 `.tab-pill` 滑动高亮底，图标选中抬起、按下收缩；底栏随页面切换 `tabbar-drop` 整条滑入滑出，主内容底部留白同步过渡；成员抽屉收起 `translate-x-full`、长按面板 `translate-y-full` 下滑，面板条目 `.sheet-item` 依次浮起；会话条目、搜索结果、成员列表等触控目标按下轻微缩放。
   - 列表滑动选中：会话列表激活项用 `.conv-indicator` 独立高亮层，按激活项矩形 `translate3d` 滑动（配色跟随「会话选中样式」设置）；角色编辑左侧目录、设置页左侧目录共用同款指示块；切换后激活行不再自带底色，由指示块承担。
   - 桌面端导航与补全：会话头部对话模式切换用 `.mode-thumb` 滑动高亮底；侧栏与设置导航、通讯录操作按钮加 `press`；设置搜索结果错峰入场；通讯录备注输入、服务器信息块 `animate-rise-in`；账号保存状态 `fade` 切换；网络搜索、外部 IM、MCP 技能/服务器卡片 `stagger-rise`；表情/贴纸面板切换浮入，格子 `tile-tap` 悬停放大、按下回缩。
@@ -55,7 +55,7 @@
   - World 地图：人物圆点用 `transform` 260ms 平移（`map-dot`），新出现的圆点 `map-dot-in` 弹性 pop，地点描边 `map-location` 只做颜色与 hover 轻微放大，营业状态 `map-status` 只做颜色过渡；点击地点时 `.map-camera` 整组以 `--dur-camera` 420ms 平移到该地点，侧栏卡片用 `panel-stagger` 错峰入场（每项 30ms，封顶 150ms）。
   - 例外是带物理感的点击反馈：拖拽遮罩用过阻尼弹簧（1200/80，零回弹），点赞与对勾用欠阻尼（380/18，收尾微弹一次）。曲线是 `index.css` 里的 `--ease-spring-firm` / `--ease-spring-soft`，改参数要重新采样 `linear()`，不要手调 cubic-bezier。
   - 统一用 `index.css` 里现成的类（`animate-fade-in` / `animate-rise-in` / `animate-sheet-up` / `animate-sheet-side` 及上列各类）；不要再写裸 keyframes 或内联 animation。
-  - 新消息入场分收发两套：自己发出的挂 `.msg-enter-send`（从右下方向上弹起），别人发来的挂 `.msg-enter-receive`（从左下浮入），480ms `--ease-msg-spring`（欠阻尼，峰值约 1.068）；气泡本身再叠一层 `scale(0.68/0.82→1)`，锚点贴自己一侧的底角。消息列表是虚拟滚动，动画只能按「新到的行」临时触发（`MessageList` 的 `freshKeys`，640ms 后清掉），挂整行上会随滚动反复重播；自己发的行用 `clientNonce` 作稳定标识，乐观行转正换 id 时不重播。
+  - 新消息入场分收发两套：自己发出的挂 `.msg-enter-send`（从右侧 60px 飞入），别人发来的挂 `.msg-enter-receive`（从左侧 60px 飞入），480ms `--ease-msg-spring`（欠阻尼，峰值约 1.068），淡入压到 120–130ms 让滑入过程看得见；正文容器 `[data-message-content]` 再叠一层 `scale(0.84/0.86→1)`，锚点贴自己一侧的底角，走 `--ease-spring-soft` 回弹。流式气泡逐字演过的消息落库后（`consumeStreamedMessage`）不重播整行入场，只有整句一次到货才播。消息列表是虚拟滚动，动画只能按「新到的行」临时触发（`MessageList` 的 `freshKeys`，640ms 后清掉），挂整行上会随滚动反复重播；自己发的行用 `clientNonce` 作稳定标识，乐观行转正换 id 时不重播。
   - 图片（头像、附件、贴纸、链接封面）统一 `.img-fade` + `data-loaded`，加载完淡入；不要留占位跳动。
   - 首屏加载用骨架屏（`Skeleton.vue` + `.skeleton`），不做扫光渐变。
   - 所有动效必须能被「减少动效」开关关掉。CSS 之外的滚动（`scrollTo` / `scrollIntoView` 的 `smooth`）CSS 拦不住，要用 `composables/motion.ts` 判断。

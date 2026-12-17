@@ -75,22 +75,22 @@ describe('流式正文逐字浮现', () => {
     expect(host.textContent).toContain('你好')
   })
 
-  it('Markdown 开启时，尾部新增的字被逐字包上', async () => {
+  it('Markdown 开启时，挂载即出的首批字也逐字浮现，尾部新增的字接着播', async () => {
     const { message, flush } = mountStreaming('你好')
     await flush()
-    expect(chars()).toEqual([])
+    expect(chars()).toEqual(['你', '好'])
 
     message.content = '你好世界'
     await waitMarkdownFrame()
     await flush()
     expect(host.textContent).toContain('你好世界')
-    expect(chars()).toEqual(['世', '界'])
+    expect(chars()).toEqual(['你', '好', '世', '界'])
 
     // 下一帧整段重写，上一帧还在淡入的字一起续播，模糊不会被清掉
     message.content = '你好世界，今天'
     await waitMarkdownFrame()
     await flush()
-    expect(chars()).toEqual(['世', '界', '，', '今', '天'])
+    expect(chars()).toEqual(['你', '好', '世', '界', '，', '今', '天'])
     expect(host.querySelector('.typing-caret')).toBeNull()
   })
 
@@ -101,7 +101,7 @@ describe('流式正文逐字浮现', () => {
     await waitMarkdownFrame()
     await flush()
     expect(host.querySelector('.ai-md')?.textContent).toContain('加粗后面')
-    expect(chars()).toEqual(['后', '面'])
+    expect(chars()).toEqual(['加', '粗', '后', '面'])
   })
 
   it('Markdown 关闭时走逐字 span，稳定段不重播', async () => {

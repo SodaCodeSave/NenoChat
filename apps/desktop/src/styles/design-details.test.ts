@@ -131,15 +131,16 @@ describe('新消息入场', () => {
   it('收发各有一套弹簧入场，依靠 token 统一收口', () => {
     expect(styles).toContain('--dur-msg: 480ms')
     expect(styles).toContain('--ease-msg-spring: linear(')
-    expect(styles).toMatch(/@keyframes neno-msg-row-send[\s\S]*translate3d\(12px, 16px, 0\)/)
-    expect(styles).toMatch(/@keyframes neno-msg-row-receive[\s\S]*translate3d\(-16px, 10px, 0\)/)
+    expect(styles).toMatch(/@keyframes neno-msg-row-send[\s\S]*translate3d\(60px, 16px, 0\)/)
+    expect(styles).toMatch(/@keyframes neno-msg-row-receive[\s\S]*translate3d\(-60px, 16px, 0\)/)
     expect(styles).toMatch(/\.msg-enter-send\s*\{[^}]*var\(--ease-msg-spring\)/)
     expect(styles).toMatch(/\.msg-enter-receive\s*\{[^}]*var\(--ease-msg-spring\)/)
   })
 
-  it('按发送方选入场方向，状态与撤回复用现有淡入', () => {
+  it('按发送方选入场方向，流式正文落库后不重播整行', () => {
     expect(messageList).toContain("? 'msg-enter-send'")
     expect(messageList).toContain(": 'msg-enter-receive'")
+    expect(messageList).toContain('ai.consumeStreamedMessage(message.id)')
     expect(messageItem).toContain('class="animate-fade-in py-0.5 text-[13px] text-muted italic"')
     expect(messageItem).toContain(':key="statusLabel"')
     expect(messageItem).toContain('class="animate-fade-in text-[11px]"')
