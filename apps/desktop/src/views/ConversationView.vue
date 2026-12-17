@@ -152,7 +152,9 @@ function closeMobileMembers(): void {
 const membersPanelActive = computed(() =>
   ui.isMobile ? mobileMembersOpen.value : showMembers.value,
 )
-const aiError = ref<unknown>(null)
+/** 发送失败只在这一轮有效；流式生成失败由 ai store 推送，两者都展示在同一条错误栏 */
+const sendError = ref<unknown>(null)
+const aiError = computed(() => sendError.value ?? ai.lastError)
 
 const messageList = ref<{
   scrollToBottom: (smooth?: boolean) => void
@@ -745,6 +747,7 @@ async function handleSend(
   actorMentions?: string[],
 ): Promise<void> {
   const id = conversationId.value
+  sendError.value = null
   const fail = (e: unknown, fallback: string): void => {
     const reason = errorText(e, fallback)
     messageInput.value?.failSend(content, reason, attachments)
@@ -790,7 +793,8 @@ async function handleSend(
         messageInput.value?.finishSend()
       } catch (e) {
         const reason = errorText(e, 'AI 生成失败')
-        aiError.value = reason
+        // 存原始异常，让 ErrorText 只解释一次；存 reason 会把解释拼两遍
+        sendError.value = e ?? reason
         if (sent) showToast(reason)
         else fail(e, '发送失败')
       } finally {

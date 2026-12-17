@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from './http'
-import { copyToClipboard, describeError, errorText, isMissingEndpointError } from './error-display'
+import {
+  copyToClipboard,
+  describeError,
+  errorText,
+  explainUpstreamStatus,
+  isMissingEndpointError,
+} from './error-display'
 
 describe('describeError', () => {
   it('接口不存在显示版本过低，详情保留原始 message 与 code', () => {
@@ -50,6 +56,60 @@ describe('describeError', () => {
     expect(isMissingEndpointError('接口不存在: GET /x')).toBe(true)
     expect(isMissingEndpointError(new Error('接口不存在: GET /x'))).toBe(true)
     expect(isMissingEndpointError('用户不存在')).toBe(false)
+  })
+})
+
+describe('上游错误解释', () => {
+  it('401 在原文后追加认证解释，详情带状态码与解释', () => {
+    const result = describeError({
+      code: 'UPSTREAM_AI_ERROR',
+      message: '上游返回 401',
+      upstreamStatus: 401,
+    })
+    expect(result.text).toBe('上游返回 401：认证失败，API Key 可能无效、已过期或填写错误')
+    expect(result.detail).toContain('upstreamStatus: 401')
+    expect(result.detail).toContain('explanation: 认证失败，API Key 可能无效、已过期或填写错误')
+  })
+
+  it('429 给出限流解释', () => {
+    const result = describeError({
+      code: 'UPSTREAM_AI_ERROR',
+      message: '上游返回 429',
+      upstreamStatus: 429,
+    })
+    expect(result.text).toContain('已触发限流或额度用尽')
+  })
+
+  it('没有显式字段时从文案兜底提取状态码', () => {
+    expect(describeError(new Error('上游返回 403')).text).toBe(
+      '上游返回 403：没有权限，API Key 权限不足或该模型未开通',
+    )
+  })
+
+  it('自身登录 401 不会误加 API Key 解释', () => {
+    expect(describeError(new ApiError('UNAUTHENTICATED', '登录已过期', 401)).text).toBe('登录已过期')
+  })
+
+  it('上游错误没有具体码时给通用解释', () => {
+    expect(describeError({ code: 'UPSTREAM_AI_ERROR', message: 'AI 服务返回异常' }).text).toBe(
+      'AI 服务返回异常：上游服务返回异常，请稍后重试或更换模型',
+    )
+  })
+
+  it('未收录的状态码保留原文', () => {
+    expect(
+      describeError({
+        code: 'UPSTREAM_AI_ERROR',
+        message: '上游返回 418',
+        upstreamStatus: 418,
+      }).text,
+    ).toBe('上游返回 418')
+  })
+
+  it('explainUpstreamStatus 覆盖常见码，未知码返回 null', () => {
+    expect(explainUpstreamStatus(500)).toContain('上游服务内部错误')
+    expect(explainUpstreamStatus(504)).toContain('网关超时')
+    expect(explainUpstreamStatus(418)).toBeNull()
   })
 })
 

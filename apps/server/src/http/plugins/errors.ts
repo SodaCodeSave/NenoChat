@@ -40,6 +40,9 @@ export function applyErrorHandler(app: FastifyInstance): void {
         code,
         message: normalized.message,
         ...(isDev && normalized.details !== undefined ? { details: normalized.details } : {}),
+        ...(normalized.upstreamStatus !== undefined
+          ? { upstreamStatus: normalized.upstreamStatus }
+          : {}),
       },
     })
   })

@@ -104,7 +104,7 @@ import * as skillService from './skill-service'
 import * as usersRepo from '../db/repo/users'
 import { IMAGE_MIME } from './file-service'
 import { writeChange } from './change-log'
-import { AppError, UpstreamStatusError, err } from '../util/errors'
+import { AppError, UpstreamStatusError, err, normalizeError } from '../util/errors'
 import { decryptSecret, encryptSecret, maskSecret } from '../util/crypto'
 import { appendSystemMessage } from './message-service'
 import * as voiceService from './voice-service'
@@ -2883,6 +2883,7 @@ async function runGenerationOnServer(
             if (!settled) {
               settled = true
               const message = e instanceof Error ? e.message : '落库失败'
+              const normalized = normalizeError(e)
               await aiRepo.finishGeneration(db, generationId, {
                 status: 'error',
                 error: message,
@@ -2893,6 +2894,9 @@ async function runGenerationOnServer(
                 conversationId: input.conversationId,
                 code: 'UPSTREAM_AI_ERROR',
                 message,
+                upstreamStatus: normalized.upstreamStatus,
+                details:
+                  typeof normalized.details === 'string' ? normalized.details : undefined,
               })
             }
           }
@@ -3078,12 +3082,15 @@ async function runGenerationOnServer(
     void recordTalk?.().catch(() => undefined)
   } catch (e) {
     const message = e instanceof Error ? e.message : '上游失败'
+    const normalized = normalizeError(e)
     await aiRepo.finishGeneration(db, generationId, { status: 'error', error: message })
     await emitAiError(db, {
       generationId,
       conversationId: input.conversationId,
       code: 'UPSTREAM_AI_ERROR',
       message,
+      upstreamStatus: normalized.upstreamStatus,
+      details: typeof normalized.details === 'string' ? normalized.details : undefined,
     })
     throw e
   } finally {

@@ -141,7 +141,16 @@ export interface ServerEventPayloads {
     usage?: { promptTokens?: number; completionTokens?: number }
     model?: string
   }
-  'ai.error': { generationId: string; conversationId: string; code: string; message: string }
+  'ai.error': {
+    generationId: string
+    conversationId: string
+    code: string
+    message: string
+    /** 上游 AI 服务的真实 HTTP 状态码，供前端给出针对性解释 */
+    upstreamStatus?: number
+    /** 上游响应正文片段 */
+    details?: string
+  }
   /** 调试模式：群聊成员的一次决策（规则层判定或模型层产出），推给开启调试的主人 */
   'ai.debug.decision': { decision: AiGroupDecision }
   'ai.proactive.due': { conversationId: string; personaId: string; hint?: string; dueAt: number }
@@ -197,6 +206,8 @@ export interface ApiErrorBody {
     code: string
     message: string
     details?: unknown
+    /** 上游 AI 服务的真实 HTTP 状态码，供前端给出针对性解释 */
+    upstreamStatus?: number
   }
 }
 

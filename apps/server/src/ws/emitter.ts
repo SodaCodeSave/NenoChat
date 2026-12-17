@@ -182,6 +182,8 @@ export async function emitAiError(
     conversationId: AiConversationId
     code: string
     message: string
+    upstreamStatus?: number
+    details?: string
   },
 ): Promise<void> {
   hub().sendToUsers(await memberIds(db, payload.conversationId), 'ai.error', payload)

@@ -54,8 +54,21 @@ export class UpstreamStatusError extends AppError {
   }
 }
 
-/** 把任意异常规整为 { code, message, details } */
-export function normalizeError(e: unknown): { code: string; message: string; details?: unknown } {
+/** 把任意异常规整为 { code, message, details, upstreamStatus } */
+export function normalizeError(e: unknown): {
+  code: string
+  message: string
+  details?: unknown
+  upstreamStatus?: number
+} {
+  if (e instanceof UpstreamStatusError) {
+    return {
+      code: e.code,
+      message: e.message,
+      details: e.details,
+      upstreamStatus: e.upstreamStatus,
+    }
+  }
   if (e instanceof AppError) {
     return { code: e.code, message: e.message, details: e.details }
   }

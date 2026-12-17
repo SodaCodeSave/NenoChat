@@ -5,13 +5,22 @@ export class ApiError extends Error {
   readonly code: string
   readonly status: number
   readonly details?: unknown
+  /** 上游 AI 服务的真实 HTTP 状态码，与自身的 status 区分 */
+  readonly upstreamStatus?: number
 
-  constructor(code: string, message: string, status: number, details?: unknown) {
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    details?: unknown,
+    upstreamStatus?: number,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.code = code
     this.status = status
     this.details = details
+    this.upstreamStatus = upstreamStatus
   }
 
   get isAuthError(): boolean {
@@ -140,7 +149,13 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     state.onAuthLost()
   }
 
-  throw new ApiError(code, message, response.status, errorBody?.error?.details)
+  throw new ApiError(
+    code,
+    message,
+    response.status,
+    errorBody?.error?.details,
+    errorBody?.error?.upstreamStatus,
+  )
 }
 
 export const http = {
