@@ -88,4 +88,10 @@ describe('虚拟滚动流畅性', () => {
     expect(listSource).toContain(':can-edit="row.canEdit"')
     expect(listSource).not.toContain(':reply="replyViewOf(row.message)"')
   })
+
+  it('历史行与流式占位行分开计算，出字增量不重建历史行对象', () => {
+    expect(listSource).toContain('const historyRows = computed<Row[]>(() => {')
+    expect(listSource).toContain('const output = historyRows.value.slice()')
+    expect(listSource).toContain('key: STREAMING_MESSAGE_ID')
+  })
 })

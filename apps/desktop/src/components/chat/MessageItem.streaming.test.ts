@@ -64,6 +64,11 @@ afterEach(() => {
   localStorage.clear()
 })
 
+/** 流式 Markdown 按节拍落地，等一拍再 flush */
+async function waitMarkdownFrame(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 80))
+}
+
 describe('流式正文逐字浮现', () => {
   it('挂载即出字不报错：setup 期不能先于 store 初始化读状态', () => {
     expect(() => mountStreaming('你好')).not.toThrow()
@@ -76,12 +81,14 @@ describe('流式正文逐字浮现', () => {
     expect(chars()).toEqual([])
 
     message.content = '你好世界'
+    await waitMarkdownFrame()
     await flush()
     expect(host.textContent).toContain('你好世界')
     expect(chars()).toEqual(['世', '界'])
 
     // 下一帧整段重写，上一帧还在淡入的字一起续播，模糊不会被清掉
     message.content = '你好世界，今天'
+    await waitMarkdownFrame()
     await flush()
     expect(chars()).toEqual(['世', '界', '，', '今', '天'])
     expect(host.querySelector('.typing-caret')).toBeNull()
@@ -91,6 +98,7 @@ describe('流式正文逐字浮现', () => {
     const { message, flush } = mountStreaming('**加粗**')
     await flush()
     message.content = '**加粗**后面'
+    await waitMarkdownFrame()
     await flush()
     expect(host.querySelector('.ai-md')?.textContent).toContain('加粗后面')
     expect(chars()).toEqual(['后', '面'])

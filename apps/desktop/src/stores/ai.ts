@@ -71,7 +71,17 @@ export const useAiStore = defineStore('ai', () => {
   const loaded = ref(false)
   /** loaded 标记属于哪个服务器；切服后旧标记作废，必须重新拉取 */
   const loadedServerId = ref<string | null>(null)
-  const streaming = ref<Record<string, { generationId: string; text: string }>>({})
+  const streaming = ref<
+    Record<
+      string,
+      {
+        generationId: string
+        text: string
+        /** 已切段、尚无正式消息上屏的文本：继续挂在流式气泡上占位，等对应消息到达后移除 */
+        held?: string[]
+      }
+    >
+  >({})
   const generating = ref<Record<string, boolean>>({})
   /** 生成中正在执行的连接器动作（B 站 / 抓网页 / 搜索 / 天气），用于占位气泡的实时提示 */
   const connectorLive = ref<Record<string, ConnectorActionMeta['kind'] | null>>({})
@@ -442,9 +452,15 @@ export const useAiStore = defineStore('ai', () => {
     )
   }
 
+  /** 流式气泡完整文案：已切段占位文本 + 当前正在收到的正文 */
+  function streamingDisplayText(entry: { text: string; held?: string[] } | undefined): string {
+    if (!entry) return ''
+    return (entry.held?.join('') ?? '') + entry.text
+  }
+
   function streamTextOf(conversationId: string): string {
     // 表情标记落库时才拆成真正的表情消息，打字气泡里不能露出原始标记
-    return stripStickerMarkers(streaming.value[conversationId]?.text ?? '')
+    return stripStickerMarkers(streamingDisplayText(streaming.value[conversationId]))
   }
 
   function isGenerating(conversationId: string): boolean {
@@ -623,7 +639,7 @@ export const useAiStore = defineStore('ai', () => {
     )
   }
 
-  /** 一段话切好了：清掉气泡里的半截话，正式消息随后由 message.created 下发 */
+  /** 一段话切好了：当前正文先记进占位，正式消息上屏后再摘掉 */
   function applyServerSegment(payload: {
     generationId: string
     conversationId: string
@@ -631,10 +647,21 @@ export const useAiStore = defineStore('ai', () => {
     text: string
   }): void {
     const target = streaming.value[payload.conversationId]
-    if (target && target.generationId === payload.generationId) {
-      dropServerDelta(payload.conversationId)
-      target.text = ''
-    }
+    if (!target || target.generationId !== payload.generationId) return
+    dropServerDelta(payload.conversationId)
+    if (target.text) target.held = [...(target.held ?? []), target.text]
+    target.text = ''
+  }
+
+  /** 正式消息已上屏：从流式气泡里摘掉它对应的占位文本 */
+  function applySegmentDelivered(conversationId: string, message: Message): void {
+    const target = streaming.value[conversationId]
+    if (!target?.held?.length) return
+    const generationId = message.aiGenerationId ?? message.meta?.ai?.generationId ?? null
+    if (generationId !== target.generationId) return
+    // 语音、图片等非文字段不占切段气泡
+    if (message.type !== 'text') return
+    target.held = target.held.slice(1)
   }
 
   function applyServerDone(payload: { generationId: string; conversationId: string }, failed = false): void {
@@ -858,6 +885,7 @@ export const useAiStore = defineStore('ai', () => {
     resolvePersona,
     providerOf,
     streamTextOf,
+    streamingDisplayText,
     isGenerating,
     sendTurn,
     sendVoiceTurn,
@@ -866,6 +894,7 @@ export const useAiStore = defineStore('ai', () => {
     markServerTurn,
     applyServerDelta,
     applyServerSegment,
+    applySegmentDelivered,
     applyServerDone,
     applyServerError,
     generateSuggestions,

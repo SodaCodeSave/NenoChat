@@ -594,7 +594,7 @@ function handleSuggestionPick(text: string): void {
 const aiStreamRow = computed(() => {
   if (!isAi.value) return null
   const stream = ai.streaming[conversationId.value]
-  const text = stream?.text ?? ''
+  const text = ai.streamingDisplayText(stream)
   const generating = ai.isGenerating(conversationId.value)
   if (!generating && !text) return null
   return { generationId: stream?.generationId ?? '', text, pending: !text }
@@ -608,7 +608,7 @@ const generationPhase = computed(() => {
   const id = conversationId.value
   return resolveGenerationPhase({
     generating: ai.isGenerating(id),
-    hasText: (ai.streaming[id]?.text ?? '').length > 0,
+    hasText: ai.streamingDisplayText(ai.streaming[id]).length > 0,
     toolCategory: ai.toolCategoryLive[id] ?? null,
     hasAction: Boolean(ai.toolLive[id] || ai.connectorLive[id]),
   })

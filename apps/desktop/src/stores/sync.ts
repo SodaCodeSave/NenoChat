@@ -213,6 +213,7 @@ export const useSyncStore = defineStore('sync', () => {
 
       wsClient.on('message.created', (payload) => {
         void messages.applyCreated(payload.message as Message)
+        ai.applySegmentDelivered(payload.conversationId, payload.message as Message)
         const mentioned = Boolean(
           payload.message.meta?.mentions?.includes(auth.user?.id ?? '') ||
             payload.message.meta?.mentionAll,

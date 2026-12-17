@@ -172,9 +172,12 @@ const useMarkdown = computed(
   () => ui.aiMarkdown && props.message.senderType === SenderType.Ai && props.message.type === 'text',
 )
 
+/** 流式期间渲染的 Markdown 文本：按节拍合并增量，避免每个字都整段重排与重新高亮 */
+const markdownContent = ref(props.message.content)
+
 /** 流式期间也实时渲染当前累积文本，让 Markdown 结构边出边成型 */
 const renderedMarkdown = computed(() =>
-  useMarkdown.value ? renderMarkdown(props.message.content) : '',
+  useMarkdown.value ? renderMarkdown(markdownContent.value) : '',
 )
 
 /**
@@ -214,6 +217,49 @@ const imageCaptionBubbleClass = computed(() => {
 
 /** 逐字渲染只在真正出字时开；思考中的占位行还是整段灰字 */
 const charStream = computed(() => props.streaming && !props.thinking && !deleted.value)
+
+/** 流式 Markdown 重排节拍：整篇重排加代码高亮随正文变长变贵，按固定间隔落地一帧 */
+const MARKDOWN_RENDER_INTERVAL_MS = 60
+let markdownTimer = 0
+let markdownRenderedAt = 0
+
+function flushMarkdown(next: string): void {
+  markdownTimer = 0
+  markdownRenderedAt = Date.now()
+  markdownContent.value = next
+}
+
+watch(
+  () => props.message.content,
+  (next) => {
+    if (!charStream.value) {
+      if (markdownTimer) window.clearTimeout(markdownTimer)
+      flushMarkdown(next)
+      return
+    }
+    const elapsed = Date.now() - markdownRenderedAt
+    if (elapsed >= MARKDOWN_RENDER_INTERVAL_MS) {
+      if (markdownTimer) window.clearTimeout(markdownTimer)
+      flushMarkdown(next)
+      return
+    }
+    if (markdownTimer) window.clearTimeout(markdownTimer)
+    markdownTimer = window.setTimeout(() => {
+      flushMarkdown(props.message.content)
+    }, MARKDOWN_RENDER_INTERVAL_MS - elapsed)
+  },
+  { immediate: true },
+)
+
+/** 出字结束立刻落最终全文，不把尾巴留在节拍里 */
+watch(charStream, (streamingNow) => {
+  if (streamingNow) return
+  if (markdownTimer) {
+    window.clearTimeout(markdownTimer)
+    markdownTimer = 0
+  }
+  markdownContent.value = props.message.content
+})
 
 /**
  * 上一帧已有的字数：只有超出它的字才播入场动画，
@@ -483,6 +529,7 @@ async function onMarkdownClick(event: MouseEvent): Promise<void> {
 }
 
 onBeforeUnmount(() => window.clearTimeout(copyTimer))
+onBeforeUnmount(() => window.clearTimeout(markdownTimer))
 </script>
 
 <template>

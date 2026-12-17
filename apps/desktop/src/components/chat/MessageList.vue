@@ -196,7 +196,7 @@ const imagePromptById = computed(() => {
 })
 
 /** 连续同人、间隔小于 5 分钟、非引用消息 → 合并为一组，只显示一次头像 */
-const rows = computed<Row[]>(() => {
+const historyRows = computed<Row[]>(() => {
   const output: Row[] = []
   /** 渲染层最后一道兜底：同一个 id 只画一次（上游合并逻辑出错也不该出现双份气泡） */
   let lastDay = ''
@@ -280,6 +280,13 @@ const rows = computed<Row[]>(() => {
       })
     }
   }
+
+  return output
+})
+
+/** 完整行序列：稳定历史行 + 生成中的占位行；流式增量只影响尾巴，历史行对象保持原引用 */
+const rows = computed<Row[]>(() => {
+  const output = historyRows.value.slice()
 
   // 生成中的占位行挂在列表末尾；关闭思考动画时，出字前不显示任何占位
   const streamingRow = streamingMessage.value
