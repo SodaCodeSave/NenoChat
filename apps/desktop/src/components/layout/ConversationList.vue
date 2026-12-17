@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
@@ -258,6 +258,59 @@ const collapsed = computed(
       (isResizing.value && ui.conversationListWidth > 0 && ui.conversationListWidth < RESIZE_COLLAPSE_THRESHOLD)),
 )
 
+/* 会话列表选中高亮：整块跟着激活项滑动，和侧栏导航同款 */
+const listEl = ref<HTMLElement | null>(null)
+const activeIndicator = reactive({ visible: false, ready: false, x: 0, y: 0, w: 0, h: 0 })
+let listObserver: ResizeObserver | null = null
+
+const activeIndicatorClass = computed(() =>
+  ui.conversationActiveStyle === 'accent' ? 'bg-accent' : 'bg-selected',
+)
+const activeIndicatorStyle = computed(() => ({
+  width: `${activeIndicator.w}px`,
+  height: `${activeIndicator.h}px`,
+  transform: `translate3d(${activeIndicator.x}px, ${activeIndicator.y}px, 0)`,
+}))
+const foldedKey = computed(() =>
+  ['pinned', 'ai', 'groups', 'directs']
+    .map((key) => (ui.isListSectionCollapsed(key) ? '1' : '0'))
+    .join(''),
+)
+
+function measureActiveIndicator(): void {
+  const container = listEl.value
+  const active = container?.querySelector<HTMLElement>('[aria-current="true"]')
+  if (!container || !active) {
+    activeIndicator.visible = false
+    return
+  }
+  // 用 offset 而不是 getBoundingClientRect：重排 FLIP 动画期间的 transform 不该影响落点
+  if (active.offsetWidth === 0 || active.offsetHeight === 0) {
+    activeIndicator.visible = false
+    return
+  }
+  activeIndicator.x = active.offsetLeft
+  activeIndicator.y = active.offsetTop
+  activeIndicator.w = active.offsetWidth
+  activeIndicator.h = active.offsetHeight
+  activeIndicator.visible = true
+}
+
+watch(
+  () =>
+    [
+      conversations.activeId,
+      listedIds.value.join(','),
+      keyword.value,
+      foldedKey.value,
+      collapsed.value,
+    ] as const,
+  async () => {
+    await nextTick()
+    measureActiveIndicator()
+  },
+)
+
 function onResizeMove(event: PointerEvent): void {
   if (event.pointerId !== resizePointerId) return
   const rawWidth = resizeStartWidth + event.clientX - resizeStartX
@@ -316,12 +369,20 @@ onMounted(() => {
   window.addEventListener('click', close)
   window.addEventListener('scroll', close, true)
   requestAnimationFrame(() => {
+    measureActiveIndicator()
+    activeIndicator.ready = true
     measureFilter()
     filterReady.value = true
   })
-  if (typeof ResizeObserver !== 'undefined' && filterBarEl.value) {
-    filterObserver = new ResizeObserver(() => measureFilter())
-    filterObserver.observe(filterBarEl.value)
+  if (typeof ResizeObserver !== 'undefined') {
+    if (filterBarEl.value) {
+      filterObserver = new ResizeObserver(() => measureFilter())
+      filterObserver.observe(filterBarEl.value)
+    }
+    if (listEl.value) {
+      listObserver = new ResizeObserver(() => measureActiveIndicator())
+      listObserver.observe(listEl.value)
+    }
   }
 })
 
@@ -332,6 +393,8 @@ onBeforeUnmount(() => {
   window.clearTimeout(menuCloseTimer)
   filterObserver?.disconnect()
   filterObserver = null
+  listObserver?.disconnect()
+  listObserver = null
   finishResize()
 })
 </script>
@@ -539,6 +602,14 @@ onBeforeUnmount(() => {
       class="scroll-area flex-1 overflow-x-hidden pb-3"
       :class="props.mobile ? 'px-2 pb-[calc(var(--mobile-tab-h)+var(--safe-bottom)+0.75rem)]' : 'px-2'"
     >
+      <div ref="listEl" class="relative">
+      <span
+        v-if="activeIndicator.visible"
+        class="conv-indicator"
+        :class="[activeIndicatorClass, { 'conv-indicator--static': !activeIndicator.ready }]"
+        :style="activeIndicatorStyle"
+        aria-hidden="true"
+      />
       <!-- 首次加载：先用骨架屏占位，数据到了直接替换，避免整列空白 -->
       <div
         v-if="conversations.loading && conversations.ordered.length === 0"
@@ -596,6 +667,7 @@ onBeforeUnmount(() => {
       <div v-if="filtered.length === 0" class="mt-5 flex flex-col items-center gap-2 px-2 text-center text-muted">
         <Icon name="message" :size="20" class="opacity-40" :title="emptyText" />
         <p v-if="!collapsed" class="text-[13px]">{{ emptyText }}</p>
+      </div>
       </div>
     </div>
     </div>

@@ -1522,6 +1522,23 @@ a {
   transition: none;
 }
 
+/* 列表选中高亮块：独立一层跟着当前项滑动，和侧栏导航同款 */
+.conv-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm),
+    height var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.conv-indicator--static {
+  transition: none;
+}
+
 /* 表情 / 贴纸面板里的格子：悬停放大、按下回缩 */
 .tile-tap {
   transition:

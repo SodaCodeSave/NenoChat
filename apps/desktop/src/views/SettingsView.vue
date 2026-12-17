@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -337,6 +337,54 @@ const currentComponent = computed(() => sectionComponents[activeSection.value])
 const anchors = computed(() => currentMeta.value.anchors)
 const hasQuery = computed(() => query.value.trim().length > 0)
 
+/** 左侧设置目录选中底：独立一层跟着当前分区滑动 */
+const settingsNavEl = ref<HTMLElement | null>(null)
+const settingsIndicator = reactive({ visible: false, ready: false, x: 0, y: 0, w: 0, h: 0 })
+let settingsObserver: ResizeObserver | null = null
+
+const settingsIndicatorStyle = computed(() => ({
+  width: `${settingsIndicator.w}px`,
+  height: `${settingsIndicator.h}px`,
+  transform: `translate3d(${settingsIndicator.x}px, ${settingsIndicator.y}px, 0)`,
+}))
+
+function measureSettingsNav(): void {
+  const container = settingsNavEl.value
+  const active = container?.querySelector<HTMLElement>('[data-active="true"]')
+  if (!container || !active || hasQuery.value) {
+    settingsIndicator.visible = false
+    return
+  }
+  settingsIndicator.x = active.offsetLeft
+  settingsIndicator.y = active.offsetTop
+  settingsIndicator.w = active.offsetWidth
+  settingsIndicator.h = active.offsetHeight
+  settingsIndicator.visible = true
+}
+
+watch(
+  [
+    activeSection,
+    query,
+    () => visibleGroups.value.map((group) => group.keys.join(',')).join('|'),
+  ],
+  async () => {
+    await nextTick()
+    measureSettingsNav()
+  },
+)
+
+onMounted(() => {
+  requestAnimationFrame(() => {
+    measureSettingsNav()
+    settingsIndicator.ready = true
+  })
+  if (typeof ResizeObserver !== 'undefined' && settingsNavEl.value) {
+    settingsObserver = new ResizeObserver(() => measureSettingsNav())
+    settingsObserver.observe(settingsNavEl.value)
+  }
+})
+
 function metaOf(key: SectionKey): SettingsSection {
   return sectionMap.value.get(key) ?? currentMeta.value
 }
@@ -394,6 +442,8 @@ watch(scrollEl, (current, previous) => {
 
 onBeforeUnmount(() => {
   scrollEl.value?.removeEventListener('scroll', onScroll)
+  settingsObserver?.disconnect()
+  settingsObserver = null
 })
 
 /** 长页面用滚动位置点亮右侧子导航 */
@@ -600,7 +650,14 @@ function submitSearch(): void {
         </TextInput>
       </div>
 
-      <nav class="scroll-area min-h-0 flex-1 px-2 pb-3">
+      <nav ref="settingsNavEl" class="scroll-area relative min-h-0 flex-1 px-2 pb-3">
+        <span
+          v-if="!hasQuery && settingsIndicator.visible"
+          class="conv-indicator bg-surface shadow-sm"
+          :class="{ 'conv-indicator--static': !settingsIndicator.ready }"
+          :style="settingsIndicatorStyle"
+          aria-hidden="true"
+        />
         <template v-if="hasQuery">
           <p class="px-2 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted">
             搜索结果
@@ -633,12 +690,13 @@ function submitSearch(): void {
               v-for="key in group.keys"
               :key="key"
               type="button"
-              class="press mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors"
+              class="press relative z-10 mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors"
               :class="
                 activeSection === key
-                  ? 'bg-surface font-medium text-text-strong shadow-sm'
+                  ? 'font-medium text-text-strong'
                   : 'text-muted hover:bg-surface-3 hover:text-text'
               "
+              :data-active="activeSection === key ? 'true' : 'false'"
               @click="goToSection(key)"
             >
               <Icon

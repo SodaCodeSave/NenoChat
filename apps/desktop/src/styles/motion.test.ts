@@ -61,6 +61,9 @@ import webSearchSettings from '@/components/settings/WebSearchSettings.vue?raw'
 import imBridgeSettings from '@/components/settings/ImBridgeSettings.vue?raw'
 import mcpSkillSettings from '@/components/settings/McpSkillSettings.vue?raw'
 import contactsView from '@/views/ContactsView.vue?raw'
+import personaEditorView from '@/views/PersonaEditorView.vue?raw'
+import conversationSettingsView from '@/views/ConversationSettingsView.vue?raw'
+import titleBar from '@/components/layout/TitleBar.vue?raw'
 import { navTier, navTransitionName } from '@/app/nav-transition'
 import { computeFlipMoves, FLIP_DURATION, FLIP_EASING } from '@/composables/flip'
 import { popoverOrigin } from '@/composables/popover-origin'
@@ -543,7 +546,7 @@ describe('桌面端导航、弹层与设置细节', () => {
     expect(navRail).toContain('press group relative z-[1] flex h-11 w-11')
     expect(navRail).toContain('press grid h-9 w-9 place-items-center rounded-xl')
     expect(settingsView).toContain('class="press stagger-rise mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-2')
-    expect(settingsView).toContain('class="press mb-0.5 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5')
+    expect(settingsView).toContain('class="press mb-0.5 flex w-full items-center gap-1.5 rounded-md border-l-2 px-2 py-1')
   })
 
   it('通讯录、账号与服务器设置补上状态与入场过渡', () => {
@@ -574,5 +577,34 @@ describe('桌面端导航、弹层与设置细节', () => {
     expect(messageInput).toContain('class="animate-rise-in grid grid-cols-8 gap-1 p-2"')
     expect(messageInput).toContain('class="tile-tap grid h-8 w-8 place-items-center rounded-md')
     expect(messageInput).toContain('class="tile-tap grid aspect-square place-items-center rounded-lg')
+  })
+})
+
+describe('列表滑动选中高亮与其他补全', () => {
+  it('会话列表选中高亮独立成层，跟着激活会话滑动，配色复用选中样式设置', () => {
+    expect(styles).toMatch(/\.conv-indicator\s*\{[^}]*var\(--ease-spring-firm\)/)
+    expect(styles).toMatch(/\.conv-indicator--static\s*\{[^}]*transition: none/)
+    expect(conversationList).toContain('ref="listEl"')
+    expect(conversationList).toContain('class="conv-indicator"')
+    expect(conversationList).toContain('measureActiveIndicator')
+    expect(conversationList).toContain(`querySelector<HTMLElement>('[aria-current="true"]')`)
+    expect(conversationList).toContain("ui.conversationActiveStyle === 'accent' ? 'bg-accent' : 'bg-selected'")
+    expect(conversationItem).toContain("props.active ? 'conv-row-active' : 'hover:bg-surface-2'")
+    expect(conversationItem).not.toContain("'bg-selected'")
+  })
+
+  it('角色编辑左侧目录与设置目录也用同款滑动高亮块', () => {
+    expect(personaEditorView).toContain('ref="personaNavEl"')
+    expect(personaEditorView).toContain('class="conv-indicator bg-surface-2"')
+    expect(personaEditorView).toContain(`:data-active="activeSection === section.id ? 'true' : 'false'"`)
+    expect(settingsView).toContain('ref="settingsNavEl"')
+    expect(settingsView).toContain('class="conv-indicator bg-surface shadow-sm"')
+    expect(settingsView).toContain(`:data-active="activeSection === key ? 'true' : 'false'"`)
+  })
+
+  it('会话设置折叠区入场、标题栏按钮与搜索高亮有过渡', () => {
+    expect(conversationSettingsView).toContain('class="animate-rise-in border-t border-line px-4 pb-4 pt-3"')
+    expect(titleBar).toContain('press grid h-full w-11 place-items-center')
+    expect(searchDialog).toContain('text-left transition-colors hover:bg-surface-2')
   })
 })

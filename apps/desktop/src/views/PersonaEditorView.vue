@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AiPersona, AiProvider } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
@@ -38,6 +38,36 @@ let savedTimer: ReturnType<typeof setTimeout> | null = null
 
 const scrollEl = ref<HTMLElement | null>(null)
 const activeSection = ref(PERSONA_SECTION_LIST[0]!.id)
+
+/** 左侧目录选中底：独立一层跟着当前分组滑动 */
+const personaNavEl = ref<HTMLElement | null>(null)
+const personaIndicator = reactive({ visible: false, ready: false, x: 0, y: 0, w: 0, h: 0 })
+let personaObserver: ResizeObserver | null = null
+
+const personaIndicatorStyle = computed(() => ({
+  width: `${personaIndicator.w}px`,
+  height: `${personaIndicator.h}px`,
+  transform: `translate3d(${personaIndicator.x}px, ${personaIndicator.y}px, 0)`,
+}))
+
+function measurePersonaNav(): void {
+  const container = personaNavEl.value
+  const active = container?.querySelector<HTMLElement>('[data-active="true"]')
+  if (!container || !active) {
+    personaIndicator.visible = false
+    return
+  }
+  personaIndicator.x = active.offsetLeft
+  personaIndicator.y = active.offsetTop
+  personaIndicator.w = active.offsetWidth
+  personaIndicator.h = active.offsetHeight
+  personaIndicator.visible = true
+}
+
+watch(activeSection, async () => {
+  await nextTick()
+  measurePersonaNav()
+})
 
 /** 从哪儿来回哪儿去：只接受站内绝对路径，避免把外部地址带进 router */
 const backTarget = computed(() => {
@@ -152,12 +182,22 @@ function onKeydown(event: KeyboardEvent): void {
 onMounted(() => {
   scrollEl.value?.addEventListener('scroll', onScroll, { passive: true })
   window.addEventListener('keydown', onKeydown)
+  requestAnimationFrame(() => {
+    measurePersonaNav()
+    personaIndicator.ready = true
+  })
+  if (typeof ResizeObserver !== 'undefined' && personaNavEl.value) {
+    personaObserver = new ResizeObserver(() => measurePersonaNav())
+    personaObserver.observe(personaNavEl.value)
+  }
   void load()
 })
 
 onBeforeUnmount(() => {
   scrollEl.value?.removeEventListener('scroll', onScroll)
   window.removeEventListener('keydown', onKeydown)
+  personaObserver?.disconnect()
+  personaObserver = null
   if (savedTimer) clearTimeout(savedTimer)
 })
 </script>
@@ -171,7 +211,7 @@ onBeforeUnmount(() => {
     >
       <button
         type="button"
-        class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text active:bg-surface-3"
+        class="press grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted transition-colors hover:bg-surface-2 hover:text-text active:bg-surface-3"
         aria-label="返回"
         @click="requestLeave"
       >
@@ -226,7 +266,7 @@ onBeforeUnmount(() => {
         v-for="section in PERSONA_SECTION_LIST"
         :key="section.id"
         type="button"
-        class="shrink-0 rounded-full px-2.5 py-1 text-[12px] transition-colors"
+        class="press shrink-0 rounded-full px-2.5 py-1 text-[12px] transition-colors"
         :class="
           activeSection === section.id
             ? 'bg-accent-soft font-medium text-accent'
@@ -240,20 +280,28 @@ onBeforeUnmount(() => {
 
     <div class="flex min-h-0 flex-1">
       <aside v-if="!ui.isMobile" class="hidden w-[188px] shrink-0 px-3 pb-4 pt-2 lg:block">
-        <div class="sticky top-0">
+        <div ref="personaNavEl" class="relative sticky top-0">
           <p class="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-wide text-muted">
             角色设定
           </p>
+          <span
+            v-if="personaIndicator.visible"
+            class="conv-indicator bg-surface-2"
+            :class="{ 'conv-indicator--static': !personaIndicator.ready }"
+            :style="personaIndicatorStyle"
+            aria-hidden="true"
+          />
           <button
             v-for="section in PERSONA_SECTION_LIST"
             :key="section.id"
             type="button"
-            class="mb-0.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors"
+            class="press relative z-10 mb-0.5 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors"
             :class="
               activeSection === section.id
-                ? 'bg-surface-2 font-medium text-text-strong'
+                ? 'font-medium text-text-strong'
                 : 'text-muted hover:bg-surface-2/70 hover:text-text'
             "
+            :data-active="activeSection === section.id ? 'true' : 'false'"
             @click="goToSection(section.id)"
           >
             <Icon

@@ -61,6 +61,7 @@ const stickers = useStickersStore()
 const members = useMembersStore()
 const voice = useVoiceStore()
 
+const rootEl = ref<HTMLElement | null>(null)
 const text = ref('')
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const emojiOpen = ref(false)
@@ -424,9 +425,22 @@ function insertEmoji(emoji: string): void {
 
 /* --------------------------- 表情包 --------------------------- */
 
+/** 收起输入区上方的浮层：加号菜单与表情面板互斥 */
+function closePopovers(): void {
+  emojiOpen.value = false
+  plusOpen.value = false
+}
+
+/** 点击输入区以外时收起浮层 */
+function onDocumentPointerDown(event: PointerEvent): void {
+  if (rootEl.value?.contains(event.target as Node)) return
+  closePopovers()
+}
+
 function openPanel(): void {
   // 关闭扮演后没有表情包入口：迟到的调用（快捷键、旧界面）也一并挡掉
   if (!ui.roleplayEnabled) return
+  plusOpen.value = false
   emojiOpen.value = !emojiOpen.value
   if (emojiOpen.value) {
     void stickers.load()
@@ -440,6 +454,7 @@ function sendSticker(sticker: Sticker): void {
 }
 
 function togglePlusMenu(): void {
+  emojiOpen.value = false
   plusOpen.value = !plusOpen.value
   if (plusOpen.value) void stickers.load()
 }
@@ -714,6 +729,7 @@ watch(text, (next) => {
 })
 
 onMounted(() => {
+  document.addEventListener('pointerdown', onDocumentPointerDown)
   void stickers.load()
   // 语音按钮的显隐取决于语音服务与识别开关，进页面时拉一次
   void voice.load()
@@ -732,6 +748,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown)
   window.clearTimeout(shakeTimer)
   flushDraft(props.conversationId)
   void recorderCancel()
@@ -740,6 +757,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
+    ref="rootEl"
     class="mx-auto w-full max-w-[var(--chat-col)] px-3 pt-2"
     :class="ui.isMobile ? 'pb-[calc(0.75rem+var(--safe-bottom))]' : 'pb-3'"
   >
@@ -879,7 +897,7 @@ onBeforeUnmount(() => {
             capsule ? 'min-w-0 flex-1 px-0 py-1.5' : 'block w-full px-3 py-2.5',
           ]"
           @input="autoGrow(); updateMention()"
-          @click="updateMention(); plusOpen = false"
+          @click="updateMention(); closePopovers()"
           @keydown="onKeydown"
           @paste="onPaste"
         />

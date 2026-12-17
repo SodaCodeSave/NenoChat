@@ -86,7 +86,7 @@ async function togglePin(event: MouseEvent): Promise<void> {
     :aria-label="accessibleLabel"
     :title="props.collapsed ? title : undefined"
     class="press group relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl px-2 py-[var(--conv-row-gap)] transition-colors active:bg-surface-3"
-    :class="props.active ? (activeAccent ? 'bg-accent' : 'bg-selected') : 'hover:bg-surface-2'"
+    :class="props.active ? 'conv-row-active' : 'hover:bg-surface-2'"
     @click="onTap"
     @keydown.enter.self.prevent="onTap"
     @keydown.space.self.prevent="onTap"

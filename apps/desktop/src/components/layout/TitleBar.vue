@@ -71,7 +71,7 @@ function toggleMaximize(): void {
     <!-- 窗口控制按钮 -->
     <button
       type="button"
-      class="grid h-full w-11 place-items-center border-b border-line bg-rail text-muted transition-colors hover:bg-rail-active hover:text-text"
+      class="press grid h-full w-11 place-items-center border-b border-line bg-rail text-muted transition-colors hover:bg-rail-active hover:text-text"
       title="最小化"
       @click="appWindow?.minimize()"
     >
@@ -79,7 +79,7 @@ function toggleMaximize(): void {
     </button>
     <button
       type="button"
-      class="grid h-full w-11 place-items-center border-b border-line bg-rail text-muted transition-colors hover:bg-rail-active hover:text-text"
+      class="press grid h-full w-11 place-items-center border-b border-line bg-rail text-muted transition-colors hover:bg-rail-active hover:text-text"
       :title="maximized ? '向下还原' : '最大化'"
       @click="toggleMaximize"
     >
@@ -91,7 +91,7 @@ function toggleMaximize(): void {
     </button>
     <button
       type="button"
-      class="grid h-full w-11 place-items-center border-b border-line bg-rail text-muted transition-colors hover:bg-danger hover:text-white"
+      class="press grid h-full w-11 place-items-center border-b border-line bg-rail text-muted transition-colors hover:bg-danger hover:text-white"
       title="关闭"
       @click="appWindow?.close()"
     >

@@ -587,7 +587,7 @@ function backToChat(): void {
               <section v-if="persona || turnMemoryMessageId" ref="memorySection" class="enter-rise overflow-hidden rounded-xl bg-surface-2">
                 <button
                   type="button"
-                  class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
+                  class="press flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
                   @click="togglePanel('memory')"
                 >
                   <Icon name="memory" :size="16" class="text-mention" />
@@ -599,7 +599,7 @@ function backToChat(): void {
                     :class="activePanel === 'memory' ? 'rotate-180' : ''"
                   />
                 </button>
-                <div v-if="activePanel === 'memory'" class="border-t border-line px-4 pb-4 pt-3">
+                <div v-if="activePanel === 'memory'" class="animate-rise-in border-t border-line px-4 pb-4 pt-3">
                   <MemoryPanel
                     :key="turnMemoryMessageId ?? conversationId"
                     :conversation-id="conversationId"
@@ -613,7 +613,7 @@ function backToChat(): void {
               <section v-if="persona && ui.roleplayEnabled && !persona.isAssistant" class="enter-rise overflow-hidden rounded-xl bg-surface-2">
                 <button
                   type="button"
-                  class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
+                  class="press flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
                   @click="togglePanel('schedule')"
                 >
                   <Icon name="calendar" :size="16" class="text-accent" />
@@ -625,7 +625,7 @@ function backToChat(): void {
                     :class="activePanel === 'schedule' ? 'rotate-180' : ''"
                   />
                 </button>
-                <div v-if="activePanel === 'schedule'" class="border-t border-line px-4 pb-4 pt-3">
+                <div v-if="activePanel === 'schedule'" class="animate-rise-in border-t border-line px-4 pb-4 pt-3">
                   <SchedulePanel :conversation-id="conversationId" embedded />
                 </div>
               </section>

@@ -3,6 +3,7 @@ import source from './ui.ts?raw'
 import appearanceSource from '@/components/settings/sections/AppearanceSettings.vue?raw'
 import previewSource from '@/components/ui/form/SettingOptionPreview.vue?raw'
 import itemSource from '@/components/layout/ConversationItem.vue?raw'
+import conversationListSource from '@/components/layout/ConversationList.vue?raw'
 
 describe('会话列表选中样式', () => {
   it('ui store 提供两种选中样式并对非法值兜底为遮罩', () => {
@@ -33,9 +34,11 @@ describe('会话列表选中样式', () => {
     expect(itemSource).toContain(
       "const activeAccent = computed(() => props.active && ui.conversationActiveStyle === 'accent')",
     )
-    expect(itemSource).toContain(
-      "props.active ? (activeAccent ? 'bg-accent' : 'bg-selected') : 'hover:bg-surface-2'",
+    expect(itemSource).toContain("props.active ? 'conv-row-active' : 'hover:bg-surface-2'")
+    expect(conversationListSource).toContain(
+      "ui.conversationActiveStyle === 'accent' ? 'bg-accent' : 'bg-selected'",
     )
+    expect(conversationListSource).toContain('class="conv-indicator"')
   })
 
   it('实心主题色底时文字与角标反色，徽章改灰底保持可读', () => {
