@@ -117,6 +117,9 @@ type Row =
       showHeader: boolean
       aiGroupStart?: boolean
       mentionMe: boolean
+      /** 引用摘要与编辑权限在行构建时算好，滚动换窗口时保持引用不变 */
+      reply: { id: string; senderName: string; preview: string } | null
+      canEdit: boolean
     }
   | { kind: 'decision'; key: string; decision: import('@nenochat/shared').AiGroupDecision }
   | { kind: 'generation-debug'; key: string; generationId: string }
@@ -253,6 +256,8 @@ const rows = computed<Row[]>(() => {
       showHeader: !grouped,
       aiGroupStart,
       mentionMe,
+      reply: message.replyToId ? replyViewOf(message) : null,
+      canEdit: props.canEditMessage?.(message) ?? false,
     })
     prev = message
 
@@ -285,6 +290,8 @@ const rows = computed<Row[]>(() => {
       message: streamingRow,
       showHeader: true,
       mentionMe: false,
+      reply: null,
+      canEdit: false,
     })
   }
 
@@ -314,8 +321,11 @@ const ESTIMATE = {
 const OVERSCAN_PX = 600
 
 const heights = ref<Record<string, number>>({})
-const scrollTop = ref(0)
 const viewportHeight = ref(0)
+/** 当前渲染窗口 [start, end)：只有真正需要换行时更新，滚动像素本身不进响应式 */
+const renderRange = ref({ start: 0, end: 0 })
+/** 滚动位置只记普通变量，避免每帧滚动都触发整棵虚拟列表重渲染 */
+let scrollPos = 0
 const highlighted = ref<string | null>(null)
 let highlightTimer = 0
 
@@ -339,7 +349,7 @@ const curve = createCurveScroller(() => scroller.value, {
     if (!el || !isNearBottom()) return
     if (el.scrollHeight - el.scrollTop - el.clientHeight <= 1) return
     el.scrollTop = el.scrollHeight
-    scrollTop.value = el.scrollTop
+    scrollPos = el.scrollTop
   },
 })
 
@@ -392,57 +402,118 @@ function lowerBound(values: number[], target: number): number {
   return lo
 }
 
-const window_ = computed(() => {
+const rowIndexByKey = computed(() => {
+  const map = new Map<string, number>()
+  rows.value.forEach((row, index) => map.set(row.key, index))
+  return map
+})
+
+function computeRange(): { start: number; end: number } {
   const list = rows.value
   if (list.length === 0) return { start: 0, end: 0 }
 
-  const top = scrollTop.value
+  const top = Math.max(0, scrollPos)
   const bottom = top + Math.max(viewportHeight.value, 400)
   const offsets = layout.value.offsets
 
   const start = Math.max(0, lowerBound(offsets, top - OVERSCAN_PX))
   const end = Math.min(list.length, lowerBound(offsets, bottom + OVERSCAN_PX) + 1)
   return { start, end: Math.max(end, start + 1) }
+}
+
+/** 只在实际可见区间变化时才改响应式窗口，命中缓存区间时不触发重渲染 */
+function syncRange(): void {
+  const next = computeRange()
+  const current = renderRange.value
+  if (next.start === current.start && next.end === current.end) return
+  renderRange.value = next
+}
+
+function recordScroll(el: HTMLElement): void {
+  scrollPos = el.scrollTop
+  syncRange()
+}
+
+watch([() => rows.value, () => layout.value, viewportHeight], syncRange, {
+  immediate: true,
+  flush: 'pre',
 })
 
-const renderedRows = computed(() => rows.value.slice(window_.value.start, window_.value.end))
-const topSpacer = computed(() => layout.value.offsets[window_.value.start] ?? 0)
+const renderedRows = computed(() => {
+  const { start, end } = renderRange.value
+  return rows.value.slice(start, end)
+})
+const topSpacer = computed(() => layout.value.offsets[renderRange.value.start] ?? 0)
 const bottomSpacer = computed(() => {
   const list = rows.value
-  const { start, end } = window_.value
-  if (list.length === 0) return 0
+  const { start, end } = renderRange.value
+  if (list.length === 0 || end <= start) return 0
   const last = list[end - 1]
   if (!last) return 0
-  return Math.max(0, layout.value.total - (layout.value.offsets[end - 1]! + heightOf(last)))
+  return Math.max(
+    0,
+    layout.value.total - (layout.value.offsets[end - 1]! + heightOf(last)),
+  )
 })
 
-let measureRaf = 0
-function scheduleMeasure(): void {
-  cancelAnimationFrame(measureRaf)
-  measureRaf = requestAnimationFrame(() => {
-    const el = scroller.value
-    if (!el) return
-    const next = { ...heights.value }
-    let changed = false
-    el.querySelectorAll<HTMLElement>('[data-row-key]').forEach((node) => {
-      const key = node.dataset.rowKey
-      if (!key) return
-      const height = node.getBoundingClientRect().height
-      if (height > 0 && Math.abs((next[key] ?? 0) - height) > 0.5) {
-        next[key] = height
-        changed = true
-      }
-    })
-    if (!changed) return
-    heights.value = next
-    // 高度收敛后重新贴底，否则「贴底」状态会被测量误差顶开
-    if (stickBottom.value && !curve.isActive()) {
-      requestAnimationFrame(() => {
-        const el = scroller.value
-        if (el) el.scrollTop = el.scrollHeight
-      })
-    }
-  })
+/**
+ * 行高测量：每个已挂载行交给 ResizeObserver 盯着，高度变了才回写缓存。
+ * 不在滚动回调里做同步测量，避免每帧强制回流。
+ */
+let rowObserver: ResizeObserver | null = null
+
+function onRowResize(entries: ResizeObserverEntry[]): void {
+  const list = rows.value
+  const indexByKey = rowIndexByKey.value
+  const prevHeights = heights.value
+  const oldOffsets = layout.value.offsets
+
+  // 视口上方的行变高变矮会顶走视野，只补偿这部分的位移；视口内与下方自然撑开
+  const leader = lowerBound(oldOffsets, scrollPos)
+  const pivot = leader > 0 && oldOffsets[leader - 1]! < scrollPos ? leader - 1 : leader
+
+  let next: Record<string, number> | null = null
+  let compensate = 0
+
+  for (const entry of entries) {
+    const el = entry.target as HTMLElement
+    const key = el.dataset.rowKey
+    if (!key) continue
+    const index = indexByKey.get(key)
+    if (index === undefined) continue
+    const row = list[index]!
+    const height = entry.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height
+    if (!(height > 0)) continue
+    const prev = prevHeights[key] ?? ESTIMATE[row.kind]
+    if (Math.abs(prev - height) <= 0.5) continue
+    if (!next) next = { ...prevHeights }
+    next[key] = height
+    if (index < pivot) compensate += height - prev
+  }
+
+  if (!next) return
+
+  const el = scroller.value
+  if (el && compensate !== 0 && !stickBottom.value && !curve.isActive()) {
+    el.scrollTop += compensate
+    scrollPos = el.scrollTop
+  }
+  heights.value = next
+  syncRange()
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  rowObserver = new ResizeObserver(onRowResize)
+}
+
+/** 行容器指令：挂载即纳入高度观察，卸载自动摘掉 */
+const vObserveRow = {
+  mounted(el: HTMLElement) {
+    rowObserver?.observe(el)
+  },
+  unmounted(el: HTMLElement) {
+    rowObserver?.unobserve(el)
+  },
 }
 
 function isNearBottom(): boolean {
@@ -458,7 +529,7 @@ function scrollToBottom(smooth = false): void {
   if (!smooth || prefersReducedMotion()) {
     curve.stop()
     el.scrollTop = el.scrollHeight
-    scrollTop.value = el.scrollTop
+    recordScroll(el)
     return
   }
   curve.to(() => el.scrollHeight)
@@ -473,7 +544,7 @@ function followBottom(): void {
     return
   }
   el.scrollTop = el.scrollHeight
-  scrollTop.value = el.scrollTop
+  recordScroll(el)
 }
 
 /** 用户主动滚动时立刻交还控制权 */
@@ -488,7 +559,7 @@ function pinToBottom(): void {
   const el = scroller.value
   if (!el) return
   el.scrollTop = el.scrollHeight
-  scrollTop.value = el.scrollTop
+  recordScroll(el)
 }
 
 /**
@@ -504,7 +575,7 @@ function onViewportResize(): void {
   const height = el.clientHeight
   const changed = Math.abs(height - viewportHeight.value) > 1
   viewportHeight.value = height
-  scheduleMeasure()
+  syncRange()
   if (changed && stickBottom.value) requestAnimationFrame(pinToBottom)
 }
 
@@ -525,7 +596,7 @@ function focusMessage(id: string): boolean {
   cancelEasing()
   stickBottom.value = false
   el.scrollTop = Math.max(0, layout.value.offsets[index]! - 80)
-  scrollTop.value = el.scrollTop
+  recordScroll(el)
   window.clearTimeout(highlightTimer)
   highlighted.value = id
   highlightTimer = window.setTimeout(() => {
@@ -551,29 +622,37 @@ function backToBottom(): void {
 }
 
 let lastScrollTop = 0
+let lastVisibleSeq = 0
 function onScroll(): void {
   const el = scroller.value
   if (!el) return
 
+  const top = el.scrollTop
   // 曲线贴底单向向下，反向位移只可能来自用户，立刻放手
-  if (curve.isActive() && el.scrollTop < lastScrollTop - 2) cancelEasing()
-  lastScrollTop = el.scrollTop
+  if (curve.isActive() && top < lastScrollTop - 2) cancelEasing()
+  lastScrollTop = top
+  scrollPos = top
 
-  scrollTop.value = el.scrollTop
-  viewportHeight.value = el.clientHeight
-  stickBottom.value = isNearBottom() || curve.isActive()
+  const height = el.clientHeight
+  if (Math.abs(height - viewportHeight.value) > 1) viewportHeight.value = height
 
-  if (el.scrollTop < 80 && props.hasMoreOlder && !props.loading) {
+  const near = isNearBottom() || curve.isActive()
+  if (stickBottom.value !== near) stickBottom.value = near
+
+  if (top < 80 && props.hasMoreOlder && !props.loading) {
     emit('load-older')
   }
 
   if (stickBottom.value) {
     newBelow.value = 0
     const last = props.messages[props.messages.length - 1]
-    if (last) emit('visible-last', last.seq)
+    if (last && last.seq !== lastVisibleSeq) {
+      lastVisibleSeq = last.seq
+      emit('visible-last', last.seq)
+    }
   }
 
-  scheduleMeasure()
+  syncRange()
 }
 
 /** 更早的历史插入后，把滚动位置补偿回去，避免视野被顶走 */
@@ -617,7 +696,6 @@ watch(
     }
 
     await nextTick()
-    scheduleMeasure()
 
     // 引用补拉回来后优先完成跳转，别被「保持位置」的补偿逻辑抢走滚动
     if (pendingJump.value) {
@@ -631,6 +709,7 @@ watch(
     if (el && pendingAnchor !== null) {
       el.scrollTop = el.scrollTop + (el.scrollHeight - pendingAnchor)
       pendingAnchor = null
+      recordScroll(el)
       return
     }
 
@@ -645,17 +724,15 @@ watch(
   () => props.messages[props.messages.length - 1]?.content,
   async () => {
     await nextTick()
-    scheduleMeasure()
     if (stickBottom.value) followBottom()
   },
 )
 
-/** 流式文本增长时跟随贴底，占位行高度随内容变化需要重新测量 */
+/** 流式文本增长时跟随贴底，行高变化由 ResizeObserver 回写 */
 watch(
   () => props.streaming?.text,
   async () => {
     await nextTick()
-    scheduleMeasure()
     if (stickBottom.value) followBottom()
   },
 )
@@ -698,9 +775,9 @@ watch(
     stickBottom.value = true
     newBelow.value = 0
     lastTailId = null
+    lastVisibleSeq = 0
     await nextTick()
     scrollToBottom(false)
-    scheduleMeasure()
   },
 )
 
@@ -714,14 +791,14 @@ onMounted(() => {
   }
   void nextTick(() => {
     scrollToBottom()
-    scheduleMeasure()
   })
 })
 
 onBeforeUnmount(() => {
   viewportObserver?.disconnect()
   viewportObserver = null
-  cancelAnimationFrame(measureRaf)
+  rowObserver?.disconnect()
+  rowObserver = null
   curve.destroy()
   window.clearTimeout(highlightTimer)
   window.clearTimeout(freshTimer)
@@ -730,6 +807,36 @@ onBeforeUnmount(() => {
 function fadeBranch(id: string): void {
   fadeVisibleBranch(scroller.value, id, prefersReducedMotion())
 }
+
+/* 子组件回调统一用命名函数：滚动换窗口重渲染父模板时同理，事件 prop 引用不变才不会拖着每行一起更新 */
+function onReply(id: string): void {
+  emit('reply', id)
+}
+function onRecall(id: string): void {
+  emit('recall', id)
+}
+function onEdit(id: string): void {
+  emit('edit', id)
+}
+function onPin(id: string): void {
+  emit('pin', id)
+}
+function onContext(payload: { id: string; x: number; y: number }): void {
+  emit('context', payload)
+}
+function onPreview(url: string, rect: DOMRect | null): void {
+  emit('preview', url, rect)
+}
+function onToggleSelect(id: string): void {
+  emit('toggle-select', id)
+}
+function onBranchPrev(): void {
+  emit('branch', -1)
+}
+function onBranchNext(): void {
+  emit('branch', 1)
+}
+
 defineExpose({ scrollToBottom, jumpTo, fadeBranch })
 </script>
 
@@ -770,6 +877,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
       <div
         v-for="row in renderedRows"
         :key="row.key"
+        v-observe-row
         :data-row-key="row.key"
         :data-message-id="row.kind === 'message' ? row.message.id : undefined"
         class="flow-root"
@@ -833,7 +941,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
           :sender-avatar="senderAvatar(row.message)"
           :sender-seed="senderSeed(row.message)"
           :is-own="row.message.senderId === auth.user?.id"
-          :can-edit="canEditMessage?.(row.message) ?? false"
+          :can-edit="row.canEdit"
           :show-header="row.showHeader"
           :mention-me="row.mentionMe"
           :pending="row.message.localStatus === 'pending'"
@@ -855,18 +963,18 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
               ? (ai.toolLive[props.conversationId] ?? null)
               : null
           "
-          :reply="replyViewOf(row.message)"
+          :reply="row.reply"
           :select-mode="selectMode"
           :selected="Boolean(selectMode && selectedIds?.has(row.message.id))"
           :is-group="isGroup"
-          @reply="(id) => emit('reply', id)"
-          @recall="(id) => emit('recall', id)"
-          @edit="(id) => emit('edit', id)"
-          @pin="(id) => emit('pin', id)"
+          @reply="onReply"
+          @recall="onRecall"
+          @edit="onEdit"
+          @pin="onPin"
           @jump="jumpTo"
-          @context="(payload) => emit('context', payload)"
-          @preview="(url, rect) => emit('preview', url, rect)"
-          @toggle-select="(id) => emit('toggle-select', id)"
+          @context="onContext"
+          @preview="onPreview"
+          @toggle-select="onToggleSelect"
         />
 
         <!-- 重生成留下了多条候选：N/M 就显示在这条回复下面 -->
@@ -880,7 +988,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
             :size="13"
             :disabled="branchInfo.index <= 0"
             class="disabled:opacity-35"
-            @click="emit('branch', -1)"
+            @click="onBranchPrev"
           />
           <span class="min-w-8 text-center text-[11px] tabular-nums text-muted">
             {{ branchInfo.index + 1 }}/{{ branchInfo.ids.length }}
@@ -891,7 +999,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
             :size="13"
             :disabled="branchInfo.index >= branchInfo.ids.length - 1"
             class="disabled:opacity-35"
-            @click="emit('branch', 1)"
+            @click="onBranchNext"
           />
         </div>
       </div>

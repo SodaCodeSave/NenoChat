@@ -18,9 +18,9 @@ describe('新消息曲线贴底', () => {
   })
 
   it('曲线期间挡住测量补偿的硬跳', () => {
-    expect(listSource).toContain('if (stickBottom.value && !curve.isActive())')
+    expect(listSource).toContain('if (el && compensate !== 0 && !stickBottom.value && !curve.isActive())')
     expect(listSource).toContain('if (curve.isActive()) return')
-    expect(listSource).toContain('stickBottom.value = isNearBottom() || curve.isActive()')
+    expect(listSource).toContain('const near = isNearBottom() || curve.isActive()')
   })
 
   it('内容自己在长高时只挪落点，不重启曲线', () => {
@@ -32,7 +32,7 @@ describe('新消息曲线贴底', () => {
     expect(listSource).toContain('@wheel.passive="cancelEasing"')
     expect(listSource).toContain('@touchstart.passive="cancelEasing"')
     expect(listSource).toContain('curve.stop()')
-    expect(listSource).toContain('if (curve.isActive() && el.scrollTop < lastScrollTop - 2) cancelEasing()')
+    expect(listSource).toContain('if (curve.isActive() && top < lastScrollTop - 2) cancelEasing()')
   })
 
   it('卸载时清理待执行的帧', () => {
@@ -46,9 +46,9 @@ describe('可视区尺寸变化后保持贴底', () => {
     expect(listSource).toContain('viewportObserver.observe(el)')
   })
 
-  it('高度变化时重新测量窗口并刷新视口高度', () => {
+  it('高度变化时同步渲染窗口并刷新视口高度', () => {
     expect(listSource).toMatch(/function onViewportResize[\s\S]*?viewportHeight\.value = height/)
-    expect(listSource).toMatch(/function onViewportResize[\s\S]*?scheduleMeasure\(\)/)
+    expect(listSource).toMatch(/function onViewportResize[\s\S]*?syncRange\(\)/)
   })
 
   it('贴着底部时把被键盘挤下去的消息拉回来', () => {
@@ -59,5 +59,33 @@ describe('可视区尺寸变化后保持贴底', () => {
 
   it('卸载时断开观察器', () => {
     expect(listSource).toContain('viewportObserver?.disconnect()')
+  })
+})
+
+describe('虚拟滚动流畅性', () => {
+  it('滚动位置不进响应式，只在渲染窗口真的变化时才更新状态', () => {
+    expect(listSource).not.toContain('const scrollTop = ref(')
+    expect(listSource).toContain('let scrollPos = 0')
+    expect(listSource).toContain('if (next.start === current.start && next.end === current.end) return')
+    expect(listSource).toContain('renderRange.value = next')
+  })
+
+  it('滚动回调里不做同步测量', () => {
+    expect(listSource).not.toContain('scheduleMeasure')
+    expect(listSource).not.toContain('querySelectorAll')
+    expect(listSource).toContain('rowObserver = new ResizeObserver(onRowResize)')
+    expect(listSource).toContain('v-observe-row')
+  })
+
+  it('视口上方的行高变化补偿滚位，避免滚动时内容跳动', () => {
+    expect(listSource).toContain('if (index < pivot) compensate += height - prev')
+    expect(listSource).toContain('el.scrollTop += compensate')
+  })
+
+  it('行回调与引用摘要保持稳定，父级因窗口变化重渲染时不拖着整行子组件更新', () => {
+    expect(listSource).toContain('@reply="onReply"')
+    expect(listSource).toContain(':reply="row.reply"')
+    expect(listSource).toContain(':can-edit="row.canEdit"')
+    expect(listSource).not.toContain(':reply="replyViewOf(row.message)"')
   })
 })
