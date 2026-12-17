@@ -222,7 +222,7 @@ function onSelect(value: unknown): void {
       <ComboboxContent
         position="popper"
         :side-offset="4"
-        class="z-50 max-h-80 min-w-[var(--reka-combobox-trigger-width)] overflow-hidden rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)] data-[state=open]:animate-fade-up"
+        class="pop-state z-50 max-h-80 min-w-[var(--reka-combobox-trigger-width)] origin-[var(--reka-combobox-content-transform-origin)] overflow-hidden rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)]"
       >
         <ComboboxViewport class="max-h-76 overflow-y-auto">
           <div

@@ -97,7 +97,9 @@ const phaseClass = computed(() =>
           :class="subtitle ? '-translate-y-[8px]' : ''"
         >
           <div class="flex h-5 items-center gap-1.5">
-            <h1 class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
+            <Transition name="title-swap" mode="out-in">
+              <h1 :key="title" class="truncate text-[14px] font-semibold text-text-strong">{{ title }}</h1>
+            </Transition>
             <span
               v-if="isAi && ui.showAiBadge"
               class="rounded bg-mention-soft px-1.5 py-0.5 text-[10px] font-medium text-mention"

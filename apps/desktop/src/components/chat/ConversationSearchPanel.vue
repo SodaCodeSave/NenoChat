@@ -135,7 +135,7 @@ onBeforeUnmount(() => window.clearTimeout(debounceTimer))
 </script>
 
 <template>
-  <Transition name="fade">
+  <Transition name="search-drop">
     <div
       v-if="open"
       class="shrink-0 border-b border-line bg-surface px-3 py-2"

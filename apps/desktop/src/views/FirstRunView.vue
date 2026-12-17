@@ -133,14 +133,14 @@ onBeforeUnmount(() => {
       </p>
     </header>
 
-    <section v-if="step === 1" class="space-y-3 rounded-xl bg-surface-2 p-4">
+    <section v-if="step === 1" class="animate-rise-in space-y-3 rounded-xl bg-surface-2 p-4">
       <div class="grid grid-cols-2 gap-2">
         <button v-for="preset in presets" :key="preset.id" type="button"
-          class="rounded-lg bg-raised px-3 py-2 text-left text-sm text-text hover:text-accent"
+          class="press rounded-lg bg-raised px-3 py-2 text-left text-sm text-text hover:text-accent"
           @click="selectProvider(preset.id)">
           {{ preset.label }}
         </button>
-        <button type="button" class="rounded-lg bg-raised px-3 py-2 text-left text-sm text-text hover:text-accent"
+        <button type="button" class="press rounded-lg bg-raised px-3 py-2 text-left text-sm text-text hover:text-accent"
           @click="selectProvider('custom')">自定义</button>
       </div>
       <form v-if="presetId === 'custom'" class="flex flex-col gap-2" @submit.prevent="target && (step = 2)">
@@ -155,11 +155,11 @@ onBeforeUnmount(() => {
           <input v-model="custom.model" required class="field-shell mt-1 block w-full rounded-lg px-3 py-2" />
         </label>
         <button type="submit" :disabled="!target"
-          class="rounded-lg bg-accent px-3 py-2 text-sm text-accent-text disabled:opacity-50">继续</button>
+          class="press rounded-lg bg-accent px-3 py-2 text-sm text-accent-text disabled:opacity-50">继续</button>
       </form>
     </section>
 
-    <form v-else-if="step === 2" class="flex flex-col gap-3 rounded-xl bg-surface-2 p-4" @submit.prevent="connect">
+    <form v-else-if="step === 2" class="animate-rise-in flex flex-col gap-3 rounded-xl bg-surface-2 p-4" @submit.prevent="connect">
       <p class="break-words text-sm text-text" role="status">{{ target?.name }} · {{ target?.model }}</p>
       <label v-if="target && !target.keyless" class="text-sm text-text">
         API Key
@@ -168,21 +168,21 @@ onBeforeUnmount(() => {
       </label>
       <p v-else-if="target?.keyless" class="text-sm text-muted">本地模型不需要 API Key。</p>
       <button type="submit" :disabled="busy || !target || (!target.keyless && !secret.trim())"
-        class="rounded-lg bg-accent px-3 py-2 text-sm text-accent-text disabled:opacity-50">
+        class="press rounded-lg bg-accent px-3 py-2 text-sm text-accent-text disabled:opacity-50">
         {{ busy ? '正在测试…' : '测试并连接' }}
       </button>
       <button type="button" :disabled="busy" class="text-sm text-muted hover:text-accent"
         @click="selectProvider('')">换服务商</button>
     </form>
 
-    <section v-else class="rounded-xl bg-surface-2 p-4">
+    <section v-else class="animate-rise-in rounded-xl bg-surface-2 p-4">
       <button type="button" :disabled="busy"
-        class="rounded-lg bg-accent px-3 py-2 text-sm text-accent-text disabled:opacity-50" @click="startChat">
+        class="press rounded-lg bg-accent px-3 py-2 text-sm text-accent-text disabled:opacity-50" @click="startChat">
         {{ ui.roleplayEnabled ? (ai.userPersonas.length ? '选择现有角色' : '创建 AI 角色') : '开始聊天' }}
       </button>
     </section>
 
-    <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
+    <p v-if="error" class="animate-shake text-sm text-danger" role="alert">{{ error }}</p>
 
     <footer class="flex flex-wrap gap-4 text-sm text-muted">
       <button type="button" :disabled="busy" class="hover:text-accent disabled:opacity-50" @click="leave()">

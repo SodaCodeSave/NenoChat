@@ -27,6 +27,7 @@ import type { IconName } from '@/components/ui/icons'
 import { useConversationTitle } from '@/composables/conversation'
 import { useMessageDisplay } from '@/composables/message-display'
 import { useImageZoom } from '@/composables/use-image-zoom'
+import { prefersReducedMotion } from '@/composables/motion'
 import { collectGalleryUrls } from '@/composables/gallery'
 import { useAuthStore } from '@/stores/auth'
 import { useAgentStore } from '@/stores/agent'
@@ -149,6 +150,13 @@ const messageInput = ref<InstanceType<typeof MessageInput> | null>(null)
 const contextMenu = ref<{ message: Message; x: number; y: number } | null>(null)
 const previewUrl = ref<string | null>(null)
 const previewImage = ref<HTMLImageElement | null>(null)
+/** 点开预览的缩略图位置，用来把大图从那里「长」出来、关闭时缩回去 */
+const previewOrigin = ref<DOMRect | null>(null)
+const previewClosing = ref(false)
+const previewBackdrop = ref<HTMLElement | null>(null)
+let previewCloseTimer = 0
+/** 左右翻页换图不重播「从缩略图长出来」 */
+let previewSkipIn = false
 const zoom = useImageZoom({ imageRef: previewImage })
 const zoomStyle = zoom.style
 const toast = ref<{ text: string; icon?: IconName } | null>(null)
@@ -169,13 +177,79 @@ const galleryUrls = computed(() =>
 )
 
 /** 打开图片预览并复位缩放状态；不在图集里的图（表情包原图等）退化成单张 */
-function openPreview(url: string): void {
+function openPreview(url: string, rect: DOMRect | null = null): void {
   const gallery = galleryUrls.value
   const index = gallery.indexOf(url)
   previewList.value = index >= 0 ? gallery : [url]
   previewIndex.value = index >= 0 ? index : 0
   zoom.reset()
+  window.clearTimeout(previewCloseTimer)
+  previewClosing.value = false
+  previewOrigin.value = rect
   previewUrl.value = url
+}
+
+/** 预览缩放到缩略图的重叠量：位移取中心差，缩放取宽度比 */
+function previewDelta(rect: DOMRect, origin: DOMRect): { dx: number; dy: number; scale: number } {
+  return {
+    dx: origin.left + origin.width / 2 - (rect.left + rect.width / 2),
+    dy: origin.top + origin.height / 2 - (rect.top + rect.height / 2),
+    scale: Math.max(0.05, Math.min(1, origin.width / Math.max(1, rect.width))),
+  }
+}
+
+/** 大图从缩略图位置放大到位；图片还没解码完就等 load 再播 */
+function animatePreviewIn(): void {
+  const img = previewImage.value
+  const origin = previewOrigin.value
+  const backdrop = previewBackdrop.value
+  if (!img || !origin || prefersReducedMotion() || typeof img.animate !== 'function') return
+  backdrop?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' })
+  const run = (): void => {
+    const rect = img.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const { dx, dy, scale } = previewDelta(rect, origin)
+    img.animate(
+      [
+        { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0.55 },
+        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      ],
+      { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
+  }
+  if (img.complete && img.naturalWidth > 0) run()
+  else img.addEventListener('load', run, { once: true })
+}
+
+/** 关闭预览：先让大图缩回缩略图、遮罩淡掉，再卸载浮层 */
+function closePreview(): void {
+  if (!previewUrl.value || previewClosing.value) return
+  const img = previewImage.value
+  const origin = previewOrigin.value
+  window.clearTimeout(previewCloseTimer)
+  if (!img || !origin || prefersReducedMotion() || typeof img.animate !== 'function') {
+    previewUrl.value = null
+    return
+  }
+  previewClosing.value = true
+  const rect = img.getBoundingClientRect()
+  const { dx, dy, scale } = previewDelta(rect, origin)
+  img.animate(
+    [
+      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: 0 },
+    ],
+    { duration: 180, easing: 'ease-in', fill: 'forwards' },
+  )
+  previewBackdrop.value?.animate([{ opacity: 1 }, { opacity: 0 }], {
+    duration: 180,
+    easing: 'ease-in',
+    fill: 'forwards',
+  })
+  previewCloseTimer = window.setTimeout(() => {
+    previewUrl.value = null
+    previewClosing.value = false
+  }, 180)
 }
 
 /** 左右翻页：到头循环，翻页时缩放与手指状态一起复位，避免上一张的放大量带到下一张 */
@@ -184,6 +258,7 @@ function stepPreview(delta: number): void {
   const next = (previewIndex.value + delta + previewTotal.value) % previewTotal.value
   previewIndex.value = next
   zoom.reset()
+  previewSkipIn = true
   previewUrl.value = previewList.value[next] ?? null
 }
 let toastTimer = 0
@@ -287,7 +362,7 @@ function showToast(text: string, options?: { icon?: IconName; duration?: number 
 /** 预览打开期间：Esc 关闭，← → 翻页；监听随预览开关挂卸，不常驻 */
 function onPreviewKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
-    previewUrl.value = null
+    closePreview()
     return
   }
   if (previewTotal.value <= 1) return
@@ -300,9 +375,18 @@ function onPreviewKeydown(event: KeyboardEvent): void {
   }
 }
 
-watch(previewUrl, (url) => {
-  if (url) window.addEventListener('keydown', onPreviewKeydown)
-  else window.removeEventListener('keydown', onPreviewKeydown)
+watch(previewUrl, async (url) => {
+  if (!url) {
+    window.removeEventListener('keydown', onPreviewKeydown)
+    return
+  }
+  window.addEventListener('keydown', onPreviewKeydown)
+  if (previewSkipIn) {
+    previewSkipIn = false
+    return
+  }
+  await nextTick()
+  animatePreviewIn()
 })
 
 /** 进入会话时的已读位置：未读分隔线画在它之后 */
@@ -873,6 +957,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('dragover', preventFileNavigation)
   window.removeEventListener('drop', preventFileNavigation)
   window.clearTimeout(toastTimer)
+  window.clearTimeout(previewCloseTimer)
   // 直接退出会话页时 watch 不会再触发，补清最后一个会话的 typing 状态
   if (activeConversationId) typing.clear(activeConversationId)
 })
@@ -888,16 +973,19 @@ onBeforeUnmount(() => {
       @drop="onDrop"
     >
       <template v-if="conversation">
-        <MessageSelectionBar
-          v-if="selectionMode"
-          :count="selectedIds.size"
-          @cancel="exitSelectionMode"
-          @delete="deleteSelectedMessages([...selectedIds])"
-          @forward="openForward([...selectedIds])"
-          @screenshot="openScreenshot([...selectedIds])"
-        />
-        <ChatHeader
-          v-else
+        <Transition name="header-swap" mode="out-in">
+          <MessageSelectionBar
+            v-if="selectionMode"
+            key="selection"
+            :count="selectedIds.size"
+            @cancel="exitSelectionMode"
+            @delete="deleteSelectedMessages([...selectedIds])"
+            @forward="openForward([...selectedIds])"
+            @screenshot="openScreenshot([...selectedIds])"
+          />
+          <ChatHeader
+            v-else
+            key="chat"
           :conversation="conversation"
           :typing-names="typingNames"
           :ai-generating="aiGenerating"
@@ -915,7 +1003,8 @@ onBeforeUnmount(() => {
           @open-search="searchOpen = true"
           @open-settings="router.push(`/settings/conversation/${conversationId}`)"
           @back="goBack"
-        />
+          />
+        </Transition>
 
         <ConversationSearchPanel
           :open="searchOpen"
@@ -952,7 +1041,7 @@ onBeforeUnmount(() => {
           @branch="switchBranch"
         />
 
-        <p v-if="aiError" class="border-t border-line bg-danger/10 px-4 py-2 text-[12px] text-danger">
+        <p v-if="aiError" class="composer-bar-in border-t border-line bg-danger/10 px-4 py-2 text-[12px] text-danger">
           <ErrorText :error="aiError" />
         </p>
 
@@ -1010,12 +1099,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <MemberSidebar
-      v-if="conversation && isGroup && showMembers && !ui.isMobile"
-      :groups="memberGroups"
-      @open-profile="openMemberProfile"
-      @mention="(userId: string, name: string) => messageInput?.insertMention(userId, name)"
-    />
+    <Transition name="panel-slide">
+      <MemberSidebar
+        v-if="conversation && isGroup && showMembers && !ui.isMobile"
+        :groups="memberGroups"
+        @open-profile="openMemberProfile"
+        @mention="(userId: string, name: string) => messageInput?.insertMention(userId, name)"
+      />
+    </Transition>
 
     <!-- 手机端抽屉：成员，替代常驻侧栏 -->
     <Teleport to="body">
@@ -1093,8 +1184,10 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="previewUrl"
+        ref="previewBackdrop"
         class="animate-fade-in fixed inset-0 z-40 grid place-items-center bg-[#0b0b0a]/70 p-6"
-        @click="previewUrl = null"
+        :class="{ 'pointer-events-none': previewClosing }"
+        @click="closePreview"
       >
         <img
           ref="previewImage"
@@ -1141,14 +1234,14 @@ onBeforeUnmount(() => {
           type="button"
           class="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
           aria-label="关闭预览"
-          @click="previewUrl = null"
+          @click="closePreview"
         >
           <Icon name="close" :size="18" />
         </button>
       </div>
     </Teleport>
 
-    <Transition name="fade">
+    <Transition name="toast-pop">
       <div
         v-if="toast"
         class="fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-lg bg-[var(--toast-bg)] px-3 py-1.5 text-[12px] text-[var(--toast-text)]"

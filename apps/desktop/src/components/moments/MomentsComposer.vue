@@ -96,7 +96,12 @@ async function publish(): Promise<void> {
       />
     </div>
 
-    <div v-if="pendingImages.length > 0" class="mt-2 grid grid-cols-3 gap-2 pl-[50px]">
+    <TransitionGroup
+      v-if="pendingImages.length > 0"
+      name="attach-pop"
+      tag="div"
+      class="mt-2 grid grid-cols-3 gap-2 pl-[50px]"
+    >
       <div
         v-for="image in pendingImages"
         :key="image.id"
@@ -116,7 +121,7 @@ async function publish(): Promise<void> {
           <Icon name="close" :size="12" />
         </button>
       </div>
-    </div>
+    </TransitionGroup>
 
     <div class="mt-2 flex items-center gap-2 pl-[50px]">
       <input
@@ -129,7 +134,7 @@ async function publish(): Promise<void> {
       />
       <button
         type="button"
-        class="flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-muted hover:bg-surface-2 hover:text-text disabled:opacity-50"
+        class="press flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] text-muted hover:bg-surface-2 hover:text-text disabled:opacity-50"
         :disabled="uploading || pendingImages.length >= 9"
         @click="fileInput?.click()"
       >
@@ -139,7 +144,7 @@ async function publish(): Promise<void> {
       <span class="text-[11px] text-muted">{{ pendingImages.length }}/9</span>
       <button
         type="button"
-        class="ml-auto rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50"
+        class="press ml-auto rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50"
         :disabled="!canPublish"
         @click="publish"
       >
@@ -147,7 +152,7 @@ async function publish(): Promise<void> {
       </button>
     </div>
 
-    <p v-if="uploadError" class="mt-1 pl-[50px] text-[12px] text-danger"><ErrorText :error="uploadError" /></p>
+    <p v-if="uploadError" class="animate-shake mt-1 pl-[50px] text-[12px] text-danger"><ErrorText :error="uploadError" /></p>
     <p v-if="moments.error" class="mt-1 pl-[50px] text-[12px] text-danger"><ErrorText :error="moments.error" /></p>
   </section>
 </template>

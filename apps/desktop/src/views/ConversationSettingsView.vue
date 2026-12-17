@@ -486,11 +486,11 @@ function backToChat(): void {
           <!-- AI 会话：角色本身在独立页面里编辑，这里只给摘要与入口 -->
           <template v-if="isAiConversation">
             <!-- 角色卡片只在扮演开着时出现：关掉后角色这个概念整体隐去 -->
-            <section v-if="ui.roleplayEnabled && !persona" class="rounded-xl bg-surface-2 p-6 text-center">
+            <section v-if="ui.roleplayEnabled && !persona" class="enter-rise rounded-xl bg-surface-2 p-6 text-center">
               <p class="text-[13px] text-text">这个会话还没有绑定 AI 角色</p>
             </section>
             <template v-else-if="ui.roleplayEnabled && persona">
-              <section class="rounded-xl bg-surface-2 p-4">
+              <section class="enter-rise rounded-xl bg-surface-2 p-4">
                 <div class="flex items-start gap-3">
                   <Avatar
                     :name="persona.name"
@@ -522,7 +522,7 @@ function backToChat(): void {
               </section>
             </template>
 
-            <section v-if="persona && ui.roleplayEnabled" class="rounded-xl bg-surface-2 p-4">
+            <section v-if="persona && ui.roleplayEnabled" class="enter-rise rounded-xl bg-surface-2 p-4">
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0">
                   <p class="text-[13px] font-medium text-text-strong">对话模式</p>
@@ -541,7 +541,7 @@ function backToChat(): void {
             </section>
 
             <!-- NenoWorld 关掉后这一整块都不出现：用户说过不想再看到它 -->
-            <section v-if="persona && ui.nenoWorldEnabled" class="rounded-xl bg-surface-2 p-4">
+            <section v-if="persona && ui.nenoWorldEnabled" class="enter-rise rounded-xl bg-surface-2 p-4">
               <div class="flex items-start justify-between gap-4">
                 <div class="min-w-0">
                   <p class="flex items-center gap-1.5 text-[13px] font-medium text-text-strong">
@@ -584,7 +584,7 @@ function backToChat(): void {
             </section>
 
             <template v-if="!ui.isMobile">
-              <section v-if="persona || turnMemoryMessageId" ref="memorySection" class="overflow-hidden rounded-xl bg-surface-2">
+              <section v-if="persona || turnMemoryMessageId" ref="memorySection" class="enter-rise overflow-hidden rounded-xl bg-surface-2">
                 <button
                   type="button"
                   class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
@@ -610,7 +610,7 @@ function backToChat(): void {
                 </div>
               </section>
 
-              <section v-if="persona && ui.roleplayEnabled && !persona.isAssistant" class="overflow-hidden rounded-xl bg-surface-2">
+              <section v-if="persona && ui.roleplayEnabled && !persona.isAssistant" class="enter-rise overflow-hidden rounded-xl bg-surface-2">
                 <button
                   type="button"
                   class="flex w-full items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-surface-3"
@@ -631,7 +631,7 @@ function backToChat(): void {
               </section>
             </template>
 
-            <section v-else-if="persona" class="overflow-hidden rounded-xl bg-surface-2">
+            <section v-else-if="persona" class="enter-rise overflow-hidden rounded-xl bg-surface-2">
               <button
                 type="button"
                 class="flex w-full items-center gap-2.5 px-4 py-3 text-left active:bg-surface-3"
@@ -654,7 +654,7 @@ function backToChat(): void {
             </section>
 
             <!-- 只作用于这个 AI 会话的清理 -->
-            <section class="rounded-xl bg-surface-2 p-4">
+            <section class="enter-rise rounded-xl bg-surface-2 p-4">
               <p class="text-[13px] font-medium text-text-strong">删除这个会话的数据</p>
               <p class="mt-0.5 mb-3 text-[12px] text-muted">只影响这个 AI 会话，其它会话与角色记忆不受影响</p>
               <div class="flex flex-wrap gap-2">
@@ -703,14 +703,14 @@ function backToChat(): void {
             </section>
           </template>
 
-          <section v-else-if="!isGroup" class="rounded-xl bg-surface-2 p-6 text-center">
+          <section v-else-if="!isGroup" class="enter-rise rounded-xl bg-surface-2 p-6 text-center">
             <p class="text-[13px] text-text">这里是群设置</p>
             <p class="mt-1 text-[12px] text-muted">私聊资料请到「设置」里修改</p>
           </section>
 
           <template v-else>
             <!-- 群资料 -->
-            <section class="rounded-xl bg-surface-2 p-4">
+            <section class="enter-rise rounded-xl bg-surface-2 p-4">
               <div class="flex items-start gap-4">
                 <AvatarUploader
                   :src="avatarUrl"
@@ -762,7 +762,7 @@ function backToChat(): void {
             </section>
 
             <!-- 成员 -->
-            <section class="rounded-xl bg-surface-2 p-4">
+            <section class="enter-rise rounded-xl bg-surface-2 p-4">
               <div class="mb-2 flex items-center justify-between">
                 <p class="text-[13px] font-medium text-text-strong">成员</p>
                 <p class="text-[12px] text-muted">{{ detail.members.length }} 人</p>
@@ -834,7 +834,7 @@ function backToChat(): void {
             </section>
 
             <!-- 添加成员 -->
-            <section v-if="canManage" class="rounded-xl bg-surface-2 p-4">
+            <section v-if="canManage" class="enter-rise rounded-xl bg-surface-2 p-4">
               <p class="mb-2 text-[13px] font-medium text-text-strong">添加成员</p>
               <div class="relative">
                 <span class="absolute top-1/2 left-3 -translate-y-1/2 text-muted">
@@ -913,7 +913,7 @@ function backToChat(): void {
             </section>
 
             <!-- 危险操作 -->
-            <section class="rounded-xl bg-surface-2 p-4">
+            <section class="enter-rise rounded-xl bg-surface-2 p-4">
               <p class="mb-2 text-[13px] font-medium text-text-strong">群管理</p>
 
               <div v-if="isOwner" class="space-y-2">
@@ -962,7 +962,7 @@ function backToChat(): void {
           </template>
 
           <!-- 通知：所有会话类型都能单独设置，AI 会话也不会因为全局开关被忽略 -->
-          <section v-if="me" class="rounded-xl bg-surface-2 p-4">
+          <section v-if="me" class="enter-rise rounded-xl bg-surface-2 p-4">
             <p class="text-[13px] font-medium text-text-strong">消息通知</p>
             <p class="mt-0.5 mb-3 text-[12px] text-muted">
               只影响这个会话的系统提醒，设置页里的免打扰仍然优先

@@ -92,7 +92,7 @@ function copyId(): void {
 
 <template>
   <Dialog v-model:open="open" title="成员资料" width="sm">
-    <div v-if="member" class="space-y-3">
+    <div v-if="member" class="animate-rise-in space-y-3">
       <div class="flex items-center gap-3">
         <Avatar
           :name="name"

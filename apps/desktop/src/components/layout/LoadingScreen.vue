@@ -22,6 +22,18 @@ import BrandLogo from '@/components/layout/BrandLogo.vue'
 .boot-screen__logo {
   height: 30px;
   color: var(--text-strong);
+  animation: boot-logo-in 420ms var(--ease-page) both;
+}
+
+@keyframes boot-logo-in {
+  from {
+    opacity: 0;
+    scale: 0.94;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
 }
 
 @media (max-width: 767px) {

@@ -212,7 +212,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
 <template>
   <div class="grid min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_336px]">
     <!-- 左：平面图 -->
-    <section class="flex min-h-0 flex-col gap-2">
+    <section class="animate-rise-in flex min-h-0 flex-col gap-2">
       <div class="flex items-center gap-2">
         <p class="text-[12px] font-medium text-text-strong">城市平面</p>
         <p class="min-w-0 flex-1 truncate text-[11px] text-muted">拖动方块摆位置，右下角拉大小，点一下编辑</p>
@@ -254,12 +254,12 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         />
 
         <button
-          v-for="location in locations"
+          v-for="(location, index) in locations"
           :key="location.id ?? location.key"
           type="button"
-          class="group absolute flex flex-col items-start gap-0.5 overflow-hidden rounded-lg border p-1.5 text-left transition-[box-shadow,background-color]"
+          class="stagger-rise group absolute flex flex-col items-start gap-0.5 overflow-hidden rounded-lg border p-1.5 text-left transition-[box-shadow,background-color]"
           :class="tileClass(location)"
-          :style="boxStyle(location)"
+          :style="{ ...boxStyle(location), '--i': index }"
           @pointerdown="startDrag($event, location, 'move')"
         >
           <span class="w-full truncate text-[11.5px] font-medium">{{ location.name || location.key }}</span>
@@ -296,7 +296,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
     <!-- 右：选中那栋楼的资料 -->
     <aside class="scroll-area flex min-h-0 flex-col gap-3 overflow-y-auto lg:max-h-full">
       <!-- 城本身 -->
-      <section class="rounded-xl bg-surface-2 px-3 py-2.5">
+      <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
         <p class="text-[12px] font-medium text-text-strong">这座城</p>
         <div class="mt-2 grid grid-cols-2 gap-2">
           <Field label="名字" class="col-span-2">
@@ -319,7 +319,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
       </p>
 
       <template v-else>
-        <section class="rounded-xl bg-surface-2 px-3 py-2.5">
+        <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
           <div class="flex items-baseline justify-between gap-2">
             <p class="text-[12px] font-medium text-text-strong">地点</p>
             <button
@@ -355,7 +355,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         </section>
 
         <!-- 这栋楼上有没有店 -->
-        <section v-if="!selectedShop" class="rounded-xl bg-surface-2 px-3 py-2.5">
+        <section v-if="!selectedShop" class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
           <p class="text-[12px] font-medium text-text-strong">这里没有店</p>
           <template v-if="selected.kind === 'business'">
             <p class="mt-1 text-[11px] leading-relaxed text-muted">开店后可以定商品价、店员和招聘岗位</p>
@@ -375,7 +375,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         </section>
 
         <template v-else>
-          <section class="rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
             <div class="flex items-baseline justify-between gap-2">
               <p class="text-[12px] font-medium text-text-strong">店铺</p>
               <button
@@ -420,7 +420,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           </section>
 
           <!-- 商品 -->
-          <section class="rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
             <div class="flex items-baseline justify-between">
               <p class="text-[12px] font-medium text-text-strong">商品</p>
               <button
@@ -465,7 +465,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           </section>
 
           <!-- 店员 -->
-          <section class="rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
             <div class="flex items-baseline justify-between">
               <p class="text-[12px] font-medium text-text-strong">店员</p>
               <button
@@ -502,7 +502,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           </section>
 
           <!-- 岗位 -->
-          <section class="rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
             <div class="flex items-baseline justify-between">
               <p class="text-[12px] font-medium text-text-strong">招聘岗位</p>
               <button

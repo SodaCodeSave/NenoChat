@@ -183,10 +183,13 @@ function refresh(): void {
             >
               <template v-if="bucketTotal(bucket) > 0">
                 <div
-                  class="w-full rounded-t-[2px] bg-accent-soft"
-                  :style="{ height: promptHeight(bucket) }"
+                  class="bar-grow w-full rounded-t-[2px] bg-accent-soft"
+                  :style="{ height: promptHeight(bucket), '--i': index }"
                 />
-                <div class="w-full rounded-b-[2px] bg-accent" :style="{ height: completionHeight(bucket) }" />
+                <div
+                  class="bar-grow w-full rounded-b-[2px] bg-accent"
+                  :style="{ height: completionHeight(bucket), '--i': index }"
+                />
               </template>
               <div v-else class="w-full">
                 <div class="mx-auto h-[2px] w-2/3 rounded-full bg-surface-3" />
@@ -236,7 +239,7 @@ function refresh(): void {
         {{ aiDimension === 'persona' ? '窗口内的调用都没有关联角色' : '窗口内没有模型记录' }}
       </div>
       <div v-else class="space-y-2.5">
-        <div v-for="row in aiRows" :key="row.key">
+        <div v-for="(row, index) in aiRows" :key="row.key" class="stagger-rise" :style="{ '--i': index }">
           <div class="flex items-center gap-2 text-[12px]" :title="rowTooltip(row)">
             <span class="min-w-0 flex-1 truncate text-text">{{ row.label }}</span>
             <span class="shrink-0 text-[11px] text-muted">{{ row.calls }} 次</span>
@@ -263,7 +266,7 @@ function refresh(): void {
       <div v-if="loading && !current" class="py-4 text-center text-[12px] text-muted">统计中…</div>
       <p v-else-if="empty" class="py-4 text-center text-[12px] text-muted">窗口内还没有 AI 调用记录</p>
       <div v-else class="space-y-2.5">
-        <div v-for="row in kindRows" :key="row.key">
+        <div v-for="(row, index) in kindRows" :key="row.key" class="stagger-rise" :style="{ '--i': index }">
           <div class="flex items-center gap-2 text-[12px]" :title="rowTooltip(row)">
             <Icon :name="row.key === 'vision' ? 'image' : row.key === 'summary' ? 'memory' : row.key === 'schedule' ? 'calendar' : 'sparkles'" :size="13" class="text-muted" />
             <span class="min-w-0 flex-1 truncate text-text">{{ row.label }}</span>

@@ -28,10 +28,11 @@ const emit = defineEmits<{
           />
         </template>
         <button
-          v-for="text in suggestions"
+          v-for="(text, index) in suggestions"
           :key="text"
           type="button"
-          class="max-w-full truncate rounded-full border border-line bg-surface-2 px-3 py-[3px] text-[13px] text-text transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
+          class="press stagger-rise max-w-full truncate rounded-full border border-line bg-surface-2 px-3 py-[3px] text-[13px] text-text transition-colors hover:border-accent hover:bg-accent-soft hover:text-accent"
+          :style="{ '--i': index }"
           :title="text"
           @click="emit('pick', text)"
         >

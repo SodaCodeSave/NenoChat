@@ -32,14 +32,14 @@ describe('生图等待动画贴左对齐', () => {
 
 describe('手机长按图片与 PC 菜单一致', () => {
   it('图片预览点击先消费长按标志，长按不打开预览', () => {
-    expect(itemSource).toContain('function previewImage(url: string): void')
-    const fn = itemSource.slice(itemSource.indexOf('function previewImage'), itemSource.indexOf('function previewImage') + 220)
+    expect(itemSource).toContain('function previewImage(url: string, event?: MouseEvent): void')
+    const fn = itemSource.slice(itemSource.indexOf('function previewImage'), itemSource.indexOf('function previewImage') + 320)
     expect(fn).toContain('press.consumeLongPressed()')
-    expect(fn).toContain('emit(\'preview\', url)')
+    expect(fn).toContain("emit('preview', url, origin ? origin.getBoundingClientRect() : null)")
   })
 
-  it('图片按钮走 previewImage，而不是直接 emit preview', () => {
-    expect(itemSource).toContain('@click="previewImage(attachment.displayUrl)"')
+  it('图片按钮走 previewImage，并把缩略图位置交给预览做生长动画', () => {
+    expect(itemSource).toContain('@click="previewImage(attachment.displayUrl, $event)"')
     expect(itemSource).not.toContain('@click="emit(\'preview\', attachment.displayUrl)"')
   })
 })

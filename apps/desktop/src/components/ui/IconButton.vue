@@ -19,7 +19,7 @@ withDefaults(
     type="button"
     :aria-label="label"
     :title="label"
-    class="grid h-8 w-8 place-items-center rounded-lg transition-colors"
+    class="press grid h-8 w-8 place-items-center rounded-lg transition-colors"
     :class="[
       tone === 'danger'
         ? 'text-danger hover:bg-danger/10'

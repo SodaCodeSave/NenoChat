@@ -89,7 +89,9 @@ describe('MomentsView 空间帖子样式', () => {
   it('点赞名单和按钮用主题色，按钮选中后换成填充图标', () => {
     expect(source).toContain('text-[12px] leading-[1.55] text-accent')
     expect(source).toContain('class="like-tap p-1 hover:text-accent"')
-    expect(source).toContain(':class="post.likedByMe ? \'text-accent\' : \'\'"')
+    expect(source).toContain(
+      ":class=\"[post.likedByMe ? 'text-accent' : '', likeBumps.has(post.id) ? 'like-bump' : '']\"",
+    )
     expect(source).toContain('<Icon name="thumbUp" :size="16" :filled="post.likedByMe" />')
     expect(source).not.toContain('text-[#576b95]')
     // 点赞图标存在，Icon 才能渲染填充态

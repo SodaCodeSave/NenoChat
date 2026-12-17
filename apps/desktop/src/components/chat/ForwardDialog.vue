@@ -102,10 +102,11 @@ async function submit(): Promise<void> {
         没有匹配的会话
       </p>
       <button
-        v-for="conversation in candidates"
+        v-for="(conversation, index) in candidates"
         :key="conversation.id"
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-surface-2"
+        class="press stagger-rise flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-surface-2"
+        :style="{ '--i': index }"
         :class="selected.has(conversation.id) ? 'bg-accent-soft/50' : ''"
         @click="toggle(conversation.id)"
       >
@@ -119,8 +120,8 @@ async function submit(): Promise<void> {
           {{ titleOf(conversation) }}
         </span>
         <span
-          class="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-full border transition-colors"
-          :class="selected.has(conversation.id) ? 'border-accent bg-accent text-accent-text' : 'border-muted/60 text-transparent'"
+          class="flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-full border transition-[colors,scale] duration-200"
+          :class="selected.has(conversation.id) ? 'scale-100 border-accent bg-accent text-accent-text' : 'scale-90 border-muted/60 text-transparent'"
           aria-hidden="true"
         >
           <Icon name="check" :size="10" />
@@ -133,14 +134,14 @@ async function submit(): Promise<void> {
     <template #footer>
       <button
         type="button"
-        class="rounded-lg border border-line px-3 py-1.5 text-[13px] text-muted hover:text-text"
+        class="press rounded-lg border border-line px-3 py-1.5 text-[13px] text-muted hover:text-text"
         @click="open = false"
       >
         取消
       </button>
       <button
         type="button"
-        class="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
+        class="press rounded-lg bg-accent px-3 py-1.5 text-[13px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
         :disabled="selected.size === 0 || submitting"
         @click="submit"
       >

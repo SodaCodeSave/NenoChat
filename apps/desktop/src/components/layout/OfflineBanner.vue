@@ -34,27 +34,29 @@ function goLogin(): void {
 </script>
 
 <template>
-  <div
-    v-if="visible"
-    class="flex shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5"
-  >
-    <Icon name="wifiOff" :size="14" class="shrink-0 text-danger" />
-    <p class="min-w-0 flex-1 truncate text-[12px] text-muted" :title="detail">{{ detail }}</p>
-    <button
-      type="button"
-      class="flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[12px] font-medium text-accent disabled:opacity-60"
-      :disabled="retrying"
-      @click="retry"
+  <Transition name="banner-drop">
+    <div
+      v-if="visible"
+      class="flex shrink-0 items-center gap-2 border-b border-line bg-surface-2 px-3 py-1.5"
     >
-      <Icon name="refresh" :size="12" />
-      {{ retrying ? '重试中…' : '立即重试' }}
-    </button>
-    <button
-      type="button"
-      class="shrink-0 rounded px-2 py-0.5 text-[12px] text-muted transition-colors hover:text-accent"
-      @click="goLogin"
-    >
-      重新登录
-    </button>
-  </div>
+      <Icon name="wifiOff" :size="14" class="shrink-0 text-danger" />
+      <p class="min-w-0 flex-1 truncate text-[12px] text-muted" :title="detail">{{ detail }}</p>
+      <button
+        type="button"
+        class="press flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-[12px] font-medium text-accent disabled:opacity-60"
+        :disabled="retrying"
+        @click="retry"
+      >
+        <Icon name="refresh" :size="12" />
+        {{ retrying ? '重试中…' : '立即重试' }}
+      </button>
+      <button
+        type="button"
+        class="press shrink-0 rounded px-2 py-0.5 text-[12px] text-muted transition-colors hover:text-accent"
+        @click="goLogin"
+      >
+        重新登录
+      </button>
+    </div>
+  </Transition>
 </template>

@@ -35,11 +35,21 @@
   - 微反馈（spinner、骨架屏、轻提示）：100–180ms，位移不超过 4px，只动 `opacity` / `transform`，不动宽高与布局。
   - 结构转场：一级导航之间走 `nav-forward` / `nav-back`（180ms、位移 8px、方向按导航层级），设置分区切换走 `section-swap`（160ms、位移 4px）。曲线统一 `--ease-page`（`cubic-bezier(0.22, 1, 0.36, 1)`）；只做进入动画，离开直接替换，不让两整页同时在屏上。
   - 列表重排：会话置顶 / 新消息上移走 FLIP（WAAPI 只动 `transform`，`--dur-reorder` 260ms，同一条 `--ease-page`），不走回弹，避免多行同时晃；侧栏与底栏的选中指示器用独立高亮块滑动（`--ease-spring-firm`）。
-  - 交互反馈：消息入场 `animate-fade-up` 带 `scale(0.97→1)`；回到底部按钮 `float-pop`；输入框发送按钮四态用 `send-slot` 叠在同一格里交叉淡入（缩小旋出 → 弹入）；附件 `attach-pop`；未读徽标 `badge-bump`。
-  - World 地图：人物圆点用 `transform` 260ms 平移（`map-dot`），新出现的圆点 `map-dot-in` 弹性 pop，地点描边 `map-location` 与营业状态 `map-status` 只做颜色过渡。
+  - 交互反馈：消息收发入场（发出从右下弹起、收到从左下浮入，气泡叠加 `--ease-msg-spring` 欠阻尼缩放，整行用 480ms 弹簧位移淡入）；回到底部按钮 `float-pop`；输入框发送按钮四态用 `send-slot` 叠在同一格里交叉淡入（缩小旋出 → 弹入）；附件 `attach-pop`；未读徽标 `badge-bump`。
+  - 设置与控件：统计柱状图 `.bar-grow` 从底部长出并按列错峰；预设滑块填充 `.slider-fill` 跟档位弹过去，换档文字 `animate-rise-in`；基础 / 高级切换用 `.segmented-thumb` 滑动底块；复制成功 `.copy-pop` 轻弹；保存状态条与浮层用弹簧缓出。
+  - 列表与结果：搜索面板结果、转发目标、统计榜单按 `--i` 错峰 `stagger-rise`；引导步骤、截图结果、成员资料入场 `animate-rise-in`；上传遮罩 `fade`，错误提示 `animate-shake`。
+  - 会话周边：引用 / 编辑 / 上传 / 录音提示条用 `.composer-bar-in` 从输入区升起；录音按钮 `rec-pulse` 外圈涟漪；会话标题切换 `title-swap`、普通头部与多选条切换 `header-swap`；会话内搜索 `search-drop`；桌面成员栏 `panel-slide` 挤出 / 收起宽度；点赞成功 `like-bump` 弹一下，置顶列表 `stagger-rise` 错峰。
+  - 浮层与控件：对话框 / 右键菜单 / 下拉面板统一 `pop-in`（`--dur-pop` 170ms，`scale 0.96→1`，菜单以光标或锚点位置作 `transform-origin`；Select 与全局模型选择器的下拉内容挂 `pop-state` 并按 reka 暴露的 content 原点缩放，触发器箭头随展开旋转）；开关滑块用 `--ease-spring-soft` 过渡；Tabs 下划线走 `.tabs-indicator`、Segmented 选中块走 `.segmented-thumb`，按按钮实际矩形滑动；侧栏展开收起时内容用 `.sidebar-slide` 平移淡出，不硬裁切。
+  - 页面与列表入场：卡片与分区挂 `.enter-rise`（`--dur-list` 220ms 上浮 6px 淡入）；列表项挂 `.stagger-rise` 并用 `--i` 错峰（`--stagger-list` 28ms，封顶 6 项），首页入口与最近会话、通讯录、动态、世界列表、设置卡片、记忆与日程条目、地图地点块都走这套。首次运行步骤、登录/注册切换走 `animate-rise-in` / `section-swap`，表单报错 `animate-shake`。
+  - 通用按下反馈：按钮统一挂 `.press`（`:active` 收缩到 0.96，松手回位）。
+  - 提示与横幅：会话轻提示 `toast-pop`（淡入 + 上移 8px + scale 0.94），离线横幅 `banner-drop` 展开 / 收起 `max-height`，不让整条栏瞬间顶下来。
+  - 主题切换：`setTheme` / `setAccent` / `setDensity` / `setFontScale` 走 View Transitions API 整页交叉淡变（`::view-transition-old/new(root)` 240ms `--ease-page`）；浏览器不支持或减少动效时直接切，取色器连续拖动不套淡变。
+  - 图片预览：点开时用 WAAPI 从缩略图矩形放大到预览尺寸（FLIP 式缩放平移，`--dur-reorder` 260ms），关闭反向缩回；缩放拖拽仍交给 `useImageZoom`。
+  - 消息互动：hover 操作条上浮淡入；代码块复制成功按钮轻弹并变成功色；引用跳转落点用 `.msg-flash` 从强调色淡回透明。
+  - World 地图：人物圆点用 `transform` 260ms 平移（`map-dot`），新出现的圆点 `map-dot-in` 弹性 pop，地点描边 `map-location` 只做颜色与 hover 轻微放大，营业状态 `map-status` 只做颜色过渡；点击地点时 `.map-camera` 整组以 `--dur-camera` 420ms 平移到该地点，侧栏卡片用 `panel-stagger` 错峰入场（每项 30ms，封顶 150ms）。
   - 例外是带物理感的点击反馈：拖拽遮罩用过阻尼弹簧（1200/80，零回弹），点赞与对勾用欠阻尼（380/18，收尾微弹一次）。曲线是 `index.css` 里的 `--ease-spring-firm` / `--ease-spring-soft`，改参数要重新采样 `linear()`，不要手调 cubic-bezier。
   - 统一用 `index.css` 里现成的类（`animate-fade-in` / `animate-rise-in` / `animate-sheet-up` / `animate-sheet-side` 及上列各类）；不要再写裸 keyframes 或内联 animation。
-  - 新消息入场默认 140ms 淡入 + 轻微上浮与缩放。消息列表是虚拟滚动，动画只能按「新到的 id」临时触发（`MessageList` 的 `freshIds`），挂整行上会随滚动反复重播。
+  - 新消息入场分收发两套：自己发出的挂 `.msg-enter-send`（从右下方向上弹起），别人发来的挂 `.msg-enter-receive`（从左下浮入），480ms `--ease-msg-spring`（欠阻尼，峰值约 1.068）；气泡本身再叠一层 `scale(0.68/0.82→1)`，锚点贴自己一侧的底角。消息列表是虚拟滚动，动画只能按「新到的行」临时触发（`MessageList` 的 `freshKeys`，640ms 后清掉），挂整行上会随滚动反复重播；自己发的行用 `clientNonce` 作稳定标识，乐观行转正换 id 时不重播。
   - 图片（头像、附件、贴纸、链接封面）统一 `.img-fade` + `data-loaded`，加载完淡入；不要留占位跳动。
   - 首屏加载用骨架屏（`Skeleton.vue` + `.skeleton`），不做扫光渐变。
   - 所有动效必须能被「减少动效」开关关掉。CSS 之外的滚动（`scrollTo` / `scrollIntoView` 的 `smooth`）CSS 拦不住，要用 `composables/motion.ts` 判断。

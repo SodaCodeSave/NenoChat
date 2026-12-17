@@ -128,19 +128,18 @@ describe('流式出字', () => {
 })
 
 describe('新消息入场', () => {
-  it('淡入位移不超过 4px，时长压在 180ms 内', () => {
-    expect(styles).toMatch(
-      /@keyframes neno-fade-up[\s\S]*translate\(var\(--enter-x, 0px\), 3px\)/,
-    )
-    expect(styles).toMatch(/\.animate-fade-up\s*\{[^}]*neno-fade-up 140ms/)
-    expect(styles).toContain('--enter-x: 3px')
-    expect(styles).toContain('--enter-x: -3px')
+  it('收发各有一套弹簧入场，依靠 token 统一收口', () => {
+    expect(styles).toContain('--dur-msg: 480ms')
+    expect(styles).toContain('--ease-msg-spring: linear(')
+    expect(styles).toMatch(/@keyframes neno-msg-row-send[\s\S]*translate3d\(12px, 16px, 0\)/)
+    expect(styles).toMatch(/@keyframes neno-msg-row-receive[\s\S]*translate3d\(-16px, 10px, 0\)/)
+    expect(styles).toMatch(/\.msg-enter-send\s*\{[^}]*var\(--ease-msg-spring\)/)
+    expect(styles).toMatch(/\.msg-enter-receive\s*\{[^}]*var\(--ease-msg-spring\)/)
   })
 
   it('按发送方选入场方向，状态与撤回复用现有淡入', () => {
-    expect(messageList).toContain(
-      "['animate-fade-up', row.message.senderId === auth.user?.id ? 'enter-own' : 'enter-other']",
-    )
+    expect(messageList).toContain("? 'msg-enter-send'")
+    expect(messageList).toContain(": 'msg-enter-receive'")
     expect(messageItem).toContain('class="animate-fade-in py-0.5 text-[13px] text-muted italic"')
     expect(messageItem).toContain(':key="statusLabel"')
     expect(messageItem).toContain('class="animate-fade-in text-[11px]"')

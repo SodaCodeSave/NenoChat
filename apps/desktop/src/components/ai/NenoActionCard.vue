@@ -60,7 +60,8 @@ async function run(index: number, action: NenoAction): Promise<void> {
     <div
       v-for="row in rows"
       :key="row.index"
-      class="rounded-lg bg-surface-2 px-2.5 py-1.5"
+      class="stagger-rise rounded-lg bg-surface-2 px-2.5 py-1.5"
+      :style="{ '--i': row.index }"
     >
       <div class="flex items-center gap-2">
         <div class="min-w-0 flex-1">
@@ -78,7 +79,7 @@ async function run(index: number, action: NenoAction): Promise<void> {
         <button
           v-else
           type="button"
-          class="shrink-0 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-text disabled:opacity-50"
+          class="press shrink-0 rounded-md bg-accent px-2 py-1 text-[11px] font-medium text-accent-text disabled:opacity-50"
           :disabled="running !== null"
           @click="run(row.index, row.action)"
         >

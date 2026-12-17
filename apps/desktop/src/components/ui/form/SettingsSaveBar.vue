@@ -7,7 +7,7 @@ const status = useSettingsStatusStore()
 
 <template>
   <Transition
-    enter-active-class="transition duration-150 ease-out"
+    enter-active-class="transition duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]"
     leave-active-class="transition duration-150 ease-in"
     enter-from-class="opacity-0 translate-y-1"
     leave-to-class="opacity-0"

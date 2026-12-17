@@ -262,10 +262,11 @@ async function connect(): Promise<void> {
 
     <div v-else class="space-y-1.5">
       <button
-        v-for="server in servers.servers"
+        v-for="(server, index) in servers.servers"
         :key="server.id"
         type="button"
-        class="flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-60"
+        class="press stagger-rise flex w-full items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors disabled:opacity-60"
+        :style="{ '--i': index }"
         :class="
           server.id === servers.currentId
             ? 'border-accent/45 bg-accent-soft/40'
@@ -320,10 +321,10 @@ async function connect(): Promise<void> {
           placeholder="服务器备注（可选）"
           class="h-10 w-full rounded-lg border border-line bg-surface-2 px-3 text-[13.5px] outline-none focus:border-accent"
         />
-        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
+        <p v-if="error" class="animate-shake rounded-lg bg-danger/10 px-3 py-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
         <button
           type="button"
-          class="h-10 w-full rounded-lg bg-accent text-[13.5px] font-medium text-accent-text disabled:opacity-60"
+          class="press h-10 w-full rounded-lg bg-accent text-[13.5px] font-medium text-accent-text disabled:opacity-60"
           :disabled="adding || !url.trim()"
           @click="connect"
         >

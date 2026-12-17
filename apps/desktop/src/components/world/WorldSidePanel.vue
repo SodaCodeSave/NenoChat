@@ -43,7 +43,7 @@ const people = computed(() =>
 <template>
   <div class="flex flex-col gap-2.5">
     <!-- 镇上的人：谁也不许凭空出现，位置和活动都由服务端推导 -->
-    <section v-if="people.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+    <section v-if="people.length > 0" class="panel-stagger rounded-xl bg-surface-2 px-3 py-2.5" :style="{ '--panel-index': 0 }">
       <p class="text-[13px] font-medium text-text-strong">镇上的人</p>
       <ul class="mt-1 flex flex-col gap-1">
         <li
@@ -64,7 +64,7 @@ const people = computed(() =>
     </section>
 
     <!-- 工作：作息是确定的，工资按整班结算，提前下班按在岗分钟 -->
-    <section v-if="schedule.length > 0 || sessions.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+    <section v-if="schedule.length > 0 || sessions.length > 0" class="panel-stagger rounded-xl bg-surface-2 px-3 py-2.5" :style="{ '--panel-index': 1 }">
       <p class="text-[13px] font-medium text-text-strong">工作</p>
       <ul v-if="schedule.length > 0" class="mt-1 flex flex-col gap-1">
         <li v-for="shift in schedule" :key="shift.shiftId" class="text-[12px] leading-relaxed text-text">
@@ -85,7 +85,7 @@ const people = computed(() =>
     </section>
 
     <!-- 招聘板：聊天里说「我想找份工作」就走这条路 -->
-    <section v-if="jobs.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+    <section v-if="jobs.length > 0" class="panel-stagger rounded-xl bg-surface-2 px-3 py-2.5" :style="{ '--panel-index': 2 }">
       <p class="text-[13px] font-medium text-text-strong">在招的岗位</p>
       <ul class="mt-1 flex flex-col gap-1">
         <li
@@ -101,7 +101,12 @@ const people = computed(() =>
     </section>
 
     <!-- 店铺与商品：价格与库存都来自数据库 -->
-    <section v-for="business in businesses" :key="business.id" class="rounded-xl bg-surface-2 px-3 py-2.5">
+    <section
+      v-for="(business, businessIndex) in businesses"
+      :key="business.id"
+      class="panel-stagger rounded-xl bg-surface-2 px-3 py-2.5"
+      :style="{ '--panel-index': 3 + businessIndex }"
+    >
       <div class="flex items-baseline justify-between gap-2">
         <p class="truncate text-[13px] font-medium text-text-strong">{{ business.name }}</p>
         <p class="shrink-0 text-[11px]" :class="business.open ? 'text-success' : 'text-muted'">
@@ -128,7 +133,7 @@ const people = computed(() =>
     </section>
 
     <!-- 最近发生的事 -->
-    <section v-if="map.recentEvents.length > 0" class="rounded-xl bg-surface-2 px-3 py-2.5">
+    <section v-if="map.recentEvents.length > 0" class="panel-stagger rounded-xl bg-surface-2 px-3 py-2.5" :style="{ '--panel-index': 4 + businesses.length }">
       <p class="text-[13px] font-medium text-text-strong">最近</p>
       <ul class="mt-1 flex flex-col gap-1">
         <li v-for="event in map.recentEvents" :key="event.id" class="text-[12px] leading-relaxed text-muted">

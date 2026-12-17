@@ -232,10 +232,11 @@ onBeforeUnmount(() => {
 
         <div v-else class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
           <button
-            v-for="row in worlds"
+            v-for="(row, index) in worlds"
             :key="row.id"
             type="button"
-            class="group flex flex-col items-start gap-1 rounded-xl bg-surface-2 px-3.5 py-3 text-left transition-colors hover:bg-surface-3"
+            class="press stagger-rise group flex flex-col items-start gap-1 rounded-xl bg-surface-2 px-3.5 py-3 text-left transition-colors hover:bg-surface-3"
+            :style="{ '--i': index }"
             @click="onCardClick(row)"
             @contextmenu="onContext($event, row)"
             @touchstart.passive="onTouchStart($event, row)"
@@ -306,7 +307,7 @@ onBeforeUnmount(() => {
 
       <div
         v-else
-        class="animate-rise-in fixed z-50 min-w-[168px] overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
+        class="pop-in fixed z-50 min-w-[168px] origin-top-left overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
         :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
         @click.stop
       >

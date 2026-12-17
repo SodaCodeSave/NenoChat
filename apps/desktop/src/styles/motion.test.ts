@@ -9,8 +9,37 @@ import conversationList from '@/components/layout/ConversationList.vue?raw'
 import settingsView from '@/views/SettingsView.vue?raw'
 import worldMap from '@/views/WorldMapView.vue?raw'
 import badge from '@/components/ui/Badge.vue?raw'
+import dialog from '@/components/ui/form/Dialog.vue?raw'
+import contextMenu from '@/components/ui/ContextMenu.vue?raw'
+import tabs from '@/components/ui/form/Tabs.vue?raw'
+import segmented from '@/components/ui/form/Segmented.vue?raw'
+import switchControl from '@/components/ui/form/Switch.vue?raw'
+import messageItem from '@/components/chat/MessageItem.vue?raw'
+import chatHeader from '@/components/chat/ChatHeader.vue?raw'
+import searchPanel from '@/components/chat/ConversationSearchPanel.vue?raw'
+import momentsView from '@/views/MomentsView.vue?raw'
+import pinnedPanel from '@/components/chat/PinnedMessagesPanel.vue?raw'
+import conversationView from '@/views/ConversationView.vue?raw'
+import mainLayout from '@/layouts/MainLayout.vue?raw'
+import sidePanel from '@/components/world/WorldSidePanel.vue?raw'
+import nenoGuide from '@/components/ai/NenoGuide.vue?raw'
+import forwardDialog from '@/components/chat/ForwardDialog.vue?raw'
+import selectionBar from '@/components/chat/MessageSelectionBar.vue?raw'
+import memberProfileDialog from '@/components/chat/MemberProfileDialog.vue?raw'
+import screenshotSheet from '@/components/chat/ChatScreenshotSheet.vue?raw'
+import avatarUploader from '@/components/settings/AvatarUploader.vue?raw'
+import linkCard from '@/components/chat/LinkCard.vue?raw'
+import slider from '@/components/ui/form/Slider.vue?raw'
+import presetSlider from '@/components/ui/form/PresetSlider.vue?raw'
+import usageStats from '@/components/settings/UsageStatsSettings.vue?raw'
+import errorText from '@/components/ui/ErrorText.vue?raw'
+import saveBar from '@/components/ui/form/SettingsSaveBar.vue?raw'
+import searchDialog from '@/components/layout/SearchDialog.vue?raw'
+import advancedModeToggle from '@/components/settings/AdvancedModeToggle.vue?raw'
 import { navTier, navTransitionName } from '@/app/nav-transition'
 import { computeFlipMoves, FLIP_DURATION, FLIP_EASING } from '@/composables/flip'
+import { popoverOrigin } from '@/composables/popover-origin'
+import { cameraFor, cameraTransform, MAP_FOCUS_SCALE, MAP_VIEW } from '@/views/world-camera'
 
 const styles = readFileSync(new URL('./index.css', import.meta.url), 'utf8')
 const design = readFileSync(new URL('../../../../DESIGN.md', import.meta.url), 'utf8')
@@ -92,8 +121,28 @@ describe('导航与底栏选中指示器', () => {
 })
 
 describe('会话内交互', () => {
-  it('新消息入场带轻微缩放', () => {
-    expect(styles).toMatch(/@keyframes neno-fade-up[\s\S]*scale\(0\.97\)/)
+  it('消息收发使用欠阻尼弹簧，发出从右下弹起、收到从左下浮入', () => {
+    expect(styles).toMatch(/@keyframes neno-msg-bubble-pop[\s\S]*scale\(var\(--msg-scale-from, 0\.78\)\)/)
+    expect(styles).toMatch(/\.msg-enter-send\s*\{[^}]*--msg-scale-from: 0\.68/)
+    expect(styles).toMatch(/\.msg-enter-receive\s*\{[^}]*--msg-scale-from: 0\.82/)
+    expect(styles).toMatch(/\.msg-enter-send \.msg-bubble\s*\{[^}]*transform-origin: right bottom/)
+    expect(styles).toMatch(/\.msg-enter-receive \.msg-bubble\s*\{[^}]*transform-origin: left bottom/)
+    expect(styles).toContain('--ease-msg-spring: linear(')
+    expect(styles).toContain('--dur-msg: 480ms')
+  })
+
+  it('气泡节点带可定位的类名，消息列表按方向挂入场类', () => {
+    expect(messageItem).toContain("bubbleNeeded ? 'msg-bubble' : ''")
+    expect(messageList).toContain('freshKeys.has(row.key)')
+    expect(messageList).toContain("? 'msg-enter-send'")
+    expect(messageList).toContain(": 'msg-enter-receive'")
+  })
+
+  it('乐观消息转正不重播入场：行标识按 clientNonce 保持稳定', () => {
+    expect(messageList).toContain('function rowIdentity(message: Message): string')
+    expect(messageList).toContain('return `own:${message.clientNonce}`')
+    expect(messageList).toContain('key: rowIdentity(message)')
+    expect(messageList).toContain('}, 640)')
   })
 
   it('回到底部按钮换成弹性浮动过渡', () => {
@@ -167,17 +216,195 @@ describe('列表重排与设置切换', () => {
 
 describe('World 地图动效', () => {
   it('人物圆点用 transform 平移并带入场 pop', () => {
-    expect(worldMap).toContain('class="map-dot"')
+    expect(worldMap).toContain('class="map-dot pointer-events-none"')
     expect(worldMap).toContain("'map-dot-in': dot.fresh")
     expect(worldMap).toContain('translate(${dot.x}px, ${dot.y}px)')
     expect(styles).toMatch(/\.map-dot\s*\{[^}]*transition: transform 260ms var\(--ease-page\)/)
     expect(styles).toMatch(/@keyframes neno-map-dot-in[\s\S]*scale: 0\.4/)
   })
 
-  it('所在地点描边与营业状态只过渡颜色', () => {
+  it('所在地点描边、营业状态与 hover 放大都有过渡', () => {
     expect(worldMap).toContain('class="map-location fill-surface-3"')
     expect(worldMap).toContain('class="map-status text-[12px]"')
-    expect(styles).toMatch(/\.map-location\s*\{[^}]*transition: stroke 180ms/)
+    expect(styles).toMatch(/\.map-location\s*\{[^}]*stroke 180ms[^}]*scale 180ms/s)
     expect(styles).toMatch(/\.map-status\s*\{[^}]*fill 200ms/)
+    expect(styles).toMatch(/\.map-location:hover\s*\{[^}]*scale: 1\.025/)
+  })
+})
+
+
+describe('浮层与控件动效', () => {
+  it('浮层弹出令牌与 keyframes 齐全', () => {
+    expect(styles).toContain('--dur-pop: 170ms')
+    expect(styles).toContain('--dur-pop-out: 120ms')
+    expect(styles).toMatch(/@keyframes neno-pop-in[\s\S]*scale: 0\.96/)
+    expect(styles).toMatch(/\.pop-state\[data-state='open'\][\s\S]*neno-pop-in/)
+  })
+
+  it('对话框走缩放弹出，遮罩过渡拉长到 200ms', () => {
+    expect(dialog).toContain('pop-state')
+    expect(dialog).toContain('duration-200')
+    expect(dialog).not.toContain('data-[state=open]:animate-rise-in')
+  })
+
+  it('右键菜单以光标为原点缩放展开', () => {
+    expect(contextMenu).toContain("import { popoverOrigin } from '@/composables/popover-origin'")
+    expect(contextMenu).toContain('class="pop-in fixed z-[60]')
+    expect(contextMenu).toContain('transformOrigin: popoverOrigin(menu.state.x, menu.state.y, placement.value)')
+  })
+
+  it('popoverOrigin 把锚点夹进浮层矩形内', () => {
+    const rect = { left: 100, top: 100, width: 200, height: 160 }
+    expect(popoverOrigin(120, 130, rect)).toBe('20px 30px')
+    // 菜单被窗口挤到左边或上边时，锚点贴到最近的边
+    expect(popoverOrigin(10, 10, rect)).toBe('0px 0px')
+    expect(popoverOrigin(999, 999, rect)).toBe('200px 160px')
+  })
+
+  it('Tabs 与 Segmented 用独立滑块，按实际矩形测量并滑动', () => {
+    expect(tabs).toContain('class="tabs-indicator"')
+    expect(tabs).toContain('data-state="active"')
+    expect(tabs).toContain('translateX(${indicator.value.left}px)')
+    expect(styles).toMatch(/\.tabs-indicator\s*\{[^}]*var\(--ease-spring-firm\)/)
+    expect(segmented).toContain('class="segmented-thumb"')
+    expect(segmented).toContain('data-state="on"')
+    expect(segmented).toContain('translate(${thumb.value.left}px, ${thumb.value.top}px)')
+    expect(styles).toMatch(/\.segmented-thumb\s*\{[^}]*var\(--ease-spring-firm\)/)
+  })
+
+  it('开关滑块换用 soft 弹簧', () => {
+    expect(switchControl).toContain('ease-[var(--ease-spring-soft)]')
+  })
+})
+
+describe('图片预览与消息互动', () => {
+  it('点开预览从缩略图位置放大，关闭缩回后再卸载', () => {
+    expect(conversationView).toContain('function animatePreviewIn(): void')
+    expect(conversationView).toContain('function closePreview(): void')
+    expect(conversationView).toContain('duration: 260')
+    expect(conversationView).toContain('duration: 180')
+    expect(conversationView).toContain('ref="previewBackdrop"')
+    expect(conversationView).not.toContain('@click="previewUrl = null"')
+  })
+
+  it('hover 操作条上浮淡入，跳转高亮平滑退色', () => {
+    expect(messageItem).toContain('group-hover:translate-y-0')
+    expect(messageList).toContain("? 'msg-flash'")
+    expect(styles).toMatch(/@keyframes neno-msg-flash/)
+    expect(styles).toMatch(/@keyframes neno-copy-pop/)
+  })
+})
+
+describe('侧栏滑动切换', () => {
+  it('非聊天页不卸载会话列表，只把宽度压到 0 并让内容滑出', () => {
+    expect(mainLayout).toContain(':visible="showList"')
+    expect(conversationList).toContain('class="sidebar-slide flex min-h-0 flex-1 flex-col"')
+    expect(conversationList).toContain('const slidOut = computed')
+    expect(conversationList).toContain('ease-[cubic-bezier(0.22,1,0.36,1)]')
+    expect(styles).toMatch(/\.sidebar-slide\s*\{[^}]*var\(--ease-page\)/)
+  })
+})
+
+describe('World 镜头与面板', () => {
+  it('没选地点回全景，选中后以其中心放大', () => {
+    expect(cameraFor(null)).toEqual({ x: MAP_VIEW.width / 2, y: MAP_VIEW.height / 2, scale: 1 })
+    expect(cameraFor({ x: 100, y: 200, w: 200, h: 100 })).toEqual({
+      x: 200,
+      y: 250,
+      scale: MAP_FOCUS_SCALE,
+    })
+    expect(cameraTransform(cameraFor(null))).toBe('translate(0px, 0px) scale(1)')
+    expect(cameraTransform(cameraFor({ x: 100, y: 200, w: 200, h: 100 }))).toBe(
+      'translate(180px, 30px) scale(1.6)',
+    )
+  })
+
+  it('地图包一层镜头组，点击地点切换选中，侧栏卡片错峰入场', () => {
+    expect(worldMap).toContain('class="map-camera"')
+    expect(worldMap).toContain('@click.stop="toggleLocation(location.id)"')
+    expect(worldMap).toContain('回到全景')
+    expect(styles).toMatch(/\.map-camera\s*\{[^}]*var\(--dur-camera\)/)
+    expect(sidePanel).toContain('panel-stagger')
+    expect(sidePanel).toContain("'--panel-index': 3 + businessIndex")
+    expect(styles).toMatch(/\.panel-stagger\s*\{[^}]*var\(--panel-index, 0\) \* 30ms/)
+  })
+})
+
+describe('收发链路与周边细节', () => {
+  it('引用 / 上传 / 录音提示条从输入区升起，录音按钮带外圈涟漪', () => {
+    expect(messageInput).toContain('class="composer-bar-in mb-1.5 flex items-center gap-2 rounded-lg bg-surface-2')
+    expect(messageInput).toContain("recorderState === 'recording' && !asrTranscribing ? 'rec-pulse' : ''")
+    expect(styles).toMatch(/@keyframes neno-composer-bar[\s\S]*translateY\(8px\) scale\(0\.985\)/)
+    expect(styles).toMatch(/\.rec-pulse\s*\{[^}]*neno-rec-pulse 1\.4s ease-out infinite/)
+  })
+
+  it('标题与多选条切换用错峰淡出淡入，不硬切', () => {
+    expect(chatHeader).toContain('<Transition name="title-swap" mode="out-in">')
+    expect(conversationView).toContain('<Transition name="header-swap" mode="out-in">')
+    expect(styles).toMatch(/\.title-swap-enter-from\s*\{[^}]*translateY\(4px\)/)
+    expect(styles).toMatch(/\.header-swap-enter-from\s*\{[^}]*translateY\(-4px\)/)
+  })
+
+  it('桌面成员栏挤出宽度，会话内搜索从头部落下', () => {
+    expect(conversationView).toContain('<Transition name="panel-slide">')
+    expect(styles).toMatch(/\.panel-slide-enter-active[\s\S]*max-width 200ms var\(--ease-page\)/)
+    expect(styles).toMatch(/\.panel-slide-enter-from,[\s\S]*max-width: 0/)
+    expect(searchPanel).toContain('<Transition name="search-drop">')
+    expect(styles).toMatch(/\.search-drop-enter-from,[\s\S]*translateY\(-6px\) scale\(0\.99\)/)
+  })
+
+  it('点赞成功拇指弹一下，置顶列表错峰入场，未读计数换新时轻弹', () => {
+    expect(momentsView).toContain("likeBumps.has(post.id) ? 'like-bump' : ''")
+    expect(momentsView).toContain('function toggleLike(post: Post): void')
+    expect(styles).toMatch(/@keyframes neno-like-bump[\s\S]*scale: 1\.16/)
+    expect(pinnedPanel).toContain('stagger-rise group flex items-start gap-2.5 py-2.5')
+    expect(messageList).toContain('<span :key="newBelow" class="inline-block animate-rise-in">')
+  })
+})
+
+describe('设置与周边控件微动', () => {
+  it('统计柱状图逐列从底部长出，榜单行错峰', () => {
+    expect(styles).toMatch(/@keyframes neno-bar-grow[\s\S]*scaleY\(0\)/)
+    expect(styles).toMatch(/\.bar-grow\s*\{[^}]*var\(--ease-page\)/)
+    expect(usageStats).toContain('bar-grow w-full rounded-t-[2px] bg-accent-soft')
+    expect(usageStats).toContain("'--i': index")
+    expect(usageStats).toContain('v-for="(row, index) in aiRows"')
+    expect(usageStats).toContain('v-for="(row, index) in kindRows"')
+  })
+
+  it('预设滑块填充与文字换档有过渡，普通滑块填充跟手', () => {
+    expect(styles).toMatch(/\.slider-fill\s*\{[^}]*clip-path 280ms var\(--ease-spring-soft\)/)
+    expect(presetSlider).toContain('slider-fill absolute inset-0')
+    expect(presetSlider).toContain(':key="title" class="animate-rise-in font-medium text-accent"')
+    expect(presetSlider).toContain(':key="caption"')
+    expect(slider).toContain('transition-[width] duration-150 ease-out')
+    expect(slider).toContain('active:scale-125')
+  })
+
+  it('基础/高级切换用滑动底块而不是硬切色', () => {
+    expect(advancedModeToggle).toContain('segmented-thumb')
+    expect(advancedModeToggle).toContain('data-active="true"')
+    expect(advancedModeToggle).toContain('transform: `translate(${thumb.value.left}px, ${thumb.value.top}px)`')
+  })
+
+  it('引导步骤、转发目标、截图结果与成员资料都有入场过渡', () => {
+    expect(nenoGuide).toContain("class=\"press stagger-rise flex items-center gap-2 rounded-lg bg-surface")
+    expect(nenoGuide).toContain("class=\"animate-rise-in space-y-1.5\"")
+    expect(forwardDialog).toContain('class="press stagger-rise flex w-full items-center gap-2.5 rounded-lg')
+    expect(forwardDialog).toContain("selected.has(conversation.id) ? 'scale-100 border-accent bg-accent text-accent-text'")
+    expect(screenshotSheet).toContain('class="animate-rise-in space-y-3"')
+    expect(memberProfileDialog).toContain('class="animate-rise-in space-y-3"')
+    expect(selectionBar).toContain(':key="count" class="inline-block animate-rise-in tabular-nums"')
+  })
+
+  it('搜索面板结果错峰滑入，上传与复制给即时反馈', () => {
+    expect(searchDialog).toContain('class="stagger-rise flex w-full items-start gap-2.5 px-4 py-2')
+    expect(searchDialog).toContain('class="stagger-rise flex w-full items-center gap-2.5 px-4 py-2')
+    expect(avatarUploader).toContain('<Transition name="fade">')
+    expect(avatarUploader).toContain('class="animate-shake mt-1 text-[12px] text-danger"')
+    expect(errorText).toContain("copied ? 'copy-pop' : ''")
+    expect(styles).toMatch(/\.copy-pop\s*\{[^}]*neno-copy-pop 320ms/)
+    expect(linkCard).toContain('group animate-rise-in block max-w-[420px]')
+    expect(saveBar).toContain('ease-[cubic-bezier(0.22,1,0.36,1)]')
   })
 })

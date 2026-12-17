@@ -64,7 +64,7 @@ const currentLabel = computed<string | null>(() => currentOption.value?.label ??
   <SelectRoot v-model="model" :disabled="disabled">
     <SelectTrigger
       :id="id"
-      class="field-shell flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-text outline-none disabled:cursor-not-allowed disabled:opacity-55"
+      class="field-shell group flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-text outline-none disabled:cursor-not-allowed disabled:opacity-55"
       :class="size === 'sm' ? 'h-8 text-[12px]' : 'h-9 text-[13px]'"
     >
       <Avatar
@@ -88,7 +88,7 @@ const currentLabel = computed<string | null>(() => currentOption.value?.label ??
         :class="currentLabel === null ? 'text-muted/60' : ''"
         >{{ currentLabel ?? placeholder }}</SelectValue
       >
-      <SelectIcon class="shrink-0 text-muted">
+      <SelectIcon class="shrink-0 text-muted transition-transform duration-200 group-data-[state=open]:rotate-180">
         <Icon name="chevronDown" :size="13" />
       </SelectIcon>
     </SelectTrigger>
@@ -98,7 +98,7 @@ const currentLabel = computed<string | null>(() => currentOption.value?.label ??
         position="popper"
         :side-offset="4"
         :align="align"
-        class="z-50 max-h-72 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)] data-[state=open]:animate-fade-up"
+        class="pop-state z-50 max-h-72 min-w-[var(--reka-select-trigger-width)] origin-[var(--reka-select-content-transform-origin)] overflow-hidden rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)]"
       >
         <SelectViewport class="max-h-70 overflow-y-auto">
           <SelectItem

@@ -466,7 +466,22 @@ export const useUiStore = defineStore('ui', () => {
     }, 300)
   }
 
-  function applyTheme(): void {    const root = document.documentElement
+  /** 外观切换走一次整页交叉淡变；浏览器不支持或关了动效就原地改 */
+  function withAppearanceTransition(apply: () => void): void {
+    const doc = document as Document & { startViewTransition?: (callback: () => void) => unknown }
+    const mediaReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduceMotion.value || mediaReduced || typeof doc.startViewTransition !== 'function') {
+      apply()
+      return
+    }
+    doc.startViewTransition(apply)
+  }
+
+  function applyTheme(): void {
+    const root = document.documentElement
     root.classList.toggle('dark', resolvedTheme.value === 'dark')
     // 派生变量每次全清，切档后不会残留上一个来源的色值
     for (const name of ALL_DERIVED_VARS) root.style.removeProperty(name)
@@ -503,9 +518,11 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function setTheme(next: ThemeMode): void {
-    theme.value = next
-    localStorage.setItem(THEME_KEY, next)
-    applyTheme()
+    withAppearanceTransition(() => {
+      theme.value = next
+      localStorage.setItem(THEME_KEY, next)
+      applyTheme()
+    })
     queueSettingsPatch({ theme: next })
   }
 
@@ -514,20 +531,23 @@ export const useUiStore = defineStore('ui', () => {
   }
 
   function setAccent(next: string): void {
-    accent.value = next
-    localStorage.setItem(ACCENT_KEY, next)
-    // 手动点主题色即明确要手动档：随背景开关自动关掉，否则选了不生效，容易被当成切换坏了
-    if (accentFollowBg.value) {
-      accentFollowBg.value = false
-      localStorage.setItem(ACCENT_FOLLOW_BG_KEY, 'false')
-    }
-    applyTheme()
+    withAppearanceTransition(() => {
+      accent.value = next
+      localStorage.setItem(ACCENT_KEY, next)
+      // 手动点主题色即明确要手动档：随背景开关自动关掉，否则选了不生效，容易被当成切换坏了
+      if (accentFollowBg.value) {
+        accentFollowBg.value = false
+        localStorage.setItem(ACCENT_FOLLOW_BG_KEY, 'false')
+      }
+      applyTheme()
+    })
     queueSettingsPatch({ accent: next })
   }
 
   function setAccentManual(next: string): void {
     const normalized = normalizeHex(next)
     if (!normalized) return
+    // 取色器拖动时连续触发，整页淡变会跟不上手，直接即时生效
     accentManual.value = normalized
     localStorage.setItem(ACCENT_MANUAL_KEY, normalized)
     applyTheme()
@@ -579,17 +599,21 @@ export const useUiStore = defineStore('ui', () => {
 
   /** 界面密度：先本地生效再回写服务端，换设备登录跟着账号走 */
   function setDensity(next: 'cozy' | 'compact'): void {
-    density.value = next
-    localStorage.setItem(DENSITY_KEY, next)
-    applyTheme()
+    withAppearanceTransition(() => {
+      density.value = next
+      localStorage.setItem(DENSITY_KEY, next)
+      applyTheme()
+    })
     queueSettingsPatch({ density: next })
   }
 
   /** 消息字号：只影响正文阅读区，不改按钮与标签的字号 */
   function setFontScale(next: ChatFontScale): void {
-    fontScale.value = next
-    localStorage.setItem(FONT_SCALE_KEY, String(next))
-    applyTheme()
+    withAppearanceTransition(() => {
+      fontScale.value = next
+      localStorage.setItem(FONT_SCALE_KEY, String(next))
+      applyTheme()
+    })
     queueSettingsPatch({ fontScale: next })
   }
 

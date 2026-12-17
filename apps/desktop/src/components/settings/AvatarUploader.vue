@@ -92,24 +92,26 @@ async function onChange(event: Event): Promise<void> {
       @click="pick"
     >
       <Avatar :name="name" :src="preview" :seed="name" :size="size" />
-      <span
-        v-if="uploading"
-        class="absolute inset-0 grid place-items-center rounded-full bg-[#0b0b0a]/45 text-[10px] font-medium text-white"
-      >
-        {{ progress }}%
-      </span>
+      <Transition name="fade">
+        <span
+          v-if="uploading"
+          class="absolute inset-0 grid place-items-center rounded-full bg-[#0b0b0a]/45 text-[10px] font-medium text-white"
+        >
+          {{ progress }}%
+        </span>
+      </Transition>
     </button>
 
     <div class="min-w-0">
       <button
         type="button"
-        class="rounded-lg border border-line px-2.5 py-1 text-[12px] text-text hover:bg-surface-3 disabled:opacity-50"
+        class="press rounded-lg border border-line px-2.5 py-1 text-[12px] text-text hover:bg-surface-3 disabled:opacity-50"
         :disabled="disabled || uploading"
         @click="pick"
       >
         {{ label }}
       </button>
-      <p v-if="error" class="mt-1 text-[12px] text-danger"><ErrorText :error="error" /></p>
+      <p v-if="error" class="animate-shake mt-1 text-[12px] text-danger"><ErrorText :error="error" /></p>
       <p v-else-if="hint" class="mt-1 text-[12px] text-muted">{{ hint }}</p>
     </div>
 

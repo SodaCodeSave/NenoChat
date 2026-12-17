@@ -285,6 +285,7 @@ onBeforeUnmount(() => {
 
           <PersonaEditor
             v-else
+            class="animate-rise-in"
             ref="editor"
             :persona="persona"
             :providers="providers"

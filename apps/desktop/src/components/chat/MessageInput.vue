@@ -746,7 +746,7 @@ onBeforeUnmount(() => {
     <!-- 引用 / 编辑提示条 -->
     <div
       v-if="replyTo || editing"
-      class="animate-fade-in mb-1.5 flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[12px]"
+      class="composer-bar-in mb-1.5 flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[12px]"
     >
       <Icon :name="editing ? 'edit' : 'reply'" :size="13" class="text-accent" />
       <span class="text-muted">{{ editing ? '正在编辑消息' : '正在回复' }}</span>
@@ -765,7 +765,7 @@ onBeforeUnmount(() => {
     <!-- 上传进度 -->
     <div
       v-if="uploading"
-      class="mb-1.5 flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5"
+      class="composer-bar-in mb-1.5 flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5"
     >
       <Icon name="paperclip" :size="13" class="text-accent" />
       <span class="min-w-0 flex-1 truncate text-[12px] text-text">{{ uploading.name }}</span>
@@ -783,7 +783,7 @@ onBeforeUnmount(() => {
     <!-- 语音输入中：计时 + 取消/完成，盖在输入区上方 -->
     <div
       v-if="recorderState !== 'idle' || asrTranscribing"
-      class="mb-1.5 flex items-center gap-2 rounded-lg bg-accent/10 px-2.5 py-2"
+      class="composer-bar-in mb-1.5 flex items-center gap-2 rounded-lg bg-accent/10 px-2.5 py-2"
     >
       <Icon name="mic" :size="14" class="animate-pulse text-accent" />
       <span class="text-[13px] tabular-nums text-text">{{ formatRecordSeconds(recorderSeconds) }}</span>
@@ -911,6 +911,7 @@ onBeforeUnmount(() => {
                 v-else-if="recorderState === 'recording' || asrTranscribing"
                 type="button"
                 class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text"
+                :class="recorderState === 'recording' && !asrTranscribing ? 'rec-pulse' : ''"
                 :aria-label="asrTranscribing ? '正在识别语音' : '结束语音输入'"
                 :disabled="asrTranscribing"
                 @click="toggleAsr"
@@ -1005,7 +1006,7 @@ onBeforeUnmount(() => {
       <!-- 加号菜单：附件与表情入口 -->
       <div
         v-if="capsule && plusOpen"
-        class="animate-rise-in absolute bottom-full left-2 mb-2 w-[152px] rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)]"
+        class="pop-in absolute bottom-full left-2 mb-2 w-[152px] origin-bottom-left rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)]"
       >
         <button
           type="button"
@@ -1029,7 +1030,7 @@ onBeforeUnmount(() => {
       <!-- @ 提及候选弹窗：↑↓ 选择，Enter/Tab 或左键确认，Esc 关闭 -->
       <div
         v-if="mentionOpen && mentionCandidates.length > 0"
-        class="animate-rise-in absolute bottom-full left-2 mb-2 w-[248px] overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-soft)]"
+        class="pop-in absolute bottom-full left-2 mb-2 w-[248px] origin-bottom-left overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-soft)]"
       >
         <p class="border-b border-line px-3 py-1.5 text-[11px] text-muted">提及成员</p>
         <div ref="mentionList" class="scroll-area max-h-[220px] py-1">
@@ -1062,7 +1063,7 @@ onBeforeUnmount(() => {
       <!-- 表情 / 贴纸面板 -->
       <div
         v-if="emojiOpen"
-        class="animate-rise-in absolute bottom-full left-2 mb-2 max-h-[50vh] w-[min(320px,calc(100vw-1.5rem))] overflow-y-auto rounded-xl bg-surface shadow-[var(--shadow-soft)]"
+        class="pop-in absolute bottom-full left-2 mb-2 max-h-[50vh] w-[min(320px,calc(100vw-1.5rem))] origin-bottom-left overflow-y-auto rounded-xl bg-surface shadow-[var(--shadow-soft)]"
       >
         <div class="flex items-center gap-1 overflow-x-auto border-b border-line px-2 py-1.5">
           <button

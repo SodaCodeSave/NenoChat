@@ -196,7 +196,7 @@ async function removeBackground(): Promise<void> {
             v-for="accent in accents"
             :key="accent.key"
             type="button"
-            class="relative flex flex-col items-center gap-1 rounded-lg border p-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/25"
+            class="press relative flex flex-col items-center gap-1 rounded-lg border p-1 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/25"
             :class="ui.accent === accent.key ? 'border-accent bg-accent-soft/40' : 'border-line hover:bg-surface-3'"
             :title="accent.label"
             :aria-label="accent.label"
@@ -222,7 +222,7 @@ async function removeBackground(): Promise<void> {
             </span>
             <span
               v-if="ui.accent === accent.key"
-              class="absolute right-0.5 top-0.5 grid h-3 w-3 place-items-center rounded-full bg-accent text-accent-text"
+              class="animate-rise-in absolute right-0.5 top-0.5 grid h-3 w-3 place-items-center rounded-full bg-accent text-accent-text"
             >
               <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M4 12.5 9 17.5 20 6.5" />

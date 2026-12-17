@@ -103,7 +103,7 @@ async function create(): Promise<void> {
       <button
         v-if="draft"
         type="button"
-        class="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
+        class="press flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
         :disabled="!canCreate"
         @click="create"
       >
@@ -114,12 +114,12 @@ async function create(): Promise<void> {
 
     <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4">
       <div class="mx-auto flex max-w-[1180px] flex-col gap-3">
-        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-danger">
+        <p v-if="error" class="animate-shake rounded-lg bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-danger">
           <ErrorText :error="error" />
         </p>
 
         <!-- 描述 -->
-        <section class="rounded-xl bg-surface-2 px-3.5 py-3">
+        <section class="enter-rise rounded-xl bg-surface-2 px-3.5 py-3">
           <div class="flex items-baseline justify-between gap-2">
             <p class="text-[13px] font-medium text-text-strong">这座城是什么样</p>
             <button
@@ -149,7 +149,7 @@ async function create(): Promise<void> {
             />
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
+              class="press flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
               :disabled="!canGenerate"
               @click="generate"
             >
@@ -162,7 +162,7 @@ async function create(): Promise<void> {
               v-for="example in EXAMPLES"
               :key="example"
               type="button"
-              class="rounded-full bg-surface-3 px-2.5 py-1 text-[11px] text-muted transition-colors hover:text-text"
+              class="press rounded-full bg-surface-3 px-2.5 py-1 text-[11px] text-muted transition-colors hover:text-text"
               @click="useExample(example)"
             >
               {{ example.slice(0, 12) }}…
@@ -170,13 +170,13 @@ async function create(): Promise<void> {
           </div>
         </section>
 
-        <p v-if="generating" class="py-8 text-center text-[12px] text-muted">
+        <p v-if="generating" class="animate-pulse py-8 text-center text-[12px] text-muted">
           正在读你的描述、排地点、定物价… 大概十几秒
         </p>
 
         <!-- 草稿 -->
         <template v-else-if="draft">
-          <section v-if="warnings.length > 0" class="rounded-xl bg-surface-2 px-3.5 py-2.5">
+          <section v-if="warnings.length > 0" class="animate-rise-in rounded-xl bg-surface-2 px-3.5 py-2.5">
             <p class="text-[12px] font-medium text-text-strong">起草时的调整</p>
             <ul class="mt-1 flex flex-col gap-0.5">
               <li v-for="warning in warnings" :key="warning" class="text-[11.5px] leading-relaxed text-muted">
@@ -192,7 +192,7 @@ async function create(): Promise<void> {
           </p>
         </template>
 
-        <div v-else class="rounded-xl bg-surface-2 px-4 py-8 text-center">
+        <div v-else class="enter-rise rounded-xl bg-surface-2 px-4 py-8 text-center">
           <Icon name="globe" :size="26" class="text-muted" />
           <p class="mt-2 text-[12.5px] text-text-strong">还没有草稿</p>
           <p class="mt-1 text-[11.5px] leading-relaxed text-muted">

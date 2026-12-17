@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { buildMomentShareContent, type MomentCard, type Post, type PostComment } from '@nenochat/shared'
 import Avatar from '@/components/ui/Avatar.vue'
@@ -36,6 +36,34 @@ const sharingPost = ref<Post | null>(null)
 const highlightedPostId = ref<string | null>(null)
 const commentDrafts = ref<Record<string, string>>({})
 const openCommentInputs = ref<Record<string, boolean>>({})
+/** 刚点赞成功的帖子 id：给拇指触发一次弹跳 */
+const likeBumps = ref<Set<string>>(new Set())
+const likeTimers = new Map<string, number>()
+
+function toggleLike(post: Post): void {
+  const liking = !post.likedByMe
+  void moments.toggleLike(post)
+  if (!liking) return
+  const next = new Set(likeBumps.value)
+  next.add(post.id)
+  likeBumps.value = next
+  const existing = likeTimers.get(post.id)
+  if (existing) window.clearTimeout(existing)
+  likeTimers.set(
+    post.id,
+    window.setTimeout(() => {
+      const rest = new Set(likeBumps.value)
+      rest.delete(post.id)
+      likeBumps.value = rest
+      likeTimers.delete(post.id)
+    }, 420),
+  )
+}
+
+onBeforeUnmount(() => {
+  for (const timer of likeTimers.values()) window.clearTimeout(timer)
+  likeTimers.clear()
+})
 
 // 空间头图：点头图直接换，走 background 附件 + users.banner_url
 const bannerInput = ref<HTMLInputElement | null>(null)
@@ -335,11 +363,12 @@ onMounted(async () => {
             </div>
 
             <section
-              v-for="post in moments.posts"
+              v-for="(post, index) in moments.posts"
               :key="post.id"
               :data-post-id="post.id"
-              class="border-b border-line/70 px-1 py-3"
-              :class="post.id === highlightedPostId ? 'rounded-xl bg-accent-soft/40' : ''"
+              class="stagger-rise border-b border-line/70 px-1 py-3"
+              :class="post.id === highlightedPostId ? 'msg-flash rounded-xl' : ''"
+              :style="{ '--i': index }"
             >
               <div class="flex items-start gap-2.5">
                 <Avatar
@@ -409,15 +438,15 @@ onMounted(async () => {
                       <button
                         type="button"
                         class="like-tap p-1 hover:text-accent"
-                        :class="post.likedByMe ? 'text-accent' : ''"
+                        :class="[post.likedByMe ? 'text-accent' : '', likeBumps.has(post.id) ? 'like-bump' : '']"
                         title="赞"
-                        @click="moments.toggleLike(post)"
+                        @click="toggleLike(post)"
                       >
                         <Icon name="thumbUp" :size="16" :filled="post.likedByMe" />
                       </button>
                       <button
                         type="button"
-                        class="p-1 transition-colors hover:text-accent"
+                        class="press p-1 transition-colors hover:text-accent"
                         :class="openCommentInputs[post.id] ? 'text-accent' : ''"
                         title="评论"
                         @click="toggleCommentInput(post.id)"
@@ -426,7 +455,7 @@ onMounted(async () => {
                       </button>
                       <button
                         type="button"
-                        class="p-1 transition-colors hover:text-accent"
+                        class="press p-1 transition-colors hover:text-accent"
                         title="分享给好友"
                         @click="openShare(post)"
                       >
@@ -450,7 +479,7 @@ onMounted(async () => {
                     <div
                       v-for="comment in moments.comments[post.id] ?? []"
                       :key="comment.id"
-                      class="group flex items-start gap-1 py-0.5"
+                      class="group stagger-rise flex items-start gap-1 py-0.5"
                     >
                       <p class="min-w-0 flex-1 text-[13px] leading-[1.6] break-words text-text"><span class="font-medium text-text-strong">{{ comment.author?.displayName ?? '用户' }}</span><template v-if="replyAuthorName(post.id, comment)"> 回复 <span class="font-medium text-text-strong">{{ replyAuthorName(post.id, comment) }}</span></template><span v-if="comment.personaId" class="mx-1 text-[10px] text-muted">AI</span>：{{ comment.content }}</p>
                       <button
@@ -471,7 +500,7 @@ onMounted(async () => {
                       暂无评论，来说两句
                     </p>
 
-                    <div v-if="openCommentInputs[post.id]" class="mt-1.5 flex items-center gap-2">
+                    <div v-if="openCommentInputs[post.id]" class="animate-rise-in mt-1.5 flex items-center gap-2">
                       <input
                         :value="commentDrafts[post.id] ?? ''"
                         placeholder="说点什么…"
@@ -481,7 +510,7 @@ onMounted(async () => {
                       />
                       <button
                         type="button"
-                        class="rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50"
+                        class="press rounded-lg bg-accent px-3 py-1 text-[13px] font-medium text-accent-text disabled:opacity-50"
                         :disabled="!(commentDrafts[post.id] ?? '').trim()"
                         @click="submitComment(post)"
                       >

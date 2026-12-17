@@ -27,7 +27,7 @@ const fallbackIcon = computed<IconName>(
 
 <template>
   <div
-    class="flex items-start gap-2 rounded-lg border px-3 py-2 text-[12px] leading-relaxed"
+    class="animate-rise-in flex items-start gap-2 rounded-lg border px-3 py-2 text-[12px] leading-relaxed"
     :class="toneClass"
     role="status"
   >

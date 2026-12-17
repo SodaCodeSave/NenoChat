@@ -5,6 +5,7 @@ import { useElementSize } from '@vueuse/core'
 import Icon from '@/components/ui/Icon.vue'
 import { useUiStore } from '@/stores/ui'
 import { prefersReducedMotion } from '@/composables/motion'
+import { popoverOrigin } from '@/composables/popover-origin'
 
 const props = defineProps<{
   message: Message
@@ -68,14 +69,21 @@ function requestClose(): void {
 }
 
 /** 菜单不能超出视口 */
-const position = computed(() => {
+const placement = computed(() => {
   const width = 168
   const height = menuHeight.value || (confirming.value ? 116 : 264)
   return {
-    left: `${Math.min(props.x, window.innerWidth - width - 12)}px`,
-    top: `${Math.max(12, Math.min(props.y, window.innerHeight - height - 12))}px`,
+    left: Math.min(props.x, window.innerWidth - width - 12),
+    top: Math.max(12, Math.min(props.y, window.innerHeight - height - 12)),
+    width,
+    height,
   }
 })
+const position = computed(() => ({
+  left: `${placement.value.left}px`,
+  top: `${placement.value.top}px`,
+  transformOrigin: popoverOrigin(props.x, props.y, placement.value),
+}))
 
 /** 手机端底部面板的条目样式，桌面端保持紧凑浮层 */
 const itemClass = computed(() =>
@@ -147,7 +155,7 @@ onBeforeUnmount(() => {
       :class="
         ui.isMobile
           ? ['inset-x-0 bottom-0 rounded-t-2xl pb-[var(--safe-bottom)] transition-[transform,opacity] duration-150', closing ? 'pointer-events-none translate-y-full opacity-0' : 'animate-sheet-up']
-          : 'animate-rise-in w-[168px] rounded-xl py-1 shadow-[var(--shadow-soft)]'
+          : 'pop-in w-[168px] rounded-xl py-1 shadow-[var(--shadow-soft)]'
       "
       :style="ui.isMobile ? undefined : position"
     >

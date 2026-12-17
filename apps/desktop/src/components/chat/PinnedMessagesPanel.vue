@@ -46,7 +46,12 @@ function jump(id: string): void {
       在消息右键菜单里选「置顶」，就会出现在这里
     </div>
     <ul v-else class="max-h-[52vh] divide-y divide-line overflow-y-auto scroll-area">
-      <li v-for="message in messages" :key="message.id" class="group flex items-start gap-2.5 py-2.5">
+      <li
+        v-for="(message, index) in messages"
+        :key="message.id"
+        class="stagger-rise group flex items-start gap-2.5 py-2.5"
+        :style="{ '--i': index }"
+      >
         <Avatar
           :name="senderOf(message)"
           :src="avatarOf(message)"

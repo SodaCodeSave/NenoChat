@@ -19,7 +19,7 @@ withDefaults(
 <template>
   <section
     :id="id"
-    class="scroll-mt-4 overflow-hidden rounded-xl"
+    class="enter-rise scroll-mt-4 overflow-hidden rounded-xl"
     :class="tone === 'danger' ? 'bg-danger/[0.04]' : 'bg-surface-2'"
   >
     <header

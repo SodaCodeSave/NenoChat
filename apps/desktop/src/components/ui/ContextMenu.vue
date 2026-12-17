@@ -2,19 +2,28 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useContextMenu } from '@/composables/use-context-menu'
+import { popoverOrigin } from '@/composables/popover-origin'
 
 const menu = useContextMenu()
 const panel = ref<HTMLElement | null>(null)
 
 /** 菜单不能超出视口 */
-const position = computed(() => {
+const placement = computed(() => {
   const width = 192
   const height = itemKeys.value.length * 34 + 8
   return {
-    left: `${Math.max(8, Math.min(menu.state.x, window.innerWidth - width - 8))}px`,
-    top: `${Math.max(8, Math.min(menu.state.y, window.innerHeight - height - 8))}px`,
+    left: Math.max(8, Math.min(menu.state.x, window.innerWidth - width - 8)),
+    top: Math.max(8, Math.min(menu.state.y, window.innerHeight - height - 8)),
+    width,
+    height,
   }
 })
+/** 从点击处向右下展开；贴到窗口右边或底边时锚点跟着夹回来 */
+const position = computed(() => ({
+  left: `${placement.value.left}px`,
+  top: `${placement.value.top}px`,
+  transformOrigin: popoverOrigin(menu.state.x, menu.state.y, placement.value),
+}))
 
 /** 输入框场景才有完整编辑项，静态文字只有复制/剪切/全选 */
 const itemKeys = computed(() => {
@@ -123,7 +132,7 @@ onBeforeUnmount(() => {
     <div
       v-if="menu.state.visible"
       ref="panel"
-      class="animate-rise-in fixed z-[60] min-w-[160px] overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
+      class="pop-in fixed z-[60] min-w-[160px] overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
       :style="position"
       @click.stop
       @contextmenu.prevent

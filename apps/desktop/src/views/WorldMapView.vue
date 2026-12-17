@@ -5,6 +5,7 @@ import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
 import { useWorldStore } from '@/stores/world'
+import { cameraFor, cameraTransform } from './world-camera'
 
 /**
  * 只读的城市视图：看得到世界在怎么运转，但不在这里操作。
@@ -69,6 +70,24 @@ const dots = computed(() => {
   for (const dot of out) seenDots.add(dot.id)
   return out
 })
+
+/** 选中的地点：镜头推近看它，再点一次或点空白处退回全景 */
+const selectedId = ref<string | null>(null)
+const selectedLocation = computed(
+  () => map.value?.locations.find((row) => row.id === selectedId.value) ?? null,
+)
+const camera = computed(() => cameraFor(selectedLocation.value))
+const cameraStyle = computed(() => ({ transform: cameraTransform(camera.value) }))
+function toggleLocation(id: string): void {
+  selectedId.value = selectedId.value === id ? null : id
+}
+
+watch(
+  worldId,
+  () => {
+    selectedId.value = null
+  },
+)
 
 const selfActor = computed(() => map.value?.actors.find((row) => row.isSelf) ?? null)
 const businesses = computed(() => map.value?.businesses ?? [])
@@ -185,16 +204,24 @@ watch(worldId, async () => {
     <div v-else class="flex min-h-0 flex-1 flex-col lg:flex-row">
       <section class="flex min-h-0 shrink-0 basis-[42vh] flex-col lg:flex-1 lg:basis-auto">
         <div class="min-h-0 flex-1 p-3">
-          <div class="mx-auto h-full w-full max-w-[900px] rounded-xl bg-surface-2 p-1">
-            <!-- 地图：地点方块 + 人物圆点，一律只读 -->
+          <div class="relative mx-auto h-full w-full max-w-[900px] rounded-xl bg-surface-2 p-1">
+            <!-- 地图：地点方块 + 人物圆点，一律只读；点地点推近镜头看它 -->
             <svg
               viewBox="0 0 1000 860"
               class="h-full w-full"
               role="img"
               aria-label="城市地图"
               preserveAspectRatio="xMidYMid meet"
+              @click="selectedId = null"
             >
-              <g v-for="location in map.locations" :key="location.id">
+              <g class="map-camera" :style="cameraStyle">
+              <g
+                v-for="location in map.locations"
+                :key="location.id"
+                class="cursor-pointer"
+                @click.stop="toggleLocation(location.id)"
+              >
+                <title>{{ location.name }}</title>
                 <rect
                   :x="location.x"
                   :y="location.y"
@@ -203,7 +230,10 @@ watch(worldId, async () => {
                   rx="10"
                   class="map-location fill-surface-3"
                   :style="{
-                    stroke: selfActor?.locationId === location.id ? 'var(--accent)' : 'transparent',
+                    stroke:
+                      selfActor?.locationId === location.id || selectedId === location.id
+                        ? 'var(--accent)'
+                        : 'transparent',
                     strokeWidth: 3,
                   }"
                 />
@@ -235,7 +265,7 @@ watch(worldId, async () => {
               <g
                 v-for="dot in dots"
                 :key="dot.id"
-                class="map-dot"
+                class="map-dot pointer-events-none"
                 :class="{ 'map-dot-in': dot.fresh }"
                 :style="{
                   transform: `translate(${dot.x}px, ${dot.y}px)`,
@@ -258,7 +288,17 @@ watch(worldId, async () => {
                   {{ dot.name }}
                 </text>
               </g>
+              </g>
             </svg>
+
+            <button
+              v-if="selectedId"
+              type="button"
+              class="absolute top-3 right-3 rounded-lg bg-surface px-2.5 py-1 text-[12px] text-text shadow-[var(--shadow-soft)] transition-colors hover:bg-surface-2"
+              @click="selectedId = null"
+            >
+              回到全景
+            </button>
           </div>
         </div>
       </section>

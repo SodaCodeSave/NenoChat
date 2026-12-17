@@ -189,9 +189,10 @@ onMounted(() => {
         <section v-if="data && data.summaries.length > 0" class="mb-4">
           <h3 class="mb-1.5 text-[11px] font-medium tracking-wide text-muted">近期回忆</h3>
           <div
-            v-for="summary in data.summaries"
+            v-for="(summary, index) in data.summaries"
             :key="summary.id"
-            class="mb-1.5 rounded-lg bg-surface p-2 text-[12px] leading-[1.55] text-text"
+            class="stagger-rise mb-1.5 rounded-lg bg-surface p-2 text-[12px] leading-[1.55] text-text"
+            :style="{ '--i': index }"
           >
             {{ summary.summary }}
           </div>
@@ -202,9 +203,10 @@ onMounted(() => {
             {{ group.label }}（{{ group.items.length }}）
           </h3>
           <div
-            v-for="item in group.items"
+            v-for="(item, index) in group.items"
             :key="item.id"
-            class="group mb-1 rounded-lg bg-surface px-2 py-1.5"
+            class="group stagger-rise mb-1 rounded-lg bg-surface px-2 py-1.5"
+            :style="{ '--i': index }"
           >
             <div class="flex items-start gap-1">
               <div class="min-w-0 flex-1">

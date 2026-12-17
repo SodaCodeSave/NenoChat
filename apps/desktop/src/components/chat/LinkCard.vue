@@ -66,7 +66,7 @@ onMounted(() => {
     :href="preview.url"
     target="_blank"
     rel="noreferrer"
-    class="block max-w-[420px] overflow-hidden rounded-lg bg-surface-2 transition-colors hover:bg-surface-3"
+    class="group animate-rise-in block max-w-[420px] overflow-hidden rounded-lg bg-surface-2 transition-colors hover:bg-surface-3"
     @click.stop
   >
     <div class="flex gap-2.5 p-2.5">
@@ -99,7 +99,7 @@ onMounted(() => {
         v-if="preview.image && !imageFailed"
         :src="preview.image"
         alt=""
-        class="img-fade h-[68px] w-[96px] shrink-0 rounded-md object-cover"
+        class="img-fade h-[68px] w-[96px] shrink-0 rounded-md object-cover transition-transform duration-300 group-hover:scale-[1.03]"
         :data-loaded="imageLoaded ? 'true' : 'false'"
         loading="lazy"
         referrerpolicy="no-referrer"

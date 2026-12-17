@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
       @click.self="close"
     >
       <div
-        class="animate-rise-in w-full max-w-xl overflow-hidden rounded-none border-0 bg-surface shadow-2xl md:rounded-2xl md:border md:border-line"
+        class="pop-in w-full max-w-xl origin-top overflow-hidden rounded-none border-0 bg-surface shadow-2xl md:rounded-2xl md:border md:border-line"
       >
         <div class="flex items-center gap-2 border-b border-line px-3">
           <Icon name="search" :size="16" class="text-muted" />
@@ -232,10 +232,11 @@ onBeforeUnmount(() => {
             <section v-if="result.messages.length > 0">
               <p class="px-4 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted">消息</p>
               <button
-                v-for="hit in result.messages"
+                v-for="(hit, index) in result.messages"
                 :key="hit.message.id"
                 type="button"
-                class="flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                class="stagger-rise flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                :style="{ '--i': index }"
                 :class="indexOf({ kind: 'message', hit }) === activeIndex ? 'bg-surface-2' : ''"
                 @mouseenter="activeIndex = indexOf({ kind: 'message', hit })"
                 @click="openItem({ kind: 'message', hit })"
@@ -260,10 +261,11 @@ onBeforeUnmount(() => {
             <section v-if="result.users.length > 0">
               <p class="px-4 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted">联系人</p>
               <button
-                v-for="user in result.users"
+                v-for="(user, index) in result.users"
                 :key="user.id"
                 type="button"
-                class="flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                class="stagger-rise flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                :style="{ '--i': index }"
                 :class="
                   indexOf({ kind: 'user', id: user.id, name: user.displayName, username: user.username }) ===
                   activeIndex
@@ -292,10 +294,11 @@ onBeforeUnmount(() => {
             <section v-if="result.conversations.length > 0">
               <p class="px-4 pt-3 pb-1 text-[11px] font-medium tracking-wide text-muted">会话</p>
               <button
-                v-for="conversation in result.conversations"
+                v-for="(conversation, index) in result.conversations"
                 :key="conversation.id"
                 type="button"
-                class="flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                class="stagger-rise flex w-full items-center gap-2.5 px-4 py-2 text-left hover:bg-surface-2"
+                :style="{ '--i': index }"
                 :class="
                   indexOf({ kind: 'conversation', id: conversation.id, name: conversation.name ?? '' }) ===
                   activeIndex

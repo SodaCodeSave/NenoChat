@@ -33,6 +33,7 @@ onUnmounted(() => window.clearTimeout(resetTimer))
     <button
       type="button"
       class="mt-px inline-flex shrink-0 items-center rounded p-0.5 text-current opacity-60 transition-opacity hover:opacity-100"
+      :class="copied ? 'copy-pop' : ''"
       :title="copied ? '已复制' : '复制详细错误信息'"
       :aria-label="copied ? '已复制' : '复制详细错误信息'"
       @click.stop.prevent="onCopy"

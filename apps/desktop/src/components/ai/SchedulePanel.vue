@@ -303,9 +303,10 @@ onBeforeUnmount(() => window.clearInterval(timer))
         </p>
 
         <div
-          v-for="item in visibleItems"
+          v-for="(item, index) in visibleItems"
           :key="`${item.start}-${item.activity}`"
-          class="mb-1.5 flex gap-2 rounded-lg px-2 py-1.5"
+          class="stagger-rise mb-1.5 flex gap-2 rounded-lg px-2 py-1.5"
+          :style="{ '--i': index }"
           :class="
             currentItem && item === currentItem
               ? 'border border-accent/50 bg-accent/10'

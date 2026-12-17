@@ -42,10 +42,11 @@ const summary = computed(() => {
       <!-- 选服务商 -->
       <div v-if="agent.step === 'pick'" class="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
         <button
-          v-for="preset in presets"
+          v-for="(preset, index) in presets"
           :key="preset.id"
           type="button"
-          class="flex items-center gap-2 rounded-lg bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-3"
+          class="press stagger-rise flex items-center gap-2 rounded-lg bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-3"
+          :style="{ '--i': index }"
           @click="agent.pickPreset(preset.id)"
         >
           <SvgIcon :source="preset.icon" :label="preset.name" class="h-4 w-4" />
@@ -53,7 +54,7 @@ const summary = computed(() => {
         </button>
         <button
           type="button"
-          class="flex items-center gap-2 rounded-lg bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-3"
+          class="press flex items-center gap-2 rounded-lg bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-3"
           @click="agent.startCustom()"
         >
           <Icon name="plus" :size="15" class="text-muted" />
@@ -62,7 +63,7 @@ const summary = computed(() => {
       </div>
 
       <!-- 自定义表单：地址与模型名进不了聊天正文，只能在这里填 -->
-      <div v-else-if="agent.step === 'custom'" class="space-y-1.5">
+      <div v-else-if="agent.step === 'custom'" class="animate-rise-in space-y-1.5">
         <input
           v-model="agent.custom.name"
           type="text"
@@ -84,7 +85,7 @@ const summary = computed(() => {
         />
         <button
           type="button"
-          class="h-9 w-full rounded-lg bg-accent text-[13px] font-medium text-accent-text disabled:opacity-50"
+          class="press h-9 w-full rounded-lg bg-accent text-[13px] font-medium text-accent-text disabled:opacity-50"
           :disabled="!agent.target"
           @click="agent.confirmCustom()"
         >
@@ -93,7 +94,7 @@ const summary = computed(() => {
       </div>
 
       <!-- 等 Key -->
-      <div v-else class="flex items-center gap-2">
+      <div v-else class="animate-rise-in flex items-center gap-2">
         <Icon
           :name="agent.step === 'testing' ? 'refresh' : 'at'"
           :size="14"
@@ -116,7 +117,7 @@ const summary = computed(() => {
         </button>
       </div>
 
-      <p v-if="agent.error" class="mt-2 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
+      <p v-if="agent.error" class="animate-rise-in mt-2 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px] text-danger">
         <ErrorText :error="agent.error" />
       </p>
 

@@ -47,10 +47,10 @@ const percent = computed(() => {
       "
     >
       <SliderTrack class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-surface-3">
-        <SliderRange class="absolute h-full rounded-full bg-accent" :style="{ width: `${percent}%` }" />
+        <SliderRange class="absolute h-full rounded-full bg-accent transition-[width] duration-150 ease-out" :style="{ width: `${percent}%` }" />
       </SliderTrack>
       <SliderThumb
-        class="block h-4 w-4 rounded-full border-2 border-accent bg-surface shadow-sm outline-none transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent/25"
+        class="block h-4 w-4 rounded-full border-2 border-accent bg-surface shadow-sm outline-none transition-transform hover:scale-110 active:scale-125 focus-visible:ring-2 focus-visible:ring-accent/25"
       />
     </SliderRoot>
     <span v-if="showValue" class="w-12 shrink-0 text-right text-[12px] tabular-nums text-muted">

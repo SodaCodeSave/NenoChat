@@ -66,7 +66,7 @@ const emit = defineEmits<{
   (e: 'pin', id: string): void
   (e: 'jump', id: string): void
   (e: 'context', payload: { id: string; x: number; y: number }): void
-  (e: 'preview', url: string): void
+  (e: 'preview', url: string, rect: DOMRect | null): void
   (e: 'toggle-select', id: string): void
 }>()
 
@@ -377,9 +377,10 @@ function onTouchStart(event: TouchEvent): void {
  * 手机长按图片后抬手会补一个合成 click，若直接预览就会盖掉刚弹出的菜单。
  * 与 PC 右键只出菜单保持一致：长按消费掉标志，不打开预览；普通点击照常预览。
  */
-function previewImage(url: string): void {
+function previewImage(url: string, event?: MouseEvent): void {
   if (press.consumeLongPressed()) return
-  emit('preview', url)
+  const origin = event?.currentTarget as HTMLElement | null
+  emit('preview', url, origin ? origin.getBoundingClientRect() : null)
 }
 
 const statusLabel = computed(() => {
@@ -567,7 +568,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
         <p v-if="imStatusLabel && !deleted" class="text-[11px] text-muted">{{ imStatusLabel }}</p>
 
         <!-- 气泡容器：QQ 风格下文本消息包进气泡（引用也随气泡对齐），其余风格保持平铺 -->
-        <div data-message-content class="min-w-0" :class="bubbleClass">
+        <div data-message-content class="min-w-0" :class="[bubbleClass, bubbleNeeded ? 'msg-bubble' : '']">
           <!-- 引用：独立引用块，带底色与圆角，和正文拉开层次 -->
           <button
             v-if="message.replyToId && !deleted"
@@ -754,7 +755,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
               type="button"
               class="block cursor-pointer overflow-hidden rounded-lg"
               :style="useReveal ? { width: revealWidth(attachment) } : undefined"
-              @click="previewImage(attachment.displayUrl)"
+              @click="previewImage(attachment.displayUrl, $event)"
             >
               <GridReveal
                 v-if="useReveal"
@@ -837,7 +838,7 @@ onBeforeUnmount(() => window.clearTimeout(copyTimer))
     <!-- hover 操作条 -->
     <div
       v-if="!ui.isMobile && !deleted && !ephemeral && !selectMode && !isNarration"
-      class="invisible absolute -top-3 flex items-center gap-0.5 rounded-lg bg-surface px-1 py-0.5 opacity-0 shadow-[var(--shadow-soft)] transition-opacity duration-100 group-hover:visible group-hover:opacity-100"
+      class="invisible absolute -top-3 flex translate-y-1 items-center gap-0.5 rounded-lg bg-surface px-1 py-0.5 opacity-0 shadow-[var(--shadow-soft)] transition-[opacity,transform] duration-150 ease-out group-hover:visible group-hover:translate-y-0 group-hover:opacity-100"
       :class="ownSide ? 'left-4' : 'right-4'"
     >
       <button

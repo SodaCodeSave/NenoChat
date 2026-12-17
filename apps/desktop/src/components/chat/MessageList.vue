@@ -55,7 +55,7 @@ const emit = defineEmits<{
   (e: 'edit', id: string): void
   (e: 'pin', id: string): void
   (e: 'context', payload: { id: string; x: number; y: number }): void
-  (e: 'preview', url: string): void
+  (e: 'preview', url: string, rect: DOMRect | null): void
   (e: 'visible-last', seq: number): void
   (e: 'toggle-select', id: string): void
   /** 引用块指向的消息不在已加载范围时，请求补拉上下文 */
@@ -248,7 +248,7 @@ const rows = computed<Row[]>(() => {
 
     output.push({
       kind: 'message',
-      key: message.id,
+      key: rowIdentity(message),
       message,
       showHeader: !grouped,
       aiGroupStart,
@@ -343,17 +343,28 @@ const curve = createCurveScroller(() => scroller.value, {
   },
 })
 
-/** 刚追加的消息 id：只给它们放入场动画，滚动回来重新挂载时不重播 */
-const freshIds = ref<Set<string>>(new Set())
+/**
+ * 行身份：自己发的消息用 clientNonce 作稳定标识。
+ * 乐观行转正时 id 会换成服务端 id，DOM 与入场动画都不该跟着重来一遍。
+ */
+function rowIdentity(message: Message): string {
+  if (message.clientNonce && message.senderId && message.senderId === auth.user?.id) {
+    return `own:${message.clientNonce}`
+  }
+  return message.id
+}
+
+/** 刚追加的消息行：只给它们放入场动画，滚动回来重新挂载时不重播 */
+const freshKeys = ref<Set<string>>(new Set())
 let freshTimer = 0
 
-function markFresh(ids: string[]): void {
-  if (ids.length === 0) return
-  freshIds.value = new Set([...freshIds.value, ...ids])
+function markFresh(messages: Message[]): void {
+  if (messages.length === 0) return
+  freshKeys.value = new Set([...freshKeys.value, ...messages.map(rowIdentity)])
   window.clearTimeout(freshTimer)
   freshTimer = window.setTimeout(() => {
-    freshIds.value = new Set()
-  }, 240)
+    freshKeys.value = new Set()
+  }, 640)
 }
 
 function heightOf(row: Row): number {
@@ -595,9 +606,14 @@ watch(
 
     const wasStick = stickBottom.value
 
-    // 贴底时新到的消息是能感知到的「到达」，给一段入场；翻历史补进来的不播
-    if (added > 0 && (prev ?? 0) > 0 && wasStick && !pendingJump.value) {
-      markFresh(props.messages.slice(prev ?? 0).map((message) => message.id))
+    // 贴底时新到的消息是能感知到的「到达」，给一段入场；翻历史补进来的不播。
+    // 空会话里自己发出的第一条也要弹一下，首次加载历史（非待发）跳过。
+    const appendedMessages = props.messages.slice(prev ?? 0)
+    const allowBatch =
+      (prev ?? 0) > 0 ||
+      (next === 1 && appendedMessages[0]?.localStatus === 'pending')
+    if (added > 0 && allowBatch && wasStick && !pendingJump.value) {
+      markFresh(appendedMessages)
     }
 
     await nextTick()
@@ -759,10 +775,12 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
         class="flow-root"
         :class="[
           row.kind === 'message' && highlighted === row.message.id
-            ? 'animate-pulse bg-accent-soft/60'
+            ? 'msg-flash'
             : '',
-          row.kind === 'message' && freshIds.has(row.message.id)
-            ? ['animate-fade-up', row.message.senderId === auth.user?.id ? 'enter-own' : 'enter-other']
+          row.kind === 'message' && freshKeys.has(row.key)
+            ? row.message.senderId === auth.user?.id
+              ? 'msg-enter-send'
+              : 'msg-enter-receive'
             : '',
         ]"
       >
@@ -847,7 +865,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
           @pin="(id) => emit('pin', id)"
           @jump="jumpTo"
           @context="(payload) => emit('context', payload)"
-          @preview="(url) => emit('preview', url)"
+          @preview="(url, rect) => emit('preview', url, rect)"
           @toggle-select="(id) => emit('toggle-select', id)"
         />
 
@@ -897,7 +915,7 @@ defineExpose({ scrollToBottom, jumpTo, fadeBranch })
         @click="backToBottom"
       >
         <Icon name="chevronDown" :size="15" />
-        <span>{{ newBelow > 0 ? `${newBelow} 条新消息` : '回到底部' }}</span>
+        <span :key="newBelow" class="inline-block animate-rise-in">{{ newBelow > 0 ? `${newBelow} 条新消息` : '回到底部' }}</span>
       </button>
     </Transition>
   </div>

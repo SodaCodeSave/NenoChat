@@ -86,12 +86,13 @@ function onSlide(next: number[] | number | undefined): void {
     :class="[compact ? 'px-2.5 pb-2 pt-2' : 'px-3.5 pb-3 pt-2.5', disabled ? 'opacity-50' : '']"
   >
     <div class="text-center">
-      <p class="font-medium text-accent" :class="compact ? 'text-[13px]' : 'text-[15px]'">
+      <p :key="title" class="animate-rise-in font-medium text-accent" :class="compact ? 'text-[13px]' : 'text-[15px]'">
         {{ title }}
       </p>
       <p
         v-if="caption"
-        class="truncate text-muted"
+        :key="caption"
+        class="animate-rise-in truncate text-muted"
         :class="compact ? 'mt-0.5 text-[11px]' : 'mt-0.5 text-[12px]'"
       >
         {{ caption }}
@@ -113,7 +114,7 @@ function onSlide(next: number[] | number | undefined): void {
         class="relative w-full grow overflow-hidden rounded-full bg-surface-3"
         :class="compact ? 'h-5' : 'h-7'"
       >
-        <div class="absolute inset-0" :style="fillStyle" />
+        <div class="slider-fill absolute inset-0" :style="fillStyle" />
         <span
           v-for="(step, index) in steps"
           :key="`${index}-${String(step.value)}`"

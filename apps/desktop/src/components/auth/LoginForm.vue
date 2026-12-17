@@ -164,7 +164,7 @@ const submitLabel = computed(() =>
       <div class="mt-6 flex w-full gap-1 rounded-xl bg-surface-2 p-0.5">
         <button
           type="button"
-          class="flex-1 rounded-lg py-1 text-[13px] transition-colors"
+          class="press flex-1 rounded-lg py-1 text-[13px] transition-colors"
           :class="mode === 'login' ? 'bg-surface font-medium shadow-sm' : 'text-muted'"
           @click="switchMode('login')"
         >
@@ -172,7 +172,7 @@ const submitLabel = computed(() =>
         </button>
         <button
           type="button"
-          class="flex-1 rounded-lg py-1 text-[13px] transition-colors"
+          class="press flex-1 rounded-lg py-1 text-[13px] transition-colors"
           :class="mode === 'register' ? 'bg-surface font-medium shadow-sm' : 'text-muted'"
           :disabled="!registrationOpen"
           @click="switchMode('register')"
@@ -181,7 +181,7 @@ const submitLabel = computed(() =>
         </button>
         <button
           type="button"
-          class="flex-1 rounded-lg py-1 text-[13px] transition-colors"
+          class="press flex-1 rounded-lg py-1 text-[13px] transition-colors"
           :class="mode === 'pair' ? 'bg-surface font-medium shadow-sm' : 'text-muted'"
           @click="switchMode('pair')"
         >
@@ -189,7 +189,9 @@ const submitLabel = computed(() =>
         </button>
       </div>
 
-      <form class="mt-5 w-full space-y-3" @submit.prevent="submit">
+      <form class="mt-5 w-full" @submit.prevent="submit">
+        <Transition name="section-swap" mode="out-in">
+          <div :key="mode" class="space-y-3">
         <label v-if="mode !== 'pair'" class="block">
           <span class="mb-1 block text-[12px] font-medium text-muted">用户名</span>
           <input
@@ -242,12 +244,16 @@ const submitLabel = computed(() =>
             class="field-shell h-10 w-full rounded-lg px-3 text-[13.5px] outline-none"
           />
         </label>
+          </div>
+        </Transition>
 
-        <p v-if="error" class="rounded-lg bg-danger/10 px-3 py-2 text-center text-[12px] text-danger"><ErrorText :error="error" /></p>
+        <Transition name="fade">
+          <p v-if="error" class="animate-shake mt-3 rounded-lg bg-danger/10 px-3 py-2 text-center text-[12px] text-danger"><ErrorText :error="error" /></p>
+        </Transition>
 
         <button
           type="submit"
-          class="h-10 w-full rounded-lg bg-accent text-[13.5px] font-medium text-accent-text disabled:opacity-60"
+          class="press mt-3 h-10 w-full rounded-lg bg-accent text-[13.5px] font-medium text-accent-text disabled:opacity-60"
           :disabled="busy"
         >
           {{ submitLabel }}

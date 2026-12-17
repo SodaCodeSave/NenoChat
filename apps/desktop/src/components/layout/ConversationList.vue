@@ -32,8 +32,16 @@ function unreadOf(items: Array<{ unreadCount?: number | null }>): number {
   return items.reduce((sum, item) => sum + (item.unreadCount ?? 0), 0)
 }
 
-const props = defineProps<{ mobile?: boolean }>()
-const hidden = computed(() => ui.conversationListHidden && !props.mobile)
+const props = defineProps<{ mobile?: boolean; visible?: boolean }>()
+/** 非聊天页不去卸载组件，只把列宽压到 0，路由切换与手动收起共用同一段滑动过渡 */
+const hiddenByRoute = computed(() => props.visible === false && !props.mobile)
+const hidden = computed(() => !props.mobile && (hiddenByRoute.value || ui.conversationListHidden))
+const slidOut = computed(() => !props.mobile && (hiddenByRoute.value || ui.conversationListWidth === 0))
+const listWidth = computed(() => {
+  if (props.mobile) return undefined
+  if (hiddenByRoute.value) return { width: '0px' }
+  return { width: `${ui.conversationListWidth}px` }
+})
 const isResizing = ref(false)
 
 /** 列表筛选：全部 / 只看未读，跟着本机记忆 */
@@ -274,13 +282,19 @@ onBeforeUnmount(() => {
   <aside
     class="relative flex min-w-0 shrink-0 flex-col overflow-hidden bg-surface-2"
     :class="[
-      props.mobile ? 'w-full flex-1' : ui.conversationListWidth > 0 ? 'border-r border-line' : '',
-      isResizing ? 'transition-none' : 'transition-[width] duration-[350ms] ease-in-out motion-reduce:transition-none',
+      props.mobile ? 'w-full flex-1' : !hiddenByRoute && ui.conversationListWidth > 0 ? 'border-r border-line' : '',
+      isResizing ? 'transition-none' : 'transition-[width] duration-[350ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
     ]"
-    :style="props.mobile ? undefined : { width: `${ui.conversationListWidth}px` }"
+    :style="listWidth"
     :aria-hidden="hidden"
     :inert="hidden"
   >
+    <div
+      class="sidebar-slide flex min-h-0 flex-1 flex-col"
+      :class="slidOut ? '-translate-x-8 opacity-0' : 'translate-x-0 opacity-100'"
+      :aria-hidden="slidOut"
+      :inert="slidOut"
+    >
     <!-- 手机端：标题 + 全宽搜索，单栏列表铺满屏幕 -->
     <header
       v-if="props.mobile"
@@ -520,6 +534,7 @@ onBeforeUnmount(() => {
         <p v-if="!collapsed" class="text-[13px]">{{ emptyText }}</p>
       </div>
     </div>
+    </div>
 
     <!-- 右键 / 长按菜单 -->
     <Teleport to="body">
@@ -578,7 +593,7 @@ onBeforeUnmount(() => {
 
         <div
           v-else
-          class="animate-rise-in fixed z-50 min-w-[168px] overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
+          class="pop-in fixed z-50 min-w-[168px] origin-top-left overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-[var(--shadow-soft)]"
           :style="{ left: `${menu.x}px`, top: `${menu.y}px` }"
           @click.stop
         >

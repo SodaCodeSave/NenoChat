@@ -275,11 +275,11 @@ async function save(): Promise<void> {
   </div>
 
   <Dialog v-model:open="open" title="聊天截图" width="md">
-    <div v-if="phase === 'generating'" class="grid place-items-center py-12">
+    <div v-if="phase === 'generating'" class="animate-rise-in grid place-items-center py-12">
       <p class="text-[13px] text-muted">正在生成截图…</p>
     </div>
 
-    <div v-else-if="phase === 'ready' && previewUrl" class="space-y-3">
+    <div v-else-if="phase === 'ready' && previewUrl" class="animate-rise-in space-y-3">
       <img
         :src="previewUrl"
         alt="聊天截图预览"
@@ -288,7 +288,7 @@ async function save(): Promise<void> {
       <p v-if="errorText" class="text-[12px] text-danger"><ErrorText :error="errorText" /></p>
     </div>
 
-    <div v-else-if="phase === 'error'" class="py-8 text-center">
+    <div v-else-if="phase === 'error'" class="animate-rise-in py-8 text-center">
       <p class="text-[13px] text-danger"><ErrorText :error="errorText" fallback="截图生成失败" /></p>
     </div>
 

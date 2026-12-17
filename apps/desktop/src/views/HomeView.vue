@@ -85,7 +85,7 @@ function open(id: string): void {
     </header>
 
     <div class="scroll-area flex-1 px-6 py-10">
-      <div class="mx-auto max-w-md text-center">
+      <div class="enter-rise mx-auto max-w-md text-center">
         <div
           class="mx-auto mb-4 grid h-16 w-16 place-items-center rounded-2xl bg-accent-soft text-accent"
         >
@@ -99,7 +99,8 @@ function open(id: string): void {
         <div class="mt-6 grid gap-2" :class="ui.roleplayEnabled ? 'grid-cols-2' : 'grid-cols-1'">
           <button
             type="button"
-            class="flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
+            class="press stagger-rise flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
+            :style="{ '--i': 1 }"
             @click="dialogOpen = true"
           >
             <Icon name="plus" :size="16" class="text-accent" />
@@ -109,7 +110,8 @@ function open(id: string): void {
           <button
             v-if="ui.roleplayEnabled"
             type="button"
-            class="flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
+            class="press stagger-rise flex flex-col items-start gap-1 rounded-xl bg-surface-2 p-3 text-left transition-colors hover:bg-surface-3"
+            :style="{ '--i': 2 }"
             @click="router.push('/contacts')"
           >
             <Icon name="users" :size="16" class="text-accent" />
@@ -119,7 +121,7 @@ function open(id: string): void {
         </div>
 
         <!-- 关闭扮演后助手是唯一的 AI 入口，不管有没有好友都常显 -->
-        <div v-if="!ui.roleplayEnabled" class="mt-6 rounded-xl bg-surface-2 p-5 text-left">
+        <div v-if="!ui.roleplayEnabled" class="enter-rise mt-6 rounded-xl bg-surface-2 p-5 text-left">
           <div class="flex items-center gap-2">
             <Icon name="sparkles" :size="18" class="text-accent" />
             <p class="text-[13.5px] font-medium text-text-strong">新对话</p>
@@ -129,7 +131,7 @@ function open(id: string): void {
           </p>
           <button
             type="button"
-            class="mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90 disabled:opacity-50"
+            class="press mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90 disabled:opacity-50"
             :disabled="opening"
             @click="openNewChat"
           >
@@ -139,7 +141,7 @@ function open(id: string): void {
           <p v-if="openError" class="mt-2 text-[12px] text-danger"><ErrorText :error="openError" /></p>
         </div>
 
-        <div v-else-if="noContacts" class="mt-6 rounded-xl bg-surface-2 p-5 text-left">
+        <div v-else-if="noContacts" class="enter-rise mt-6 rounded-xl bg-surface-2 p-5 text-left">
           <div class="flex items-center gap-2">
             <Icon name="sparkles" :size="18" class="text-accent" />
             <p class="text-[13.5px] font-medium text-text-strong">还没有联系人</p>
@@ -147,7 +149,7 @@ function open(id: string): void {
           <p class="mt-1.5 text-[12px] text-muted">创建 AI 角色，立刻开始一段对话</p>
           <button
             type="button"
-            class="mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90"
+            class="press mt-3 flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-[12px] font-medium text-accent-text hover:opacity-90"
             @click="router.push('/persona/new')"
           >
             <Icon name="plus" :size="13" />
@@ -158,10 +160,11 @@ function open(id: string): void {
         <div v-if="conversations.ordered.length > 0" class="mt-6 text-left">
           <p class="mb-2 text-[11px] font-medium tracking-wide text-muted">最近会话</p>
           <button
-            v-for="item in conversations.ordered.slice(0, 6)"
+            v-for="(item, index) in conversations.ordered.slice(0, 6)"
             :key="item.id"
             type="button"
-            class="mb-1 flex w-full items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-left hover:bg-surface-3"
+            class="press stagger-rise mb-1 flex w-full items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-left hover:bg-surface-3"
+            :style="{ '--i': index + 2 }"
             @click="open(item.id)"
           >
             <Icon
@@ -180,7 +183,7 @@ function open(id: string): void {
 
         <button
           type="button"
-          class="mt-6 text-[12px] text-muted underline-offset-2 hover:text-accent hover:underline"
+          class="press mt-6 text-[12px] text-muted underline-offset-2 hover:text-accent hover:underline"
           @click="router.push('/settings')"
         >
           打开设置

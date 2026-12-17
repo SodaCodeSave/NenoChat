@@ -81,7 +81,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <div class="flex min-h-0 flex-1 overflow-hidden">
         <NavRail v-if="!ui.isMobile" />
 
-        <ConversationList v-if="showList" :mobile="ui.isMobile" />
+        <ConversationList
+          v-if="showList || !ui.isMobile"
+          :mobile="ui.isMobile"
+          :visible="showList"
+        />
 
         <main
           v-if="showMain"

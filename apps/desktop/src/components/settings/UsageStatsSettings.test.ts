@@ -17,8 +17,8 @@ describe('UsageStatsSettings', () => {
   })
 
   it('柱状图：输入/输出两段堆叠，零桶灰点占位，hover 有明细', () => {
-    expect(source).toContain('class="w-full rounded-t-[2px] bg-accent-soft"')
-    expect(source).toContain('class="w-full rounded-b-[2px] bg-accent"')
+    expect(source).toContain('bar-grow w-full rounded-t-[2px] bg-accent-soft')
+    expect(source).toContain('bar-grow w-full rounded-b-[2px] bg-accent')
     expect(source).toContain('rounded-full bg-surface-3')
     expect(source).toContain('bucketTooltip(bucket, activeWindow)')
     expect(source).toContain('fillSeries(current.value)')

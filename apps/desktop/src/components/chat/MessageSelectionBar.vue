@@ -39,15 +39,15 @@ const ui = useUiStore()
     </button>
 
     <p class="min-w-0 flex-1 truncate text-[13.5px] font-medium text-text-strong">
-      已选 {{ count }} 条
+      已选 <span :key="count" class="inline-block animate-rise-in tabular-nums">{{ count }}</span> 条
     </p>
 
-    <button type="button" class="rounded-lg px-2 py-1.5 text-danger disabled:opacity-40" :disabled="count === 0" @click="emit('delete')">
+    <button type="button" class="press rounded-lg px-2 py-1.5 text-danger disabled:opacity-40" :disabled="count === 0" @click="emit('delete')">
       <Icon name="trash" :size="15" /> 删除
     </button>
     <button
       type="button"
-      class="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] text-text hover:bg-surface-2 disabled:opacity-40"
+      class="press flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[13px] text-text hover:bg-surface-2 disabled:opacity-40"
       :disabled="count === 0"
       @click="emit('screenshot')"
     >
@@ -55,7 +55,7 @@ const ui = useUiStore()
     </button>
     <button
       type="button"
-      class="flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-[13px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
+      class="press flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-[13px] font-medium text-accent-text hover:opacity-90 disabled:opacity-40"
       :disabled="count === 0"
       @click="emit('forward')"
     >

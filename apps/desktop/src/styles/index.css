@@ -179,6 +179,21 @@ html[data-native-insets='true'] {
   --ease-page: cubic-bezier(0.22, 1, 0.36, 1);
   /* 列表重排：FLIP 位移，收尾不回弹，避免多行同时晃 */
   --dur-reorder: 260ms;
+  /* 浮层弹出：对话框、菜单、下拉面板统一小比例缩放淡入 */
+  --dur-pop: 170ms;
+  --dur-pop-out: 120ms;
+  /* World 地图镜头平移：比普通转场慢一档，看得清推拉过程 */
+  --dur-camera: 420ms;
+  /* 卡片与列表入场：按 --i 错峰，时间不长，长列表后半段一起到 */
+  --dur-list: 220ms;
+  --stagger-list: 28ms;
+  /* 消息收发：欠阻尼弹簧（ζ=0.65 / ω0=17），峰值约 1.068，气泡弹出后收一下 */
+  --dur-msg: 480ms;
+  --ease-msg-spring: linear(
+    0, 0.0373, 0.1304, 0.2552, 0.393, 0.5299, 0.6566, 0.7675, 0.8597, 0.9327, 0.9874, 1.0257,
+    1.0502, 1.0634, 1.068, 1.0663, 1.0606, 1.0524, 1.0431, 1.0337, 1.0249, 1.0171, 1.0106,
+    1.0054, 1.0015, 0.9987, 0.9968, 0.9958, 0.9954, 1
+  );
 }
 
 /* 主题色变体：设置里切换后由 useTheme 写到 <html data-accent> */
@@ -833,12 +848,185 @@ a {
   }
 }
 
-/* 新消息按发送方从两侧轻微滑入 */
-.enter-own {
-  --enter-x: 3px;
+/* 消息收发入场：自己发的从输入框一侧弹起，对方发来的从左侧浮入；气泡再叠一层弹簧放大 */
+@keyframes neno-msg-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
-.enter-other {
-  --enter-x: -3px;
+
+@keyframes neno-msg-row-send {
+  from {
+    transform: translate3d(12px, 16px, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes neno-msg-row-receive {
+  from {
+    transform: translate3d(-16px, 10px, 0);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes neno-msg-bubble-pop {
+  from {
+    transform: scale(var(--msg-scale-from, 0.78));
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+.msg-enter-send {
+  --msg-scale-from: 0.68;
+  animation:
+    neno-msg-fade 160ms ease-out both,
+    neno-msg-row-send var(--dur-msg) var(--ease-msg-spring) both;
+}
+
+.msg-enter-receive {
+  --msg-scale-from: 0.82;
+  animation:
+    neno-msg-fade 180ms ease-out both,
+    neno-msg-row-receive var(--dur-msg) var(--ease-msg-spring) both;
+}
+
+.msg-enter-send .msg-bubble {
+  transform-origin: right bottom;
+  animation: neno-msg-bubble-pop var(--dur-msg) var(--ease-msg-spring) both;
+}
+
+.msg-enter-receive .msg-bubble {
+  transform-origin: left bottom;
+  animation: neno-msg-bubble-pop var(--dur-msg) var(--ease-msg-spring) both;
+}
+
+/* 输入框上方的提示条：引用 / 编辑 / 上传 / 录音，从输入区里升起来 */
+@keyframes neno-composer-bar {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.composer-bar-in {
+  animation: neno-composer-bar 200ms var(--ease-page) both;
+}
+
+/* 会话内搜索面板：从头部落下 */
+.search-drop-enter-active {
+  transition:
+    opacity 160ms ease-out,
+    transform 180ms var(--ease-page);
+}
+.search-drop-leave-active {
+  transition:
+    opacity 110ms ease-in,
+    transform 110ms ease-in;
+}
+.search-drop-enter-from,
+.search-drop-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.99);
+}
+
+/* 标题切换：旧标题上移淡出，新标题从下方补位 */
+.title-swap-enter-active {
+  transition:
+    opacity 160ms ease-out,
+    transform 180ms var(--ease-page);
+}
+.title-swap-leave-active {
+  transition:
+    opacity 100ms ease-in,
+    transform 100ms ease-in;
+}
+.title-swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.title-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* 多选工具条与普通头部的切换 */
+.header-swap-enter-active {
+  transition:
+    opacity 160ms ease-out,
+    transform 180ms var(--ease-page);
+}
+.header-swap-leave-active {
+  transition: opacity 100ms ease-in;
+}
+.header-swap-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.header-swap-leave-to {
+  opacity: 0;
+}
+
+/* 桌面端成员栏：展开时从右侧挤出宽度，收起反向 */
+.panel-slide-enter-active,
+.panel-slide-leave-active {
+  overflow: hidden;
+  transition:
+    max-width 200ms var(--ease-page),
+    opacity 160ms ease-out;
+}
+.panel-slide-enter-from,
+.panel-slide-leave-to {
+  max-width: 0;
+  opacity: 0;
+}
+.panel-slide-enter-to,
+.panel-slide-leave-from {
+  max-width: 232px;
+  opacity: 1;
+}
+
+/* 点赞成功：拇指弹一下 */
+@keyframes neno-like-bump {
+  0% {
+    scale: 0.82;
+  }
+  45% {
+    scale: 1.16;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+.like-bump {
+  animation: neno-like-bump 360ms var(--ease-spring-soft) both;
+}
+
+/* 录音按钮：外圈一圈涟漪提示正在收音 */
+@keyframes neno-rec-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+.rec-pulse {
+  animation: neno-rec-pulse 1.4s ease-out infinite;
 }
 
 /* ---------------------------- 行内图标 ---------------------------- */
@@ -1343,6 +1531,111 @@ a {
   }
 }
 
+/* ---------------------------- 浮层与控件 ---------------------------- */
+
+/* 弹窗、菜单、面板：以自身锚点为原点缩小淡入，关闭时反向收一下 */
+@keyframes neno-pop-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes neno-pop-out {
+  from {
+    opacity: 1;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+.pop-in {
+  animation: neno-pop-in var(--dur-pop) var(--ease-page) both;
+}
+.pop-state[data-state='open'] {
+  animation: neno-pop-in var(--dur-pop) var(--ease-page) both;
+}
+.pop-state[data-state='closed'] {
+  animation: neno-pop-out var(--dur-pop-out) ease-in both;
+}
+
+/* Tabs 下划线指示条：跟着当前标签滑动，宽度按标签文字长度伸缩 */
+.tabs-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.tabs-indicator--static {
+  transition: none;
+}
+
+/* Segmented 选中块：独立一层浅色底，随选中项滑动 */
+.segmented-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(22 22 15 / 0.08);
+  pointer-events: none;
+  transition:
+    transform var(--dur-spring-firm) var(--ease-spring-firm),
+    width var(--dur-spring-firm) var(--ease-spring-firm),
+    height var(--dur-spring-firm) var(--ease-spring-firm);
+}
+.segmented-thumb--static {
+  transition: none;
+}
+
+/* 代码块复制成功：按钮轻弹一下并转成成功色 */
+@keyframes neno-copy-pop {
+  0% {
+    scale: 0.92;
+  }
+  55% {
+    scale: 1.08;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+/* 引用跳转高亮：落点先亮起来再慢慢退掉，不闪成整块背景 */
+@keyframes neno-msg-flash {
+  0% {
+    background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  25% {
+    background-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.msg-flash {
+  animation: neno-msg-flash 2200ms ease-out both;
+}
+
+/* 侧栏滑出：宽度收缩时内容向左让开并淡掉，展开时反向滑回 */
+.sidebar-slide {
+  transition:
+    transform 350ms var(--ease-page),
+    opacity 350ms var(--ease-page);
+}
+
 /* ---------------------------- World 地图 ---------------------------- */
 
 /* 人物圆点用 transform 平移，换地点时滑过去而不是瞬移 */
@@ -1363,12 +1656,118 @@ a {
   }
 }
 .map-location {
-  transition: stroke 180ms ease-out;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    stroke 180ms ease-out,
+    scale 180ms var(--ease-page);
+}
+.map-location:hover {
+  scale: 1.025;
 }
 .map-status {
   transition:
     fill 200ms ease-out,
     opacity 200ms ease-out;
+}
+/* 镜头推拉：整组地点与人物一起平移缩放，落点在选中的地点中心 */
+.map-camera {
+  transform-origin: 0 0;
+  transition: transform var(--dur-camera) var(--ease-page);
+}
+/* 侧栏卡片入场：一次错峰 30ms，最多等 150ms 就全到位 */
+.panel-stagger {
+  animation: neno-panel-rise 220ms var(--ease-page) both;
+  animation-delay: calc(var(--panel-index, 0) * 30ms);
+}
+@keyframes neno-panel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------------------------- 列表与整页微动 ---------------------------- */
+
+/* 卡片、分区整体入场：只做一次轻微上浮，进场后不再动 */
+.enter-rise {
+  animation: neno-panel-rise var(--dur-list) var(--ease-page) both;
+}
+/* 列表项按 --i 错峰，超过 6 项不再继续延后，避免长列表等太久 */
+.stagger-rise {
+  animation: neno-panel-rise var(--dur-list) var(--ease-page) both;
+  animation-delay: calc(min(var(--i, 0), 6) * var(--stagger-list));
+}
+/* 带高亮背景的列表项：入场位移与底色渐退两套动画同时跑 */
+.stagger-rise.msg-flash {
+  animation:
+    neno-panel-rise var(--dur-list) var(--ease-page) both,
+    neno-msg-flash 2200ms ease-out both;
+  animation-delay:
+    calc(min(var(--i, 0), 6) * var(--stagger-list)),
+    0ms;
+}
+
+/* 按钮按下：轻微收缩并保持，松开即回位 */
+.press:active:not(:disabled) {
+  animation: neno-press 140ms var(--ease-page) both;
+}
+@keyframes neno-press {
+  from {
+    scale: 1;
+  }
+  to {
+    scale: 0.96;
+  }
+}
+
+/* 轻提示：从下方弹起并淡出 */
+.toast-pop-enter-active {
+  transition:
+    opacity 160ms ease-out,
+    transform 220ms var(--ease-spring-firm),
+    scale 220ms var(--ease-spring-firm);
+}
+.toast-pop-leave-active {
+  transition:
+    opacity 120ms ease-in,
+    transform 120ms ease-in,
+    scale 120ms ease-in;
+}
+.toast-pop-enter-from,
+.toast-pop-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
+  scale: 0.94;
+}
+
+/* 离线横幅：从顶部展开 / 收起，不整个瞬间顶下来 */
+.banner-drop-enter-active,
+.banner-drop-leave-active {
+  overflow: hidden;
+  transition:
+    max-height 220ms var(--ease-page),
+    opacity 160ms ease-out;
+}
+.banner-drop-enter-active,
+.banner-drop-leave-from {
+  max-height: 64px;
+}
+.banner-drop-enter-from,
+.banner-drop-leave-to {
+  max-height: 0;
+  opacity: 0;
+}
+
+/* 换主题 / 换主题色：浏览器支持时整页交叉淡变，不支持就直接切 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: var(--ease-page);
 }
 
 /* ---------------------------- 反馈动效 ---------------------------- */
@@ -1466,6 +1865,33 @@ a {
   50% {
     opacity: 0.55;
   }
+}
+
+/* 统计柱状图：数据到位后从底部长出来，按列错峰 */
+.bar-grow {
+  transform-origin: bottom;
+  animation: neno-bar-grow 420ms var(--ease-page) both;
+  animation-delay: calc(min(var(--i, 0), 16) * 12ms);
+}
+@keyframes neno-bar-grow {
+  from {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 预设滑块填充：换档时裁切宽度跟着弹过去 */
+.slider-fill {
+  transition: clip-path 280ms var(--ease-spring-soft);
+}
+
+/* 复制成功的小图标：轻弹一下 */
+.copy-pop {
+  animation: neno-copy-pop 320ms var(--ease-spring-soft) both;
 }
 
 /* ---------------------------- Markdown 正文 ---------------------------- */
@@ -1621,6 +2047,7 @@ html[data-density='compact'] {
 }
 .ai-md .code-block-copy.is-copied {
   color: var(--success);
+  animation: neno-copy-pop 320ms var(--ease-spring-soft) both;
 }
 .ai-md .code-block pre {
   margin: 0;

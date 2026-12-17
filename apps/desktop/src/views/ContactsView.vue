@@ -306,9 +306,10 @@ onBeforeUnmount(() => {
             所有角色都已在通讯录里
           </p>
           <div
-            v-for="persona in personaCandidates"
+            v-for="(persona, index) in personaCandidates"
             :key="persona.id"
-            class="mb-1 flex items-center gap-3 rounded-lg bg-surface px-2.5 py-2"
+            class="stagger-rise mb-1 flex items-center gap-3 rounded-lg bg-surface px-2.5 py-2"
+            :style="{ '--i': index }"
           >
             <Avatar :name="persona.name" :src="persona.avatarUrl" :seed="persona.id" :size="32" />
             <div class="min-w-0 flex-1">
@@ -333,9 +334,10 @@ onBeforeUnmount(() => {
             新的朋友 · {{ contacts.incoming.length }}
           </p>
           <div
-            v-for="contact in contacts.incoming"
+            v-for="(contact, index) in contacts.incoming"
             :key="contact.contactUserId"
-            class="mb-1 flex items-center gap-3 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2"
+            class="stagger-rise mb-1 flex items-center gap-3 rounded-xl border border-accent/30 bg-accent/5 px-3 py-2"
+            :style="{ '--i': index }"
           >
             <Avatar
               :name="contact.user?.displayName ?? contact.contactUserId"
@@ -353,14 +355,14 @@ onBeforeUnmount(() => {
             </div>
             <button
               type="button"
-              class="rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text"
+              class="press rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text"
               @click="respond(contact, true)"
             >
               同意
             </button>
             <button
               type="button"
-              class="rounded-lg border border-line px-2.5 py-1 text-[12px] text-muted hover:text-text"
+              class="press rounded-lg border border-line px-2.5 py-1 text-[12px] text-muted hover:text-text"
               @click="respond(contact, false)"
             >
               拒绝
@@ -376,9 +378,10 @@ onBeforeUnmount(() => {
             没有找到匹配的用户
           </p>
           <div
-            v-for="user in results"
+            v-for="(user, index) in results"
             :key="user.id"
-            class="mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
+            class="stagger-rise mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
+            :style="{ '--i': index }"
           >
             <Avatar :name="user.displayName" :src="user.avatarUrl" :seed="user.id" :size="36" />
             <div class="min-w-0 flex-1">
@@ -390,7 +393,7 @@ onBeforeUnmount(() => {
             <button
               v-if="relationWith(user.id) === 'friend'"
               type="button"
-              class="rounded-lg border border-line px-2.5 py-1 text-[12px] text-text hover:bg-surface-2"
+              class="press rounded-lg border border-line px-2.5 py-1 text-[12px] text-text hover:bg-surface-2"
               :disabled="starting === user.id"
               @click="startDirect(user.id, user.id)"
             >
@@ -407,7 +410,7 @@ onBeforeUnmount(() => {
             <button
               v-else-if="relationWith(user.id) === 'incoming'"
               type="button"
-              class="rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text"
+              class="press rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text"
               @click="respond({ contactUserId: user.id } as Contact, true)"
             >
               同意
@@ -415,7 +418,7 @@ onBeforeUnmount(() => {
             <button
               v-else
               type="button"
-              class="flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text disabled:opacity-60"
+              class="press flex items-center gap-1 rounded-lg bg-accent px-2.5 py-1 text-[12px] font-medium text-accent-text disabled:opacity-60"
               :disabled="starting === user.id"
               @click="sendRequest(user)"
             >
@@ -429,9 +432,10 @@ onBeforeUnmount(() => {
         <section v-if="!keyword && contacts.outgoing.length > 0" class="mt-5">
           <p class="mb-1 text-[11px] font-medium tracking-wide text-muted">已发出申请</p>
           <div
-            v-for="contact in contacts.outgoing"
+            v-for="(contact, index) in contacts.outgoing"
             :key="contact.contactUserId"
-            class="mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
+            class="stagger-rise mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2"
+            :style="{ '--i': index }"
           >
             <Avatar
               :name="contact.user?.displayName ?? contact.contactUserId"
@@ -461,9 +465,10 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            v-for="contact in friends"
+            v-for="(contact, index) in friends"
             :key="contact.contactUserId"
-            class="group mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2 transition-colors hover:bg-surface-3"
+            class="stagger-rise group mb-1 flex items-center gap-3 rounded-xl bg-surface-2 px-3 py-2 transition-colors hover:bg-surface-3"
+            :style="{ '--i': index }"
           >
             <Avatar
               :name="contacts.displayName(contact)"
