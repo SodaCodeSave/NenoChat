@@ -52,7 +52,7 @@ function selectProvider(id: string): void {
   secret.value = ''
   error.value = ''
   presetId.value = id
-  step.value = id === 'custom' ? 1 : 2
+  step.value = id && id !== 'custom' ? 2 : 1
 }
 
 async function connect(): Promise<void> {

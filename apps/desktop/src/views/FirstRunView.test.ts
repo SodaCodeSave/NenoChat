@@ -88,6 +88,17 @@ describe('独立首次使用页', () => {
     expect(mock.saveSettings).not.toHaveBeenCalled()
   })
 
+  it('在测试模型页点击换服务商会回到服务商选择页', async () => {
+    button('OpenAI').click()
+    await nextTick()
+    expect(root.textContent).toContain('测试模型连接')
+    button('换服务商').click()
+    await nextTick()
+    expect(root.textContent).toContain('选择 AI 服务商')
+    expect(root.textContent).not.toContain('测试模型连接')
+    expect(button('OpenAI')).toBeTruthy()
+  })
+
   it('跳过只记录当前账号和服务器，不创建模型或会话', async () => {
     button('先跳过').click()
     await vi.waitFor(() => expect(mock.replace).toHaveBeenCalledWith('/'))
