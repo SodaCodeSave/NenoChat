@@ -15,6 +15,7 @@ import { imGate } from './gate'
 import { connection, ownerSession, policy, type Connection, type ImEvent } from './store'
 import { NapCatTransport, QqTransport } from './transports'
 import { QqGatewayTransport, type QqSocketFactory } from './qq-gateway'
+import { WeixinTransport } from './weixin'
 
 type FinalStatus = 'sent' | 'failed' | 'unknown' | 'expired'
 
@@ -24,7 +25,10 @@ async function permitted(db: DB, event: ImEvent): Promise<Connection | null> {
   if (!row?.enabled || row.revision !== event.connection_revision) return null
   if (!(await one(db, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) return null
   if (event.kind === 'group' && !row.groups.includes(event.target_id)) return null
-  if (event.scope === 'owner') {
+  if (event.scope === 'proactive') {
+    if (row.bound_id !== event.sender_id) return null
+    if (!event.conversation_id || (row.owner_selected_conversation_id ?? row.conversation_id) !== event.conversation_id) return null
+  } else if (event.scope === 'owner') {
     if (row.bound_id !== event.sender_id) return null
     if (event.conversation_id && (await ownerSession(db, row.owner_id, event.conversation_id))?.persona_id !== event.persona_id) return null
   } else if (event.scope !== 'control' && event.persona_id) {
@@ -47,7 +51,7 @@ async function finish(db: DB, event: ImEvent, status: FinalStatus, reason: strin
     const updated = await one<ImEvent>(tx, `
       UPDATE im_events SET status = ?, reason = ?, delivery_id = ?,
         input = CASE WHEN scope = 'owner' THEN NULL ELSE input END,
-        reply = CASE WHEN scope IN ('control', 'owner') THEN NULL ELSE reply END
+        reply = CASE WHEN scope IN ('control', 'owner', 'proactive') THEN NULL ELSE reply END
       WHERE id = ? AND status IN ('pending','generating','ready','sending') RETURNING *`,
     [status, reason, deliveryId, event.id])
     if (!updated) return null
@@ -75,10 +79,12 @@ async function finish(db: DB, event: ImEvent, status: FinalStatus, reason: strin
   if (changes?.created) await emitMessageCreated(db, changes.created, null).catch(() => undefined)
 }
 
-export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof fetch, qqSocket?: QqSocketFactory) {
+export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof fetch, qqSocket?: QqSocketFactory,
+  weixinFetch: typeof fetch = fetch) {
   const napcat = new NapCatTransport(db)
   const qq = new QqTransport(qqFetch)
   const gateway = new QqGatewayTransport(db, qq, qqSocket)
+  const weixin = new WeixinTransport(db, weixinFetch)
   const lockKey = 183238467
   let leader: PoolClient | null = null
   let detachLeaderError: (() => void) | null = null
@@ -95,6 +101,7 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
     activeTurn?.abort()
     napcat.close()
     gateway.close()
+    weixin.close()
   }
 
   async function refreshGate() {
@@ -105,10 +112,11 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
     if (!current.enabled || !leader || running) return
     const rows = await all<Connection>(db, `
       SELECT c.* FROM im_connections c JOIN users u ON u.id = c.owner_id
-      WHERE c.enabled AND u.status = 'active' AND (c.adapter = 'onebot11' OR c.qq_mode = 'websocket')`)
+      WHERE c.enabled AND u.status = 'active' AND (c.adapter = 'onebot11' OR c.adapter = 'weixin' OR c.qq_mode = 'websocket')`)
     if (leader && !stopping) {
       napcat.refresh(rows.filter((row) => row.adapter === 'onebot11'), current.revision)
       gateway.refresh(rows.filter((row) => row.qq_mode === 'websocket'), current.revision)
+      weixin.refresh(rows.filter((row) => row.adapter === 'weixin'), current.revision)
     }
   }
 
@@ -147,7 +155,9 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
     if (!(await permitted(db, event))) return finish(db, event, 'failed', 'settings_changed')
     if (signal.aborted || !leader || stopping) return finish(db, event, 'failed', 'settings_changed')
     const result = row.adapter === 'onebot11' ? await napcat.send(row, event)
-      : await qq.send(row, event, async () => Boolean(leader && await permitted(db, event)) && !stopping, signal)
+      : row.adapter === 'weixin'
+        ? await weixin.send(row, event, async () => Boolean(leader && await permitted(db, event)) && !stopping, signal)
+        : await qq.send(row, event, async () => Boolean(leader && await permitted(db, event)) && !stopping, signal)
     if (result.status === 'retry') {
       await run(db, "UPDATE im_events SET status = 'ready', reason = ?, retry_at = ? WHERE id = ? AND status = 'sending'",
         [result.reason, Date.now() + 1000, event.id])

@@ -11,7 +11,8 @@ import { handleCommand, isOwnerOnly, parseCommand } from './commands'
 import { imGate } from './gate'
 import { emitMirror, mirrorInbound } from './mirror'
 import { forgetPrivateFacts, rememberPrivateFact } from './private-facts'
-import { type Incoming, type ImAdapter, type ImKind, napcatEndpoint, numericId, openId, passiveDeadline } from './protocol'
+import { type Incoming, type ImAdapter, type ImKind, napcatEndpoint, numericId, openId, passiveDeadline, weixinBaseUrl,
+  weixinBotId, weixinToken, weixinUserId, WEIXIN_DEFAULT_BASE_URL } from './protocol'
 
 export type QqMode = 'websocket' | 'webhook'
 
@@ -61,7 +62,7 @@ export interface ImEvent {
   persona_id: string | null
   connection_revision: number
   policy_revision: number
-  scope: 'owner' | 'isolated' | 'shared' | 'control'
+  scope: 'owner' | 'isolated' | 'shared' | 'control' | 'proactive'
   conversation_id: string | null
   message_id: string | null
   received_at: number
@@ -159,10 +160,15 @@ export async function createConnection(db: DB, ownerId: string, input: {
 }) {
   const endpoint = input.adapter === 'onebot11'
     ? napcatEndpoint(input.endpoint ?? '', env.IM_NAPCAT_ENDPOINTS)
-    : null
-  if (!numericId(input.botId)) throw err.validation('机器人 QQ 号或 AppID 必须是数字字符串')
+    : input.adapter === 'weixin' ? weixinBaseUrl(input.endpoint ?? WEIXIN_DEFAULT_BASE_URL) : null
+  if (input.adapter === 'weixin' ? !weixinBotId(input.botId) : !numericId(input.botId)) {
+    throw err.validation('机器人 QQ 号或 AppID 必须是数字字符串')
+  }
   if (input.adapter === 'onebot11' && !endpoint) {
     throw err.validation('NapCat 地址须为服务器 IM_NAPCAT_ENDPOINTS 中明确允许的内网 WebSocket 地址')
+  }
+  if (input.adapter === 'weixin' && (!endpoint || !weixinToken(input.secret))) {
+    throw err.validation('微信 ClawBot 凭证或服务地址无效')
   }
   if (input.adapter === 'qq' && input.endpoint !== undefined) throw err.validation('QQ 官方机器人无需填写连接地址')
   if (input.adapter !== 'qq' && input.qqMode !== undefined) throw err.validation('QQ 接收方式仅适用于官方机器人')
@@ -178,7 +184,7 @@ export async function createConnection(db: DB, ownerId: string, input: {
       INSERT INTO im_connections (id, owner_id, adapter, bot_id, label, endpoint, sandbox, secret_enc, qq_mode)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING *`,
     [ulid(), ownerId, input.adapter, input.botId, input.label, endpoint, input.sandbox, encryptSecret(input.secret), qqMode])
-    if (!row) throw err.conflict('此机器人或 NapCat 地址已配置')
+    if (!row) throw err.conflict(input.adapter === 'weixin' ? '此微信 ClawBot 已配置' : '此机器人或 NapCat 地址已配置')
     return publicConnection(row, false)
   })
 }
@@ -211,6 +217,9 @@ export async function updateTransport(db: DB, id: string, ownerId: string, input
         throw err.validation('NapCat 地址目前不在服务器 IM_NAPCAT_ENDPOINTS 允许列表内')
       }
       if (qqMode === 'websocket' && (!row.conversation_id || !(await ownerSession(tx, ownerId, row.conversation_id)))) {
+        throw err.validation('请先选择现有 AI 私聊')
+      }
+      if (row.adapter === 'weixin' && (!row.conversation_id || !(await ownerSession(tx, ownerId, row.conversation_id)))) {
         throw err.validation('请先选择现有 AI 私聊')
       }
       if (!row.secret_enc && !input.secret) throw err.validation('请先填写机器人凭证')
@@ -249,8 +258,9 @@ export async function updateRouting(db: DB, id: string, ownerId: string, input: 
     await assertPersona(tx, ownerId, input.personaId)
     const session = await ownerSession(tx, ownerId, input.conversationId)
     if (session?.persona_id !== input.personaId) throw err.validation('请选择该角色属于你的现有 AI 私聊')
-    const idValidator = row.adapter === 'onebot11' ? numericId : openId
+    const idValidator = row.adapter === 'onebot11' ? numericId : row.adapter === 'weixin' ? weixinUserId : openId
     if (!input.whiteList.every(idValidator)) throw err.validation('群白名单中的 ID 格式有误')
+    if (row.adapter === 'weixin' && input.whiteList.length) throw err.validation('微信 ClawBot 仅支持私聊，不支持群白名单')
     const updated = await one<Connection>(tx, `
       UPDATE im_connections SET persona_id = ?, conversation_id = ?, owner_selected_conversation_id = NULL,
         groups = ?, allow_visitors = ?, revision = revision + 1,
@@ -272,6 +282,7 @@ export async function issuePairing(db: DB, id: string, ownerId: string, input: {
     const gate = await imGate(tx, 'share')
     const row = await ownedConnection(tx, id, ownerId, true)
     if (!gate.enabled || !row.enabled) throw err.conflict('请先启用服务器外部 IM 和此机器人')
+    if (row.adapter === 'weixin') throw err.validation('微信 ClawBot 仅限本人使用，无需配对，开启连接后直接私聊即可')
     if (!row.conversation_id || !(await ownerSession(tx, ownerId, row.conversation_id))) {
       throw err.validation('请先选择现有 AI 私聊')
     }
@@ -356,7 +367,13 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
     const proposal = /^\/共享(?:\s|$)/.test(incoming.content)
     const memoryCommand = /^\/(记住|忘记)(?:\s|$)/.exec(incoming.content)?.[1]
     const builtin = parseCommand(incoming.content)
-    const owner = incoming.kind === 'private' && Boolean(row.bound_id && row.bound_id === incoming.senderId)
+    const weixin = row.adapter === 'weixin'
+    const owner = incoming.kind === 'private' && (weixin || Boolean(row.bound_id && row.bound_id === incoming.senderId))
+    if (weixin && owner && row.bound_id !== incoming.senderId) {
+      await run(tx, `UPDATE im_connections SET bound_id = ?, pairing_hash = NULL, pairing_expected_id = NULL,
+        pairing_expires_at = NULL WHERE id = ?`, [incoming.senderId, row.id])
+      row.bound_id = incoming.senderId
+    }
     const control = pairing || selection || proposal || Boolean(memoryCommand) || Boolean(builtin)
     if (!control && incoming.kind === 'private' && !owner && !row.allow_visitors) return false
 

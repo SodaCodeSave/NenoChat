@@ -7,7 +7,7 @@ import { decryptSecret } from '../util/crypto'
 import { napcatEndpoint, numericId, object, oneBotMessage, oneBotMessageId, openId, parseOneBot } from './protocol'
 import { connection, enqueue, type Connection, type ImEvent } from './store'
 
-type Delivery = { status: 'sent'; id: string }
+export type Delivery = { status: 'sent'; id: string }
   | { status: 'failed' | 'unknown' | 'expired' | 'retry'; reason: string }
 
 interface SocketState {

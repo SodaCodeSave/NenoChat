@@ -6,6 +6,7 @@ import { decryptSecret } from '../../util/crypto'
 import { err } from '../../util/errors'
 import { imGate } from '../../im/gate'
 import { QqScanService } from '../../im/qq-scan'
+import { WeixinScanService } from '../../im/weixin-scan'
 import { clearPairing, connection, createConnection, deleteConnection, enqueue, issuePairing, ownedConnection,
   IM_CONNECTION_LIMIT, publicConnection, updateRouting, updateTransport, type Connection } from '../../im/store'
 import { changeSharedFact, readSharedSettings, updateSharedSettings } from '../../im/shared-facts'
@@ -42,10 +43,15 @@ async function requireImOwner(db: DB, request: FastifyRequest): Promise<string> 
 export async function imManagementRoutes(app: FastifyInstance, options: {
   connect?: ConstructorParameters<typeof QqScanService>[1]
   now?: () => number
+  weixinFetch?: typeof fetch
+  weixinNow?: () => number
 }): Promise<void> {
   const db = getDb()
   const scans = new QqScanService(db, options.connect, options.now)
-  app.addHook('onClose', () => scans.close())
+  const weixinScans = new WeixinScanService(db, options.weixinFetch, options.weixinNow)
+  app.addHook('onClose', async () => {
+    await Promise.allSettled([scans.close(), weixinScans.close()])
+  })
   app.post('/im/qq-scans', async (request, reply) => {
     reply.header('cache-control', 'no-store')
     return reply.code(201).send(await scans.start(await requireImOwner(db, request)))
@@ -57,6 +63,23 @@ export async function imManagementRoutes(app: FastifyInstance, options: {
   app.delete<{ Params: { id: string } }>('/im/qq-scans/:id', async (request, reply) => {
     reply.header('cache-control', 'no-store')
     return scans.cancel(await requireImOwner(db, request), parse(id, request.params.id))
+  })
+  app.post('/im/weixin-scans', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return reply.code(201).send(await weixinScans.start(await requireImOwner(db, request)))
+  })
+  app.get<{ Params: { id: string } }>('/im/weixin-scans/:id', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return weixinScans.get(await requireImOwner(db, request), parse(id, request.params.id))
+  })
+  app.delete<{ Params: { id: string } }>('/im/weixin-scans/:id', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    return weixinScans.cancel(await requireImOwner(db, request), parse(id, request.params.id))
+  })
+  app.post<{ Params: { id: string } }>('/im/weixin-scans/:id/verify-code', async (request, reply) => {
+    reply.header('cache-control', 'no-store')
+    const body = parse(z.strictObject({ code: z.string().trim().min(1).max(16).regex(/^\d+$/, '请输入数字验证码') }), request.body)
+    return weixinScans.submitVerifyCode(await requireImOwner(db, request), parse(id, request.params.id), body.code)
   })
   app.post('/im/connections', async (request, reply) => {
     const owner = await requireImOwner(db, request)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import source from './ImBridgeSettings.vue?raw'
 import qqScanSource from './QqScanSetup.vue?raw'
+import weixinScanSource from './WeixinScanSetup.vue?raw'
 
 describe('外部 IM 设置：UI 与组件库对齐', () => {
   it('错误与通知统一用 Alert，不再有裸红色 p', () => {
@@ -79,6 +80,32 @@ describe('外部 IM 设置：UI 与组件库对齐', () => {
     expect(source).toContain('<QqScanSetup')
     expect(source).toContain('act(load)')
     expect(source).toContain('refreshStatus()')
+  })
+})
+
+describe('微信 ClawBot 设置与扫码组件：UI 与组件库对齐', () => {
+  it('机器人列表支持微信 ClawBot，接入页提供扫码入口并隐藏群白名单', () => {
+    expect(source).toContain("import WeixinScanSetup from './WeixinScanSetup.vue'")
+    expect(source).toContain('<WeixinScanSetup')
+    expect(source).toContain('微信 ClawBot')
+    expect(weixinScanSource).toContain('微信扫码添加')
+    expect(source).toContain("selected.adapter !== 'weixin'")
+    expect(source).toContain('默认按主人身份继续上面选定的 AI 私聊，无需配对或填写 ID')
+    expect(source).not.toContain('主人微信用户 ID')
+    expect(source).toContain('weixin_context_missing')
+    expect(source).toContain('weixin_session_expired')
+  })
+
+  it('微信扫码组件用 Alert、Button 与 TextInput，覆盖扫码、确认与验证码流程', () => {
+    expect(weixinScanSource).toContain("import Alert from '@/components/ui/form/Alert.vue'")
+    expect(weixinScanSource).toContain("import Button from '@/components/ui/form/Button.vue'")
+    expect(weixinScanSource).toContain("import TextInput from '@/components/ui/form/TextInput.vue'")
+    expect(weixinScanSource).toContain('<Alert v-if="error" tone="danger">')
+    expect(weixinScanSource).toContain('微信扫码添加')
+    expect(weixinScanSource).toContain('need_verifycode')
+    expect(weixinScanSource).toContain('提交验证码')
+    expect(weixinScanSource).toContain('取消扫码')
+    expect(weixinScanSource).not.toContain('text-red-500')
   })
 })
 

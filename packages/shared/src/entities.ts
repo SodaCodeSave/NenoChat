@@ -200,7 +200,7 @@ export interface ReplyPreview {
 }
 
 export interface ImMessageSource {
-  adapter: 'onebot11' | 'qq'
+  adapter: 'onebot11' | 'qq' | 'weixin'
   connectionId: string
   kind: 'private' | 'group'
   targetId: string

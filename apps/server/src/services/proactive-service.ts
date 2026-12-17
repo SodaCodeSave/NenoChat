@@ -34,6 +34,7 @@ import {
   type ProactiveDecision,
 } from './proactive-rules'
 import { hub } from '../ws/hub'
+import { deliverProactiveToIm } from '../im/proactive'
 import { err } from '../util/errors'
 
 /**
@@ -489,6 +490,18 @@ async function fireOnServer(
     status: 'sent',
     messageId: messageIds[0] ?? null,
   })
+
+  try {
+    await deliverProactiveToIm(db, {
+      ownerId: candidate.owner_id,
+      conversationId: candidate.conversation_id,
+      personaId: persona.id,
+      segments,
+      messageIds,
+    })
+  } catch (e) {
+    log.warn({ err: e, personaId: persona.id }, '主动消息同步到外部 IM 失败')
+  }
 }
 
 /** 跑一轮扫描。导出以便测试与手动触发。 */

@@ -13,13 +13,14 @@ import Switch from '@/components/ui/form/Switch.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import Textarea from '@/components/ui/form/Textarea.vue'
 import QqScanSetup from './QqScanSetup.vue'
+import WeixinScanSetup from './WeixinScanSetup.vue'
 
 type QqMode = 'websocket' | 'webhook'
 
 interface Connection {
   id: string
   label: string
-  adapter: 'onebot11' | 'qq'
+  adapter: 'onebot11' | 'qq' | 'weixin'
   enabled: boolean
   status: string
   botId: string
@@ -48,6 +49,7 @@ const statusLabels: Record<string, string> = {
   disconnected: '连接中断', credential_error: '凭证无效', endpoint_blocked: '地址未获准',
   qq_gateway_blocked: '网关地址未获准', qq_gateway_intents_denied: '腾讯网关未授权私聊或群消息',
   qq_gateway_rate_limited: '腾讯网关限频，稍后重连',
+  weixin_session_expired: '微信登录已失效，请重新扫码添加',
   identity_error: '机器人不匹配', ingress_error: '入站失败',
   pending: '已入队', generating: '生成中', ready: '待发送', sending: '发送中',
   sent: '已确认发送', failed: '失败', expired: '回复已超期', unknown: '发送结果未知',
@@ -61,9 +63,16 @@ const replyReasons: Record<string, string> = {
   qq_token_unavailable: '无法取得 QQ 访问凭证', qq_rate_limited: 'QQ 限频', qq_rejected: 'QQ 拒绝发送',
   qq_result_unknown: 'QQ 回执丢失', generation_interrupted: '服务在生成时中断', delivery_interrupted: '服务在发送时中断',
   input_unavailable: '入站消息已删除', invalid_target: '外部会话 ID 无效',
+  weixin_context_missing: '缺少微信会话上下文，请先给机器人发一条消息',
+  weixin_token_unavailable: '微信登录凭证失效', weixin_token_expired: '微信登录已失效',
+  weixin_rejected: '微信拒绝发送', weixin_rate_limited: '微信限频，稍后重试',
+  weixin_result_unknown: '微信回执丢失', invalid_endpoint: '连接地址无效',
 }
 function statusLabel(status: string) { return statusLabels[status] ?? status }
 function reasonLabel(reason: string) { return replyReasons[reason] ?? reason }
+function adapterLabel(adapter: Connection['adapter']) {
+  return adapter === 'onebot11' ? 'NapCat' : adapter === 'qq' ? 'QQ 官方机器人' : '微信 ClawBot'
+}
 
 const ADAPTER_OPTIONS = [
   { value: 'onebot11', label: 'NapCat / OneBot 11' },
@@ -210,6 +219,14 @@ function onQqAuthorized(id: string) {
   })
 }
 
+function onWeixinAuthorized(id: string) {
+  void act(async () => {
+    applyConnections(await http.get<ConnectionsResponse>(endpoint))
+    await select(id)
+    notice.value = '微信 ClawBot 已添加。请选择 AI 私聊并启用连接，之后直接私聊即可，默认按主人处理。'
+  })
+}
+
 function toggleConnection(row: Connection) {
   void act(async () => {
     const updated = await http.patch<Connection>(`${endpoint}/${row.id}/transport`, { enabled: !row.enabled })
@@ -264,7 +281,7 @@ function pair() {
     const identity = ownerIdentity.value.trim()
     const result = await http.post<{ command: string; expiresAt: number }>(`${API_PREFIX}/im/connections/${currentId.value}/pairing`, {
       qq: row.adapter === 'onebot11' ? identity : undefined,
-      openid: row.adapter === 'qq' ? identity || undefined : undefined,
+      openid: row.adapter !== 'onebot11' ? identity || undefined : undefined,
       replaceBoundId: changingOwner.value ? row.boundId : undefined,
     })
     if (changingOwner.value) {
@@ -348,7 +365,7 @@ onBeforeUnmount(() => {
     <SettingsCard
       id="im-connections"
       title="机器人连接"
-      description="添加 QQ 机器人、查看连接状态，凭证加密保存在服务端。"
+      description="添加 QQ 机器人或微信 ClawBot、查看连接状态，凭证加密保存在服务端。"
       icon="at"
     >
       <div class="space-y-3">
@@ -364,13 +381,14 @@ onBeforeUnmount(() => {
         </div>
 
         <QqScanSetup :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onQqAuthorized" />
+        <WeixinScanSetup :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onWeixinAuthorized" />
 
         <p v-if="connectionLimit && connections.length >= connectionLimit" class="text-[12px] leading-relaxed text-muted">
           已达到每个账号 {{ connectionLimit }} 个机器人的上限。
         </p>
 
         <p v-if="!connections.length" class="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12px] text-muted">
-          还没有机器人。点上面的按钮手动添加，或用手机 QQ 扫码创建一个。
+          还没有机器人。点上面的按钮手动添加，或用手机 QQ、微信扫码创建。
         </p>
 
         <div v-if="connections.length" class="space-y-2">
@@ -395,7 +413,7 @@ onBeforeUnmount(() => {
                     {{ row.label }}
                   </span>
                   <span class="block truncate text-[11px] text-muted">
-                    {{ row.adapter === 'onebot11' ? 'NapCat' : 'QQ 官方机器人' }} · {{ row.botId }} ·
+                    {{ adapterLabel(row.adapter) }} · {{ row.botId }} ·
                     {{ enabled ? statusLabel(row.status) : '全局停用' }} · {{ row.hasSecret ? '凭证已保存' : '未配置凭证' }}
                   </span>
                 </span>
@@ -445,7 +463,7 @@ onBeforeUnmount(() => {
                 <TextInput :id="`im-endpoint-${row.id}`" v-model="draft.endpoint" placeholder="ws://127.0.0.1:3001/" :maxlength="300" required />
               </Field>
 
-              <template v-else>
+              <template v-if="draft.adapter === 'qq'">
                 <Field label="QQ 接收方式" :for-id="`im-qq-mode-${row.id}`">
                   <Select :id="`im-qq-mode-${row.id}`" v-model="draft.qqMode" :options="QQ_MODE_OPTIONS" />
                 </Field>
@@ -454,8 +472,12 @@ onBeforeUnmount(() => {
                   <Switch v-model="draft.sandbox" size="sm" aria-label="机器人已在 QQ 开放平台配置沙箱" />
                 </label>
               </template>
+              <Alert v-else-if="draft.adapter === 'weixin'">
+                微信 ClawBot 凭证由扫码登录获取。如需更换微信账号，请重新扫码添加并删除旧连接。
+              </Alert>
 
               <Field
+                v-if="draft.adapter !== 'weixin'"
                 :label="draft.adapter === 'onebot11' ? 'NapCat Token' : 'QQ AppSecret'"
                 :for-id="`im-secret-${row.id}`"
                 hint="留空保留现有凭证"
@@ -569,12 +591,13 @@ onBeforeUnmount(() => {
             {{ sessions.find(item => item.id === selected?.selectedConversationId)?.name || selected.selectedConversationId }}
           </p>
           <Field
+            v-if="selected.adapter !== 'weixin'"
             :label="`群白名单，每行一个${selected.adapter === 'onebot11' ? ' QQ 群号' : ' group_openid'}`"
             for-id="im-groups"
           >
             <Textarea id="im-groups" v-model="groups" :rows="3" />
           </Field>
-          <label class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+          <label v-if="selected.adapter !== 'weixin'" class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
             <span class="text-[12px] text-text">允许未绑定身份在私聊中使用此角色</span>
             <Switch v-model="allowVisitors" size="sm" aria-label="允许未绑定身份在私聊中使用此角色" />
           </label>
@@ -583,11 +606,17 @@ onBeforeUnmount(() => {
           </div>
         </form>
 
-        <Alert>验证后的 QQ 私聊身份代表当前登录的 NenoChat 用户，将继续上面选定的 AI 私聊。其他私聊按访客配置处理，群里的发言使用该群会话。</Alert>
+        <Alert v-if="selected.adapter === 'weixin'">微信 ClawBot 仅限你本人使用，开启连接后直接给它发私聊消息即可，默认按主人身份继续上面选定的 AI 私聊，无需配对或填写 ID。</Alert>
+        <Alert v-else>验证后的 QQ 私聊身份代表当前登录的 NenoChat 用户，将继续上面选定的 AI 私聊。其他私聊按访客配置处理，群里的发言使用该群会话。</Alert>
 
-        <div v-if="selected.boundId && !changingOwner" class="space-y-2 border-t border-line pt-3">
+        <div v-if="selected.adapter === 'weixin'" class="space-y-2 border-t border-line pt-3">
+          <p v-if="selected.boundId" class="break-all text-[13px] text-text">当前主人微信：{{ selected.boundId }}</p>
+          <p class="text-[12px] leading-relaxed text-muted">开启连接后与机器人的私聊默认都是主人，主动消息会发到最近私聊的微信账号；私聊发送「/角色 角色名」可切换会话，「#help」查看全部指令。</p>
+        </div>
+
+        <div v-else-if="selected.boundId && !changingOwner" class="space-y-2 border-t border-line pt-3">
           <p class="break-all text-[13px] text-text">已绑定 {{ selected.boundId }}</p>
-          <p class="text-[12px] leading-relaxed text-muted">QQ 私聊发送「/角色 角色名」可切换到该角色的最近私聊，也可指定会话 ID。发送「#help」查看全部内置指令，主人还可用 #status、#model、/silent、/model 管理机器人。</p>
+          <p class="text-[12px] leading-relaxed text-muted">私聊发送「/角色 角色名」可切换到该角色的最近私聊，也可指定会话 ID。发送「#help」查看全部内置指令，主人还可用 #status、#model、/silent、/model 管理机器人。</p>
           <div class="flex flex-wrap items-center gap-2">
             <Button icon="edit" size="sm" :disabled="busy || !enabled || !selected.enabled" @click="ownerIdentity = ''; changingOwner = true">更换主人身份</Button>
             <Button icon="logout" size="sm" variant="ghost" :disabled="busy" @click="unpair">解除绑定</Button>

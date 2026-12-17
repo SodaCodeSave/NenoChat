@@ -52,6 +52,8 @@ export async function buildApp(options: {
   qqSocket?: QqSocketFactory
   qqScanConnect?: ConstructorParameters<typeof QqScanService>[1]
   qqScanNow?: () => number
+  weixinFetch?: typeof fetch
+  weixinScanNow?: () => number
 } = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -183,7 +185,8 @@ export async function buildApp(options: {
       await scope.register(skillRoutes)
       await scope.register(worldRoutes)
       await scope.register(adminRoutes)
-      await scope.register(imManagementRoutes, { connect: options.qqScanConnect, now: options.qqScanNow })
+      await scope.register(imManagementRoutes, { connect: options.qqScanConnect, now: options.qqScanNow,
+        weixinFetch: options.weixinFetch, weixinNow: options.weixinScanNow })
       await scope.register(qqWebhookRoutes)
     },
     { prefix: API_PREFIX },
@@ -191,7 +194,7 @@ export async function buildApp(options: {
 
   await app.register(serverInfoRoutes, { prefix: API_PREFIX })
   await registerWs(app)
-  registerImWorker(app, getDb(), options.qqFetch ?? fetch, options.qqSocket)
+  registerImWorker(app, getDb(), options.qqFetch ?? fetch, options.qqSocket, options.weixinFetch ?? fetch)
 
   // 主动消息调度：由服务端统一判定与生成，多端看到的是同一条
   const stopProactive = await startProactiveScheduler(app, getDb())

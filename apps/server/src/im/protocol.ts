@@ -1,8 +1,13 @@
-import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto'
+import { createPrivateKey, createPublicKey, randomBytes, sign, verify } from 'node:crypto'
 import { isIPv4 } from 'node:net'
+import { APP_VERSION } from '../version'
 
-export type ImAdapter = 'onebot11' | 'qq'
+export type ImAdapter = 'onebot11' | 'qq' | 'weixin'
 export type ImKind = 'private' | 'group'
+
+export const WEIXIN_DEFAULT_BASE_URL = 'https://ilinkai.weixin.qq.com'
+export const WEIXIN_CLIENT_VERSION = '2.4.10'
+export const WEIXIN_APP_CLIENT_VERSION = String((2 << 16) | (4 << 8) | 10)
 
 export interface Incoming {
   kind: ImKind
@@ -21,6 +26,13 @@ export const oneBotMessageId = (value: unknown): value is string =>
 
 export const openId = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
+
+export const weixinIdentity = (value: unknown): value is string =>
+  typeof value === 'string' && /^[A-Za-z0-9_.@-]{1,128}$/.test(value)
+export const weixinBotId = weixinIdentity
+export const weixinUserId = weixinIdentity
+export const weixinToken = (value: unknown): value is string =>
+  typeof value === 'string' && /^[!-~]{8,1024}$/.test(value)
 
 export function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -125,6 +137,71 @@ export function napcatEndpoint(raw: string, allowed: string): string | null {
     || (first === 172 && second! >= 16 && second! <= 31)
   if (!privateIp || !allowed.split(',').map((item) => item.trim()).includes(url.href)) return null
   return url.href
+}
+
+export function weixinBaseUrl(raw: string): string | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) return null
+  if (!/(^|\.)weixin\.qq\.com$/.test(url.hostname.toLowerCase())) return null
+  const base = url.origin + (url.pathname === '/' ? '' : url.pathname.replace(/\/+$/, ''))
+  return base.length <= 300 ? base : null
+}
+
+export function parseWeixinJson(raw: string): Record<string, unknown> {
+  return object(JSON.parse(raw, (
+    key: string,
+    value: unknown,
+    context?: { source?: string },
+  ) => {
+    if (typeof value !== 'number' || !['message_id', 'msg_id', 'svr_id'].includes(key)) return value
+    if (context?.source && /^-?\d+$/.test(context.source)) return context.source
+    return Number.isSafeInteger(value) && !context?.source ? String(value) : undefined
+  }))
+}
+
+export function weixinHeaders(token?: string): Record<string, string> {
+  const uin = randomBytes(4).readUInt32BE(0)
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    AuthorizationType: 'ilink_bot_token',
+    'X-WECHAT-UIN': Buffer.from(String(uin), 'utf8').toString('base64'),
+    'iLink-App-Id': 'bot',
+    'iLink-App-ClientVersion': WEIXIN_APP_CLIENT_VERSION,
+  }
+  if (token) headers.Authorization = `Bearer ${token}`
+  return headers
+}
+
+export function weixinBaseInfo() {
+  const version = String(APP_VERSION).replace(/[^A-Za-z0-9_.+-]/g, '-').slice(0, 32) || '0.0.0'
+  return { channel_version: WEIXIN_CLIENT_VERSION, bot_agent: `NenoChat/${version}` }
+}
+
+export function weixinContextToken(frame: Record<string, unknown>): string | null {
+  const token = frame.context_token
+  return typeof token === 'string' && /^[!-~]{1,4096}$/.test(token) ? token : null
+}
+
+export function weixinMessage(frame: Record<string, unknown>, botId: string, receivedAt: number): Incoming | null {
+  if (frame.message_type !== 1 || frame.delete_time_ms) return null
+  const senderId = frame.from_user_id
+  if (!weixinIdentity(senderId) || senderId === botId) return null
+  const items = Array.isArray(frame.item_list) ? frame.item_list.map(object) : []
+  const textItem = items.find((item) => item.type === 1 && typeof object(item.text_item).text === 'string')
+  const content = cleanText(typeof object(textItem?.text_item).text === 'string' ? String(object(textItem?.text_item).text) : '')
+  if (!content) return null
+  const itemId = items.map((item) => item.msg_id).find((value) => typeof value === 'string' && value.length > 0)
+  const externalId = [frame.message_id, itemId, frame.client_id].find((value): value is string =>
+    typeof value === 'string' && value.length > 0 && value.length <= 256 && !/\p{Cc}/u.test(value))
+  if (!externalId) return null
+  const time = frame.create_time_ms
+  const occurredAt = typeof time === 'number' && Number.isFinite(time) && time > 0 ? time : receivedAt
+  return { kind: 'private', senderId, targetId: senderId, externalId, senderName: null, content, occurredAt }
 }
 
 export function passiveDeadline(adapter: ImAdapter, event: Incoming, receivedAt: number): number {

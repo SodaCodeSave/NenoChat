@@ -176,7 +176,7 @@ const allSections: SettingsSection[] = [
     key: 'im',
     label: '外部 IM',
     icon: 'at',
-    description: '绑定 QQ 私聊、选择角色并管理访客记忆',
+    description: '绑定 QQ / 微信私聊、选择角色并管理访客记忆',
     anchors: [
       { id: 'im-connections', label: '机器人连接', keywords: 'QQ 扫码 添加 启用 停用 NapCat WebSocket Webhook', icon: 'at' },
       { id: 'im-access', label: '接入与私聊', keywords: '会话 白名单 群 主人 配对 OpenID 绑定', icon: 'send' },
