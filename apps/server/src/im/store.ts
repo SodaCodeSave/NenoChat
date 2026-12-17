@@ -7,6 +7,7 @@ import { isRoleplayEnabled } from '../db/repo/settings'
 import { env } from '../env'
 import { encryptSecret } from '../util/crypto'
 import { err } from '../util/errors'
+import { handleCommand, isOwnerOnly, parseCommand } from './commands'
 import { imGate } from './gate'
 import { emitMirror, mirrorInbound } from './mirror'
 import { forgetPrivateFacts, rememberPrivateFact } from './private-facts'
@@ -39,6 +40,8 @@ export interface Connection {
   pairing_issued_at: number | null
   status: string
   last_event_at: number | null
+  silent: boolean
+  model_override: string | null
 }
 
 export interface Policy {
@@ -352,8 +355,9 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
     const selection = /^\/角色(?:\s|$)/.test(incoming.content)
     const proposal = /^\/共享(?:\s|$)/.test(incoming.content)
     const memoryCommand = /^\/(记住|忘记)(?:\s|$)/.exec(incoming.content)?.[1]
+    const builtin = parseCommand(incoming.content)
     const owner = incoming.kind === 'private' && Boolean(row.bound_id && row.bound_id === incoming.senderId)
-    const control = pairing || selection || proposal || Boolean(memoryCommand)
+    const control = pairing || selection || proposal || Boolean(memoryCommand) || Boolean(builtin)
     if (!control && incoming.kind === 'private' && !owner && !row.allow_visitors) return false
 
     const ownerConversation = row.owner_selected_conversation_id ?? row.conversation_id
@@ -382,6 +386,9 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
 
     let reply: string | null = null
     if (pairing) reply = await consumePairing(tx, row, incoming, receivedAt)
+    else if (builtin && (!isOwnerOnly(builtin.name) || owner)) {
+      reply = await handleCommand(tx, row, builtin, { session, receivedAt })
+    }
     else if (selection && owner) reply = await selectSession(tx, row, incoming.content.slice('/角色'.length).trim())
     else if (memoryCommand && !owner && personaId && (incoming.kind === 'group' || row.allow_visitors)) {
       const persona = await findPersona(tx, personaId)

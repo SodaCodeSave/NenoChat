@@ -587,7 +587,7 @@ onBeforeUnmount(() => {
 
         <div v-if="selected.boundId && !changingOwner" class="space-y-2 border-t border-line pt-3">
           <p class="break-all text-[13px] text-text">已绑定 {{ selected.boundId }}</p>
-          <p class="text-[12px] leading-relaxed text-muted">QQ 私聊发送「/角色 角色名」可切换到该角色的最近私聊，也可指定会话 ID。</p>
+          <p class="text-[12px] leading-relaxed text-muted">QQ 私聊发送「/角色 角色名」可切换到该角色的最近私聊，也可指定会话 ID。发送「#help」查看全部内置指令，主人还可用 #status、#model、/silent、/model 管理机器人。</p>
           <div class="flex flex-wrap items-center gap-2">
             <Button icon="edit" size="sm" :disabled="busy || !enabled || !selected.enabled" @click="ownerIdentity = ''; changingOwner = true">更换主人身份</Button>
             <Button icon="logout" size="sm" variant="ghost" :disabled="busy" @click="unpair">解除绑定</Button>

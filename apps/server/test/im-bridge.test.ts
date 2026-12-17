@@ -448,6 +448,52 @@ it('allows a bound private sender to select an existing role and leaves App mess
   expect(qqSends).toHaveLength(0)
 })
 
+it('answers built-in info commands with server metadata and enforces owner-only commands', async () => {
+  const nc = await napTurn('#nc')
+  expect(nc.reply).toContain('NenoChat ')
+  expect(nc.reply).toMatch(/平台：[\w-]+-[\w-]+/)
+  expect((await napTurn('#ping')).reply).toContain('pong · 延迟 ')
+  expect((await napTurn('#help')).reply).toContain('/silent')
+  const weird = await napTurn('#ncfoobar')
+  expect(weird.reply).not.toContain('NenoChat ')
+
+  expect((await napTurn('#status', personalId)).reply).toContain('角色：')
+  const promptsBefore = prompts.length
+  const napSendsBefore = napSends.length
+  const sendsBefore = qqSends.length
+  napMessage('#status', { sender: noteGuest })
+  await callback(qqPayload('#status', 'open_A'))
+  await callback(qqPayload('/silent', 'open_A'))
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(napSends).toHaveLength(napSendsBefore)
+  expect(qqSends).toHaveLength(sendsBefore)
+  expect(prompts).toHaveLength(promptsBefore)
+
+  const modelReply = await napTurn('#model', personalId)
+  expect(modelReply.reply).toContain('模型：')
+  expect(modelReply.reply).toContain('服务商：')
+  expect((await napTurn('/model custom-model-x', personalId)).reply).toContain('已切换模型为 custom-model-x')
+  expect((await napTurn('#model', personalId)).reply).toContain('模型：custom-model-x')
+  expect((await napTurn('/model', personalId)).reply).toContain('已恢复默认模型')
+  expect((await napTurn('#model', personalId)).reply).not.toContain('custom-model-x')
+})
+
+it('mutes ordinary replies while leaving control commands available', async () => {
+  expect((await napTurn('/silent', personalId)).reply).toContain('已开启静音')
+  expect(await db.one(db.getDb(), 'SELECT silent FROM im_connections WHERE id = ?', [onebotId]))
+    .toEqual({ silent: true })
+  const promptsBefore = prompts.length
+  const sendsBefore = napSends.length
+  napMessage('SHOULD_NOT_TRIGGER_MODEL', { sender: personalId })
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(prompts).toHaveLength(promptsBefore)
+  expect(napSends).toHaveLength(sendsBefore)
+  expect((await napTurn('#ping', personalId)).reply).toContain('pong')
+  expect((await napTurn('/silent', personalId)).reply).toContain('已关闭静音')
+  expect(await db.one(db.getDb(), 'SELECT silent FROM im_connections WHERE id = ?', [onebotId]))
+    .toEqual({ silent: false })
+})
+
 it('acknowledges QQ before the model finishes, syncs immediately, and deduplicates signed replays', async () => {
   const route = '/im/connections/' + qqId + '/pairing'
   for (const invalid of [{ qq: '123456789' }, { openid: 'invalid openid' }, { ownerId: outsider.id }]) {

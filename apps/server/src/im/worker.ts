@@ -115,6 +115,7 @@ export function registerImWorker(app: FastifyInstance, db: Pool, qqFetch: typeof
   async function work(event: ImEvent, signal: AbortSignal) {
     const row = await permitted(db, event)
     if (!row) return finish(db, event, 'failed', 'settings_changed')
+    if (row.silent && event.scope !== 'control') return finish(db, event, 'failed', 'silent')
     if (event.status === 'pending') {
       if (event.scope === 'owner' && event.message_id) {
         const inbound = await messages.findVisibleById(db, event.message_id, row.owner_id)

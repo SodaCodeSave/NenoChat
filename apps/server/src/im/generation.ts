@@ -121,7 +121,8 @@ export async function generateReply(
     throw new GenerationFailure('model_unconfigured')
   }
   if (provider.key_location !== 'server') throw new GenerationFailure('client_only_model')
-  const model = persona.model_override ?? (defaultModelProvider ? settings.defaultModel : null) ?? provider.model
+  const model = owner && row.model_override ? row.model_override
+    : persona.model_override ?? (defaultModelProvider ? settings.defaultModel : null) ?? provider.model
   if (!isModelEnabled(provider, model)) throw new GenerationFailure('model_disabled')
 
   const chatMode = event.kind === 'group' || persona.is_assistant === 1
