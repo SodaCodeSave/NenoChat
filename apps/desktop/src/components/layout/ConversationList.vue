@@ -278,6 +278,11 @@ const foldedKey = computed(() =>
 )
 
 function measureActiveIndicator(): void {
+  // 手机端列表只在主页出现，进来时没有正在查看的会话，不显示选中遮罩
+  if (props.mobile) {
+    activeIndicator.visible = false
+    return
+  }
   const container = listEl.value
   const active = container?.querySelector<HTMLElement>('[aria-current="true"]')
   if (!container || !active) {
@@ -655,7 +660,7 @@ onBeforeUnmount(() => {
               :key="item.id"
               :data-flip-id="item.id"
               :conversation="item"
-              :active="item.id === conversations.activeId"
+              :active="!props.mobile && item.id === conversations.activeId"
               :collapsed="collapsed"
               @select="open"
               @context="openMenu"

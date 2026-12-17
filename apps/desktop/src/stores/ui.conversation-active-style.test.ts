@@ -47,4 +47,9 @@ describe('会话列表选中样式', () => {
     expect(itemSource).toContain("activeAccent ? 'muted' : 'mention'")
     expect(itemSource).toContain("activeAccent ? 'muted' : 'accent'")
   })
+
+  it('手机端会话列表不显示选中遮罩，返回主页不留上次的选中态', () => {
+    expect(conversationListSource).toContain(':active="!props.mobile && item.id === conversations.activeId"')
+    expect(conversationListSource).toContain('if (props.mobile) {\n    activeIndicator.visible = false')
+  })
 })
