@@ -16,6 +16,7 @@ import QqScanSetup from './QqScanSetup.vue'
 import WeixinScanSetup from './WeixinScanSetup.vue'
 
 type QqMode = 'websocket' | 'webhook'
+type GroupMode = 'whitelist' | 'blacklist'
 
 interface Connection {
   id: string
@@ -35,6 +36,7 @@ interface Connection {
   conversationId: string | null
   selectedConversationId: string | null
   whiteList: string[]
+  groupMode: GroupMode
   allowVisitors: boolean
 }
 
@@ -86,6 +88,10 @@ const MEMORY_MODE_OPTIONS = [
   { value: 'isolated', label: '各自记忆' },
   { value: 'shared', label: '共享记忆' },
 ]
+const GROUP_MODE_OPTIONS = [
+  { value: 'whitelist', label: '白名单 · 只回应名单内的群' },
+  { value: 'blacklist', label: '黑名单 · 回应名单外的群' },
+]
 
 const endpoint = API_PREFIX + '/im/connections'
 const enabled = ref(false)
@@ -105,11 +111,15 @@ const sessionOptions = computed(() => sessions.value.map((item) => ({
 })))
 const conversationId = ref('')
 const groups = ref('')
+const groupMode = ref<GroupMode>('whitelist')
 const allowVisitors = ref(false)
 const role = ref<RoleSettings | null>(null)
 const ownerIdentity = ref('')
 const changingOwner = ref(false)
 const pairing = ref<{ command: string; expiresAt: number } | null>(null)
+const groupPairing = ref<{ command: string; expiresAt: number } | null>(null)
+const qqScan = ref<InstanceType<typeof QqScanSetup> | null>(null)
+const weixinScan = ref<InstanceType<typeof WeixinScanSetup> | null>(null)
 const pendingDelete = ref<Connection | null>(null)
 const deleteOpen = computed({
   get: () => pendingDelete.value !== null,
@@ -122,6 +132,7 @@ const error = ref('')
 const notice = ref('')
 let timer: ReturnType<typeof setInterval> | undefined
 let pairingTimer: ReturnType<typeof setTimeout> | undefined
+let groupPairingTimer: ReturnType<typeof setTimeout> | undefined
 let statusRequest = 0
 
 async function act(action: () => Promise<void>) {
@@ -138,6 +149,11 @@ async function act(action: () => Promise<void>) {
 function clearPairingDisplay() {
   clearTimeout(pairingTimer)
   pairing.value = null
+}
+
+function clearGroupPairingDisplay() {
+  clearTimeout(groupPairingTimer)
+  groupPairing.value = null
 }
 
 async function loadRole(personaId: string | null | undefined) {
@@ -158,6 +174,7 @@ async function refreshStatus() {
   if (request !== statusRequest || id !== currentId.value) return
   applyConnections(data)
   if (!data.enabled || !selected.value?.enabled || selected.value.boundId) clearPairingDisplay()
+  if (!data.enabled || !selected.value?.enabled) clearGroupPairingDisplay()
   if (!id) return
   const result = await http.get<{ events: ReplyEvent[] }>(`${endpoint}/${id}/events`)
   if (request === statusRequest && id === currentId.value) events.value = result.events
@@ -242,8 +259,10 @@ async function select(id: string) {
   const row = selected.value
   conversationId.value = row?.conversationId ?? ''
   groups.value = row?.whiteList.join('\n') ?? ''
+  groupMode.value = row?.groupMode ?? 'whitelist'
   allowVisitors.value = row?.allowVisitors ?? false
   clearPairingDisplay()
+  clearGroupPairingDisplay()
   ownerIdentity.value = ''
   changingOwner.value = false
   events.value = []
@@ -265,8 +284,10 @@ function saveConnection() {
     if (!session) throw new Error('请选择现有 AI 私聊')
     await http.patch(API_PREFIX + '/im/connections/' + currentId.value, {
       personaId: session.personaId, conversationId: session.id,
-      whiteList: groups.value.split(/[\s,，、]+/).filter(Boolean), allowVisitors: allowVisitors.value,
+      whiteList: groups.value.split(/[\s,，、]+/).filter(Boolean),
+      groupMode: groupMode.value, allowVisitors: allowVisitors.value,
     })
+    clearGroupPairingDisplay()
     await refreshStatus()
     await loadRole(session.personaId)
     notice.value = '接入配置已保存'
@@ -300,6 +321,25 @@ function unpair() {
     changingOwner.value = false
     ownerIdentity.value = ''
     await refreshStatus()
+  })
+}
+
+function pairGroup() {
+  void act(async () => {
+    clearGroupPairingDisplay()
+    const result = await http.post<{ command: string; expiresAt: number }>(
+      `${API_PREFIX}/im/connections/${currentId.value}/group-pairing`, {},
+    )
+    groupPairing.value = result
+    groupPairingTimer = setTimeout(clearGroupPairingDisplay, Math.max(0, result.expiresAt - Date.now()))
+  })
+}
+
+function unpairGroup() {
+  void act(async () => {
+    await http.delete(`${API_PREFIX}/im/connections/${currentId.value}/group-pairing`)
+    clearGroupPairingDisplay()
+    notice.value = '群配对码已作废'
   })
 }
 
@@ -354,6 +394,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearInterval(timer)
   clearPairingDisplay()
+  clearGroupPairingDisplay()
 })
 </script>
 
@@ -365,23 +406,47 @@ onBeforeUnmount(() => {
     <SettingsCard
       id="im-connections"
       title="机器人连接"
-      description="添加 QQ 机器人或微信 ClawBot、查看连接状态，凭证加密保存在服务端。"
+      description="先在这里添加机器人并填好平台凭证。NapCat 填正向 WebSocket 地址，QQ 官方可扫码授权；凭证加密保存在服务端。"
       icon="at"
     >
       <div class="space-y-3">
-        <Alert v-if="!enabled">服务器的外部 IM 已关闭。可先保存配置，由服务器管理员开启后运行。</Alert>
+        <Alert v-if="!enabled">服务器的外部 IM 总开关已关闭。配置可以先填，但要等管理员在管理面板开启后才会真正连接。</Alert>
+
+        <details class="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+          <summary class="flex cursor-pointer items-center gap-1.5 font-medium text-text">
+            <Icon name="info" :size="14" /> 第一次使用？按这四步来
+          </summary>
+          <ol class="mt-2 list-decimal space-y-1 pl-5">
+            <li>让管理员开启外部 IM 总开关，并配置 NapCat 允许地址（用 NapCat 时才需要）。</li>
+            <li>在本卡片添加一个机器人，扫码或手填凭证，然后点「启用」。</li>
+            <li>到「接入与私聊」选一条你自己的 AI 私聊，决定群名单模式，保存。</li>
+            <li>仍在该卡片，用「生成私聊配对码」确认主人身份；需要群则用「生成群配对码」。</li>
+          </ol>
+        </details>
 
         <div class="flex flex-wrap items-center gap-2">
           <Button icon="plus" size="sm" :disabled="busy || connections.length >= connectionLimit" @click="editConnection('create')">
             手动添加机器人
+          </Button>
+          <Button icon="plus" size="sm"
+            :disabled="busy || !enabled || connections.length >= connectionLimit || qqScan?.pending || qqScan?.busy"
+            @click="qqScan?.start()">
+            手机 QQ 扫码添加
+          </Button>
+          <Button icon="plus" size="sm"
+            :disabled="busy || !enabled || connections.length >= connectionLimit || weixinScan?.pending || weixinScan?.busy"
+            @click="weixinScan?.start()">
+            微信扫码添加
           </Button>
           <Button icon="refresh" size="sm" variant="ghost" :disabled="busy" @click="act(selected ? refreshStatus : load)">
             刷新状态
           </Button>
         </div>
 
-        <QqScanSetup :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onQqAuthorized" />
-        <WeixinScanSetup :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onWeixinAuthorized" />
+        <QqScanSetup ref="qqScan" hide-trigger
+          :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onQqAuthorized" />
+        <WeixinScanSetup ref="weixinScan" hide-trigger
+          :disabled="busy || !enabled || connections.length >= connectionLimit" @authorized="onWeixinAuthorized" />
 
         <p v-if="connectionLimit && connections.length >= connectionLimit" class="text-[12px] leading-relaxed text-muted">
           已达到每个账号 {{ connectionLimit }} 个机器人的上限。
@@ -523,6 +588,7 @@ onBeforeUnmount(() => {
           <Field
             :label="draft.adapter === 'onebot11' ? '机器人 QQ 号' : '机器人 AppID'"
             for-id="im-bot-id"
+            :hint="draft.adapter === 'onebot11' ? 'NapCat 已登录账号的 QQ 号，必须是数字。' : 'QQ 开放平台应用的 AppID，必须是数字。'"
           >
             <TextInput id="im-bot-id" v-model="draft.botId" inputmode="numeric" :maxlength="20" required />
           </Field>
@@ -549,6 +615,7 @@ onBeforeUnmount(() => {
           <Field
             :label="draft.adapter === 'onebot11' ? 'NapCat Token' : 'QQ AppSecret'"
             for-id="im-secret"
+            hint="NapCat 填正向 WebSocket 的 Token，QQ 官方填应用的 AppSecret。凭证加密保存在服务端。"
           >
             <TextInput
               id="im-secret"
@@ -573,12 +640,23 @@ onBeforeUnmount(() => {
       v-if="selected"
       id="im-access"
       title="接入与私聊"
-      description="把机器人接到现有 AI 私聊，设置群白名单并验证主人身份。"
+      description="把机器人接到你的 AI 私聊，决定哪些群能说话、谁算主人，以及访客能用哪些人设。"
       icon="send"
     >
       <div class="space-y-3">
+        <details class="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+          <summary class="flex cursor-pointer items-center gap-1.5 font-medium text-text">
+            <Icon name="info" :size="14" /> 名词解释：主人、访客、群
+          </summary>
+          <ul class="mt-2 list-disc space-y-1 pl-5">
+            <li><span class="text-text">主人</span>：通过私聊配对码验证过的你本人。只有主人私聊会续接上面选定的 AI 会话，也能用 #status、/model 等管理指令。</li>
+            <li><span class="text-text">访客</span>：其他私聊的人，以及群里 @ 机器人的人。他们只用下面「访客角色与记忆」里公开的人设和事实。</li>
+            <li><span class="text-text">OpenID / group_openid</span>：QQ 官方机器人用的匿名 ID，不是 QQ 号，你在 QQ 里看不到，只能用本页的配对码让机器人自己记下来。</li>
+          </ul>
+        </details>
+
         <form class="space-y-3" @submit.prevent="saveConnection">
-          <Field label="默认角色和已有 AI 私聊" for-id="im-session" hint="主人私聊会接着这条会话继续聊">
+          <Field label="默认角色和已有 AI 私聊" for-id="im-session" hint="先在 NenoChat 里打开一条这个角色的私聊，它才会出现在下拉框。主人私聊会接着这条会话继续聊。">
             <Select
               id="im-session"
               v-model="conversationId"
@@ -592,13 +670,24 @@ onBeforeUnmount(() => {
           </p>
           <Field
             v-if="selected.adapter !== 'weixin'"
-            :label="`群白名单，每行一个${selected.adapter === 'onebot11' ? ' QQ 群号' : ' group_openid'}`"
+            label="群名单模式"
+            for-id="im-group-mode"
+            hint="白名单：只回应名单里的群，名单为空就忽略所有群。黑名单：回应名单外的所有群，名单为空就是不限群。"
+          >
+            <Select id="im-group-mode" v-model="groupMode" :options="GROUP_MODE_OPTIONS" />
+          </Field>
+          <Field
+            v-if="selected.adapter !== 'weixin'"
+            :label="`${groupMode === 'blacklist' ? '群黑名单' : '群白名单'}，每行一个${selected.adapter === 'onebot11' ? ' QQ 群号' : ' group_openid'}`"
             for-id="im-groups"
+            :hint="selected.adapter === 'onebot11'
+              ? '填 QQ 群号。也可以在下方生成群配对码，在目标群 @机器人发送，机器人会自己记下群号。'
+              : 'group_openid 在 QQ 里查不到。请用下方「生成群配对码」，在目标群 @机器人发送，保存后这里会自动出现。'"
           >
             <Textarea id="im-groups" v-model="groups" :rows="3" />
           </Field>
           <label v-if="selected.adapter !== 'weixin'" class="flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
-            <span class="text-[12px] text-text">允许未绑定身份在私聊中使用此角色</span>
+            <span class="text-[12px] text-text">允许未绑身份私聊使用此角色</span>
             <Switch v-model="allowVisitors" size="sm" aria-label="允许未绑定身份在私聊中使用此角色" />
           </label>
           <div class="flex items-center justify-end gap-2 border-t border-line pt-3">
@@ -648,6 +737,21 @@ onBeforeUnmount(() => {
             <code class="block select-all break-all rounded-lg bg-surface-2 p-2.5 text-[12px] leading-relaxed text-text">{{ pairing.command }}</code>
           </div>
         </form>
+
+        <div v-if="selected.adapter !== 'weixin'" class="space-y-2 border-t border-line pt-3">
+          <p class="text-[13px] font-medium text-text-strong">群配对</p>
+          <p class="text-[12px] leading-relaxed text-muted">
+            不用自己找 group_openid。生成配对码后，在想加入名单的群里 @机器人发送，机器人会把该群 ID 记进上面的名单，配对码立即失效。配对码五分钟内有效，最多试五次。
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button icon="plus" size="sm" :disabled="busy || !enabled || !selected.enabled || !selected.conversationId" @click="pairGroup">生成群配对码</Button>
+            <Button v-if="groupPairing" icon="close" size="sm" variant="ghost" :disabled="busy" @click="unpairGroup">作废旧码</Button>
+          </div>
+          <div v-if="groupPairing" class="space-y-1">
+            <p class="text-[12px] text-muted">在 {{ new Date(groupPairing.expiresAt).toLocaleTimeString() }} 前，在目标群里 @机器人发送：</p>
+            <code class="block select-all break-all rounded-lg bg-surface-2 p-2.5 text-[12px] leading-relaxed text-text">{{ groupPairing.command }}</code>
+          </div>
+        </div>
       </div>
     </SettingsCard>
 
@@ -655,9 +759,19 @@ onBeforeUnmount(() => {
       v-if="role"
       id="im-role"
       title="访客角色与记忆"
-      description="控制访客能看到的人设与事实，以及私聊和群聊的记忆是否互通。"
+      description="控制访客和群成员看到的人设与事实，以及他们各自的记忆是否互通。"
       icon="pin"
     >
+      <details class="mb-3 rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
+        <summary class="flex cursor-pointer items-center gap-1.5 font-medium text-text">
+          <Icon name="info" :size="14" /> 各自记忆和共享记忆有什么区别？
+        </summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+          <li><span class="text-text">各自记忆</span>：每个访客私聊、每个群各记各的，互相看不到。访客发「/记住 内容」可以往自己的作用域里存一条事实。</li>
+          <li><span class="text-text">共享记忆</span>：角色可以提到你在这里确认公开的共享事实。访客发「/共享 内容」只是提交提议，要你审核后才会公开。</li>
+          <li>切换模式会开启新的上下文，不会把旧模式下撤下的资料带回来。</li>
+        </ul>
+      </details>
       <form class="space-y-3" @submit.prevent="saveRole">
         <Field label="记忆模式" for-id="im-memory-mode" hint="访客私聊和各群保留独立记录。共享模式下，访客可以读取你确认的事实，或用「/共享 内容」提出待审经历。">
           <Select id="im-memory-mode" v-model="role.mode" :options="MEMORY_MODE_OPTIONS" />
@@ -707,7 +821,7 @@ onBeforeUnmount(() => {
       v-if="selected"
       id="im-events"
       title="最近回复"
-      description="查看机器人最近收到的私聊与群消息，以及各自的回复结果。"
+      description="按时间倒序查看机器人最近处理的私聊和群 @，以及每条是成功、失败还是被跳过的理由。"
       icon="reply"
     >
       <p v-if="!events.length" class="py-2 text-[12px] text-muted">暂无回复记录</p>

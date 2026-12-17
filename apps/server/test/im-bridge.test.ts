@@ -1211,3 +1211,76 @@ it('keeps manual WebSocket and optional signed webhook configuration available a
     blockedDiscovery = false
   }
 })
+
+it('binds groups with a single-use code and honors whitelist and blacklist modes', async () => {
+  const account = await register('im_group_bind')
+  const groupProviderId = (await ok('POST', '/ai/providers', account.token, {
+    name: '群配对模型', baseUrl: 'http://127.0.0.1:' + (upstream.address() as { port: number }).port + '/v1',
+    model: 'test', keyLocation: 'server', apiKey: 'fixture-model-key',
+  })).provider.id
+  const groupPersonaId = (await ok('POST', '/ai/personas', account.token, {
+    name: '群配对角色', systemPrompt: 'GROUP_PROFILE', providerId: groupProviderId,
+  })).persona.id
+  const groupConversationId = (await ok('GET', '/conversations', account.token)).conversations
+    .find((item: { aiPersonaId: string }) => item.aiPersonaId === groupPersonaId).id
+  const appId = '110000088'
+  const secret = 'fixture-group-bind-secret'
+  const created = await ok<{ id: string }>('POST', '/im/connections', account.token, {
+    adapter: 'qq', botId: appId, label: '群配对测试', secret, qqMode: 'webhook',
+  })
+  const path = '/im/connections/' + created.id
+  const target = 'group_BOUND'
+  const other = 'group_UNLISTED'
+  const send = (content: string, group: string) => callback(qqPayload(content, 'group_sender', group), {
+    id: created.id, bot: appId, key: fixtureQqKey(secret),
+  })
+  const events = async () => (await ok<{ events: Array<{ status: string }> }>(
+    'GET', path + '/events', account.token)).events.length
+  const groups = async () => (await db.one<{ groups: string[] }>(db.getDb(),
+    'SELECT groups FROM im_connections WHERE id = ?', [created.id]))!.groups
+  const mode = async () => (await ok<{ connections: Array<{ groupMode: string }> }>(
+    'GET', '/im/connections', account.token)).connections.find((item: { id: string }) => item.id === created.id)?.groupMode
+
+  // An empty whitelist ignores every group, including the one we want to bind.
+  await ok('PATCH', path, account.token, {
+    personaId: groupPersonaId, conversationId: groupConversationId, whiteList: [], allowVisitors: false,
+  })
+  await ok('PATCH', path + '/transport', account.token, { enabled: true })
+  const initial = await events()
+  await send('GROUP_IGNORED', target)
+  expect(await events()).toBe(initial)
+
+  const pairing = await ok<{ command: string; expiresAt: number }>('POST', path + '/group-pairing', account.token, {})
+  expect(pairing.command).toMatch(/^\/绑定群 [0-9a-f]{24}$/)
+  expect(pairing.expiresAt).toBeGreaterThan(Date.now())
+  await send(pairing.command, target)
+  await until(async () => expect(await groups()).toContain(target))
+  expect(await mode()).toBe('whitelist')
+
+  // The code is single-use and cannot be reused for another group.
+  await send(pairing.command, other)
+  expect(await groups()).toEqual([target])
+
+  // Whitelisted group is processed, unlisted group stays ignored.
+  const listed = await events()
+  await send('GROUP_WHITELISTED', target)
+  expect(await events()).toBe(listed + 1)
+  const unlisted = await events()
+  await send('GROUP_NOT_LISTED', other)
+  expect(await events()).toBe(unlisted)
+
+  // Blacklist mode flips the rule: listed group is ignored, unlisted group is processed.
+  await ok('PATCH', path, account.token, {
+    personaId: groupPersonaId, conversationId: groupConversationId,
+    whiteList: [target], allowVisitors: false, groupMode: 'blacklist',
+  })
+  expect(await mode()).toBe('blacklist')
+  const switched = await events()
+  await send('GROUP_BLACKLISTED', target)
+  expect(await events()).toBe(switched)
+  await send('GROUP_ALLOWED', other)
+  expect(await events()).toBe(switched + 1)
+
+  await ok('DELETE', path + '/group-pairing', account.token)
+  await ok('PATCH', path + '/transport', account.token, { enabled: false })
+})

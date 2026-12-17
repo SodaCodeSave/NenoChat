@@ -7,8 +7,9 @@ import { err } from '../../util/errors'
 import { imGate } from '../../im/gate'
 import { QqScanService } from '../../im/qq-scan'
 import { WeixinScanService } from '../../im/weixin-scan'
-import { clearPairing, connection, createConnection, deleteConnection, enqueue, issuePairing, ownedConnection,
-  IM_CONNECTION_LIMIT, publicConnection, updateRouting, updateTransport, type Connection } from '../../im/store'
+import { clearGroupPairing, clearPairing, connection, createConnection, deleteConnection, enqueue, issueGroupPairing,
+  issuePairing, ownedConnection, IM_CONNECTION_LIMIT, publicConnection, updateRouting, updateTransport,
+  type Connection } from '../../im/store'
 import { changeSharedFact, readSharedSettings, updateSharedSettings } from '../../im/shared-facts'
 import { object, qqHandshake, qqMessage, verifyQq } from '../../im/protocol'
 import { requireUserId } from '../plugins/auth'
@@ -29,6 +30,7 @@ const transport = z.strictObject({
 })
 const routing = z.strictObject({
   personaId: id, conversationId: id, whiteList: z.array(id).max(50), allowVisitors: z.boolean(),
+  groupMode: z.enum(['whitelist', 'blacklist']).default('whitelist'),
 })
 const settings = z.object({ mode: z.enum(['isolated', 'shared']), publicPrompt: z.string().trim().max(3000) })
 
@@ -119,6 +121,15 @@ export async function imManagementRoutes(app: FastifyInstance, options: {
   })
   app.delete<{ Params: { id: string } }>('/im/connections/:id/pairing', async (request) => {
     await clearPairing(db, request.params.id, await requireImOwner(db, request))
+    return { ok: true }
+  })
+  app.post<{ Params: { id: string } }>('/im/connections/:id/group-pairing', async (request, reply) => {
+    const owner = await requireImOwner(db, request)
+    reply.header('cache-control', 'no-store')
+    return issueGroupPairing(db, request.params.id, owner)
+  })
+  app.delete<{ Params: { id: string } }>('/im/connections/:id/group-pairing', async (request) => {
+    await clearGroupPairing(db, request.params.id, await requireImOwner(db, request))
     return { ok: true }
   })
   app.delete<{ Params: { id: string } }>('/im/connections/:id', async (request) => {

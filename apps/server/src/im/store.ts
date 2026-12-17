@@ -15,6 +15,7 @@ import { type Incoming, type ImAdapter, type ImKind, napcatEndpoint, numericId, 
   weixinBotId, weixinToken, weixinUserId, WEIXIN_DEFAULT_BASE_URL } from './protocol'
 
 export type QqMode = 'websocket' | 'webhook'
+export type GroupMode = 'whitelist' | 'blacklist'
 
 export interface Connection {
   id: string
@@ -32,6 +33,7 @@ export interface Connection {
   conversation_id: string | null
   owner_selected_conversation_id: string | null
   groups: string[]
+  group_mode: GroupMode
   allow_visitors: boolean
   bound_id: string | null
   pairing_hash: string | null
@@ -39,6 +41,10 @@ export interface Connection {
   pairing_expires_at: number | null
   pairing_attempts: number
   pairing_issued_at: number | null
+  group_pairing_hash: string | null
+  group_pairing_expires_at: number | null
+  group_pairing_attempts: number
+  group_pairing_issued_at: number | null
   status: string
   last_event_at: number | null
   silent: boolean
@@ -112,6 +118,7 @@ export function publicConnection(row: Connection, bridgeEnabled: boolean) {
     conversationId: row.conversation_id,
     selectedConversationId: row.owner_selected_conversation_id ?? row.conversation_id,
     whiteList: row.groups,
+    groupMode: row.group_mode,
     allowVisitors: row.allow_visitors,
     boundId: row.bound_id,
   }
@@ -252,6 +259,7 @@ export async function updateRouting(db: DB, id: string, ownerId: string, input: 
   conversationId: string
   whiteList: string[]
   allowVisitors: boolean
+  groupMode?: GroupMode
 }) {
   return withTx(db, async (tx) => {
     const row = await ownedConnection(tx, id, ownerId, true)
@@ -263,10 +271,12 @@ export async function updateRouting(db: DB, id: string, ownerId: string, input: 
     if (row.adapter === 'weixin' && input.whiteList.length) throw err.validation('微信 ClawBot 仅支持私聊，不支持群白名单')
     const updated = await one<Connection>(tx, `
       UPDATE im_connections SET persona_id = ?, conversation_id = ?, owner_selected_conversation_id = NULL,
-        groups = ?, allow_visitors = ?, revision = revision + 1,
-        pairing_hash = NULL, pairing_expected_id = NULL, pairing_expires_at = NULL
+        groups = ?, group_mode = ?, allow_visitors = ?, revision = revision + 1,
+        pairing_hash = NULL, pairing_expected_id = NULL, pairing_expires_at = NULL,
+        group_pairing_hash = NULL, group_pairing_expires_at = NULL
       WHERE id = ? RETURNING *`,
-      [input.personaId, input.conversationId, [...new Set(input.whiteList)], input.allowVisitors, id])
+      [input.personaId, input.conversationId, [...new Set(input.whiteList)], input.groupMode ?? row.group_mode,
+        input.allowVisitors, id])
     return publicConnection(updated!, (await imGate(tx)).enabled)
   })
 }
@@ -317,6 +327,53 @@ export async function clearPairing(db: DB, id: string, ownerId: string) {
   })
 }
 
+export async function issueGroupPairing(db: DB, id: string, ownerId: string) {
+  return withTx(db, async (tx) => {
+    const gate = await imGate(tx, 'share')
+    const row = await ownedConnection(tx, id, ownerId, true)
+    if (!gate.enabled || !row.enabled) throw err.conflict('请先启用服务器外部 IM 和此机器人')
+    if (row.adapter === 'weixin') throw err.validation('微信 ClawBot 仅限私聊，不支持群配对')
+    if (!row.persona_id || !row.conversation_id) throw err.validation('请先保存角色与 AI 私聊')
+    const now = Date.now()
+    if (row.group_pairing_issued_at && now - row.group_pairing_issued_at < 10_000) {
+      throw err.rateLimited('请稍后再申请群配对码')
+    }
+    const code = randomBytes(12).toString('hex')
+    const expiresAt = now + 5 * 60_000
+    await run(tx, `UPDATE im_connections SET group_pairing_hash = ?, group_pairing_expires_at = ?,
+      group_pairing_attempts = 0, group_pairing_issued_at = ? WHERE id = ?`,
+    [hashPairing(code), expiresAt, now, id])
+    return { command: '/绑定群 ' + code, expiresAt }
+  })
+}
+
+export async function clearGroupPairing(db: DB, id: string, ownerId: string) {
+  await withTx(db, async (tx) => {
+    await ownedConnection(tx, id, ownerId, true)
+    await run(tx, `UPDATE im_connections SET group_pairing_hash = NULL, group_pairing_expires_at = NULL,
+      group_pairing_issued_at = NULL WHERE id = ?`, [id])
+  })
+}
+
+async function consumeGroupPairing(db: DB, row: Connection, event: Incoming, receivedAt: number): Promise<string | null> {
+  if (event.kind !== 'group' || !row.group_pairing_hash || !row.group_pairing_expires_at
+      || receivedAt >= row.group_pairing_expires_at || event.occurredAt < (row.group_pairing_issued_at ?? 0) - 1000
+      || row.group_pairing_attempts >= 5) return null
+  const code = /^\/绑定群\s+([0-9a-f]{24})$/.exec(event.content)?.[1]
+  // One wrong attempt in any group burns one of the five tries, same as owner pairing.
+  if (!code || !timingSafeEqual(Buffer.from(hashPairing(code), 'hex'), Buffer.from(row.group_pairing_hash, 'hex'))) {
+    await run(db, 'UPDATE im_connections SET group_pairing_attempts = group_pairing_attempts + 1 WHERE id = ?', [row.id])
+    return null
+  }
+  const listed = row.groups.includes(event.targetId)
+  await run(db, `UPDATE im_connections SET groups = CASE WHEN ? THEN groups ELSE array_append(groups, ?) END,
+    group_pairing_hash = NULL, group_pairing_expires_at = NULL WHERE id = ?`,
+  [listed, event.targetId, row.id])
+  return listed
+    ? '本群已在名单中，配对码已失效。'
+    : `群绑定成功，已将本群加入${row.group_mode === 'blacklist' ? '黑名单' : '白名单'}。配对码已失效。`
+}
+
 async function consumePairing(db: DB, row: Connection, event: Incoming, receivedAt: number): Promise<string | null> {
   if (event.kind !== 'private' || row.bound_id || !row.pairing_hash || !row.pairing_expires_at
       || receivedAt >= row.pairing_expires_at || event.occurredAt < (row.pairing_issued_at ?? 0) - 1000
@@ -359,14 +416,17 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
     if (!row?.enabled || row.revision !== authenticated.revision) return 'closed' as const
     if (!(await one(tx, "SELECT id FROM users WHERE id = ? AND status = 'active'", [row.owner_id]))) return 'closed' as const
     await run(tx, "UPDATE im_connections SET status = 'connected', last_event_at = ? WHERE id = ?", [receivedAt, row.id])
-    if (incoming.kind === 'group' && !row.groups.includes(incoming.targetId)) return false
-    if (incoming.occurredAt < receivedAt - 24 * 60 * 60_000) return false
-
+    const groupPairing = /^\/绑定群(?:\s|$)/.test(incoming.content)
     const pairing = /^\/绑定(?:\s|$)/.test(incoming.content)
     const selection = /^\/角色(?:\s|$)/.test(incoming.content)
     const proposal = /^\/共享(?:\s|$)/.test(incoming.content)
     const memoryCommand = /^\/(记住|忘记)(?:\s|$)/.exec(incoming.content)?.[1]
     const builtin = parseCommand(incoming.content)
+    if (incoming.kind === 'group' && !groupPairing) {
+      const listed = row.groups.includes(incoming.targetId)
+      if (row.group_mode === 'whitelist' ? !listed : listed) return false
+    }
+    if (incoming.occurredAt < receivedAt - 24 * 60 * 60_000) return false
     const weixin = row.adapter === 'weixin'
     const owner = incoming.kind === 'private' && (weixin || Boolean(row.bound_id && row.bound_id === incoming.senderId))
     if (weixin && owner && row.bound_id !== incoming.senderId) {
@@ -374,7 +434,7 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
         pairing_expires_at = NULL WHERE id = ?`, [incoming.senderId, row.id])
       row.bound_id = incoming.senderId
     }
-    const control = pairing || selection || proposal || Boolean(memoryCommand) || Boolean(builtin)
+    const control = groupPairing || pairing || selection || proposal || Boolean(memoryCommand) || Boolean(builtin)
     if (!control && incoming.kind === 'private' && !owner && !row.allow_visitors) return false
 
     const ownerConversation = row.owner_selected_conversation_id ?? row.conversation_id
@@ -402,7 +462,8 @@ export async function enqueue(db: DB, authenticated: Connection, incoming: Incom
     if (expiresAt <= receivedAt) return true
 
     let reply: string | null = null
-    if (pairing) reply = await consumePairing(tx, row, incoming, receivedAt)
+    if (groupPairing) reply = await consumeGroupPairing(tx, row, incoming, receivedAt)
+    else if (pairing) reply = await consumePairing(tx, row, incoming, receivedAt)
     else if (builtin && (!isOwnerOnly(builtin.name) || owner)) {
       reply = await handleCommand(tx, row, builtin, { session, receivedAt })
     }

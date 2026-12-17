@@ -6,7 +6,7 @@ import Alert from '@/components/ui/form/Alert.vue'
 import Button from '@/components/ui/form/Button.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 
-defineProps<{ disabled: boolean }>()
+withDefaults(defineProps<{ disabled: boolean; hideTrigger?: boolean }>(), { hideTrigger: false })
 const emit = defineEmits<{ authorized: [id: string] }>()
 
 interface Scan {
@@ -115,11 +115,13 @@ onBeforeUnmount(() => {
   disposed = true
   clearTimeout(timer)
 })
+
+defineExpose({ start, pending, busy })
 </script>
 
 <template>
   <div class="space-y-3">
-    <div class="flex flex-wrap items-center gap-2">
+    <div v-if="!hideTrigger" class="flex flex-wrap items-center gap-2">
       <Button v-if="!pending" icon="plus" size="sm" :disabled="disabled || busy" @click="start">
         微信扫码添加
       </Button>

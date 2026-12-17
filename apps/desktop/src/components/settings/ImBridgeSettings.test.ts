@@ -127,3 +127,46 @@ describe('QQ 扫码组件：UI 与组件库对齐', () => {
     expect(qqScanSource).toContain('取消扫码')
   })
 })
+
+describe('外部 IM 设置：添加机器人按钮排版', () => {
+  it('三个添加入口共用一行，扫码组件只保留二维码与状态', () => {
+    expect(source).toContain('手动添加机器人')
+    expect(source).toContain('@click="qqScan?.start()"')
+    expect(source).toContain('@click="weixinScan?.start()"')
+    expect(source).toContain('<QqScanSetup ref="qqScan" hide-trigger')
+    expect(source).toContain('<WeixinScanSetup ref="weixinScan" hide-trigger')
+    expect(qqScanSource).toContain('v-if="!hideTrigger"')
+    expect(weixinScanSource).toContain('v-if="!hideTrigger"')
+    expect(qqScanSource).toContain('defineExpose({ start, pending, busy })')
+    expect(weixinScanSource).toContain('defineExpose({ start, pending, busy })')
+  })
+})
+
+describe('外部 IM 设置：群配对与名单模式', () => {
+  it('提供白名单与黑名单切换，标签随模式变化', () => {
+    expect(source).toContain("const GROUP_MODE_OPTIONS = [")
+    expect(source).toContain("{ value: 'whitelist', label: '白名单 · 只回应名单内的群' }")
+    expect(source).toContain("{ value: 'blacklist', label: '黑名单 · 回应名单外的群' }")
+    expect(source).toContain('id="im-group-mode"')
+    expect(source).toContain("groupMode === 'blacklist' ? '群黑名单' : '群白名单'")
+    expect(source).toContain('groupMode: groupMode.value, allowVisitors: allowVisitors.value')
+  })
+
+  it('群 ID 通过一次性配对码获取，配对码可作废', () => {
+    expect(source).toContain('/im/connections/${currentId.value}/group-pairing')
+    expect(source).toContain('生成群配对码')
+    expect(source).toContain('作废旧码')
+    expect(source).toContain('在目标群里 @机器人发送')
+    expect(source).toContain('配对码五分钟内有效，最多试五次')
+    expect(source).toContain('clearGroupPairingDisplay()')
+  })
+
+  it('关键概念有可展开说明，字段带可操作的提示', () => {
+    expect(source).toContain('第一次使用？按这四步来')
+    expect(source).toContain('名词解释：主人、访客、群')
+    expect(source).toContain('各自记忆和共享记忆有什么区别？')
+    expect(source).toContain('group_openid 在 QQ 里查不到')
+    expect(source).toContain('在目标群 @机器人发送')
+    expect(source).toContain('白名单：只回应名单里的群，名单为空就忽略所有群')
+  })
+})
