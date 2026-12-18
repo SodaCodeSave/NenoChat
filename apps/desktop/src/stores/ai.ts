@@ -422,6 +422,15 @@ export const useAiStore = defineStore('ai', () => {
     else personas.value = [...personas.value, persona]
   }
 
+  /** 角色保存成功后同步内存与离线镜像，不必等下一轮同步 */
+  function applyPersona(persona: AiPersona): void {
+    upsertLocal(persona)
+    const serverId = currentServerId()
+    if (hasLocalDb() && serverId) {
+      void upsertPersonaRow(serverId, persona).catch(() => undefined)
+    }
+  }
+
   function removeLocal(personaId: string): void {
     personas.value = personas.value.filter((p) => p.id !== personaId)
   }
@@ -913,6 +922,7 @@ export const useAiStore = defineStore('ai', () => {
     loadSettings,
     saveSettings,
     upsertLocal,
+    applyPersona,
     removeLocal,
     userPersonas,
     assistantPersonaIds,

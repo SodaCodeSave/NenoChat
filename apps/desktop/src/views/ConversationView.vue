@@ -2,6 +2,7 @@
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
+import { aiApi } from '@/api/ai'
 import { resolveFileUrl } from '@/api/http'
 import { messageApi, conversationApi } from '@/api/endpoints'
 import { canEditMessage } from '@/composables/message-edit'
@@ -14,6 +15,12 @@ import MemberProfileDialog from '@/components/chat/MemberProfileDialog.vue'
 import ConversationSearchPanel from '@/components/chat/ConversationSearchPanel.vue'
 import MessageList from '@/components/chat/MessageList.vue'
 import MessageInput from '@/components/chat/MessageInput.vue'
+import {
+  listModelCandidates,
+  runModelCommand,
+  SLASH_HELP_TEXT,
+  type SlashCommandPayload,
+} from '@/components/chat/slash-commands'
 import PinnedMessagesPanel from '@/components/chat/PinnedMessagesPanel.vue'
 import ReplySuggestions from '@/components/chat/ReplySuggestions.vue'
 import MessageContextMenu from '@/components/chat/MessageContextMenu.vue'
@@ -740,6 +747,39 @@ function toggleMembers(): void {
 /** AI 一轮生成可能跑十几秒，期间的重复提交直接丢掉，避免同一条被发两次 */
 const turnBusy = ref(false)
 
+/** /model 的候选模型：账号下各服务商启用的模型，同名模型按 供应商/模型名 区分 */
+const slashModelCandidates = computed(() => listModelCandidates(ai.providers, ai.modelsByProvider))
+
+/** 输入框里的斜杠指令：只提示结果，不会发成消息 */
+async function handleCommand(payload: SlashCommandPayload): Promise<void> {
+  if (payload.name === 'help') {
+    showToast(SLASH_HELP_TEXT, { duration: 4000 })
+    return
+  }
+  if (payload.name === 'unknown') {
+    showToast(`未知指令 ${payload.raw}，输入 /help 查看可用指令`, { duration: 2600 })
+    return
+  }
+  try {
+    const persona = await ai.resolvePersona(conversationId.value)
+    const result = await runModelCommand(payload.args, {
+      persona,
+      providers: ai.providers,
+      modelsByProvider: ai.modelsByProvider,
+      settings: ai.globalSettings,
+      updatePersona: async (personaId, patch) =>
+        (await aiApi.updatePersona(personaId, patch)).persona,
+      applyPersona: (next) => ai.applyPersona(next),
+    })
+    showToast(result.message, {
+      icon: result.ok ? 'check' : undefined,
+      duration: result.duration,
+    })
+  } catch (e) {
+    showToast(errorText(e, '切换模型失败'))
+  }
+}
+
 async function handleSend(
   content: string,
   mentions?: { userIds: string[]; mentionAll: boolean },
@@ -1092,7 +1132,9 @@ onBeforeUnmount(() => {
           :ai-mode="isAi && !agentGuide"
           :mention-all-enabled="isGroup"
           :world-actors="worldActors"
+          :model-candidates="slashModelCandidates"
           @send="handleSend"
+          @command="handleCommand"
           @typing="typing.notifyTyping(conversationId)"
           @attachment="handleAttachment"
           @sticker="handleSticker"
@@ -1273,7 +1315,7 @@ onBeforeUnmount(() => {
     <Transition name="toast-pop">
       <div
         v-if="toast"
-        class="fixed left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 rounded-lg bg-[var(--toast-bg)] px-3 py-1.5 text-[12px] text-[var(--toast-text)]"
+        class="fixed left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-1.5 whitespace-pre-line rounded-lg bg-[var(--toast-bg)] px-3 py-1.5 text-[12px] text-[var(--toast-text)]"
         :class="ui.isMobile ? 'bottom-[calc(5.5rem+var(--safe-bottom))]' : 'bottom-24'"
         role="status"
         aria-live="polite"

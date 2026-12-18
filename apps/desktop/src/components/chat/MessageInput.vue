@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
+import SvgIcon from '@/components/ui/SvgIcon.vue'
 import type { AttachmentRef, Message, Sticker } from '@nenochat/shared'
 import { connectorApi } from '@/api/connectors'
 import type { WorldMentionCandidate } from '@/api/world'
@@ -17,6 +18,13 @@ import { useVoiceStore } from '@/stores/voice'
 import { useMembersStore } from '@/stores/members'
 import { useStickersStore } from '@/stores/stickers'
 import { useUiStore } from '@/stores/ui'
+import {
+  getSlashState,
+  parseSlashCommand,
+  type ModelCandidate,
+  type SlashCommandPayload,
+  type SlashSuggestion,
+} from './slash-commands'
 
 const props = defineProps<{
   conversationId: string
@@ -32,6 +40,8 @@ const props = defineProps<{
   plain?: boolean
   /** World 里可 @ 的人物；非空时 AI 会话也能用 @ */
   worldActors?: WorldMentionCandidate[]
+  /** /model 指令可补全的模型候选（供应商/模型名） */
+  modelCandidates?: ModelCandidate[]
 }>()
 
 /** 发送时从正文解析出的提及信息 */
@@ -49,6 +59,7 @@ const emit = defineEmits<{
     actorMentions?: string[],
   ): void
   (e: 'typing'): void
+  (e: 'command', payload: SlashCommandPayload): void
   (e: 'cancel-reply'): void
   (e: 'cancel-edit'): void
   (e: 'attachment', payload: { attachment: AttachmentRef; type: 'image' | 'file' }): void
@@ -208,7 +219,68 @@ function updateMention(): void {
   }
   mentionOpen.value = true
   mentionIndex.value = 0
+  closeSlash()
 }
+
+/* --------------------------- 斜杠指令补齐 --------------------------- */
+
+const slashOpen = ref(false)
+const slashKind = ref<'command' | 'model'>('command')
+const slashItems = ref<SlashSuggestion[]>([])
+const slashIndex = ref(0)
+const slashList = ref<HTMLElement | null>(null)
+let slashQuery = ''
+
+function closeSlash(): void {
+  slashOpen.value = false
+  slashItems.value = []
+  slashIndex.value = 0
+  slashQuery = ''
+}
+
+function updateSlash(): void {
+  if (!props.aiMode || props.editing || props.disabled || props.plain) {
+    closeSlash()
+    return
+  }
+  const state = getSlashState(text.value, props.modelCandidates ?? [])
+  if (!state) {
+    closeSlash()
+    return
+  }
+  if (state.query !== slashQuery) slashIndex.value = 0
+  slashQuery = state.query
+  slashKind.value = state.kind
+  slashItems.value = state.items
+  slashOpen.value = true
+  if (slashIndex.value >= state.items.length) slashIndex.value = 0
+}
+
+/** 把选中的指令或模型写进输入框；带参数的指令保留弹出继续补参数 */
+function pickSlash(item: SlashSuggestion): void {
+  if (!slashOpen.value) return
+  text.value = item.insert
+  slashOpen.value = false
+  void nextTick(() => {
+    const el = textarea.value
+    if (!el) return
+    el.focus()
+    const caret = text.value.length
+    el.setSelectionRange(caret, caret)
+    autoGrow()
+    updateSlash()
+  })
+}
+
+watch(slashIndex, async () => {
+  await nextTick()
+  slashList.value?.querySelector('.slash-active')?.scrollIntoView({ block: 'nearest' })
+})
+
+watch(
+  [text, () => props.aiMode, () => props.editing, () => props.disabled, () => props.plain, () => props.modelCandidates],
+  () => updateSlash(),
+)
 
 function closeMention(): void {
   mentionOpen.value = false
@@ -320,8 +392,23 @@ function submit(): void {
   const now = Date.now()
   if (now - lastSubmitAt < 300) return
   lastSubmitAt = now
+  if (tryRunSlashCommand()) return
   beginSend()
   dispatchSend()
+}
+
+/** 以 / 开头的单行输入按指令处理：不进消息流，清空输入框后交给上层执行 */
+function tryRunSlashCommand(): boolean {
+  if (!props.aiMode || props.editing) return false
+  const parsed = parseSlashCommand(text.value)
+  if (!parsed) return false
+  text.value = ''
+  failedMentions.value = null
+  closeMention()
+  closeSlash()
+  emit('command', parsed)
+  void nextTick(autoGrow)
+  return true
 }
 
 /** 发送失败后把正文交回输入框，并触发红框与左右摆动 */
@@ -367,6 +454,52 @@ defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText })
 function onKeydown(event: KeyboardEvent): void {
   // 中文输入法组词中的 Enter 是「选词」，不能当成发送
   if (event.isComposing || event.keyCode === 229) return
+
+  // 指令补齐弹窗打开时，方向键 / Enter / Tab 先服务于补齐
+  if (slashOpen.value && slashItems.value.length > 0) {
+    const total = slashItems.value.length
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      const delta = event.key === 'ArrowUp' ? -1 : 1
+      slashIndex.value = (slashIndex.value + delta + total) % total
+      return
+    }
+    if (
+      (event.key === 'Enter' || event.key === 'Tab') &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      event.preventDefault()
+      pickSlash(slashItems.value[slashIndex.value]!)
+      return
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      closeSlash()
+      return
+    }
+  }
+
+  // 完整敲出 /model 后按 Tab 补出空格，直接展开模型候选
+  if (
+    event.key === 'Tab' &&
+    !event.shiftKey &&
+    props.aiMode &&
+    !props.editing &&
+    text.value === '/model'
+  ) {
+    event.preventDefault()
+    text.value = '/model '
+    void nextTick(() => {
+      const el = textarea.value
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(text.value.length, text.value.length)
+      autoGrow()
+    })
+    return
+  }
 
   // 提及弹窗打开时，方向键 / Enter / Tab 先服务于选人
   if (mentionOpen.value && mentionCandidates.value.length > 0) {
@@ -435,6 +568,7 @@ function closePopovers(): void {
 function onDocumentPointerDown(event: PointerEvent): void {
   if (rootEl.value?.contains(event.target as Node)) return
   closePopovers()
+  closeSlash()
 }
 
 function openPanel(): void {
@@ -667,6 +801,7 @@ watch(
   () => props.editing,
   async (message) => {
     closeMention()
+    closeSlash()
     if (message) {
       text.value = message.content
       await nextTick()
@@ -690,6 +825,7 @@ watch(
     // 先把旧会话的稿子存下来，再把新会话的稿子填回去：否则 A 的半句话会发进 B
     if (prev && prev !== next) flushDraft(prev)
     closeMention()
+    closeSlash()
     pendingAttachments.value = []
     plusOpen.value = false
     void cancelAsr()
@@ -896,8 +1032,8 @@ onBeforeUnmount(() => {
             ui.isMobile ? 'text-[15px]' : 'text-[13.5px]',
             capsule ? 'min-w-0 flex-1 px-0 py-1.5' : 'block w-full px-3 py-2.5',
           ]"
-          @input="autoGrow(); updateMention()"
-          @click="updateMention(); closePopovers()"
+          @input="autoGrow(); updateMention(); updateSlash()"
+          @click="updateMention(); updateSlash(); closePopovers()"
           @keydown="onKeydown"
           @paste="onPaste"
         />
@@ -1043,6 +1179,43 @@ onBeforeUnmount(() => {
           <Icon name="smile" :size="15" class="text-muted" />
           表情 / 贴纸
         </button>
+      </div>
+
+      <!-- 斜杠指令补齐：↑↓ 选择，Enter/Tab 或左键补齐，Esc 关闭 -->
+      <div
+        v-if="slashOpen && slashItems.length > 0"
+        class="pop-in absolute bottom-full left-2 mb-2 w-[min(340px,calc(100vw-2rem))] origin-bottom-left overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-soft)]"
+      >
+        <p class="border-b border-line px-3 py-1.5 text-[11px] text-muted">
+          {{ slashKind === 'model' ? '选择模型（供应商/模型名）' : '指令' }}
+        </p>
+        <div ref="slashList" class="scroll-area max-h-[240px] py-1">
+          <button
+            v-for="(item, index) in slashItems"
+            :key="item.id"
+            type="button"
+            class="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors"
+            :class="index === slashIndex ? 'slash-active bg-surface-2' : 'hover:bg-surface-2'"
+            @mouseenter="slashIndex = index"
+            @mousedown.prevent="pickSlash(item)"
+          >
+            <span v-if="item.kind === 'model'" class="grid h-4 w-4 shrink-0 place-items-center">
+              <SvgIcon v-if="item.icon" :source="item.icon" class="h-full w-full" />
+              <Icon v-else name="sparkles" :size="13" />
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span
+                class="block w-full truncate text-[13px] text-text"
+                :class="item.kind === 'model' ? 'font-mono text-[12px]' : ''"
+              >
+                {{ item.label }}
+              </span>
+              <span v-if="item.description" class="block w-full truncate text-[11px] text-muted">
+                {{ item.description }}
+              </span>
+            </span>
+          </button>
+        </div>
       </div>
 
       <!-- @ 提及候选弹窗：↑↓ 选择，Enter/Tab 或左键确认，Esc 关闭 -->
