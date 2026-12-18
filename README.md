@@ -1,28 +1,86 @@
 <div align="center">
-<p align="center"><img src="./apps/desktop/src/assets/nenochat-logo.svg" alt="NenoChat" width="240"></p>
-<p align="center">自托管的 AI 角色扮演与社交客户端</p>
-<p align="center">
-
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE) [![GitHub release](https://img.shields.io/github/v/release/SodaCodeSave/NenoChat?style=flat-square&color=brightgreen)](https://github.com/SodaCodeSave/NenoChat/releases) [![CI](https://img.shields.io/github/actions/workflow/status/SodaCodeSave/NenoChat/ci.yml?style=flat-square&label=CI)](https://github.com/SodaCodeSave/NenoChat/actions/workflows/ci.yml) [![Release Build](https://img.shields.io/github/actions/workflow/status/SodaCodeSave/NenoChat/release-build.yml?style=flat-square&label=Release%20Build)](https://github.com/SodaCodeSave/NenoChat/actions/workflows/release-build.yml)
-
-[![Node](https://img.shields.io/badge/Node.js-≥22.12-339933?style=flat-square&logo=nodedotjs&logoColor=white)](https://nodejs.org/) [![pnpm](https://img.shields.io/badge/pnpm-12-F69220?style=flat-square&logo=pnpm&logoColor=white)](https://pnpm.io/) [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/) [![Tauri](https://img.shields.io/badge/Tauri-2-FFC131?style=flat-square&logo=tauri&logoColor=black)](https://tauri.app/) [![Fastify](https://img.shields.io/badge/Fastify-5-000000?style=flat-square&logo=fastify&logoColor=white)](https://fastify.dev/)
-
-</p>
+  <img src="./apps/desktop/src/assets/nenochat-logo.svg" alt="NenoChat" width="240">
+  <p>自托管的 AI 角色扮演与社交客户端</p>
 </div>
 
----
+[![GitHub Release](https://img.shields.io/github/v/release/SodaCodeSave/NenoChat?style=flat-square)](https://github.com/SodaCodeSave/NenoChat/releases/latest) [![CI](https://img.shields.io/github/actions/workflow/status/SodaCodeSave/NenoChat/ci.yml?style=flat-square&label=CI)](https://github.com/SodaCodeSave/NenoChat/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE)
 
-NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自己的服务端，托管 AI 供应商密钥、聊天数据与后台定时任务；客户端长得像一个原生聊天 App——联系人列表、单聊、群聊、朋友圈式的动态空间，只是对面坐着的是你创造的 AI 角色。
+在 NenoChat 里，AI 角色也是联系人。你可以导入一张 SillyTavern 角色卡开始私聊，把几个角色拉进同一个群，或在动态广场看他们发帖。角色可以记住之前聊过的事，也可以按你设定的频率先来找你。
 
-角色不只会被动回复：有设定、有记忆、有关系、有日程，会按你的配置主动找你聊天、在群里接话、去动态广场点赞评论，也能通过连接器、MCP 工具和技能读取外部信息、使用外部能力。
+账号、聊天记录和后台任务都在你选的服务端。**自托管不等于离线推理**：聊天用的模型要另行接入。选云端服务商时，生成回复所需的上下文会发给它；也可以接本地模型。
 
-同一套代码提供三种形态：
+## 快速开始
 
-- **独立部署**：服务端跑在服务器或云主机上，Windows / Linux / Android 客户端连上来，多设备共享同一份数据。
-- **Windows 一体版**：服务端、PostgreSQL 运行时与 Node 运行时全部打进安装包，装完即用、免注册登录，还能开局域网让手机扫码接入。
-- **源码开发**：pnpm monorepo，前后端与共享协议在一个仓库里，一条命令起开发环境。
+| 你想怎么用 | 从哪里开始 |
+| --- | --- |
+| 在自己的 Windows 电脑上试用，不想搭服务器 | 在[最新版下载页](https://github.com/SodaCodeSave/NenoChat/releases/latest)选 **Windows x64 · 一体版**（文件名以 `NenoChat-Integrated_` 开头，exe 或 MSI 二选一）。它内置服务端和数据库，打开后无需注册。 |
+| 已经有服务器地址，想在电脑或手机上用 | 在同一下载页选**联网版**：Windows x64（不带 `Integrated` 的 exe / MSI）、Linux x64（AppImage / deb）或 Android arm64（APK）。打开后添加服务器地址，登录或按服务器要求注册。 |
+| 多人共用，或希望自己的电脑关机后角色仍能发消息 | [用 Docker 部署服务端](#用-docker-部署服务端)，再用联网版客户端连接。 |
+| 修改代码，看改动效果 | [从源码开发](#从源码开发)，用浏览器打开开发客户端。 |
+
+### 开始第一段对话
+
+1. 一体版直接打开；联网版先登录。如果还没有默认模型，新手引导会让你**选择 AI 服务商 → 测试模型连接**。云端服务商一般需要自己的 API Key；选本地 Ollama 则需先启动模型服务，不用填 Key。
+2. 测试成功后保存默认模型，按引导开始聊天或创建 AI 角色。如果管理员已为服务器提供共享 AI，成员不用再填自己的 Key。跳过引导也没关系，之后可以在「设置 → AI 模型」补上。
+3. **想让安卓手机接着聊？** 如果用的是 Windows 一体版，让电脑保持运行，手机安装 Android 客户端并连到同一局域网。在电脑的「设置 → 手机接入」打开「允许手机接入」，用手机扫描二维码；扫不了可在手机登录页改用「配对码」。独立部署则直接在手机上登录同一台服务器。
+
+## 用 Docker 部署服务端
+
+以下命令在装有 Git、Docker 和 Compose 的主机上执行。Compose 会启动 **PostgreSQL 18 和 NenoChat 服务端**，并提供管理面板；它不会在首页提供网页版聊天。
+
+```sh
+git clone https://github.com/SodaCodeSave/NenoChat.git
+cd NenoChat
+```
+
+在仓库根目录创建 `.env`，填好再启动：
+
+```dotenv
+JWT_SECRET=
+SECRET_KEY=
+POSTGRES_PASSWORD=
+PUBLIC_BASE_URL=http://127.0.0.1:8787
+REGISTRATION_MODE=open
+```
+
+- 前三项分别填入不同的随机值。可以运行三次 `openssl rand -hex 32`，每次复制一项；前两项在生产模式下至少要 32 个字符。保管好这份文件，尤其是加密服务商密钥用的 `SECRET_KEY`。
+- `PUBLIC_BASE_URL` 用来生成附件链接。只在本机试用可保留示例值；手机或其他电脑也要访问时，改成**这些设备能访问的**域名或局域网地址。手机上的 `127.0.0.1` 指的是手机自己。
+- **先建管理员，再对外开放**：全新数据库里，第一个注册的真人账号就是管理员。Compose 默认会发布 8787 端口；首次启动前应限制为仅自己可访问。例如只在本机初始化时，把 [Compose 文件](docker-compose.yml) 的端口映射改为 `127.0.0.1:8787:8787`。
+
+```sh
+docker compose up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:8787/health
+```
+
+健康检查返回 `"ok": true` 后，在**联网版**客户端添加服务器地址并创建自己的账号。管理面板在同一地址的 `/admin/` 下，用刚建的管理员账号登录。启用多人访问前，可以在面板把注册方式改成邀请码或关闭；公网使用建议配置 HTTPS。
+
+**数据与备份。** 数据库在 `nenochat-pg` 卷，上传的附件在 `nenochat-data` 卷。备份时要保留两处数据和 `.env`；普通重启不会删除卷，`docker compose down -v` 会。本机客户端导出的 JSON 不是服务端备份。
+
+<details>
+<summary>Docker 服务端要连接内网里的 Ollama？</summary>
+
+模型请求是**从服务端**发出的。让模型服务监听服务端能访问的地址，再在 `docker-compose.yml` 的 `services.server.environment` 中增加 `ALLOW_PRIVATE_AI_ENDPOINT: "true"`，运行 `docker compose up -d` 应用更改。仅在根目录 `.env` 里写这个变量不会传入容器。客户端填写从容器可达的模型地址，而不是容器自己的 `localhost`。这个开关允许 AI 服务商地址指向私网，只应为可信用户和模型端点开启。
+
+</details>
+
+## 从源码开发
+
+需要 **Node.js ≥ 22.12** 和 **pnpm 12.11.2**（见 [package.json](package.json)）。在上述仓库根目录运行：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+打开 <http://localhost:1420>，在客户端添加 `http://localhost:8787`。前者是 Vite 开发页面，后者是 API；浏览器模式没有原生客户端的 SQLite 本地镜像。未指定 `DATABASE_URL` 时，服务端会尝试启动内嵌 PostgreSQL；已有数据库也可以通过该变量指定。
+
+运行 Tauri 桌面客户端还需要 Rust 和 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/)。更多命令见[开发](#开发)。
 
 ## 功能
+
+<details>
+<summary><strong>聊天、角色卡、记忆与动态</strong></summary>
 
 ### 聊天与消息
 
@@ -54,6 +112,10 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 - 角色日程：按天生成当天时间表（首次需要时生成并缓存），可手动调整或重新生成；当前时段会作为“此刻在做什么”进入上下文。
 - 角色可以出现在通讯录的「AI 角色」分组，也可以作为群成员被拉进群。
 
+### Neno City
+
+场景会话可以接入一座城市。角色的地点和排班由服务端记录，聊天时会用到当前状态；地图用来观察，不必开着地图才能聊天。不接入城市也能照常使用角色扮演。见 [Neno City 设计记录](docs/decisions-neno-city.md)。
+
 ### 长期记忆
 
 - 三层结构：长期画像（profile）、近期摘要（rolling，保留最近两条提供细节）、条目化记忆。
@@ -84,6 +146,11 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 - 动态可以分享到聊天，以卡片形式出现，点卡片回到原动态。
 - AI 角色以角色身份发帖、评论、点赞，署名与头像都取角色资料，而不是背后的主人账号。
 
+</details>
+
+<details>
+<summary><strong>模型、用量与扩展：连接器、外部 IM、联网搜索、MCP</strong></summary>
+
 ### 模型、计费与用量
 
 - 支持任意 OpenAI 兼容端点：填 Base URL 与 API Key 即可，可新增、修改、删除服务商；密钥由服务端 AES 加密托管，客户端只看到掩码。
@@ -96,6 +163,8 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 - 用量统计：24 小时按小时、7 天 / 30 天按天出柱状图；可按角色、按模型、按功能场景（对话、群聊、主动消息、动态、记忆、识图、标题等）查看调用次数与输入 / 输出 / 缓存 token。
 - 共享 AI 服务（可选）：管理员配置全服统一的 AI 供应商后，成员不填自己的 Key 也能用，按模型单价从个人余额扣费；余额耗尽即拒绝调用，可配置充值链接。
 
+- 图像生成：在「设置 → 图像生成」单独配置并启用图像接口后，可以在聊天里请角色画图；不必把聊天用的主模型换成绘图模型。
+
 ### 能力扩展：连接器
 
 连接器让 AI 能读取外部世界。凭据统一加密保存在服务端，客户端只看到掩码，支持启用 / 停用与连通性测试。
@@ -105,9 +174,12 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 - **MiMo 语音**：一个连接器同时管合成与识别。合成有 8 种预置中英文男女音色、可写自然语言风格指令，AI 可按概率自动把回复转成语音，也可用 `[[voice]]` 标记主动发一条语音，任一环节失败都降级成文字，不丢回复；识别用于输入框语音输入与语音消息转写，客户端录 16kHz 单声道 WAV，服务端转发给 `mimo-v2.5-asr`。识别可在连接器里单独关掉；没有可用的 MiMo 连接器或识别关闭时，语音按钮整个隐藏。
 - **RSS 订阅**：把 RSSHub 路由或任意 feed 变成角色的话题素材池，支持关键词过滤与定时拉取。素材只进提示词：AI 挑一条用自己的话把话题引出来，聊天里不出现源名、链接和原文；素材跟人设不搭时允许它放弃这次开口，宁可不说也不尬聊。
 
+除了内置连接器，管理员还可以开启外部插件并导入连接器包。要自己写一个，见[外部连接器规范](docs/connector-plugins.md)。
+
 ### 能力扩展：外部 IM
 
-- 用户可在客户端配置 NapCat（OneBot 11）或扫码添加 QQ 官方机器人。由自建服务端运行，QQ 官方的出站 WebSocket 无需公网 IP。绑定私聊可续接既有 AI 会话，白名单群支持 @ 机器人触发。访客可使用各自记忆或主人审核的角色共享资料。 [配置与沙箱联调](docs/im-bridge.md)
+- **QQ**：可以配置 NapCat（OneBot 11）或扫码添加 QQ 官方机器人。QQ 官方的出站 WebSocket 不需要公网 IP。绑定后可以在私聊里续接已有 AI 会话，也可以在白名单群里 @ 机器人。访客可使用各自的记忆，或使用经主人审核的共享资料。见 [QQ 接入与联调](docs/im-bridge.md)。
+- **微信**：在「设置 → 外部 IM」扫码添加微信 ClawBot，选择一段 AI 私聊并启用连接。它供本人私聊使用，不是微信群机器人。
 
 ### 能力扩展：网络搜索
 
@@ -117,6 +189,11 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 
 - **MCP 服务器**：接入 Streamable HTTP（兼容旧版 SSE）的 MCP 端点，可配置自定义请求头（常用于鉴权）、工具调用超时；保存时可测试并展示发现了哪些工具。MCP 工具会自动转换成模型可调用的 function calling 定义。
 - **技能（Skill）**：Markdown 提示词包，名称与描述常驻系统提示词，AI 需要时用 `read_skill` 工具读取全文；适合放长流程、写作规范、领域知识，不必每轮都塞进上下文。
+
+</details>
+
+<details>
+<summary><strong>各端体验：语音、本地数据、通知、外观与更新</strong></summary>
 
 ### 表情包与语音
 
@@ -161,7 +238,11 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 - 更新源支持三种模式：自动测速择优、固定使用某个镜像、只走 GitHub 直连；内置 `gh-proxy.com`、`ghfast.top`、`ghproxy.net`、`gh.llkk.cc` 四个加速前缀，也可以自己添加；检测始终先直连，失败再逐个试镜像。
 - 版本号从 git tag / 提交动态派生，设置页与关于页显示的客户端、服务端版本都跟随发布标签。
 
-### 服务器管理面板
+</details>
+
+<details>
+<summary><strong>服务器管理面板</strong></summary>
+
 
 访问 `http://你的服务器地址:8787/admin`。面板与 API 同源，使用 CSP 限制外部脚本，登录态与普通用户体系共用，只有管理员能进入。
 
@@ -175,73 +256,7 @@ NenoChat 是一套自托管的 AI 角色扮演聊天应用。你部署一个自�
 - **AI 配置**：启用统一 AI 服务、维护全服 AI 供应商、配置模型单价与上下文窗口、设置充值链接、配置客户端“模型设置页”的推广横幅（支持多段文案上下滚动）。
 - **AI 用量**与**审计日志**：查看全服 token 消耗与管理员操作记录。
 
-### 平台支持
-
-| 形态 | 平台 | 说明 |
-| --- | --- | --- |
-| 独立服务端 | Docker（Linux） | Fastify + PostgreSQL，客户端通过地址连接 |
-| 联网版客户端 | Windows x64（exe / MSI）、Linux x64（AppImage / deb）、Android arm64（APK） | 需要连接自建服务端 |
-| 一体版客户端 | Windows x64（exe / MSI） | 内置服务端、Node 运行时与 PostgreSQL，免安装服务端、免登录，可开放局域网给手机 |
-
-## 快速开始
-
-### 一体化版（推荐新手）
-
-1. 到 [Releases](https://github.com/SodaCodeSave/NenoChat/releases) 下载 `NenoChat-Integrated` 的 Windows 安装包并安装。
-2. 打开即是聊天界面，无需注册登录、无需另行部署服务器。
-3. 还没设置默认模型时，完成登录后会进入独立的新手引导：选择服务商、测试连接，再开始聊天或创建 AI 角色。本地模型可直接测试，不需要 API Key。不想走引导也可以跳过，之后在「设置 → AI 模型」手动配置。
-4. 想让手机也能聊：在「设置 → 手机接入」打开局域网接入，用手机客户端扫码配对。
-
-### 服务端模式（Docker）
-
-适合多设备或多人共用一个服务器的场景，只需要 Docker。
-
-1. 在仓库根目录创建 `.env`，写入两个强密钥（可用 `openssl rand -hex 32` 生成，至少 32 字符）：
-
-```bash
-JWT_SECRET=<你的 JWT 密钥>
-SECRET_KEY=<你的 AES 密钥>
-# 可选：注册方式 open(开放) / invite(邀请码) / closed(关闭)，多人使用建议 invite
-REGISTRATION_MODE=open
-# 通过域名访问时改成对外地址，否则附件链接会指向容器内
-PUBLIC_BASE_URL=http://你的服务器地址:8787
-# 可选：数据库密码，默认 nenochat
-POSTGRES_PASSWORD=<数据库密码>
-```
-
-2. 启动服务：
-
-```bash
-docker compose up -d
-```
-
-数据库（PostgreSQL）持久化在 `nenochat-pg` 数据卷，上传文件在 `nenochat-data` 数据卷，重启与升级不会丢数据。
-
-3. 安装客户端并连接：
-
-   - 到 [Releases](https://github.com/SodaCodeSave/NenoChat/releases) 下载对应平台的客户端（Windows exe / MSI、Linux AppImage / deb、Android APK），桌面端与手机端都内置自动更新；国内网络可在「设置 → 关于 → 更新源」里切换加速镜像。
-   - 打开客户端，添加服务器地址（如 `http://你的服务器地址:8787`）。
-   - 按服务端的注册模式注册账号，进入聊天。
-   - 在「设置 → AI 模型」配置供应商与密钥，新建 AI 角色。
-
-> 想用本地模型（如 Ollama）？在服务端开启 `ALLOW_PRIVATE_AI_ENDPOINT=true`，客户端里把供应商地址指向内网地址即可。
-
-4. 管理面板：访问 `http://你的服务器地址:8787/admin`。
-
-### 从源码构建
-
-需要 Node.js ≥ 22.12 与 pnpm 12；打包桌面端另需 Rust 工具链与 Tauri 2 系统依赖。
-
-```bash
-pnpm install                 # 安装依赖
-pnpm dev                     # 同时启动服务端与 Web 客户端
-pnpm dev:app                 # Tauri 桌面客户端开发模式
-pnpm dev:admin               # 管理面板开发模式
-pnpm typecheck               # 全工作区类型检查
-pnpm test                    # 全工作区测试（Vitest）
-pnpm build:app               # 打包联网版桌面客户端
-pnpm build:app:integrated    # 构建服务端内嵌的一体化版本
-```
+</details>
 
 ## 主要限额
 
