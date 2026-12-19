@@ -241,6 +241,10 @@ beforeAll(async () => {
     body: { username: 'scene_user', password: 'pass12345', displayName: '小禾', device: device('dev-scene') },
   })
   token = reg.json.tokens.accessToken
+  // 固定聊天用例的站位，避免地图读取把不在用户身边的 AI 按现实时间移去下个作息地点。
+  expect((await api('PATCH', '/settings', {
+    token, body: { worldRoutinesEnabled: false, worldNeedsEnabled: false },
+  })).status).toBe(200)
 
   const created = await api<{ worldId: string; actorId: string }>('POST', '/world', {
     token,
