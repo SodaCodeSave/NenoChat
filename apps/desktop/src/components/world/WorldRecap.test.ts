@@ -12,7 +12,7 @@ const event = (kind: string, createdAt: number, actorName = '小禾'): WorldEven
 function mount(events: WorldEventView[], serverId = 'server', userId = 'user', worldId = 'world') {
   host = document.createElement('div')
   document.body.append(host)
-  const map = { world: { id: worldId, ownerId: userId }, recentEvents: events } as WorldMapView
+  const map = { world: { id: worldId, ownerId: userId }, recentEvents: events, locations: [{ id: 'cafe', name: '河岸咖啡' }] } as unknown as WorldMapView
   app = createApp(WorldRecap, { map, serverId, userId })
   app.mount(host)
   return host.textContent ?? ''
@@ -33,6 +33,13 @@ describe('WorldRecap', () => {
     close()
     vi.setSystemTime(3000)
     expect(mount([event('roam', 1900)])).toBe('')
+  })
+
+  it('offers an interactive location only for supported public map events', () => {
+    mount([]); close(); vi.setSystemTime(2000)
+    mount([{ ...event('roam', 1500), locationId: 'cafe' }, { ...event('talk', 1600), locationId: 'cafe' }])
+    expect(host.querySelectorAll('details')).toHaveLength(1)
+    expect(host.querySelector('details p')?.textContent).toContain('河岸咖啡')
   })
 
   it('isolates server, account and world cursors', () => {

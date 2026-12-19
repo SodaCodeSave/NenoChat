@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import type { WorldMapView } from '@nenochat/shared'
 
 const props = defineProps<{ map: WorldMapView | null; serverId: string | null; userId: string | null }>()
-const lines = ref<string[]>([])
+const lines = ref<Array<{ id: string; text: string; location: string | null }>>([])
 let processedScope = ''
 
 watch(() => [props.map, props.serverId, props.userId] as const, ([map, serverId, userId]) => {
@@ -25,7 +25,11 @@ watch(() => [props.map, props.serverId, props.userId] as const, ([map, serverId,
         .filter((event) => event.createdAt > previous && event.createdAt <= now && event.actorName && (event.kind === 'roam' || event.kind === 'commute'))
         .sort((a, b) => b.createdAt - a.createdAt)
         .slice(0, 3)
-        .map((event) => event.kind === 'roam' ? `${event.actorName}出门走了走` : `${event.actorName}去上班了`)
+        .map((event) => ({
+          id: event.id,
+          text: event.kind === 'roam' ? `${event.actorName}出门走了走` : `${event.actorName}去上班了`,
+          location: map.locations?.find((place) => place.id === event.locationId)?.name ?? null,
+        }))
     }
     // 不让设备时钟回拨或损坏的存储值把游标向后推进。
     const cursor = previous !== null && Number.isFinite(previous) && previous > 0 ? Math.max(previous, now) : now
@@ -41,7 +45,13 @@ watch(() => [props.map, props.serverId, props.userId] as const, ([map, serverId,
   <section v-if="lines.length" class="mb-3 rounded-xl bg-surface-2 px-3 py-2.5" aria-label="离开期间发生了什么">
     <h2 class="text-[12px] font-medium text-text-strong">离开期间发生了什么</h2>
     <ul class="mt-1.5 space-y-1">
-      <li v-for="(line, index) in lines" :key="index" class="text-[12px] leading-relaxed text-muted">{{ line }}</li>
+      <li v-for="line in lines" :key="line.id" class="text-[12px] leading-relaxed text-muted">
+        <details v-if="line.location">
+          <summary class="cursor-pointer">{{ line.text }}</summary>
+          <p class="pl-3">地点：{{ line.location }}</p>
+        </details>
+        <span v-else>{{ line.text }}</span>
+      </li>
     </ul>
   </section>
 </template>

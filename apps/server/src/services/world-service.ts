@@ -556,6 +556,8 @@ export async function getMapView(
       kind: row.kind,
       summary: row.summary,
       actorName: actors.find((actor) => actor.id === row.actor_id)?.name ?? null,
+      locationId: (row.kind === 'roam' || row.kind === 'commute') && row.location_id && locationName.has(row.location_id)
+        ? row.location_id : null,
       createdAt: row.created_at,
     })),
   }

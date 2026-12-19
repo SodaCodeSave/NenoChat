@@ -124,6 +124,7 @@ export interface WorldEventView {
   kind: string
   summary: string
   actorName: string | null
+  locationId?: string | null
   createdAt: number
 }
 
