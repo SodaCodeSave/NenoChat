@@ -130,6 +130,8 @@ const deleteOpen = computed({
 })
 const review = ref<{ content: string; replaces?: string; proposalId?: string } | null>(null)
 const events = ref<ReplyEvent[]>([])
+const eventsError = ref(false)
+let refreshInFlight: Promise<void> | null = null
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -181,6 +183,15 @@ function applyConnections(data: ConnectionsResponse) {
 }
 
 async function refreshStatus() {
+  while (refreshInFlight) {
+    try { await refreshInFlight } catch { /* 后续刷新独立重试 */ }
+  }
+  const task = refreshStatusOnce()
+  refreshInFlight = task
+  try { await task } finally { if (refreshInFlight === task) refreshInFlight = null }
+}
+
+async function refreshStatusOnce() {
   const id = currentId.value
   const request = ++statusRequest
   const data = await http.get<ConnectionsResponse>(endpoint)
@@ -189,8 +200,15 @@ async function refreshStatus() {
   if (!data.enabled || !selected.value?.enabled || selected.value.boundId) clearPairingDisplay()
   if (!data.enabled || !selected.value?.enabled) clearGroupPairingDisplay()
   if (!id) return
-  const result = await http.get<{ events: ReplyEvent[] }>(`${endpoint}/${id}/events`)
-  if (request === statusRequest && id === currentId.value) events.value = result.events
+  try {
+    const result = await http.get<{ events: ReplyEvent[] }>(`${endpoint}/${id}/events`)
+    if (request === statusRequest && id === currentId.value) {
+      events.value = result.events
+      eventsError.value = false
+    }
+  } catch {
+    if (request === statusRequest && id === currentId.value) eventsError.value = true
+  }
 }
 
 function closeEditor() {
@@ -279,6 +297,7 @@ async function select(id: string) {
   ownerIdentity.value = ''
   changingOwner.value = false
   events.value = []
+  eventsError.value = false
   review.value = null
   await loadRole(row?.personaId)
   if (id) await refreshStatus()
@@ -401,7 +420,7 @@ function changeFact(input: { content?: string; replaces?: string; proposalId?: s
 onMounted(() => {
   void act(load)
   timer = setInterval(() => {
-    if (!busy.value) void refreshStatus().catch(() => { error.value = '状态刷新失败，请重试' })
+    if (!busy.value && !refreshInFlight && !document.hidden && currentId.value) void refreshStatus().catch(() => { error.value = '状态刷新失败，请重试' })
   }, 5000)
 })
 onBeforeUnmount(() => {
@@ -863,8 +882,12 @@ onBeforeUnmount(() => {
       description="按时间倒序查看机器人最近处理的私聊和群 @，以及每条是成功、失败还是被跳过的理由。"
       icon="reply"
     >
-      <p v-if="!events.length" class="py-2 text-[12px] text-muted">暂无回复记录</p>
-      <ul v-else class="mt-1 divide-y divide-line text-[12px]">
+      <div v-if="eventsError" class="flex items-center gap-2 py-2 text-[12px] text-muted" role="status">
+        回复记录暂时无法读取，连接状态不受影响。
+        <Button size="sm" variant="ghost" :disabled="busy" @click="act(refreshStatus)">重试</Button>
+      </div>
+      <p v-else-if="!events.length" class="py-2 text-[12px] text-muted">暂无回复记录</p>
+      <ul v-if="events.length" class="mt-1 divide-y divide-line text-[12px]">
         <li v-for="item in events" :key="item.id" class="flex flex-wrap gap-x-2 py-2 leading-relaxed">
           <time :datetime="new Date(item.receivedAt).toISOString()" class="text-muted">{{ new Date(item.receivedAt).toLocaleString() }}</time>
           <span class="text-text">{{ item.kind === 'group' ? '群 @' : '私聊' }} · {{ statusLabel(item.status) }}</span>
