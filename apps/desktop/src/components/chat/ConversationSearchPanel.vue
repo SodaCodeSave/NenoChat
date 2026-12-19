@@ -4,6 +4,7 @@ import type { SearchMessageHit } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import { searchApi } from '@/api/search'
+import { formatHistoryDate, historySearchPreview } from '@/composables/history-search-preview'
 
 /**
  * 会话内搜索：服务端 /search 带 conversationId 直接限定范围，
@@ -25,6 +26,7 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const activeIndex = ref(0)
 const input = ref<HTMLInputElement | null>(null)
+const resultList = ref<HTMLUListElement | null>(null)
 
 /** 本次搜索是否已经定位过：决定回车是「跳到当前命中」还是「下一条」 */
 const jumped = ref(false)
@@ -32,6 +34,11 @@ const jumped = ref(false)
 const ordered = computed(() =>
   [...hits.value].sort((a, b) => a.message.seq - b.message.seq),
 )
+const resultRows = computed(() => ordered.value.map((hit) => ({
+  hit,
+  date: formatHistoryDate(hit.message.createdAt),
+  preview: historySearchPreview(hit.message.content, keyword.value),
+})))
 const total = computed(() => ordered.value.length)
 const current = computed(() => ordered.value[activeIndex.value] ?? null)
 
@@ -44,38 +51,49 @@ const counter = computed(() => {
 })
 
 const canStep = computed(() => total.value > 0 && !loading.value)
+const canStepBack = computed(() => canStep.value && activeIndex.value > 0)
+const canStepForward = computed(() => canStep.value && activeIndex.value + 1 < total.value)
+
+watch([activeIndex, loading], () => {
+  if (!loading.value) resultList.value?.querySelector<HTMLElement>('[aria-current=true]')?.scrollIntoView({ block: 'nearest' })
+}, { flush: 'post' })
 
 let debounceTimer = 0
+let requestEpoch = 0
 
-watch(keyword, () => {
+watch([keyword, () => props.conversationId, () => props.open], () => {
+  const epoch = ++requestEpoch
   window.clearTimeout(debounceTimer)
   jumped.value = false
   const q = keyword.value.trim()
-  if (!q) {
+  hits.value = []
+  error.value = null
+  if (!q || !props.open) {
     hits.value = []
     error.value = null
     loading.value = false
     return
   }
-  debounceTimer = window.setTimeout(() => void run(q), 220)
+  loading.value = true
+  debounceTimer = window.setTimeout(() => void run(q, epoch), 220)
 })
 
-async function run(q: string): Promise<void> {
+async function run(q: string, epoch: number): Promise<void> {
   loading.value = true
   error.value = null
   try {
     const response = await searchApi.query(q, 'messages', 50, props.conversationId)
-    // 输入已变就丢弃这次结果，别让旧结果盖掉新的
-    if (keyword.value.trim() !== q) return
+    // 关键词、会话或开关已变化，不允许旧结果覆盖当前面板。
+    if (epoch !== requestEpoch) return
     hits.value = response.messages
     // 搜索结果默认落在最新一条上，符合「找刚才那句话」的用法
     activeIndex.value = Math.max(0, response.messages.length - 1)
   } catch {
-    if (keyword.value.trim() !== q) return
+    if (epoch !== requestEpoch) return
     hits.value = []
     error.value = '搜索失败'
   } finally {
-    loading.value = false
+    if (epoch === requestEpoch) loading.value = false
   }
 }
 
@@ -84,7 +102,12 @@ function step(delta: number): void {
   if (!canStep.value) return
   const next = activeIndex.value + delta
   if (next < 0 || next >= total.value) return
-  activeIndex.value = next
+  chooseHit(next)
+}
+
+function chooseHit(index: number): void {
+  if (!canStep.value || !ordered.value[index]) return
+  activeIndex.value = index
   jumped.value = true
   jumpCurrent()
 }
@@ -95,7 +118,9 @@ function jumpCurrent(): void {
 }
 
 function onEnter(event: KeyboardEvent): void {
+  if (event.isComposing) return
   event.preventDefault()
+  if (!canStep.value) return
   if (event.shiftKey) {
     step(-1)
     return
@@ -131,7 +156,10 @@ watch(
   },
 )
 
-onBeforeUnmount(() => window.clearTimeout(debounceTimer))
+onBeforeUnmount(() => {
+  requestEpoch++
+  window.clearTimeout(debounceTimer)
+})
 </script>
 
 <template>
@@ -159,7 +187,7 @@ onBeforeUnmount(() => window.clearTimeout(debounceTimer))
           icon="arrowUp"
           label="上一条"
           :size="15"
-          :disabled="!canStep"
+          :disabled="!canStepBack"
           class="disabled:opacity-40"
           @click="step(-1)"
         />
@@ -167,12 +195,35 @@ onBeforeUnmount(() => window.clearTimeout(debounceTimer))
           icon="chevronDown"
           label="下一条"
           :size="15"
-          :disabled="!canStep"
+          :disabled="!canStepForward"
           class="disabled:opacity-40"
           @click="step(1)"
         />
         <IconButton icon="close" label="关闭搜索" :size="15" @click="close" />
       </div>
+      <ul
+        v-if="resultRows.length && !loading"
+        ref="resultList"
+        aria-label="搜索结果"
+        class="mt-2 max-h-[min(28dvh,11rem)] space-y-0.5 overflow-y-auto overscroll-contain rounded-lg"
+        @keydown.esc.prevent="close"
+      >
+        <li v-for="({ hit, date, preview }, index) in resultRows" :key="hit.message.id">
+          <button
+            type="button"
+            :aria-current="activeIndex === index ? 'true' : undefined"
+            class="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-accent"
+            :class="activeIndex === index ? 'bg-surface-2' : ''"
+            @click="chooseHit(index)"
+          >
+            <span class="flex items-baseline justify-between gap-2 text-[11px] text-muted">
+              <span class="truncate">{{ hit.senderName || (hit.message.senderType === 'ai' ? 'AI' : '消息') }}</span>
+              <span class="shrink-0">{{ date }}</span>
+            </span>
+            <span class="block break-words text-[12px] text-text"><span>{{ preview.before }}</span><mark v-if="preview.match" class="rounded-sm bg-accent-soft font-medium text-text">{{ preview.match }}</mark><span>{{ preview.after }}</span></span>
+          </button>
+        </li>
+      </ul>
     </div>
   </Transition>
 </template>
