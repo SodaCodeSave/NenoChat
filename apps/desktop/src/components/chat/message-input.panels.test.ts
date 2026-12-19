@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { createApp, h, nextTick, ref, type App } from 'vue'
 import MessageInput from './MessageInput.vue'
 import inputSource from './MessageInput.vue?raw'
 
@@ -141,5 +141,37 @@ describe('浮层监听的生命周期', () => {
   it('监听只判断输入区根节点，不拦输入区内点击', () => {
     expect(inputSource).toContain('if (rootEl.value?.contains(event.target as Node)) return')
     expect(inputSource).toContain('ref="rootEl"')
+  })
+})
+
+
+describe('停止 AI 生成', () => {
+  it.each(['capsule', 'classic'])('%s 输入未填内容也能点停止，不会发送新消息', async (style) => {
+    const stop = vi.fn()
+    const send = vi.fn()
+    const stopping = ref(false)
+    app.unmount()
+    mocks.ui.inputStyle = style
+    try {
+      app = createApp({
+        render: () => h(MessageInput, {
+          conversationId: 'c1', aiMode: true, canStopGeneration: true,
+          stoppingGeneration: stopping.value, onStopGeneration: stop, onSend: send,
+        }),
+      })
+      app.mount(host)
+      await nextTick()
+      const button = (style === 'capsule' ? byLabel('停止生成') : byText('停止生成')) as HTMLButtonElement
+      expect(button).toBeTruthy()
+      expect(button.disabled).toBe(false)
+      button.click()
+      expect(stop).toHaveBeenCalledTimes(1)
+      expect(send).not.toHaveBeenCalled()
+      stopping.value = true
+      await nextTick()
+      expect(button.disabled).toBe(true)
+    } finally {
+      mocks.ui.inputStyle = 'capsule'
+    }
   })
 })
