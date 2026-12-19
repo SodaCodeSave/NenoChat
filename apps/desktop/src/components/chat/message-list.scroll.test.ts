@@ -94,4 +94,31 @@ describe('虚拟滚动流畅性', () => {
     expect(listSource).toContain('const output = historyRows.value.slice()')
     expect(listSource).toContain('key: STREAMING_MESSAGE_ID')
   })
+
+  it('行高回调只收集尺寸，回写高度与滚动补偿推迟到下一帧，避免 ResizeObserver 通知循环', () => {
+    const onRowResizeBody = listSource.slice(
+      listSource.indexOf('function onRowResize('),
+      listSource.indexOf('function flushRowResizes('),
+    )
+    expect(onRowResizeBody).toContain('pendingRowHeights.set(key, height)')
+    expect(onRowResizeBody).toContain('requestAnimationFrame(flushRowResizes)')
+    expect(onRowResizeBody).not.toContain('heights.value = next')
+    expect(onRowResizeBody).not.toContain('el.scrollTop += compensate')
+
+    const flushBody = listSource.slice(
+      listSource.indexOf('function flushRowResizes('),
+      listSource.indexOf('if (typeof ResizeObserver'),
+    )
+    expect(flushBody).toContain('pendingRowHeights.clear()')
+    expect(flushBody).toContain('heights.value = next')
+    expect(flushBody).toContain('el.scrollTop += compensate')
+  })
+
+  it('视口回调里的窗口刷新同样推迟到下一帧，避免在 RO 回调中改写布局', () => {
+    expect(listSource).toMatch(
+      /function onViewportResize\(\): void \{[\s\S]*?requestAnimationFrame\(\(\) => \{[\s\S]*?viewportHeight\.value = height[\s\S]*?syncRange\(\)[\s\S]*?\n  \}\)\n\}/,
+    )
+    expect(listSource).toContain('cancelAnimationFrame(rowResizeRaf)')
+    expect(listSource).toContain('cancelAnimationFrame(viewportResizeRaf)')
+  })
 })

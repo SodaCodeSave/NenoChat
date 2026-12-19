@@ -465,11 +465,31 @@ const bottomSpacer = computed(() => {
 
 /**
  * 行高测量：每个已挂载行交给 ResizeObserver 盯着，高度变了才回写缓存。
- * 不在滚动回调里做同步测量，避免每帧强制回流。
+ * 回调里只收集尺寸，自增高度缓存与滚动补偿统一推迟到下一帧动画回调里应用。
  */
 let rowObserver: ResizeObserver | null = null
+const pendingRowHeights = new Map<string, number>()
+let rowResizeRaf = 0
 
 function onRowResize(entries: ResizeObserverEntry[]): void {
+  for (const entry of entries) {
+    const el = entry.target as HTMLElement
+    const key = el.dataset.rowKey
+    if (!key) continue
+    const height = entry.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height
+    if (!(height > 0)) continue
+    pendingRowHeights.set(key, height)
+  }
+  if (pendingRowHeights.size === 0 || rowResizeRaf) return
+  rowResizeRaf = requestAnimationFrame(flushRowResizes)
+}
+
+function flushRowResizes(): void {
+  rowResizeRaf = 0
+  if (pendingRowHeights.size === 0) return
+  const measured = new Map(pendingRowHeights)
+  pendingRowHeights.clear()
+
   const list = rows.value
   const indexByKey = rowIndexByKey.value
   const prevHeights = heights.value
@@ -482,15 +502,10 @@ function onRowResize(entries: ResizeObserverEntry[]): void {
   let next: Record<string, number> | null = null
   let compensate = 0
 
-  for (const entry of entries) {
-    const el = entry.target as HTMLElement
-    const key = el.dataset.rowKey
-    if (!key) continue
+  for (const [key, height] of measured) {
     const index = indexByKey.get(key)
     if (index === undefined) continue
     const row = list[index]!
-    const height = entry.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height
-    if (!(height > 0)) continue
     const prev = prevHeights[key] ?? ESTIMATE[row.kind]
     if (Math.abs(prev - height) <= 0.5) continue
     if (!next) next = { ...prevHeights }
@@ -575,15 +590,21 @@ function pinToBottom(): void {
  * 否则最新消息会被输入框挤出屏幕。
  */
 let viewportObserver: ResizeObserver | null = null
+let viewportResizeRaf = 0
 
 function onViewportResize(): void {
-  const el = scroller.value
-  if (!el) return
-  const height = el.clientHeight
-  const changed = Math.abs(height - viewportHeight.value) > 1
-  viewportHeight.value = height
-  syncRange()
-  if (changed && stickBottom.value) requestAnimationFrame(pinToBottom)
+  // 视口尺寸变化合并到下一帧再刷新渲染窗口
+  if (viewportResizeRaf) return
+  viewportResizeRaf = requestAnimationFrame(() => {
+    viewportResizeRaf = 0
+    const el = scroller.value
+    if (!el) return
+    const height = el.clientHeight
+    const changed = Math.abs(height - viewportHeight.value) > 1
+    viewportHeight.value = height
+    syncRange()
+    if (changed && stickBottom.value) requestAnimationFrame(pinToBottom)
+  })
 }
 
 watch(
@@ -793,6 +814,9 @@ watch(
   async () => {
     cancelEasing()
     heights.value = {}
+    pendingRowHeights.clear()
+    cancelAnimationFrame(rowResizeRaf)
+    rowResizeRaf = 0
     stickBottom.value = true
     newBelow.value = 0
     lastTailId = null
@@ -820,6 +844,11 @@ onBeforeUnmount(() => {
   viewportObserver = null
   rowObserver?.disconnect()
   rowObserver = null
+  pendingRowHeights.clear()
+  cancelAnimationFrame(rowResizeRaf)
+  rowResizeRaf = 0
+  cancelAnimationFrame(viewportResizeRaf)
+  viewportResizeRaf = 0
   curve.destroy()
   window.clearTimeout(highlightTimer)
   window.clearTimeout(freshTimer)
