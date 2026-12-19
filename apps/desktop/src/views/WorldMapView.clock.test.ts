@@ -302,7 +302,7 @@ describe('World map actor information', () => {
   it('opens the current actor details with keyboard and closes without moving', async () => {
     mocks.map.mockResolvedValue({ map: {
       world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23', label: '10:23' },
-      actors: [{ id: 'a', name: '小林', locationId: 'cafe', locationName: '咖啡店', activity: '读书', isSelf: false, kind: 'persona' }],
+      actors: [{ id: 'a', name: '小林', locationId: 'cafe', locationName: '咖啡店', activity: '读书', shiftEndsAt: '20:00', isSelf: false, kind: 'persona' }],
       locations: [{ id: 'cafe', name: '咖啡店', x: 0, y: 0, w: 200, h: 200 }], businesses: [],
     } })
     await mount()
@@ -313,6 +313,7 @@ describe('World map actor information', () => {
     const card = host.querySelector('[aria-label="人物信息"]')!
     expect(card.textContent).toContain('咖啡店')
     expect(card.textContent).toContain('读书')
+    expect(card.textContent).toContain('20:00')
     expect(card.textContent).not.toContain('空闲')
     button('关闭人物信息', host).click()
     await nextTick()

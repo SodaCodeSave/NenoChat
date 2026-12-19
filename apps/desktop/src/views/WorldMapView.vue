@@ -346,6 +346,7 @@ watch(worldId, async () => {
             <button type="button" class="min-h-11 min-w-11 text-[12px] text-muted" aria-label="关闭人物信息" @click="selectedActorId = null">关闭</button>
           </div>
           <p class="text-[12px] text-text">地点：{{ selectedActor.locationName ?? '未知' }}</p>
+          <p v-if="selectedActor.shiftEndsAt" class="mt-1 text-[12px] text-muted">预计 {{ selectedActor.shiftEndsAt }} 下班（世界时间）</p>
           <p v-if="selectedActor.activity" class="mt-1 text-[12px] text-muted">活动：{{ selectedActor.activity }}</p>
         </section>
         <!-- 自己的状态固定在栏顶：滚动信息时不丢掉「我在哪、我有多少钱」 -->

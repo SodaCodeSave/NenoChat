@@ -81,6 +81,7 @@ export interface WorldActorView {
   locationName: string | null
   activity: string
   activityKind: string
+  shiftEndsAt?: string | null
   jobTitle: string
   jobBusinessName: string | null
   homeLocationId?: string | null

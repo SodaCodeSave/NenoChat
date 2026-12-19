@@ -448,7 +448,7 @@ export async function getMapView(
   const world = await getWorld(db, input.ownerId, initial.id)
   const clock = clockOf(world)
 
-  const [locations, businesses, products, actors, npcs, selfActor, events] = await Promise.all([
+  const [locations, businesses, products, actors, npcs, selfActor, events, shifts, openSessions] = await Promise.all([
     repo.listLocations(db, world.id),
     repo.listBusinesses(db, world.id),
     repo.listWorldProducts(db, world.id),
@@ -456,11 +456,29 @@ export async function getMapView(
     repo.listNpcs(db, world.id),
     repo.findActorByUser(db, world.id, input.ownerId),
     repo.listWorldEvents(db, world.id, 8),
+    repo.listActiveShifts(db, world.id),
+    repo.listOpenSessions(db, world.id),
   ])
 
   const locationName = new Map(locations.map((row) => [row.id, row.name]))
   const npcOf = new Map(npcs.map((row) => [row.actor_id, row]))
   const businessName = new Map(businesses.map((row) => [row.id, row.name]))
+  const shiftById = new Map(shifts.map((shift) => [shift.id, shift]))
+  const locationByBusiness = new Map(businesses.map((business) => [business.id, business.location_id]))
+  const shiftEnds = new Map<string, { locationId: string; endMinute: number }>()
+  for (const session of openSessions) {
+    const shift = shiftById.get(session.shift_id)
+    const locationId = locationByBusiness.get(session.business_id)
+    if (!shift || !locationId || session.day_key !== clock.dayKey || !isShiftActive({
+      weekdays: parseWeekdays(shift.weekdays),
+      startMinute: shift.start_minute,
+      endMinute: shift.end_minute,
+    }, clock.weekday, clock.minutes)) continue
+    const current = shiftEnds.get(session.actor_id)
+    if (!current || current.endMinute < shift.end_minute) {
+      shiftEnds.set(session.actor_id, { locationId, endMinute: shift.end_minute })
+    }
+  }
   const selfActorId = input.viewerActorId ?? selfActor?.id ?? null
 
   const businessViews: WorldBusinessView[] = businesses.map((row) => ({
@@ -506,26 +524,31 @@ export async function getMapView(
       h: row.h,
     })),
     businesses: businessViews,
-    actors: actors.map((row) => ({
-      id: row.id,
-      worldId: row.world_id,
-      kind: row.kind as 'user' | 'ai' | 'npc',
-      name: row.name,
-      avatarUrl: row.avatar_url,
-      role: npcOf.get(row.id)?.title || (row.kind === 'ai' ? 'AI 角色' : '居民'),
-      locationId: row.location_id,
-      locationName: row.location_id ? (locationName.get(row.location_id) ?? null) : null,
-      activity: row.activity,
-      activityKind: row.activity_kind,
-      jobTitle: row.job_title,
-      jobBusinessName: row.job_business_id ? (businessName.get(row.job_business_id) ?? null) : null,
-      homeLocationId: row.home_location_id ?? null,
-      homeLocationName: row.home_location_id ? (locationName.get(row.home_location_id) ?? null) : null,
-      housingTenure: (row.housing_tenure as 'rented' | 'owned' | null) ?? null,
-      housingRent: row.housing_rent ?? null,
-      housingRentPeriod: (row.housing_rent_period as 'monthly' | null) ?? null,
-      isSelf: row.id === selfActorId,
-    })),
+    actors: actors.map((row) => {
+      const shift = shiftEnds.get(row.id)
+      return {
+        id: row.id,
+        worldId: row.world_id,
+        kind: row.kind as 'user' | 'ai' | 'npc',
+        name: row.name,
+        avatarUrl: row.avatar_url,
+        role: npcOf.get(row.id)?.title || (row.kind === 'ai' ? 'AI 角色' : '居民'),
+        locationId: row.location_id,
+        locationName: row.location_id ? (locationName.get(row.location_id) ?? null) : null,
+        activity: row.activity,
+        activityKind: row.activity_kind,
+        shiftEndsAt: shift && row.activity_kind === 'working' && shift.locationId === row.location_id
+          ? minuteToHm(shift.endMinute) : null,
+        jobTitle: row.job_title,
+        jobBusinessName: row.job_business_id ? (businessName.get(row.job_business_id) ?? null) : null,
+        homeLocationId: row.home_location_id ?? null,
+        homeLocationName: row.home_location_id ? (locationName.get(row.home_location_id) ?? null) : null,
+        housingTenure: (row.housing_tenure as 'rented' | 'owned' | null) ?? null,
+        housingRent: row.housing_rent ?? null,
+        housingRentPeriod: (row.housing_rent_period as 'monthly' | null) ?? null,
+        isSelf: row.id === selfActorId,
+      }
+    }),
     selfActorId,
     wallet,
     recentEvents: events.map((row) => ({
