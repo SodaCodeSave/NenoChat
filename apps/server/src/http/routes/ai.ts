@@ -371,6 +371,17 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     return { conversationId: request.params.id, chatMode }
   })
 
+  app.get<{ Params: { id: string } }>('/ai/conversations/:id/current-scene', async (request) => {
+    const userId = await requireUserId(request)
+    return aiService.getConversationScene(db, userId, request.params.id)
+  })
+
+  app.patch<{ Params: { id: string } }>('/ai/conversations/:id/current-scene', async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(z.object({ currentScene: z.string().trim().max(500).nullable() }), request.body)
+    return aiService.setConversationScene(db, userId, request.params.id, input.currentScene)
+  })
+
   app.post('/ai/conversations', async (request) => {
     const userId = await requireUserId(request)
     const input = parse(OpenAiConversationSchema, request.body)

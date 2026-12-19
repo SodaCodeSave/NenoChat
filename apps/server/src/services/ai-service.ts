@@ -1674,6 +1674,38 @@ export async function setConversationChatMode(
   return chatMode
 }
 
+async function editableSceneSession(db: DB, userId: string, conversationId: string) {
+  await ownedConversation(db, userId, conversationId)
+  const session = await aiRepo.findSession(db, conversationId)
+  if (!session) throw err.validation('这个会话还没开始，请先发一条消息')
+  const persona = await aiRepo.findPersona(db, session.persona_id)
+  if (!persona || persona.is_assistant === 1) throw err.forbidden('通用助手不支持当前场景')
+  const worldActive = Boolean(session.world_id && session.actor_id)
+    && await isNenoWorldEnabled(db, userId)
+  return {
+    currentScene: session.current_scene ?? null,
+    editable: !worldActive && session.chat_mode === ChatMode.Roleplay
+      && await isRoleplayEnabled(db, userId),
+  }
+}
+
+export async function getConversationScene(db: DB, userId: string, conversationId: string) {
+  return editableSceneSession(db, userId, conversationId)
+}
+
+export async function setConversationScene(
+  db: DB,
+  userId: string,
+  conversationId: string,
+  value: string | null,
+) {
+  const scene = await editableSceneSession(db, userId, conversationId)
+  if (!scene.editable) throw err.forbidden('仅普通扮演会话支持修改当前场景')
+  const currentScene = value?.trim() || null
+  await aiRepo.updateSessionScene(db, conversationId, currentScene)
+  return { currentScene, editable: true }
+}
+
 export async function listMemory(
   db: DB,
   userId: string,
@@ -2717,6 +2749,9 @@ async function runGenerationOnServer(
     worldContext: worldContext?.text ?? null,
     worldAtlas,
     worldClockLabel: worldContext?.clockLabel ?? null,
+    currentScene: roleplaySession && !input.systemNote && !(nenoWorldOn && worldId && worldActorId)
+      ? session?.current_scene ?? null
+      : null,
     relationshipEnabled: settings.relationshipEnabled,
     // 模式读会话行：切换开关后下一轮立刻生效，不必重建会话；通用助手永远走日常
     chatMode: roleplaySession ? ChatMode.Roleplay : ChatMode.Daily,

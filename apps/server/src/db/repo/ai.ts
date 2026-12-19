@@ -1231,6 +1231,7 @@ export interface SessionRow {
   memory_enabled: number
   /** daily / roleplay，决定这一轮怎么拼提示词 */
   chat_mode: string
+  current_scene?: string | null
   /** 接入的 World；为空表示这条会话不接世界，行为与普通会话一致 */
   world_id: string | null
   /** 这条会话在世界里的角色 Actor */
@@ -1284,6 +1285,17 @@ export async function createSession(
   )
   if (!row) throw new Error('创建 AI 会话扩展失败')
   return row
+}
+
+export async function updateSessionScene(
+  db: Executor,
+  conversationId: string,
+  currentScene: string | null,
+): Promise<void> {
+  await run(db, 'UPDATE ai_sessions SET current_scene = ? WHERE conversation_id = ?', [
+    currentScene,
+    conversationId,
+  ])
 }
 
 /** 切换会话的对话模式；会话行不存在时什么也不做，由调用方先确保它存在 */

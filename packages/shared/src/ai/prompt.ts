@@ -122,6 +122,7 @@ export interface BuildContextInput {
   worldAtlas?: string | null
   /** World 本地时间行，如「2026-12-09 周三 17:30」；用于避免在 roleplay 下推算出错 */
   worldClockLabel?: string | null
+  currentScene?: string | null
   /**
    * 对话模式，缺省 daily。
    * roleplay 换用扮演规则与剧情时间基准，并整块跳过记忆、关系与日程：
@@ -1060,6 +1061,12 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
         ? '人物是否同处一地，以世界状态与本轮世界工具结果为准；不在同一地点就不要假装面对面或隔空接触。'
         : '默认你和对方在剧情里的同一现场，面对面交流，不是在聊天软件里发消息。只有当前剧情明确设定为远程交流时，才按远程演绎。',
       '以用户当前明确设定和已确立的剧情场景为准。旧的日常聊天、线上示例或通用人设里的短信习惯，不决定你们此刻怎么交流；不要因此继续说「隔着屏幕」。',
+      ...(!worldBound && !input.worldContext?.trim() && input.currentScene?.trim()
+        ? [
+            '接下来的「当前场景」是用户为本会话设定的起点。旧地点和活动是已经发生的剧情，不推翻当前场景；用户在本轮明确提出的变化仍然有效。',
+            `当前场景：${input.currentScene.trim().slice(0, 500)}`,
+          ]
+        : []),
       '每次戏内回复写至少一处简短、具体的自身动作或神态，用 *动作* 标记，和对白自然衔接；刚进入场景时也一样。不替对方行动。用户明确戏外暂停或调整设定时，不强加动作。',
     ].join('\n')
     messages.push({ role: 'system', content: sceneFrame })

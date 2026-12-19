@@ -14,6 +14,7 @@ import { describeChatModel } from '@/composables/conversation-model'
 import MemoryPanel from '@/components/ai/MemoryPanel.vue'
 import ConversationAttachments from '@/components/chat/ConversationAttachments.vue'
 import SchedulePanel from '@/components/ai/SchedulePanel.vue'
+import ConversationSceneSetting from '@/components/ai/ConversationSceneSetting.vue'
 import { conversationApi, userApi } from '@/api/endpoints'
 import { aiApi } from '@/api/ai'
 import { deleteConversationMessages as deleteLocalConversationMessages } from '@/db/dao/messages'
@@ -599,6 +600,12 @@ function backToChat(): void {
                 </Button>
               </div>
             </section>
+
+            <ConversationSceneSetting
+              v-if="persona && !persona.isAssistant && ui.roleplayEnabled && isRoleplayMode && me && !(ui.nenoWorldEnabled && worldId)"
+              :key="JSON.stringify([servers.currentId, me.userId, conversationId])"
+              :conversation-id="conversationId"
+            />
 
             <!-- NenoWorld 关掉后这一整块都不出现：用户说过不想再看到它 -->
             <section v-if="persona && ui.nenoWorldEnabled" class="enter-rise rounded-xl bg-surface-2 p-4">

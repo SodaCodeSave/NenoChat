@@ -188,10 +188,10 @@ describe('会话对话模式', () => {
         body: { streamEnabled: false, segmentEnabled: false },
       })).status).toBe(200)
 
-      async function generate(clientNonce: string) {
-        const result = await api<{ generation: { generationId: string } }>('POST', '/ai/generations', {
+      async function generate(clientNonce: string, extra: Record<string, unknown> = {}, url = '/ai/generations') {
+        const result = await api<{ generation: { generationId: string } }>('POST', url, {
           token,
-          body: { conversationId, clientNonce, content: '在吗？' },
+          body: { conversationId, clientNonce, content: '在吗？', ...extra },
         })
         expect(result.status).toBe(200)
         return vi.waitFor(async () => {
@@ -207,6 +207,20 @@ describe('会话对话模式', () => {
       const modeUrl = `/ai/conversations/${conversationId}/mode`
       expect(await generate('scene-before')).toBe('我在屏幕这边呢。')
       expect((await api('PATCH', modeUrl, { token, body: { chatMode: 'roleplay' } })).status).toBe(200)
+      const sceneUrl = `/ai/conversations/${conversationId}/current-scene`
+      expect((await api('PATCH', sceneUrl, {
+        token,
+        body: { currentScene: '  傍晚，书店里躲雨。  ' },
+      })).json).toEqual({ currentScene: '傍晚，书店里躲雨。', editable: true })
+      expect((await api('PATCH', sceneUrl, { token, body: { currentScene: 'a'.repeat(501) } })).status).toBe(400)
+      expect((await api('PATCH', sceneUrl, { token: otherToken, body: { currentScene: null } })).status).toBe(403)
+      expect((await api('GET', sceneUrl, { token: otherToken })).status).toBe(403)
+      expect((await api('GET', sceneUrl, { token })).json).toEqual({ currentScene: '傍晚，书店里躲雨。', editable: true })
+      const otherPersona = await createPersona({ name: '另一个角色', defaultChatMode: 'roleplay' })
+      const otherConversation = await openConversation(otherPersona.id, provider.id)
+      expect((await api('GET', `/ai/conversations/${otherConversation}/current-scene`, { token })).json)
+        .toEqual({ currentScene: null, editable: true })
+
       expect(await generate('scene-after')).toBe('*把菜单推过来* 想喝什么？')
       const history = upstreamMessages.findIndex((message) => message.role === 'assistant' && message.content === '我在屏幕这边呢。')
       const guidance = upstreamMessages.findIndex((message) => message.role === 'system' && message.content.startsWith('【本轮场景】'))
@@ -214,9 +228,35 @@ describe('会话对话模式', () => {
       expect(guidance).toBeGreaterThan(history)
       expect(upstreamMessages[guidance]!.content).toContain('同一现场')
       expect(upstreamMessages[guidance]!.content).toContain('用 *动作* 标记')
+      expect(upstreamMessages[guidance]!.content).toContain('当前场景：傍晚，书店里躲雨。')
+      const replyText = '*把菜单推过来* 想喝什么？'
+      const { json: { messages } } = await api<{ messages: Array<{ id: string; content: string }> }>(
+        'GET', `/conversations/${conversationId}/messages`, { token },
+      )
+      const reply = messages.find((message) => message.content === replyText)!
+      expect(await generate('scene-regenerate', { content: '', mode: 'regenerate', regenerateMessageId: reply.id }))
+        .toBe(replyText)
+      expect(upstreamMessages.some((message) => message.content.includes('当前场景：傍晚，书店里躲雨。'))).toBe(true)
+      expect(await generate('scene-continue', { content: '请续写', mode: 'continue' })).toBe(replyText)
+      expect(upstreamMessages.some((message) => message.content.includes('当前场景：傍晚，书店里躲雨。'))).toBe(true)
+      const { json: original, status: originalStatus } = await api<{ message: { id: string } }>('POST', '/messages', {
+        token,
+        body: { conversationId, clientNonce: 'scene-retry-user', type: 'text', content: '这里能躲雨吗？' },
+      })
+      expect(originalStatus).toBe(200)
+      expect(await generate('scene-retry', { content: '', retryUserMessageId: original.message.id }, '/ai/generations/retry'))
+        .toBe(replyText)
+      expect(upstreamMessages.some((message) => message.content.includes('当前场景：傍晚，书店里躲雨。'))).toBe(true)
       expect((await api('PATCH', modeUrl, { token, body: { chatMode: 'daily' } })).status).toBe(200)
       expect(await generate('scene-back')).toBe('我在屏幕这边呢。')
       expect(upstreamMessages.some((message) => message.content.startsWith('【本轮场景】'))).toBe(false)
+      expect(upstreamMessages.some((message) => message.content.includes('书店里躲雨'))).toBe(false)
+      expect((await api('PATCH', sceneUrl, { token, body: { currentScene: null } })).status).toBe(403)
+      expect((await api('PATCH', modeUrl, { token, body: { chatMode: 'roleplay' } })).status).toBe(200)
+      expect((await api('GET', sceneUrl, { token })).json.currentScene).toBe('傍晚，书店里躲雨。')
+      expect((await api('PATCH', sceneUrl, { token, body: { currentScene: null } })).json.currentScene).toBeNull()
+      expect(await generate('scene-cleared')).toBe('*把菜单推过来* 想喝什么？')
+      expect(upstreamMessages.some((message) => message.content.includes('书店里躲雨'))).toBe(false)
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }

@@ -477,6 +477,15 @@ describe('对话模式：日常闲聊与场景扮演', () => {
   const contentsOf = (messages: ReturnType<typeof buildChatMessages>) =>
     messages.map((message) => String(message.content))
 
+  it('当前场景只在没有 World 的扮演中注入', () => {
+    const currentScene = '傍晚，在书店躲雨。'
+    const roleplay = { ...base, chatMode: ChatMode.Roleplay, currentScene }
+    expect(contentsOf(buildChatMessages(roleplay)).join('\n')).toContain(currentScene)
+    expect(contentsOf(buildChatMessages({ ...base, currentScene })).join('\n')).not.toContain(currentScene)
+    expect(contentsOf(buildChatMessages({ ...roleplay, worldContext: 'World：路口' })).join('\n'))
+      .not.toContain(currentScene)
+  })
+
   it('缺省是日常模式：第一条就是真人聊天规则', () => {
     const messages = buildChatMessages(base)
     expect(messages[0]!.content).toBe(PLATFORM_RULES)

@@ -251,6 +251,15 @@ export const aiApi = {
   sessions: () =>
     http.get<{ sessions: Array<{ conversationId: string; chatMode: ChatMode }> }>(p('/ai/sessions')),
   /** 切换某个会话的对话模式；只影响这一个会话 */
+  currentScene: (conversationId: string) =>
+    http.get<{ currentScene: string | null; editable: boolean }>(
+      p(`/ai/conversations/${conversationId}/current-scene`),
+    ),
+  setCurrentScene: (conversationId: string, currentScene: string | null) =>
+    http.patch<{ currentScene: string | null; editable: boolean }>(
+      p(`/ai/conversations/${conversationId}/current-scene`),
+      { currentScene },
+    ),
   setChatMode: (conversationId: string, chatMode: ChatMode) =>
     http.patch<{ conversationId: string; chatMode: ChatMode }>(
       p(`/ai/conversations/${conversationId}/mode`),
