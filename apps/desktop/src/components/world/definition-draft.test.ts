@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { WorldDefinition } from '@nenochat/shared'
 import {
   definitionIssues,
+  LOCATION_PRESETS,
   minuteToTime,
   newBusiness,
   newJob,
   newLocation,
+  newPresetLocation,
   newProduct,
   newStaff,
   normalizeDefinition,
@@ -39,6 +41,27 @@ const BASE: WorldDefinition = {
 }
 
 describe('定义草稿的默认值', () => {
+  it('房屋预设只创建空地点，不创建营业店铺', () => {
+    const draft = structuredClone(BASE)
+    const preset = LOCATION_PRESETS.find((row) => row.key === 'property')!
+    const house = newPresetLocation(draft.locations, preset)
+    draft.locations.push(house)
+    expect(house).toMatchObject({ name: '房屋', kind: 'business' })
+    expect(draft.businesses.some((business) => business.locationKey === house.key)).toBe(false)
+    expect(definitionIssues(draft)).toEqual([])
+  })
+  it('只允许空店铺地点设置有效挂牌条件', () => {
+    const draft = structuredClone(BASE)
+    const house = newPresetLocation(draft.locations, LOCATION_PRESETS.find((row) => row.key === 'property')!)
+    house.propertyTerms = { mode: 'rent', amount: 80, period: 'monthly' }
+    draft.locations.push(house)
+    expect(definitionIssues(draft)).toEqual([])
+    draft.businesses.push(newBusiness(draft.businesses, house.key))
+    expect(definitionIssues(draft).join('')).toContain('没有店铺')
+    draft.businesses.pop()
+    house.propertyTerms = { mode: 'buyout', amount: 0 }
+    expect(definitionIssues(draft).join('')).toContain('金额不合法')
+  })
   it('key 不重复，撞了就加序号', () => {
     expect(uniqueKey([], 'place')).toBe('place')
     expect(uniqueKey(['place'], 'place')).toBe('place-2')

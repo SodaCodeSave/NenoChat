@@ -73,6 +73,7 @@ export function newLocation(locations: WorldDefinitionLocation[]): WorldDefiniti
 
 /** 编辑器内的地点预设；只创建地点，店铺需另行开设。 */
 export const LOCATION_PRESETS = [
+  { key: 'property', name: '房屋', kind: 'business', description: '一处尚未开店的空房屋。', w: 240, h: 200 },
   { key: 'home', name: '温馨住处', kind: 'home', description: '一处安静的住所。', w: 220, h: 180 },
   { key: 'apartments', name: '公寓', kind: 'home', description: '供居民居住的公寓。', w: 260, h: 220 },
   { key: 'cafe', name: '咖啡馆', kind: 'business', description: '适合歇脚聊天的咖啡馆。', w: 240, h: 200 },

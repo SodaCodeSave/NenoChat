@@ -5,11 +5,13 @@ import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
+import WorldProperties from '@/components/world/WorldProperties.vue'
 import WorldHousing from '@/components/world/WorldHousing.vue'
 import WorldRecap from '@/components/world/WorldRecap.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useServersStore } from '@/stores/servers'
 import WorldInventory from '@/components/world/WorldInventory.vue'
+import WorldHousehold from '@/components/world/WorldHousehold.vue'
 import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import WorldAppointments from '@/components/world/WorldAppointments.vue'
 import { useWorldStore } from '@/stores/world'
@@ -418,7 +420,9 @@ watch(worldId, async () => {
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto">
           <div class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid">
             <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
+            <WorldProperties :map="map" @changed="refresh" />
             <WorldHousing :map="map" @changed="refresh" />
+            <WorldHousehold :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
             <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
             <WorldAppointments :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
             <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />

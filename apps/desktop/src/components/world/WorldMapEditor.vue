@@ -73,9 +73,21 @@ const selectedShop = computed<WorldDefinitionBusiness | null>(() => {
   return definition.value.businesses.find((row) => row.locationKey === location.key) ?? null
 })
 
+function setPropertyMode(mode: string): void {
+  if (!selected.value) return
+  selected.value.propertyTerms = mode === 'buyout' ? { mode: 'buyout', amount: 100 }
+    : mode === 'rent' ? { mode: 'rent', amount: 100, period: 'monthly' } : null
+}
+
 const issues = computed(() => definitionIssues(definition.value))
 /** 有问题的方块描红：直接问 layoutIssues 拿 key，别从文案里反解 */
 const layoutIssueKeys = computed(() => new Set(layoutIssues(definition.value.locations).map((row) => row.key)))
+
+const propertyModeOptions = [{ value: 'off', label: '不挂牌' }, { value: 'buyout', label: '买断' }, { value: 'rent', label: '出租' }]
+const propertyPeriodOptions = [{ value: 'daily', label: '每天' }, { value: 'weekly', label: '每周' }, { value: 'monthly', label: '每月' }]
+function setPropertyPeriod(value: string | number | null): void {
+  if (selected.value?.propertyTerms?.mode === 'rent' && (value === 'daily' || value === 'weekly' || value === 'monthly')) selected.value.propertyTerms.period = value
+}
 
 const locationKindOptions = WORLD_LOCATION_KINDS.map((kind) => ({ value: kind, label: KIND_LABEL[kind] ?? kind }))
 const businessKindOptions = WORLD_BUSINESS_KINDS.map((kind) => ({ value: kind, label: KIND_LABEL[kind] ?? kind }))
@@ -375,11 +387,21 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         <section v-if="!selectedShop" class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
           <p class="text-[13px] font-medium text-text-strong">这里没有店</p>
           <template v-if="selected.kind === 'business'">
-            <p class="mt-1 text-[11px] leading-relaxed text-muted">开店后可以定商品价、店员和招聘岗位</p>
+            <Field label="挂牌条件">
+              <Select :model-value="selected.propertyTerms?.mode ?? 'off'" :options="propertyModeOptions" :disabled="disabled" size="sm" aria-label="挂牌条件" @update:model-value="value => setPropertyMode(String(value ?? 'off'))" />
+            </Field>
+            <template v-if="selected.propertyTerms">
+              <Field label="金额"><NumberInput v-model="selected.propertyTerms.amount" :min="1" :max="100000" size="sm" :disabled="disabled" /></Field>
+              <Field v-if="selected.propertyTerms.mode === 'rent'" label="租期">
+                <Select :model-value="selected.propertyTerms.period ?? 'monthly'" :options="propertyPeriodOptions" :disabled="disabled" size="sm" aria-label="租期" @update:model-value="setPropertyPeriod" />
+              </Field>
+              <p class="mt-1 text-[11px] text-muted">挂牌不会扣款。保存后，可在世界地图确认租买，再由经营角色提出店铺方案。</p>
+            </template>
+            <p v-else class="mt-1 text-[11px] leading-relaxed text-muted">开店后可以定商品价、店员和招聘岗位</p>
             <button
               type="button"
               class="press mt-2 flex w-full items-center justify-center gap-1 rounded-lg bg-surface-3 px-2 py-1.5 text-[12px] text-text transition-colors hover:bg-accent hover:text-accent-text disabled:opacity-40"
-              :disabled="disabled || definition.businesses.length >= 8"
+              :disabled="disabled || !!selected.propertyTerms || definition.businesses.length >= 8"
               @click="openShop"
             >
               <Icon name="plus" :size="12" />

@@ -73,7 +73,16 @@ export interface WorldAppointment {
   status: 'draft' | 'confirmed'; invitedActorId: string | null; response: 'pending' | 'accepted' | 'declined' | null; due: boolean
 }
 
+export interface PropertyProposal { name: string; kind?: string; openMinute: number; closeMinute: number; products: Array<{ name: string; kind?: string; price: number }> }
+export interface PropertyListing { id: string; name: string; mode: string; amount: number; period: string | null }
+export interface PropertyClaim extends PropertyListing { locationId: string; actorId: string; proposal: PropertyProposal | null; businessId: string | null }
 export const worldApi = {
+  properties: (id: string) => http.get<{ properties: PropertyListing[]; claims: PropertyClaim[] }>(p(`/world/${encodeURIComponent(id)}/properties`)),
+  claimProperty: (id: string, locationId: string, actorId: string, expected: Pick<PropertyListing, 'mode' | 'amount' | 'period'>) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/properties/${encodeURIComponent(locationId)}/claim`), { actorId, confirm: true, expected }),
+  openProperty: (id: string, claimId: string) => http.post<{ businessId: string }>(p(`/world/${encodeURIComponent(id)}/property-claims/${encodeURIComponent(claimId)}/open`), { confirm: true }),
+  households: (id: string) => http.get<{ households: Array<{ id: string; home_location_id: string; player_actor_id: string; invited_actor_id: string; response: 'pending' | 'accepted' | 'declined' }>; items: Array<{ household_id: string; item_key: string; name: string; storage: 'decoration' | 'locker'; quantity: number }> }>(p(`/world/${encodeURIComponent(id)}/households`)),
+  inviteHousehold: (id: string, body: { homeId: string; playerId: string; actorId: string }) => http.post<{ id: string; response: string }>(p(`/world/${encodeURIComponent(id)}/households`), body),
+  householdItem: (id: string, householdId: string, body: { itemKey: string; quantity: number; storage: 'decoration' | 'locker'; direction: 'put' | 'take' }) => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/households/${encodeURIComponent(householdId)}/items`), body),
   appointments: (id: string) => http.get<{ appointments: WorldAppointment[] }>(p(`/world/${encodeURIComponent(id)}/appointments`)),
   createAppointment: (id: string, body: { title: string; hhmm: string; invitedActorId?: string }) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/appointments`), body),
   rescheduleAppointment: (id: string, appointmentId: string, hhmm: string) => http.patch<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}`), { hhmm }),
