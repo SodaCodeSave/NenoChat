@@ -2232,8 +2232,9 @@ export async function assertSceneNoteScope(db: DB, userId: string, conversationI
   const session = await aiRepo.findSession(db, conversationId)
   const personaId = session?.persona_id ?? conv.ai_persona_id
   const persona = personaId ? await aiRepo.findPersona(db, personaId) : undefined
+  const worldActive = Boolean(session?.world_id && session?.actor_id) && await isNenoWorldEnabled(db, userId)
   if (!(await isRoleplayEnabled(db, userId)) || session?.chat_mode !== ChatMode.Roleplay ||
-      session.world_id || !persona || persona.is_assistant === 1 || persona.is_system === 1) {
+      worldActive || !persona || persona.is_assistant === 1 || persona.is_system === 1) {
     throw err.validation('只能在普通场景模式中添加场外说明')
   }
 }

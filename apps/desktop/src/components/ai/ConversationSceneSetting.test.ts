@@ -17,8 +17,8 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-function mount() {
-  app = createApp({ render: () => h(ConversationSceneSetting, { conversationId: 'room-1' }) })
+function mount(needsRoleplay = false) {
+  app = createApp({ render: () => h(ConversationSceneSetting, { conversationId: 'room-1', needsRoleplay }) })
   app.mount(host)
 }
 
@@ -56,4 +56,12 @@ it('旧服务器缺少接口时给出更新提示，不显示不可用的输入�
   mount()
   await vi.waitFor(() => expect(host.querySelector('[role=alert]')?.textContent).toContain('更新服务端'))
   expect(host.querySelector('textarea')).toBeNull()
+})
+
+it('日常模式也能看到场景设置入口和切换提示，但不调用场景接口', () => {
+  mount(true)
+  expect(host.querySelector('h2')?.textContent).toBe('当前场景')
+  expect(host.textContent).toContain('把上面的对话模式切到')
+  expect(host.querySelector('textarea')).toBeNull()
+  expect(api.currentScene).not.toHaveBeenCalled()
 })

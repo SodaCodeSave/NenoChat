@@ -106,13 +106,14 @@ watch(
 
 /** AI 会话当前的对话模式：头部居中的胶囊选择器 */
 const chatMode = computed(() => ai.chatModeOf(conversationId.value))
+const isSceneMode = computed(() => isAi.value && ui.roleplayEnabled && chatMode.value === ChatMode.Roleplay)
 const ordinarySceneActions = computed(() =>
-  isAi.value && ui.roleplayEnabled && chatMode.value === ChatMode.Roleplay &&
-  world.sessionWorld[conversationId.value] === null,
+  isSceneMode.value && (!ui.nenoWorldEnabled || world.sessionWorld[conversationId.value] === null),
 )
 const sceneNoteEnabled = computed(() => {
   const persona = ai.personaOf(conversationId.value)
-  return ordinarySceneActions.value && !!persona && !persona.isSystem && !persona.isAssistant
+  // 旧服务端或绑定查询未返回时也能看到入口，发送前仍由专用接口核对资格。
+  return isSceneMode.value && (!ui.nenoWorldEnabled || !worldId.value) && !persona?.isSystem && !persona?.isAssistant
 })
 
 async function changeChatMode(mode: ChatMode): Promise<void> {

@@ -5,7 +5,7 @@ import { ApiError } from '@/api/http'
 import Button from '@/components/ui/form/Button.vue'
 import ErrorText from '@/components/ui/ErrorText.vue'
 
-const props = defineProps<{ conversationId: string }>()
+const props = defineProps<{ conversationId: string; needsRoleplay?: boolean }>()
 const saved = ref('')
 const draft = ref('')
 const loading = ref(true)
@@ -46,7 +46,7 @@ async function save(value: string | null) {
   }
 }
 
-onMounted(load)
+onMounted(() => { if (!props.needsRoleplay) void load() })
 </script>
 
 <template>
@@ -55,7 +55,8 @@ onMounted(load)
     <p class="mt-1 text-[12px] leading-relaxed text-muted">
       写下时间、地点或正在做的事。只用于这个会话的扮演，不会改写历史和记忆。
     </p>
-    <p v-if="loading" class="mt-2 text-[12px] text-muted" role="status">正在读取…</p>
+    <p v-if="needsRoleplay" class="mt-2 text-[12px] text-muted">把上面的对话模式切到「场景」即可设置。</p>
+    <p v-else-if="loading" class="mt-2 text-[12px] text-muted" role="status">正在读取…</p>
     <template v-else-if="editable">
       <textarea
         v-model="draft"

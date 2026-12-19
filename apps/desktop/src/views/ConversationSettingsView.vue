@@ -602,9 +602,10 @@ function backToChat(): void {
             </section>
 
             <ConversationSceneSetting
-              v-if="persona && !persona.isAssistant && ui.roleplayEnabled && isRoleplayMode && me && !(ui.nenoWorldEnabled && worldId)"
-              :key="JSON.stringify([servers.currentId, me.userId, conversationId])"
+              v-if="ui.roleplayEnabled && !persona?.isAssistant && !persona?.isSystem && !(ui.nenoWorldEnabled && worldId)"
+              :key="JSON.stringify([servers.currentId, me?.userId, conversationId, isRoleplayMode])"
               :conversation-id="conversationId"
+              :needs-roleplay="!isRoleplayMode"
             />
 
             <!-- NenoWorld 关掉后这一整块都不出现：用户说过不想再看到它 -->

@@ -16,7 +16,7 @@ describe('GalGame 快捷回复 UI', () => {
   })
 
   it('输入框暴露 sendText，填充后走与手动发送相同的提交路径', () => {
-    expect(inputSource).toContain('defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText })')
+    expect(inputSource).toMatch(/defineExpose\(\{\s*insertMention,\s*handleFiles,\s*failSend,\s*finishSend,\s*sendText\b/)
     expect(inputSource).toMatch(/function sendText\(content: string\): void \{[\s\S]*?text\.value = value[\s\S]*?submit\(\)/)
   })
 
