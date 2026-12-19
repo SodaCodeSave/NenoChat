@@ -17,6 +17,7 @@ import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import WorldAppointments from '@/components/world/WorldAppointments.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
+import { rememberMapSelection, restoreMapSelection } from './world-map-selection'
 
 /**
  * 只读的城市视图：看得到世界在怎么运转，但不在这里操作。
@@ -27,6 +28,8 @@ const router = useRouter()
 const world = useWorldStore()
 const auth = useAuthStore()
 const servers = useServersStore()
+const mountedServerId = servers.currentId
+const mountedUserId = auth.user?.id ?? null
 const recapSnapshot = ref<WorldMapView | null>(null)
 
 const worldId = computed(() => String(route.params.worldId ?? ''))
@@ -152,10 +155,10 @@ const jobs = computed(() => world.jobs[worldId.value] ?? [])
 const openCount = computed(() => businesses.value.filter((row) => row.open).length)
 const working = computed(() => selfActor.value?.activityKind === 'working')
 
-async function load(): Promise<void> {
+async function load(): Promise<WorldMapView | null> {
   const id = worldId.value
   const snapshot = await world.loadMap(id)
-  if (id !== worldId.value) return
+  if (id !== worldId.value) return null
   if (snapshot) recapSnapshot.value = snapshot
   await Promise.all([
     world.loadInventory(id),
@@ -163,6 +166,7 @@ async function load(): Promise<void> {
     world.loadJobs(id),
     world.loadSchedule(id, snapshot?.selfActorId ?? undefined),
   ])
+  return id === worldId.value ? snapshot : null
 }
 
 async function refresh(): Promise<void> {
@@ -185,7 +189,12 @@ async function refresh(): Promise<void> {
 onMounted(async () => {
   loading.value = true
   try {
-    await load()
+    const serverId = servers.currentId
+    const userId = auth.user?.id ?? null
+    const snapshot = await load()
+    if (snapshot && serverId === servers.currentId && userId === (auth.user?.id ?? null)) {
+      selectedId.value = restoreMapSelection({ serverId, userId, worldId: worldId.value, ownerId: snapshot.world.ownerId }, snapshot.locations.map(location => location.id))
+    }
   } finally {
     loading.value = false
   }
@@ -193,7 +202,13 @@ onMounted(async () => {
   window.addEventListener('focus', onFocus)
 })
 
-onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
+onBeforeUnmount(() => {
+  const snapshot = map.value
+  if (snapshot && mountedServerId === servers.currentId && mountedUserId === (auth.user?.id ?? null)) {
+    rememberMapSelection({ serverId: mountedServerId, userId: mountedUserId, worldId: worldId.value, ownerId: snapshot.world.ownerId }, selectedId.value)
+  }
+  window.removeEventListener('focus', onFocus)
+})
 
 /** 回到窗口就重读一次：世界在别处被改过（聊天里移动、上班、交易） */
 function onFocus(): void {
