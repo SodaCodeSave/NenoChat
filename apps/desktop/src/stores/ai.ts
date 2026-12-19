@@ -22,6 +22,7 @@ import {
   type SegmentRule,
 } from '@nenochat/shared'
 import { aiApi } from '@/api/ai'
+import { ApiError } from '@/api/http'
 import { listPersonas, prunePersonas, upsertPersona as upsertPersonaRow } from '@/db/dao/ai'
 import { hasLocalDb } from '@/platform/db'
 import { useAuthStore } from './auth'
@@ -496,8 +497,9 @@ export const useAiStore = defineStore('ai', () => {
     regenerateMessageId?: string,
     userMessageId?: string,
     retry = false,
+    sceneNote?: string,
   ): Promise<void> {
-    const turn: ServerTurn = { clientNonce, userMessageId }
+    const turn: ServerTurn = { clientNonce, userMessageId, sceneNote }
     delete failedReplies.value[conversationId]
     activeServerTurns.set(conversationId, turn)
     generating.value[conversationId] = true
@@ -506,7 +508,8 @@ export const useAiStore = defineStore('ai', () => {
       const existing = await requestGeneration(conversationId, provider, content, clientNonce, {
         mode,
         regenerateMessageId,
-        retryUserMessageId: retry ? userMessageId : undefined,
+        retryUserMessageId: retry || sceneNote ? userMessageId : undefined,
+        sceneNote,
       }, turn)
       // 回查到的这一轮早就跑完了：本端的 ai.done 是在断线期间错过的，
       // 直接按终态收尾，否则「生成中」要挂到看门狗超时才散
@@ -527,7 +530,7 @@ export const useAiStore = defineStore('ai', () => {
       generating.value[conversationId] = false
       if (turn.stopAccepted) return
       if (turn.userMessageId) {
-        failedReplies.value[conversationId] = { userMessageId: turn.userMessageId, error: e }
+        failedReplies.value[conversationId] = { userMessageId: turn.userMessageId, error: e, sceneNote: turn.sceneNote }
       }
       throw e
     }
@@ -560,7 +563,7 @@ export const useAiStore = defineStore('ai', () => {
     provider: AiProvider,
     content: string,
     clientNonce: string,
-    extra: { mode: GenerationMode; regenerateMessageId?: string; retryUserMessageId?: string },
+    extra: { mode: GenerationMode; regenerateMessageId?: string; retryUserMessageId?: string; sceneNote?: string },
     turn: ServerTurn,
   ): Promise<GenerationLookup | null> {
     const body = {
@@ -575,9 +578,14 @@ export const useAiStore = defineStore('ai', () => {
       ...(extra.regenerateMessageId ? { regenerateMessageId: extra.regenerateMessageId } : {}),
     }
     const retryUserMessageId = extra.retryUserMessageId
-    const start = (): ReturnType<typeof aiApi.startGeneration> => retryUserMessageId
-      ? aiApi.retryGeneration({ ...body, retryUserMessageId })
-      : aiApi.startGeneration(body)
+    const start = (): ReturnType<typeof aiApi.startGeneration> => {
+      if (extra.sceneNote && retryUserMessageId) {
+        return aiApi.startSceneNote({ ...body, retryUserMessageId, sceneNote: extra.sceneNote })
+      }
+      return retryUserMessageId
+        ? aiApi.retryGeneration({ ...body, retryUserMessageId })
+        : aiApi.startGeneration(body)
+    }
     try {
       await start()
       return null
@@ -602,6 +610,7 @@ export const useAiStore = defineStore('ai', () => {
     clientNonce: string
     userMessageId?: string
     stopAccepted?: boolean
+    sceneNote?: string
   }
   interface GenerationLookup {
     id: string
@@ -611,7 +620,7 @@ export const useAiStore = defineStore('ai', () => {
 
   const activeServerTurns = new Map<string, ServerTurn>()
   const finishedServerTurns = new Map<string, string>()
-  const failedReplies = ref<Record<string, { userMessageId: string; error: unknown }>>({})
+  const failedReplies = ref<Record<string, { userMessageId: string; error: unknown; sceneNote?: string }>>({})
   const stopPending = ref<Record<string, boolean>>({})
   const lastErrorConversationId = ref<string | null>(null)
 
@@ -866,7 +875,7 @@ export const useAiStore = defineStore('ai', () => {
     lastError.value = error
     lastErrorConversationId.value = payload.conversationId
     if (turn?.userMessageId && !payload.messageIds?.length) {
-      failedReplies.value[payload.conversationId] = { userMessageId: turn.userMessageId, error }
+      failedReplies.value[payload.conversationId] = { userMessageId: turn.userMessageId, error, sceneNote: turn.sceneNote }
     }
   }
 
@@ -974,6 +983,7 @@ export const useAiStore = defineStore('ai', () => {
     extraMeta?: MessageMeta,
     onSent?: (message: Message) => void,
     clientNonce?: string,
+    sceneNote?: string,
   ): Promise<void> {
     const now = Date.now()
     const last = recentTurns.get(conversationId)
@@ -991,6 +1001,17 @@ export const useAiStore = defineStore('ai', () => {
     // 跨天后第一条消息：先把今天的日程准备好；通用助手没有日程，失败不阻断这轮回复
     if (!persona.isAssistant) await ensureSchedule(persona.id).catch(() => null)
 
+    if (sceneNote) {
+      try {
+        const capability = await aiApi.checkSceneNote(conversationId)
+        if (capability?.supported !== true) throw new Error('服务端暂不支持场外说明')
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          throw new Error('服务端暂不支持场外说明，请更新服务端，或移除场外说明后发送')
+        }
+        throw error
+      }
+    }
     const images = attachments.filter((a) => a.kind === 'image')
     const nonce = clientNonce ?? ulid()
     // clientNonce 必须与下面 generation 用的完全一致：
@@ -1007,7 +1028,7 @@ export const useAiStore = defineStore('ai', () => {
     })
     onSent?.(sent)
 
-    await generateOnServer(conversationId, persona, provider, content, nonce, 'reply', undefined, sent.id)
+    await generateOnServer(conversationId, persona, provider, content, nonce, 'reply', undefined, sent.id, false, sceneNote)
   }
 
   /**
@@ -1049,7 +1070,7 @@ export const useAiStore = defineStore('ai', () => {
     if (failedReplies.value[conversationId] !== failed || isGenerating(conversationId)) return
     lastError.value = null
     clearSuggestions(conversationId)
-    await generateOnServer(conversationId, persona, provider, '', ulid(), 'reply', undefined, userMessageId, true)
+    await generateOnServer(conversationId, persona, provider, '', ulid(), 'reply', undefined, userMessageId, true, failed.sceneNote)
   }
 
   return {

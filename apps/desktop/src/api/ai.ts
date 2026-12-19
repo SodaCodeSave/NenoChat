@@ -307,6 +307,17 @@ export const aiApi = {
     tzOffset?: number
     retryUserMessageId: string
   }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations/retry'), body),
+  checkSceneNote: (conversationId: string) =>
+    http.get<{ supported: true }>(p(`/ai/generations/scene-note?conversationId=${encodeURIComponent(conversationId)}`)),
+  startSceneNote: (body: {
+    conversationId: string
+    content: string
+    clientNonce: string
+    providerId: string
+    tzOffset?: number
+    retryUserMessageId: string
+    sceneNote: string
+  }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations/scene-note'), body),
   /** 回查这一轮生成是否已经在服务端开跑：请求回执丢了时靠它判断 */
   findGeneration: (conversationId: string, clientNonce: string) =>
     http.get<{ generation: { id: string; status: string; messageIds: string[] } | null }>(

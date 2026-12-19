@@ -39,11 +39,14 @@ vi.mock('@/composables/use-voice-recorder', () => ({
 
 let app: App
 let host: HTMLElement
+const sceneNoteEnabled = ref(false)
+const onSend = vi.fn()
 
 beforeEach(async () => {
   host = document.createElement('div')
   document.body.appendChild(host)
-  app = createApp({ render: () => h(MessageInput, { conversationId: 'c1' }) })
+  sceneNoteEnabled.value = false
+  app = createApp({ render: () => h(MessageInput, { conversationId: 'c1', sceneNoteEnabled: sceneNoteEnabled.value, onSend }) })
   app.mount(host)
   await nextTick()
 })
@@ -89,6 +92,41 @@ describe('表情面板与加号菜单', () => {
     expect(emojiPanelOpen()).toBe(false)
     expect(byText('附件')).toBeTruthy()
   })
+
+  it('场外说明经加号添加、可移除，只作为下一次普通发送的独立参数', async () => {
+    click(byLabel('更多输入选项'))
+    await nextTick()
+    expect(byText('场外说明')).toBeUndefined()
+    sceneNoteEnabled.value = true
+    await nextTick()
+    await addSceneNote('不要快进')
+    click(byLabel('移除场外说明'))
+    await nextTick()
+    expect(byText('不要快进')).toBeUndefined()
+    await addSceneNote('慢一点表演')
+    const main = host.querySelector('textarea')!
+    main.value = '我把茶端上桌。'
+    main.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    click(byLabel('发送'))
+    expect(onSend).toHaveBeenCalledWith('我把茶端上桌。', undefined, undefined, undefined, '慢一点表演')
+  })
+
+  async function addSceneNote(note: string): Promise<void> {
+    // 没有场外入口的前置断言可能留着已打开的菜单。
+    if (!byText('场外说明')) {
+      click(byLabel('更多输入选项'))
+      await nextTick()
+    }
+    click(byText('场外说明'))
+    await nextTick()
+    const box = host.querySelector('textarea[maxlength="1000"]') as HTMLTextAreaElement
+    box.value = note
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    click(byText('添加'))
+    await nextTick()
+  }
 
   it('点输入框会同时收起表情面板', async () => {
     click(byLabel('更多输入选项'))

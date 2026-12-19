@@ -45,6 +45,7 @@ const props = defineProps<{
   worldActors?: WorldMentionCandidate[]
   /** /model 指令可补全的模型候选（供应商/模型名） */
   modelCandidates?: ModelCandidate[]
+  sceneNoteEnabled?: boolean
 }>()
 
 /** 发送时从正文解析出的提及信息 */
@@ -60,6 +61,7 @@ const emit = defineEmits<{
     mentions?: MentionSummary,
     attachments?: AttachmentRef[],
     actorMentions?: string[],
+    sceneNote?: string,
   ): void
   (e: 'typing'): void
   (e: 'stop-generation'): void
@@ -73,6 +75,37 @@ const emit = defineEmits<{
 const ui = useUiStore()
 const auth = useAuthStore()
 const draftKey = computed(() => props.plain ? '' : makeDraftKey(auth.draftOwner, props.conversationId))
+const allowSceneNote = computed(() => props.sceneNoteEnabled && !props.plain && !props.editing)
+const sceneNote = ref('')
+const sceneNoteDraft = ref('')
+const editingSceneNote = ref(false)
+const sceneNoteInput = ref<HTMLTextAreaElement | null>(null)
+
+function closeSceneNoteEditor(): void {
+  editingSceneNote.value = false
+  sceneNoteDraft.value = ''
+}
+
+function openSceneNoteEditor(): void {
+  plusOpen.value = false
+  sceneNoteDraft.value = sceneNote.value
+  editingSceneNote.value = true
+  void nextTick(() => sceneNoteInput.value?.focus())
+}
+
+function applySceneNote(): void {
+  sceneNote.value = sceneNoteDraft.value.trim()
+  closeSceneNoteEditor()
+}
+
+function consumeSceneNote(note: string): void {
+  if (sceneNote.value === note) sceneNote.value = ''
+}
+
+watch([draftKey, () => props.sceneNoteEnabled], () => {
+  sceneNote.value = ''
+  closeSceneNoteEditor()
+})
 const stickers = useStickersStore()
 const members = useMembersStore()
 const voice = useVoiceStore()
@@ -396,6 +429,7 @@ function dispatchSend(): void {
     failedMentions.value ?? undefined,
     attachments,
     actorMentions.length > 0 ? actorMentions : undefined,
+    ...(allowSceneNote.value && sceneNote.value ? [sceneNote.value] as const : []),
   )
   // 正文已提交给会话，立刻清除已保存草稿，不能在重启时恢复未发送的尝试。
   if (!props.editing && !props.plain) {
@@ -472,7 +506,7 @@ function sendText(content: string): void {
   })
 }
 
-defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText })
+defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText, consumeSceneNote })
 
 function onKeydown(event: KeyboardEvent): void {
   // 中文输入法组词中的 Enter 是「选词」，不能当成发送
@@ -972,6 +1006,33 @@ onBeforeUnmount(() => {
     class="mx-auto w-full max-w-[var(--chat-col)] px-3 pt-2"
     :class="ui.isMobile ? 'pb-[calc(0.75rem+var(--safe-bottom))]' : 'pb-3'"
   >
+    <div v-if="allowSceneNote && editingSceneNote" class="mb-1.5 rounded-lg bg-surface-2 p-2 text-[12px]">
+      <label class="block font-medium">
+        场外说明
+        <textarea
+          ref="sceneNoteInput"
+          v-model="sceneNoteDraft"
+          class="mt-1 w-full resize-y rounded-md bg-surface p-2 text-text"
+          maxlength="1000"
+          rows="2"
+          placeholder="例如：接下来放慢节奏，先让我回答。"
+          @keydown.esc.stop.prevent="closeSceneNoteEditor"
+        />
+      </label>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-muted">只影响下一条消息的回复，不写入聊天记录或记忆。</span>
+        <button type="button" class="px-2 py-1 text-muted" @click="closeSceneNoteEditor">取消</button>
+        <button type="button" class="px-2 py-1 font-medium text-accent" :disabled="!sceneNoteDraft.trim()" @click="applySceneNote">添加</button>
+      </div>
+    </div>
+    <div v-else-if="allowSceneNote && sceneNote" class="mb-1.5 flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[12px]">
+      <button type="button" class="min-w-0 truncate text-left text-accent" :disabled="disabled" @click="openSceneNoteEditor">
+        场外说明 · {{ sceneNote }}
+      </button>
+      <button type="button" class="shrink-0 text-muted" aria-label="移除场外说明" :disabled="disabled" @click="sceneNote = ''">
+        <Icon name="close" :size="13" />
+      </button>
+    </div>
     <!-- 引用 / 编辑提示条 -->
     <div
       v-if="replyTo || editing"
@@ -1208,6 +1269,7 @@ onBeforeUnmount(() => {
 
       <div v-if="!capsule" class="flex items-center gap-0.5 px-1.5 pb-1.5">
         <template v-if="!plain">
+          <IconButton v-if="allowSceneNote" icon="plus" label="场外说明" :size="17" :disabled="disabled" @click="openSceneNoteEditor" />
           <IconButton v-if="ui.roleplayEnabled" icon="smile" label="表情" :size="17" @click="openPanel" />
           <IconButton
             icon="paperclip"
@@ -1298,6 +1360,14 @@ onBeforeUnmount(() => {
         >
           <Icon name="smile" :size="15" class="text-muted" />
           表情 / 贴纸
+        </button>
+        <button
+          v-if="allowSceneNote"
+          type="button"
+          class="send-tap flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] text-text transition-colors hover:bg-surface-2"
+          @click="openSceneNoteEditor"
+        >
+          场外说明
         </button>
       </div>
 

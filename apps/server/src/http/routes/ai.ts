@@ -470,6 +470,36 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     },
   )
 
+  // 独立入口便于新版客户端在旧服务端发送正文前安全降级。
+  app.get('/ai/generations/scene-note', async (request) => {
+    const userId = await requireUserId(request)
+    const { conversationId } = parse(z.object({ conversationId: z.string().min(1) }), request.query)
+    await aiService.assertSceneNoteScope(db, userId, conversationId)
+    return { supported: true }
+  })
+  app.post(
+    '/ai/generations/scene-note',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(StartGenerationSchema.extend({
+        sceneNote: z.string().trim().min(1).max(1000),
+        retryUserMessageId: z.string().min(1),
+      }), request.body)
+      const generation = await aiService.generateOnServer(db, {
+        conversationId: input.conversationId,
+        userId,
+        content: input.content,
+        clientNonce: input.clientNonce,
+        providerId: input.providerId,
+        tzOffset: input.tzOffset,
+        retryUserMessageId: input.retryUserMessageId,
+        sceneNote: input.sceneNote,
+      })
+      return { generation }
+    },
+  )
+
   /** 按会话和客户端请求标识停止生成，不能停止他人的会话。 */
   app.post('/ai/generations/cancel', async (request) => {
     const userId = await requireUserId(request)

@@ -136,6 +136,47 @@ afterAll(async () => {
   rmSync(dataDir, { recursive: true, force: true })
 })
 
+describe('普通场景的一次性场外说明', () => {
+  it('只供本轮上游使用，不新发消息，不进入后续对话或记忆', async () => {
+    const route = '/ai/generations/scene-note'
+    const query = `${route}?conversationId=${conversationId}`
+    expect((await api('GET', query)).status).toBe(400)
+    expect((await api('PATCH', '/settings', { roleplayEnabled: true })).status).toBe(200)
+    const mode = `/ai/conversations/${conversationId}/mode`
+    expect((await api('PATCH', mode, { chatMode: 'roleplay' })).status).toBe(200)
+    expect((await api('GET', query)).json).toEqual({ supported: true })
+
+    const nonce = 'ooc-next-only'
+    const content = '我把茶端上桌。'
+    const sceneNote = '这个唯一场外词不要写入历史：OOC-TEMP-茶泡'
+    const sent = await api<{ message: { id: string } }>('POST', '/messages', {
+      conversationId, clientNonce: nonce, type: 'text', content,
+    })
+    expect(sent.status).toBe(200)
+    const body = { conversationId, content, clientNonce: nonce, retryUserMessageId: sent.json.message.id, sceneNote }
+    const before = capturedPrompts.length
+    expect((await api('POST', route, { ...body, sceneNote: ' '.repeat(5) })).status).toBe(400)
+    expect((await api('POST', route, { ...body, sceneNote: '大'.repeat(1001) })).status).toBe(400)
+    expect((await api('POST', route, body)).status).toBe(200)
+    const prompt = capturedPrompts[before] ?? []
+    expect(prompt.flatMap((message) => typeof message.content === 'string' ? [message.content] : []).join('\n')).toContain(sceneNote)
+    expect((await api('POST', route, body)).status).toBe(200)
+    expect(capturedPrompts).toHaveLength(before + 1)
+
+    const nextText = '今天的茶真香。'
+    expect((await api('POST', '/ai/generations', {
+      conversationId, clientNonce: 'ooc-follow-up', content: nextText,
+    })).status).toBe(200)
+    expect(JSON.stringify(capturedPrompts.at(-1))).not.toContain(sceneNote)
+    const history = await api<{ messages: Array<{ senderType: string; content: string }> }>(
+      'GET', `/conversations/${conversationId}/messages?limit=50`,
+    )
+    expect(JSON.stringify(history.json)).not.toContain(sceneNote)
+    expect(history.json.messages.filter((item) => item.senderType === 'user' && item.content === content)).toHaveLength(1)
+    expect((await api('PATCH', mode, { chatMode: 'daily' })).status).toBe(200)
+  })
+})
+
 describe('AI 用户消息不会被写三遍', () => {
   it('客户端已发送 + 生成接口 nonce 不一致时，历史里仍只有一条', async () => {
     const content = '今天有点累，想聊聊'

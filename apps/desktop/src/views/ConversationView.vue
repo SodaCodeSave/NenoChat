@@ -110,6 +110,10 @@ const ordinarySceneActions = computed(() =>
   isAi.value && ui.roleplayEnabled && chatMode.value === ChatMode.Roleplay &&
   world.sessionWorld[conversationId.value] === null,
 )
+const sceneNoteEnabled = computed(() => {
+  const persona = ai.personaOf(conversationId.value)
+  return ordinarySceneActions.value && !!persona && !persona.isSystem && !persona.isAssistant
+})
 
 async function changeChatMode(mode: ChatMode): Promise<void> {
   if (!isAi.value || mode === chatMode.value) return
@@ -818,6 +822,7 @@ async function submitComposerMessage(id: string, item: FailedComposerMessage, fr
   const needsAiReply = !item.directType && conversations.byId.get(id)?.type === 'ai'
   const onSent = () => {
     sent = true
+    if (current() && item.sceneNote) messageInput.value?.consumeSceneNote(item.sceneNote)
     if (sameAccount()) messages.dismissComposerFailure(id, item.clientNonce)
     finish()
   }
@@ -844,7 +849,7 @@ async function submitComposerMessage(id: string, item: FailedComposerMessage, fr
   try {
     if (needsAiReply) {
       const extra = item.actorMentions?.length ? { actorMentions: item.actorMentions } : undefined
-      await ai.sendTurn(id, item.content, item.replyTo, item.attachments, extra, onSent, item.clientNonce)
+      await ai.sendTurn(id, item.content, item.replyTo, item.attachments, extra, onSent, item.clientNonce, item.sceneNote)
     } else {
       typing.stopTyping(id)
       await messages.send({
@@ -919,6 +924,7 @@ async function handleSend(
   mentions?: { userIds: string[]; mentionAll: boolean },
   attachments?: AttachmentRef[],
   actorMentions?: string[],
+  sceneNote?: string,
 ): Promise<void> {
   const id = conversationId.value
   if (editing.value || agentGuide.value) {
@@ -937,7 +943,7 @@ async function handleSend(
     }
     return
   }
-  const item = { clientNonce: ulid(), content, reason: '', replyTo: replyTo.value, mentions, attachments, actorMentions }
+  const item = { clientNonce: ulid(), content, reason: '', replyTo: replyTo.value, mentions, attachments, actorMentions, ...(sceneNote ? { sceneNote } : {}) }
   replyTo.value = null
   await submitComposerMessage(id, item, true)
 }
@@ -1229,6 +1235,7 @@ onBeforeUnmount(() => {
           :mention-all-enabled="isGroup"
           :world-actors="worldActors"
           :model-candidates="slashModelCandidates"
+          :scene-note-enabled="sceneNoteEnabled && !agentGuide"
           @send="handleSend"
           @command="handleCommand"
           @typing="typing.notifyTyping(conversationId)"

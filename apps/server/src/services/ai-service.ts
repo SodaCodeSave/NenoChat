@@ -2021,6 +2021,8 @@ export interface ServerGenerationInput {
    * 设置后不落用户消息：这段文本只作为本轮输入交给模型，聊天气泡里不会多出一条假消息。
    */
   systemNote?: string
+  /** 普通场景的单轮场外提示，不写入消息或记忆。 */
+  sceneNote?: string
   /** reply：普通一轮；regenerate：替换掉指定回复重跑；continue：接着上一条往下写 */
   mode?: 'reply' | 'regenerate' | 'continue'
   /** 重生成要替换的那条 AI 回复 */
@@ -2224,14 +2226,30 @@ async function nameNewConversation(
   return renamed
 }
 
+/** 场外说明只给自己的普通 AI 场景发送；World 和内置助手沿用原路径。 */
+export async function assertSceneNoteScope(db: DB, userId: string, conversationId: string): Promise<void> {
+  const conv = await ownedConversation(db, userId, conversationId)
+  const session = await aiRepo.findSession(db, conversationId)
+  const personaId = session?.persona_id ?? conv.ai_persona_id
+  const persona = personaId ? await aiRepo.findPersona(db, personaId) : undefined
+  if (!(await isRoleplayEnabled(db, userId)) || session?.chat_mode !== ChatMode.Roleplay ||
+      session.world_id || !persona || persona.is_assistant === 1 || persona.is_system === 1) {
+    throw err.validation('只能在普通场景模式中添加场外说明')
+  }
+}
+
 async function runGenerationOnServer(
   db: DB,
   input: ServerGenerationInput,
   signal: AbortSignal,
 ): Promise<ServerGenerationResult> {
+  if (input.sceneNote) {
+    if (!input.retryUserMessageId || input.systemNote || input.mode) throw err.validation('缺少本轮用户消息')
+    await assertSceneNoteScope(db, input.userId, input.conversationId)
+  }
   let conversation = await ownedConversation(db, input.userId, input.conversationId)
   // 占位标题的新对话在第一句话发出后换成这句本身，列表里才分得清谁是谁
-  conversation = await nameNewConversation(db, input.userId, conversation, input.content)
+  if (!input.sceneNote) conversation = await nameNewConversation(db, input.userId, conversation, input.content)
 
   // 幂等检查要在替换旧回复或验证重试目标之前：同一请求的重发不会重复改历史。
   if (!input.systemNote) {
@@ -2246,6 +2264,9 @@ async function runGenerationOnServer(
     throw err.validation('无法在此生成模式重试用户消息')
   }
   const retrySource = retrying ? await userMessageForReplyRetry(db, input) : null
+  if (input.sceneNote && retrySource) {
+    conversation = await nameNewConversation(db, input.userId, conversation, retrySource.content)
+  }
   const clientNonce = input.systemNote ? undefined : input.clientNonce
   let regeneratedContent: string | null = null
   if (regenerating && !signal.aborted) {
@@ -2721,19 +2742,18 @@ async function runGenerationOnServer(
       ? userText.trim() || userRow.content.trim()
       : userText)
   const imageBlock = imageKeywordBlock(imageSettings, keywordUserText)
+  const spokenInput = userRow?.type === 'voice'
+    ? userText.trim() || userRow.content.trim() || '[语音]（暂无转写，用户刚发来一条语音消息）'
+    : userText
   const { messages: chatMessages, memoryItemIds } = composeChatPrompt({
     persona: aiRepo.mapPersona(persona),
     memory,
     recent,
     // 用户发的是语音时，输入用转写文本：优先本轮正文，其次库里已转写好的消息内容，
     // 都没有才给占位说明，模型不至于对着空输入胡编
-    userInput:
-      input.systemNote ??
-      (userRow?.type === 'voice'
-        ? userText.trim() ||
-          userRow.content.trim() ||
-          '[语音]（暂无转写，用户刚发来一条语音消息）'
-        : userText),
+    userInput: input.systemNote ?? (input.sceneNote
+      ? `[场外说明：仅用于调整本轮回复，不是角色台词或已经发生的剧情；不要复述或记忆说明。]\n${input.sceneNote}\n[以下才是本轮场景消息]\n${spokenInput}`
+      : spokenInput),
     userName: owner?.display_name ?? '用户',
     quoted,
     userImages: imageInput.userImages,

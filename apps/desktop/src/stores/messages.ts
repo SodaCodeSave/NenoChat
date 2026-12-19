@@ -65,6 +65,8 @@ export interface SendOptions {
 }
 
 export interface FailedComposerMessage {
+  /** 本次发送附带的临时指令；和失败气泡一起仅留在内存。 */
+  sceneNote?: string
   clientNonce: string
   content: string
   reason: string
