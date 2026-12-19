@@ -49,31 +49,79 @@ const GO_VERBS = ['去', '到', '往', '回', '过去', '来', '走']
 
 const NEGATIONS = ['不想', '不去', '别去', '不用去', '不要去', '没必要去', '不是去']
 
-/** 关键词出现位置往前看一小段，判断是「要去」还是「不去」 */
-function looksLikeGoing(content: string, index: number): boolean {
-  const before = content.slice(Math.max(0, index - 6), index)
-  if (NEGATIONS.some((word) => before.includes(word.replace(/去$/, '')) || before.includes(word))) return false
-  return GO_VERBS.some((verb) => before.includes(verb))
+/** 引语、假设和明确由别人独自执行的行动不能移动用户。 */
+const FUTURE_TRAVEL = /明天|后天|明早|明晚|下(?:一)?(?:周|星期|礼拜|个星期|个礼拜|个月)|改天|稍后|过会儿|等会儿|待会儿|晚点|到时候|下次/u
+
+function explicitlyDeferred(before: string): boolean {
+  return FUTURE_TRAVEL.test(before) && !/(?:现在|这就|立即|马上|立刻)/u.test(before)
 }
 
-/**
- * 找出用户要去的地点。命中多个时取关键词最长的那一个
- * （「河岸咖啡」比「咖啡」更具体，避免口语简称盖过全名）。
- */
+export function isDeferredWorldMove(content: string): boolean {
+  const actions = movementClauses(content).flatMap((clause) => {
+    const verb = /(?:过去|回家|出门|去|到(?!时候)|往|回(?!头)|走)/u.exec(clause)
+    return verb ? [clause.slice(0, verb.index)] : []
+  })
+  return actions.length > 0 && actions.every(explicitlyDeferred)
+}
+
+function moveClauseAllowed(clause: string, before: string): boolean {
+  if (explicitlyDeferred(before)) return false
+  if (/如果|假如|要是|倘若|假设/.test(clause)) return false
+  if (NEGATIONS.some((word) => before.includes(word.replace(/去$/, '')) || before.includes(word))) return false
+  const subject = before.match(/(?:我们|咱们|我俩|我|你们|你|他|她|他们|她们)(?!的)/g)?.at(-1)
+  if (subject && /^(?:你|你们|他|她|他们|她们)$/.test(subject)) {
+    // 「你带我去」「你陪我去」明确包含用户。
+    if (!/(?:带|领|陪|送|拉|牵)(?:着)?我/.test(before)) return false
+  }
+  return true
+}
+
+function movementClauses(content: string): string[] {
+  return content.replace(/“[^”]*(?:”|$)|「[^」]*(?:」|$)|『[^』]*(?:』|$)|‘[^’]*(?:’|$)|"[^"]*(?:"|$)|`[^`]*(?:`|$)/g, ' ')
+    .split(/[，,。！？!?；;：:\n]/u)
+}
+
+/** 仅用于禁止工具和回家兜底：本轮明确在说别人独自移动。 */
+export function isOtherOnlyMove(content: string): boolean {
+  const clauses = movementClauses(content)
+  const other = /(?:你们|你|他们|她们|他|她)(?!的)[^，。！？；]{0,16}(?:去|到|往|回|走)/
+  const included = /(?:我们|咱们|我俩|我(?:要|想|先|也|去|回|走)|(?:带|领|陪|送|拉|牵)(?:着)?我)/
+  return clauses.some((clause) => other.test(clause) && !included.test(clause)) &&
+    !clauses.some((clause) => included.test(clause) && /(?:去|到|往|回|走)/.test(clause))
+}
+
+/** 找出用户要去的地点；每个目的地只检查其所在分句。 */
 export function detectMoveTarget(content: string, places: IntentPlace[]): IntentPlace | null {
   let best: { place: IntentPlace; weight: number } | null = null
-
-  for (const place of places) {
-    for (const keyword of [place.name, ...aliasesOf(place)]) {
-      const index = content.indexOf(keyword)
-      if (index < 0) continue
-      if (!looksLikeGoing(content, index)) continue
-      const weight = keyword.length
-      if (!best || weight > best.weight) best = { place, weight }
+  for (const clause of movementClauses(content)) {
+    for (const place of places) {
+      for (const keyword of [place.name, ...aliasesOf(place)]) {
+        let index = clause.indexOf(keyword)
+        while (index >= 0) {
+          const before = clause.slice(0, index)
+          const nearby = before.slice(-6)
+          if (GO_VERBS.some((verb) => nearby.includes(verb)) && moveClauseAllowed(clause, before)) {
+            if (!best || keyword.length > best.weight) best = { place, weight: keyword.length }
+          }
+          index = clause.indexOf(keyword, index + keyword.length)
+        }
+      }
     }
   }
-
   return best?.place ?? null
+}
+
+/** 目的地明确出现在本轮行动中但不属于用户时，拒绝模型替用户移动。 */
+export function isMoveTargetBlocked(content: string, place: IntentPlace): boolean {
+  const mentioned = [place.name, ...aliasesOf(place)].some((keyword) => {
+    let index = content.indexOf(keyword)
+    while (index >= 0) {
+      if (GO_VERBS.some((verb) => content.slice(Math.max(0, index - 6), index).includes(verb))) return true
+      index = content.indexOf(keyword, index + keyword.length)
+    }
+    return false
+  })
+  return mentioned && !detectMoveTarget(content, [place])
 }
 
 /* ------------------------------- 购买 ------------------------------- */

@@ -102,7 +102,7 @@ function startUpstream(): Promise<void> {
       const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === 'user')
       const userText = typeof lastUser?.content === 'string' ? lastUser.content : ''
       const homeReply = /散步测试([甲乙丙丁戊己庚])/.exec(userText)?.[1]
-      const homeText = ({
+      const homeText = userText.includes('你自己回家') ? '*我们到家了。*' : ({
         甲: '*我牵着你的手，把你带回了家。*',
         乙: '*我们到家了。*',
         丙: '我们要不要回家？',
@@ -117,7 +117,7 @@ function startUpstream(): Promise<void> {
           ? { name: 'purchase_product', args: { productName: '铁', quantity: 2 } }
           : isNpc && (userText.includes('咖啡师') || userText.includes('工作'))
             ? { name: 'apply_for_job', args: { jobTitle: '咖啡师' } }
-            : !isNpc && (userText.includes('去河岸咖啡') || homeReply === '戊')
+            : !isNpc && (userText.includes('去河岸咖啡') || userText.includes('你忘了吗，你要去咖啡厅面试店员呀') || homeReply === '戊')
               ? { name: 'move_to_location', args: { locationName: '河岸咖啡' } }
               : userText.includes('工时检查')
                 ? { name: 'start_work_shift', args: {} }
@@ -538,6 +538,29 @@ describe('@ 店员点单', () => {
     expect(primary!.system).toContain('林夏')
     expect(primary!.system).toContain('周叔')
     expect(primary!.system).toContain('不要另编地名或人名')
+  })
+
+  it.each([
+    '你忘了吗，你要去咖啡厅面试店员呀，不然你都没钱吃饭',
+    '你自己回家休息吧',
+  ])('提醒角色独自行动不会移动用户：%s', async (content) => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    try {
+      const session = await client.query('SELECT actor_id FROM ai_sessions WHERE conversation_id = $1', [conversationId])
+      const companionId = String(session.rows[0].actor_id)
+      await client.query('UPDATE world_shifts SET active = 0 WHERE actor_id = ANY($1::text[])', [[selfActorId, companionId]])
+      await client.query("UPDATE world_actors SET location_id = $1, activity_kind = 'idle' WHERE id = ANY($2::text[])", [storeLocationId, [selfActorId, companionId]])
+      const clientNonce = content.includes('面试') ? 'solo-reminder-cafe' : 'solo-reminder-home'
+      expect((await api('POST', '/messages', { token, body: { conversationId, clientNonce, type: 'text', content } })).status).toBeLessThan(300)
+      expect((await api('POST', '/ai/generations', { token, body: { conversationId, clientNonce, content } })).status).toBe(200)
+      const actors = await client.query('SELECT location_id FROM world_actors WHERE id = ANY($1::text[])', [[selfActorId, companionId]])
+      expect(actors.rows.map((row) => row.location_id)).toEqual([storeLocationId, storeLocationId])
+      const { resetForTests } = await import('../src/http/plugins/rate-limit')
+      resetForTests()
+    } finally {
+      await client.end()
+    }
   })
 
   it('说「我们去河岸咖啡」会真的移动，站在一起的角色一起过去', async () => {

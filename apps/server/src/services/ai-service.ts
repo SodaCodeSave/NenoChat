@@ -1,4 +1,6 @@
 import {
+  isOtherOnlyMove,
+  isDeferredWorldMove,
   ChatMode,
   ContactRelation,
   ConversationType,
@@ -2548,6 +2550,7 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         userActorId,
         companionCanLead: true,
+        userText: input.content,
         allowAppointmentResponse: allowWorldResponse,
         allowAppointmentDraft: allowWorldResponse && !retrying,
         actionJournal: worldActions,
@@ -2929,6 +2932,7 @@ async function runGenerationOnServer(
     const userActorId = worldContext?.userActorId
     if (
       !worldId || !worldActorId || !originId || !userActorId || !worldToolset || signal.aborted ||
+      isOtherOnlyMove(input.content) || isDeferredWorldMove(input.content) ||
       /(?:不想|不要|不肯|暂时不|先不)回家/.test(input.content) ||
       worldActions?.hasRejected('move') ||
       worldToolset.actions().some((action) => action.name === 'move_to_location')
@@ -4709,6 +4713,7 @@ async function runSceneParticipants(input: {
       worldId: input.worldId,
       actorId,
       userActorId: input.userActorId,
+      userText: input.content,
       // 和主角色、和购买兜底共用同一个前缀：这一轮同一件商品只会成交一次，
       // 店员再调一次 purchase_product 读到的是「已经买过」，不会二次扣款
       generationKey: input.generationKey,

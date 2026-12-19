@@ -1,6 +1,9 @@
 import { proposeShop } from './world-property-business'
 import { moveOutcome, outcomeForTool, purchaseOutcome, type WorldActionJournal, type WorldActionKind, type WorldActionOutcome } from './world-action-outcome'
 import {
+  isMoveTargetBlocked,
+  isOtherOnlyMove,
+  isDeferredWorldMove,
   isOpenAt,
   renderOpenHours,
   worldClock,
@@ -31,6 +34,8 @@ export interface WorldToolsetOptions {
   userActorId: string | null
   /** 本轮生成的幂等前缀，保证工具重放不会二次扣款 */
   generationKey: string
+  /** 当前用户输入，用于校验移动对象。 */
+  userText?: string
   /** 主角色在用户同意后的同行场景里可以主动带路；NPC 保留按用户明确请求移动。 */
   companionCanLead?: boolean
   allowAppointmentResponse?: boolean
@@ -612,6 +617,9 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
 
       case 'move_to_location': {
         const wanted = str(args.locationName)
+        if (options.userText && (isDeferredWorldMove(options.userText) || isOtherOnlyMove(options.userText))) {
+          return rejected('move', wanted, '没有移动：用户说的是未来行程或别人独自移动')
+        }
         if (!options.userActorId) return rejected('move', wanted, '没有移动：用户在世界里没有身份')
         if (!wanted) return rejected('move', wanted, '没有移动：没有指定目的地')
         const locations = await repo.listLocations(db, worldId)
@@ -619,6 +627,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
         const matches = exact.length ? exact : locations.filter((row) => row.name.includes(wanted))
         if (matches.length !== 1) return rejected('move', wanted,
           matches.length ? `没有移动：有多个地点符合「${wanted}」，请确认地点全名` : `没有移动：镇上没有叫「${wanted}」的地方`)
+        if (options.userText && isMoveTargetBlocked(options.userText, { id: matches[0]!.id, name: matches[0]!.name, kind: matches[0]!.kind })) return rejected('move', wanted, '没有移动：用户没有表示自己要去该地点')
         const moved = await world.moveWithCompanion(db, {
           worldId,
           ownerId,

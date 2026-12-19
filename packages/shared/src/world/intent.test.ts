@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectMoveTarget, detectPurchaseIntent, type IntentPlace, type IntentProduct } from './intent'
+import { isDeferredWorldMove, detectMoveTarget, detectPurchaseIntent, isMoveTargetBlocked, isOtherOnlyMove, type IntentPlace, type IntentProduct } from './intent'
 
 const PLACES: IntentPlace[] = [
   { id: 'p-cafe', name: '河岸咖啡', kind: 'business' },
@@ -20,6 +20,39 @@ describe('识别「要去某地」', () => {
     expect(target('我去便利店买瓶水')).toBe('p-store')
     expect(target('去咖啡馆坐坐')).toBe('p-cafe')
     expect(target('回家')).toBe('p-home')
+  })
+
+  it('只提醒别人、询问、假设或引用时不移动用户', () => {
+    for (const text of ['你忘了吗，你要去咖啡厅面试店员呀，不然你都没钱吃饭', '他要去咖啡馆', '你去咖啡馆了吗？', '如果我去咖啡馆就好了', '他说“我去咖啡馆”']) expect(target(text)).toBeNull()
+  })
+
+  it('按分句识别用户和同行者的目的地', () => {
+    expect(target('你去便利店，我去咖啡馆')).toBe('p-cafe')
+    expect(target('你带我去咖啡馆')).toBe('p-cafe')
+    expect(target('我们去咖啡馆')).toBe('p-cafe')
+  })
+
+  it('工具按目的地拦截他人、假设和引语，保留其他分句里的用户目的地', () => {
+    const cafe = PLACES[0]!
+    const store = PLACES[1]!
+    expect(isMoveTargetBlocked('你去咖啡馆，我去便利店', cafe)).toBe(true)
+    expect(isMoveTargetBlocked('你去咖啡馆，我去便利店', store)).toBe(false)
+    expect(isMoveTargetBlocked('如果我去咖啡馆', cafe)).toBe(true)
+    expect(isMoveTargetBlocked('他说“我去咖啡馆”', cafe)).toBe(true)
+    expect(isOtherOnlyMove('你忘了吗，你要去咖啡厅面试店员呀，不然你都没钱吃饭')).toBe(true)
+    expect(isOtherOnlyMove('你去咖啡馆，我去便利店')).toBe(false)
+    expect(isOtherOnlyMove('你带我去咖啡馆')).toBe(false)
+  })
+
+  it('未来计划不会立刻移动，地点与相邻分句不会串线', () => {
+    expect(target('明天我去咖啡厅')).toBeNull()
+    expect(target('我们明天去咖啡厅')).toBeNull()
+    expect(isMoveTargetBlocked('我们明天去咖啡厅', PLACES[0]!)).toBe(true)
+    expect(isDeferredWorldMove('明天我们一起回家')).toBe(true)
+    expect(isDeferredWorldMove('到时候我们一起回家')).toBe(true)
+    expect(target('我现在去咖啡厅，明天再去公寓')).toBe('p-cafe')
+    expect(target('我去咖啡厅看看明天的菜单')).toBe('p-cafe')
+    expect(isDeferredWorldMove('我现在去咖啡厅，明天再回家')).toBe(false)
   })
 
   it('否定句不移动', () => {
