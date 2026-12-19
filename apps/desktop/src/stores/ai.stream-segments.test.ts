@@ -61,8 +61,8 @@ afterEach(() => {
  * 气泡必须一直有字，直到正式消息上屏才摘掉那一段。
  */
 describe('分段流式气泡的占位交接', () => {
-  function feed(store: ReturnType<typeof useAiStore>, generationId: string, delta: string): void {
-    store.applyServerDelta({ generationId, conversationId: 'c1', index: 0, delta })
+  function feed(store: ReturnType<typeof useAiStore>, generationId: string, delta: string, index = 1): void {
+    store.applyServerDelta({ generationId, conversationId: 'c1', index, delta })
     vi.advanceTimersByTime(20)
   }
 
