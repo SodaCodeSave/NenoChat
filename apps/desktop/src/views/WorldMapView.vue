@@ -5,6 +5,7 @@ import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
+import WorldContextActions from '@/components/world/WorldContextActions.vue'
 import WorldProperties from '@/components/world/WorldProperties.vue'
 import WorldHousing from '@/components/world/WorldHousing.vue'
 import WorldRecap from '@/components/world/WorldRecap.vue'
@@ -419,6 +420,7 @@ watch(worldId, async () => {
 
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto">
           <div class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid">
+            <WorldContextActions :map="map" />
             <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
             <WorldProperties :map="map" @changed="refresh" />
             <WorldHousing :map="map" @changed="refresh" />

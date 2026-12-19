@@ -3,9 +3,9 @@ import { computed, ref, watch } from 'vue'
 import type { WorldBusinessView } from '@nenochat/shared'
 import { useWorldStore } from '@/stores/world'
 
-const props = defineProps<{ worldId: string; business: WorldBusinessView; currency: string; locationId: string | null; balance: number | null }>()
+const props = defineProps<{ worldId: string; business: WorldBusinessView; currency: string; locationId: string | null; balance: number | null; productId?: string; locationName?: string }>()
 const world = useWorldStore()
-const product = computed(() => props.business.products.find((item) => item.id === props.business.lastPurchaseProductId))
+const product = computed(() => props.business.products.find((item) => item.id === (props.productId ?? props.business.lastPurchaseProductId)))
 const draft = ref<{ id: string; price: number; locationId: string; nonce: string } | null>(null)
 const busy = ref(false)
 const feedback = ref('')
@@ -15,7 +15,8 @@ const blocked = computed(() => {
   if (item.soldOut || item.stock === 0) return '暂时售罄'
   if (!props.business.open) return '店铺未营业'
   if (props.locationId !== props.business.locationId) return '到店后可复购'
-  if (props.balance == null || props.balance < item.price) return '余额不足'
+  if (props.balance == null) return '无法读取余额'
+  if (props.balance < item.price) return '余额不足'
   return null
 })
 watch(() => [props.worldId, props.business.id, product.value?.id, product.value?.price] as const, (next, prev) => {
@@ -49,12 +50,12 @@ async function confirm(): Promise<void> {
 <template>
   <div class="mt-1.5 rounded-lg bg-raised px-2 py-0.5 text-[12px]">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span>上次买过：{{ product?.name ?? '已下架商品' }}</span>
-      <button v-if="!draft && !blocked" type="button" class="press min-h-11 px-2 text-accent" :disabled="busy" @click="review">再买一次</button>
+      <span>{{ productId ? '购买' : '上次买过' }}：{{ product?.name ?? '已下架商品' }}<template v-if="productId && product"> · {{ product.price }} {{ currency }}</template></span>
+      <button v-if="!draft && !blocked" type="button" class="press min-h-11 px-2 text-accent" :disabled="busy" @click="review">{{ productId ? '购买' : '再买一次' }}</button>
       <span v-else-if="blocked" class="text-muted">{{ blocked }}</span>
     </div>
     <div v-if="draft" class="flex flex-wrap items-center gap-2" aria-label="确认复购">
-      <span>1 件 · {{ draft.price }} {{ currency }}</span>
+      <span>{{ locationName ?? business.name }} · 1 件 · {{ draft.price }} {{ currency }}</span>
       <button type="button" class="press min-h-11 rounded-lg bg-accent-soft px-2 text-accent" :disabled="busy || !!blocked" @click="confirm">确认购买</button>
       <button type="button" class="press min-h-11 px-2 text-muted" :disabled="busy" @click="draft = null">取消</button>
     </div>
