@@ -55,6 +55,7 @@ import * as memoryRepo from '../db/repo/memory'
 import { DEFAULT_WORLD_BEHAVIOR, readWorldBehavior, type WorldBehavior } from '../db/repo/settings'
 import { err } from '../util/errors'
 import { now } from '../util/clock'
+import { detectCompletedHomeReturn } from './world-return-intent'
 
 /**
  * World 服务：聊天优先世界模拟的唯一写入入口。
@@ -1937,6 +1938,65 @@ export async function applyMoveIntent(
     companionId: input.companionId ?? null,
   })
   return moved
+}
+
+/**
+ * 回复的文字兜底只认双方一起回到住处，不能把不在场的用户或在上班的人带走。
+ * 锁定两人再校验出发地点，避免生成期间用户在地图上移动时被拉回旧场景。
+ */
+export async function applyCompletedHomeReturn(
+  db: DB,
+  input: {
+    worldId: string
+    ownerId: string
+    userActorId: string
+    companionId: string
+    originId: string
+    text: string
+    signal: AbortSignal
+  },
+): Promise<{ locationName: string; movedNames: string[] } | null> {
+  if (input.signal.aborted || !/回|到|抵达|走进/.test(input.text)) return null
+  const locations = (await repo.listLocations(db, input.worldId)).filter((row) => row.kind === 'home')
+  if (!locations.length) return null
+  const destination = detectCompletedHomeReturn(input.text, locations.map((row) => row.name))
+  if (!destination || input.signal.aborted) return null
+
+  return withTx(db, async (tx) => {
+    const actors = await all<repo.ActorRow>(
+      tx,
+      'SELECT * FROM world_actors WHERE world_id = ? AND id IN (?, ?) ORDER BY id FOR UPDATE',
+      [input.worldId, input.userActorId, input.companionId],
+    )
+    const user = actors.find((row) => row.id === input.userActorId && row.kind === 'user' && row.user_id === input.ownerId)
+    const companion = actors.find((row) => row.id === input.companionId && row.kind === 'ai')
+    if (!user || !companion || actors.some((row) => row.location_id !== input.originId || row.activity_kind === 'working')) {
+      return null
+    }
+    const mine = locations.find((row) => row.id === companion.home_location_id)
+    const yours = locations.find((row) => row.id === user.home_location_id)
+    const named = locations.filter((row) => row.name === destination)
+    const sharedHome = mine && yours && mine.id !== yours.id
+      ? undefined
+      : mine ?? yours ?? (locations.length === 1 ? locations[0] : undefined)
+    const target = destination === '我家'
+      ? mine ?? sharedHome
+      : destination === '你家'
+        ? yours ?? sharedHome
+        : named.length === 1
+          ? named[0]
+          : named.length === 0
+            ? sharedHome
+            : undefined
+    if (!target || input.signal.aborted) return null
+    return moveWithCompanion(tx, {
+      worldId: input.worldId,
+      ownerId: input.ownerId,
+      actorId: user.id,
+      companionId: companion.id,
+      locationId: target.id,
+    })
+  })
 }
 
 /* ------------------------------ 城镇概览 ------------------------------ */

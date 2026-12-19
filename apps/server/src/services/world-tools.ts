@@ -24,6 +24,8 @@ export interface WorldToolsetOptions {
   userActorId: string | null
   /** 本轮生成的幂等前缀，保证工具重放不会二次扣款 */
   generationKey: string
+  /** 主角色在用户同意后的同行场景里可以主动带路；NPC 保留按用户明确请求移动。 */
+  companionCanLead?: boolean
   onToolStatus?: (tool: string, phase: 'start' | 'done') => void
 }
 
@@ -564,7 +566,19 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
   }
 
   return {
-    tools: TOOL_DEFS,
+    tools: options.companionCanLead
+      ? TOOL_DEFS.map((tool) => tool.function.name === 'move_to_location'
+        ? {
+          ...tool,
+          function: {
+            ...tool.function,
+            description: tool.function.description +
+              ' 两人本来就在一起、都没在上班，用户已同意同行且剧情确实在本轮抵达时，即使是你带路也要调用。' +
+              '用镇子概览里的地点全名；仅提议、计划、回忆、独自前往时不要调用。',
+          },
+        }
+        : tool)
+      : TOOL_DEFS,
     call,
     labelOf: (name) => LABELS[name] ?? name,
     actions: () => [...executed],

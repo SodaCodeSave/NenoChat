@@ -107,8 +107,19 @@ function startUpstream(): Promise<void> {
           ? 'apply_for_job'
           : null
       const wantsToolCall = isNpc && !hasToolResult && toolToCall !== null
+      const homeReply = /散步测试([甲乙丙丁戊己庚])/.exec(userText)?.[1]
+      const homeText = ({
+        甲: '*我牵着你的手，把你带回了家。*',
+        乙: '*我们到家了。*',
+        丙: '我们要不要回家？',
+        丁: '*我陪你回到公寓。*',
+        戊: '*我们到家了。*',
+        己: '*我一个人回到公寓了。*',
+        庚: '昨天我们一起回到了家。',
+      } as Record<string, string>)[homeReply ?? '']
+      const primaryText = homeText ?? '嗯，我在忙，等我一下。'
       // 主角色这边：用户说要去某个地方就得真的调用移动
-      const wantsMove = !isNpc && !hasToolResult && userText.includes('去河岸咖啡')
+      const wantsMove = !isNpc && !hasToolResult && (userText.includes('去河岸咖啡') || homeReply === '戊')
 
       if (body.stream) {
         // 流式也要能回工具调用：主角色的移动请求走的就是这条分支
@@ -143,7 +154,7 @@ function startUpstream(): Promise<void> {
           return
         }
 
-        const text = isNpc ? '给你，拿铁一杯。' : '嗯，我在忙，等我一下。'
+        const text = isNpc ? '给你，拿铁一杯。' : primaryText
         sse(res, [
           {
             id: 'chatcmpl-stream',
@@ -189,7 +200,7 @@ function startUpstream(): Promise<void> {
                 index: 0,
                 message: {
                   role: 'assistant',
-                  content: isNpc ? '好的，一杯拿铁，20 金币。' : '嗯，我在忙，等我一下。',
+                  content: isNpc ? '好的，一杯拿铁，20 金币。' : primaryText,
                 },
               },
             ],
@@ -498,6 +509,70 @@ describe('@ 店员点单', () => {
     const companion = after.json.map.actors.find((row: any) => row.id === companionId)
     expect(self.locationId).toBe(cafeLocationId)
     expect(companion.locationId).toBe(cafeLocationId)
+  })
+
+  it.each([
+    { name: '散步测试甲', streamEnabled: true, outcome: 'home' },
+    { name: '散步测试乙', streamEnabled: false, outcome: 'home' },
+    { name: '散步测试丙', streamEnabled: true, outcome: 'no-op' },
+    { name: '散步测试丁', streamEnabled: true, outcome: 'separate' },
+    { name: '散步测试戊', streamEnabled: true, outcome: 'tool' },
+    { name: '散步测试己', streamEnabled: false, outcome: 'no-op' },
+    { name: '散步测试庚', streamEnabled: false, outcome: 'no-op' },
+  ])('主角色实际带用户到家才联动位置：$name（$outcome）', async ({ name, streamEnabled, outcome }) => {
+    const settings = await api('PATCH', '/ai/settings', {
+      token, body: { streamEnabled, segmentEnabled: false },
+    })
+    expect(settings.status).toBe(200)
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    let companionId = ''
+    let homeId = ''
+    try {
+      const session = await client.query('SELECT actor_id FROM ai_sessions WHERE conversation_id = $1', [conversationId])
+      companionId = String(session.rows[0].actor_id)
+      const home = await client.query(
+        "SELECT id FROM world_locations WHERE world_id = $1 AND kind = 'home' LIMIT 1",
+        [worldId],
+      )
+      homeId = String(home.rows[0].id)
+      await client.query('UPDATE world_shifts SET active = 0 WHERE actor_id = ANY($1::text[])', [
+        [selfActorId, companionId],
+      ])
+      await client.query(
+        "UPDATE world_actors SET location_id = $1, activity_kind = 'idle' WHERE id = ANY($2::text[])",
+        [outcome === 'tool' ? storeLocationId : cafeLocationId, [selfActorId, companionId]],
+      )
+      if (outcome === 'separate') {
+        await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [storeLocationId, selfActorId])
+      }
+    } finally {
+      await client.end()
+    }
+
+    const historyBefore = await api('GET', `/conversations/${conversationId}/messages?limit=50`, { token })
+    const priorAnnouncements = historyBefore.json.messages.filter((row: any) =>
+      row.senderType === 'system' && row.content === '*你们一起到了公寓*').length
+    const clientNonce = `scene-home-${name.charCodeAt(name.length - 1)}`
+    const sent = await api('POST', '/messages', {
+      token, body: { conversationId, clientNonce, type: 'text', content: name },
+    })
+    expect(sent.status).toBeLessThan(300)
+    const generated = await api('POST', '/ai/generations', {
+      token, body: { conversationId, content: name, clientNonce },
+    })
+    expect(generated.status).toBe(200)
+
+    const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
+    const self = after.json.map.actors.find((row: any) => row.isSelf)
+    const companion = after.json.map.actors.find((row: any) => row.id === companionId)
+    expect(self.locationId).toBe(outcome === 'home' ? homeId : outcome === 'separate' ? storeLocationId : cafeLocationId)
+    expect(companion.locationId).toBe(outcome === 'home' ? homeId : cafeLocationId)
+    const history = await api('GET', `/conversations/${conversationId}/messages?limit=50`, { token })
+    expect(history.json.messages.filter((row: any) =>
+      row.senderType === 'system' && row.content === '*你们一起到了公寓*').length).toBe(
+      priorAnnouncements + (outcome === 'home' ? 1 : 0),
+    )
   })
 
   it('模型没调移动工具时，服务端照样按去意挪位置', async () => {

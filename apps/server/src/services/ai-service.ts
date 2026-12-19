@@ -2525,6 +2525,7 @@ async function runGenerationOnServer(
         worldId,
         actorId: worldActorId,
         userActorId,
+        companionCanLead: true,
         generationKey: `${input.conversationId}:${input.clientNonce}`,
         onToolStatus: (tool, phase) => {
           void emitAiToolStatus(db, { conversationId: input.conversationId, tool, phase }).catch(() => {})
@@ -2897,6 +2898,33 @@ async function runGenerationOnServer(
     })
   }
 
+  const syncCompletedWorldReturn = async (reply: string): Promise<void> => {
+    const originId = worldContext?.self.locationId
+    const userActorId = worldContext?.userActorId
+    if (
+      !worldId || !worldActorId || !originId || !userActorId || !worldToolset || signal.aborted ||
+      /(?:不想|不要|不肯|暂时不|先不)回家/.test(input.content) ||
+      worldToolset.actions().some((action) => action.name === 'move_to_location')
+    ) return
+    const moved = await worldService.applyCompletedHomeReturn(db, {
+      worldId,
+      ownerId: input.userId,
+      userActorId,
+      companionId: worldActorId,
+      originId,
+      text: reply,
+      signal,
+    }).catch(() => null)
+    if (moved?.movedNames.length === 2) {
+      await appendSystemMessage(db, {
+        conversationId: input.conversationId,
+        senderType: 'system',
+        type: 'system',
+        content: `*你们一起到了${moved.locationName}*`,
+      }).catch(() => null)
+    }
+  }
+
   // 流式开关与自动分段任一开启就走流式上游：
   // 前者为了逐字打字气泡，后者为了「切好一段就立刻发出一段」
   if (persona.is_system === 1 || (!settings.streamEnabled && !settings.segmentEnabled)) {
@@ -2968,6 +2996,7 @@ async function runGenerationOnServer(
         await aiRepo.trackGenerationMessages(db, generationId, deliveredIds)
       }
       signal.throwIfAborted()
+      await syncCompletedWorldReturn(reply)
       await aiRepo.finishGeneration(db, generationId, {
         status: 'done',
         messageIds: deliveredIds,
@@ -3077,7 +3106,7 @@ async function runGenerationOnServer(
   }
 
   try {
-    const { usage } = await runToolLoop({
+    const { usage, content: reply } = await runToolLoop({
       db,
       signal,
       apiKeys,
@@ -3155,6 +3184,7 @@ async function runGenerationOnServer(
     }
 
     signal.throwIfAborted()
+    await syncCompletedWorldReturn(reply)
     await aiRepo.finishGeneration(db, generationId, {
       status: 'done',
       messageIds,
