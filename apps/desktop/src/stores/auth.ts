@@ -104,6 +104,7 @@ function classifyFailure(e: unknown): Exclude<RestoreFailure, null> {
  */
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<User | null>(null)
+  const sessionServerId = ref<string | null>(null)
   const status = ref<AuthStatus>('idle')
   const settings = ref<UserSettings | null>(null)
   const notificationSettings = ref<NotificationSettings | null>(null)
@@ -124,6 +125,11 @@ export const useAuthStore = defineStore('auth', () => {
   /** 离线态：凭证没能恢复但本地镜像可用，允许只读浏览，后台继续自动重试 */
   const isOffline = computed(() => status.value === 'offline' && user.value !== null)
   const currentServerId = computed(() => useServersStore().currentId)
+  const draftOwner = computed<readonly [string, string] | null>(() => {
+    const serverId = sessionServerId.value
+    if (!serverId || serverId !== currentServerId.value || !user.value || (!isAuthenticated.value && !isOffline.value)) return null
+    return [serverId, user.value.id]
+  })
 
   const devicePayload = () => ({
     id: deviceId(),
@@ -151,6 +157,7 @@ export const useAuthStore = defineStore('auth', () => {
     tokens: { accessToken: string; refreshToken: string; expiresIn?: number }
   }, credentials?: SavedCredentials): Promise<void> {
     const serverId = currentServerId.value
+    sessionServerId.value = serverId
     user.value = payload.user
     accessToken.value = payload.tokens.accessToken
     accessExpiresAt.value =
@@ -364,6 +371,7 @@ export const useAuthStore = defineStore('auth', () => {
     const cached = readCachedUser(serverId)
     if (!serverId || !hasLocalDb() || !cached) return false
 
+    sessionServerId.value = currentServerId.value
     user.value = cached
     accessToken.value = null
     accessExpiresAt.value = 0
@@ -386,6 +394,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 用户主动从离线态去登录页：保留钥匙串凭证，重登成功后仍可继续自动登录 */
   function leaveOffline(): void {
+    sessionServerId.value = null
     user.value = null
     accessToken.value = null
     accessExpiresAt.value = 0
@@ -516,6 +525,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function clearSession(): Promise<void> {
     const serverId = currentServerId.value
+    sessionServerId.value = null
     user.value = null
     accessToken.value = null
     accessExpiresAt.value = 0
@@ -557,6 +567,7 @@ export const useAuthStore = defineStore('auth', () => {
     hasStoredCredential,
     isAuthenticated,
     isOffline,
+    draftOwner,
     bindServer,
     login,
     loginLocal,

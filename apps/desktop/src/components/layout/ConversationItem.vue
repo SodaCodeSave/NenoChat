@@ -12,6 +12,8 @@ import {
   messagePreview,
   messagePreviewFromSummary,
 } from '@/composables/conversation'
+import { hasDraft, makeDraftKey } from '@/composables/drafts'
+import { useAuthStore } from '@/stores/auth'
 import { useLongPress } from '@/composables/use-long-press'
 import { useMessagesStore } from '@/stores/messages'
 import { useConversationsStore } from '@/stores/conversations'
@@ -27,6 +29,8 @@ const emit = defineEmits<{ (e: 'select', id: string): void; (e: 'context', paylo
 const messages = useMessagesStore()
 const conversations = useConversationsStore()
 const ui = useUiStore()
+const auth = useAuthStore()
+const draft = computed(() => hasDraft(makeDraftKey(auth.draftOwner, props.conversation.id)))
 
 const titleOf = useConversationTitle()
 const title = computed(() => titleOf(props.conversation))
@@ -44,9 +48,10 @@ const pinned = computed(() => Boolean(props.conversation.pinnedAt))
 const unread = computed(() => props.conversation.unreadCount ?? 0)
 const mentions = computed(() => props.conversation.mentionCount ?? 0)
 const accessibleLabel = computed(() => {
-  if (mentions.value > 0) return `${title.value}, ${mentions.value} 条提及`
-  if (unread.value > 0) return `${title.value}, ${unread.value} 条未读`
-  return title.value
+  const label = draft.value ? `${title.value}，有草稿` : title.value
+  if (mentions.value > 0) return `${label}, ${mentions.value} 条提及`
+  if (unread.value > 0) return `${label}, ${unread.value} 条未读`
+  return label
 })
 /** 选中态是否用实心主题色底，决定内部文字与角标要反色 */
 const activeAccent = computed(() => props.active && ui.conversationActiveStyle === 'accent')
@@ -84,7 +89,7 @@ async function togglePin(event: MouseEvent): Promise<void> {
     tabindex="0"
     :aria-current="props.active ? 'true' : undefined"
     :aria-label="accessibleLabel"
-    :title="props.collapsed ? title : undefined"
+    :title="props.collapsed ? accessibleLabel : undefined"
     class="press group relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl px-2 py-[var(--conv-row-gap)] transition-colors active:bg-surface-3"
     :class="props.active ? 'conv-row-active' : 'hover:bg-surface-2'"
     @click="onTap"
@@ -129,6 +134,7 @@ async function togglePin(event: MouseEvent): Promise<void> {
         </span>
       </div>
       <div class="mt-0.5 flex items-center gap-1">
+        <span v-if="draft" class="shrink-0 text-[11px] font-medium" :class="activeAccent ? 'text-accent-text' : 'text-mention'">草稿</span>
         <span class="truncate text-[12px]" :class="activeAccent ? 'text-accent-text' : 'text-muted'">{{ preview }}</span>
         <span class="ml-auto flex shrink-0 items-center gap-1">
           <Badge v-if="mentions > 0" :count="mentions" :tone="activeAccent ? 'muted' : 'mention'" />
@@ -139,6 +145,10 @@ async function togglePin(event: MouseEvent): Promise<void> {
 
     <span v-if="props.collapsed && (mentions > 0 || unread > 0)" class="absolute top-1 left-[38px]">
       <Badge dot :tone="mentions > 0 ? 'mention' : 'accent'" />
+    </span>
+
+    <span v-if="props.collapsed && draft" aria-hidden="true" class="absolute bottom-1 left-[38px] rounded-full bg-surface-2 p-0.5 text-mention">
+      <Icon name="edit" :size="10" />
     </span>
 
     <button

@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest'
 import inputSource from './MessageInput.vue?raw'
 
 describe('会话草稿', () => {
-  it('切会话时先落盘旧会话、再回填新会话', () => {
-    expect(inputSource).toContain("import { readDraft, writeDraft } from '@/composables/drafts'")
-    expect(inputSource).toMatch(/watch\(\s*\(\) => props\.conversationId,[\s\S]*?flushDraft\(prev\)/)
+  it('切会话或账号时按原归属落盘，再回填当前会话', () => {
+    expect(inputSource).toMatch(/watch\(\s*\[\(\) => props\.conversationId, draftKey\],[\s\S]*?flushDraft\(activeDraftKey\)[\s\S]*?activeDraftKey = nextKey/)
     expect(inputSource).toContain('text.value = lastDraft')
   })
 
@@ -13,17 +12,18 @@ describe('会话草稿', () => {
     expect(inputSource).toContain('window.clearTimeout(draftTimer)')
   })
 
-  it('编辑态与草稿回填都不写草稿、也不触发输入中', () => {
-    expect(inputSource).toMatch(/if \(suppressDraft \|\| props\.editing\) return/)
+  it('编辑、回填和失败发送都不写草稿；纯输入模式无草稿键', () => {
+    expect(inputSource).toContain('props.plain ? \'\' : makeDraftKey')
+    expect(inputSource).toMatch(/if \(suppressDraft \|\| props\.editing \|\| !activeDraftKey\) return/)
+    expect(inputSource).toContain('if (sendError.value && next === failedText.value) return')
     expect(inputSource).toContain("if (next.length > 0 && !suppressDraft) emit('typing')")
-    expect(inputSource).toMatch(/suppressDraft = true[\s\S]*?text\.value = ''/)
   })
 
   it('首次挂载补一次草稿回填', () => {
-    expect(inputSource).toMatch(/onMounted\(\(\) => \{[\s\S]*?readDraft\(props\.conversationId\)/)
+    expect(inputSource).toMatch(/onMounted\(\(\) => \{[\s\S]*?readDraft\(activeDraftKey\)/)
   })
 
   it('卸载前把当前草稿补写一次', () => {
-    expect(inputSource).toMatch(/onBeforeUnmount\(\(\) => \{[\s\S]*?flushDraft\(props\.conversationId\)/)
+    expect(inputSource).toMatch(/onBeforeUnmount\(\(\) => \{[\s\S]*?flushDraft\(activeDraftKey\)/)
   })
 })

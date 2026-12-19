@@ -12,7 +12,7 @@ import type { WorldMentionCandidate } from '@/api/world'
 import { uploadFile } from '@/api/files'
 import { resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
-import { readDraft, writeDraft } from '@/composables/drafts'
+import { makeDraftKey, readDraft, writeDraft } from '@/composables/drafts'
 import { blobToBase64 } from '@/platform/voice-recorder'
 import { useAuthStore } from '@/stores/auth'
 import { useVoiceStore } from '@/stores/voice'
@@ -72,6 +72,7 @@ const emit = defineEmits<{
 
 const ui = useUiStore()
 const auth = useAuthStore()
+const draftKey = computed(() => props.plain ? '' : makeDraftKey(auth.draftOwner, props.conversationId))
 const stickers = useStickersStore()
 const members = useMembersStore()
 const voice = useVoiceStore()
@@ -390,7 +391,7 @@ function dispatchSend(): void {
   if (!props.editing && !props.plain) {
     lastDraft = ''
     window.clearTimeout(draftTimer)
-    writeDraft(props.conversationId, '')
+    writeDraft(activeDraftKey, '')
   }
   text.value = ''
   if (props.aiMode) pendingAttachments.value = []
@@ -799,14 +800,14 @@ function onPaste(event: ClipboardEvent): void {
 
 /** 最后一次非编辑态输入的内容：切会话时用它落盘，不受编辑态清空影响 */
 let lastDraft = ''
+let activeDraftKey = draftKey.value
 /** 回填草稿或退出编辑态时置位：这段时间的 text 变化不算用户输入 */
 let suppressDraft = false
 let draftTimer = 0
 
-function flushDraft(conversationId: string): void {
+function flushDraft(key: string): void {
   window.clearTimeout(draftTimer)
-  if (props.editing) return
-  writeDraft(conversationId, lastDraft)
+  writeDraft(key, lastDraft)
 }
 
 watch(
@@ -832,10 +833,11 @@ watch(
 )
 
 watch(
-  () => props.conversationId,
-  (next, prev) => {
-    // 先把旧会话的稿子存下来，再把新会话的稿子填回去：否则 A 的半句话会发进 B
-    if (prev && prev !== next) flushDraft(prev)
+  [() => props.conversationId, draftKey],
+  ([, nextKey]) => {
+    // 先按原账号落盘，再切换归属；账号切换也不能复用旧输入框文字。
+    flushDraft(activeDraftKey)
+    activeDraftKey = nextKey
     closeMention()
     closeSlash()
     pendingAttachments.value = []
@@ -844,7 +846,7 @@ watch(
     sending.value = false
     sendError.value = null
     shaking.value = false
-    lastDraft = readDraft(next)
+    lastDraft = readDraft(activeDraftKey)
     suppressDraft = true
     text.value = lastDraft
     void nextTick(() => {
@@ -869,11 +871,17 @@ watch(text, (next) => {
   }
   if (next.length > 0 && !suppressDraft) emit('typing')
   // 编辑态的内容不进草稿：那是要改的消息，不是下一次要发的话
-  if (suppressDraft || props.editing) return
+  if (suppressDraft || props.editing || !activeDraftKey) return
+  // 失败时回填的原发送正文不是草稿；只有重新编辑后才按普通输入保存。
+  if (sendError.value && next === failedText.value) return
   lastDraft = next
   window.clearTimeout(draftTimer)
-  const conversationId = props.conversationId
-  draftTimer = window.setTimeout(() => writeDraft(conversationId, next), 400)
+  const key = activeDraftKey
+  if (!next.trim()) {
+    writeDraft(key, '')
+    return
+  }
+  draftTimer = window.setTimeout(() => writeDraft(key, next), 400)
 })
 
 onMounted(() => {
@@ -883,7 +891,7 @@ onMounted(() => {
   void voice.load()
   // 首次挂载不算「切会话」，草稿要在这里补一次
   if (!props.editing) {
-    lastDraft = readDraft(props.conversationId)
+    lastDraft = readDraft(activeDraftKey)
     if (lastDraft) {
       suppressDraft = true
       text.value = lastDraft
@@ -898,7 +906,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown)
   window.clearTimeout(shakeTimer)
-  flushDraft(props.conversationId)
+  flushDraft(activeDraftKey)
   void recorderCancel()
 })
 </script>

@@ -90,7 +90,7 @@ describe('输入框发送中 / 失败态', () => {
     expect(conversationSource).toContain('消息已发送，AI 回复未生成')
     expect(conversationSource).toContain('submitComposerMessage(conversationId.value, item, false)')
     expect(conversationSource).toContain('clientNonce: item.clientNonce')
-    expect(inputSource).toContain("writeDraft(props.conversationId, '')")
+    expect(inputSource).toContain("writeDraft(activeDraftKey, '')")
     expect(conversationSource).not.toContain("fail(e, 'AI 生成失败')")
   })
 })
