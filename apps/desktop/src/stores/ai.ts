@@ -985,6 +985,15 @@ export const useAiStore = defineStore('ai', () => {
     clientNonce?: string,
     sceneNote?: string,
   ): Promise<void> {
+    const noteOwner = sceneNote ? auth.draftOwner : null
+    const assertNoteOwner = () => {
+      if (!sceneNote) return
+      const current = auth.draftOwner
+      if (!noteOwner || !current || current[0] !== noteOwner[0] || current[1] !== noteOwner[1]) {
+        throw new Error('已切换账号或服务端，场外说明未发送')
+      }
+    }
+    assertNoteOwner()
     const now = Date.now()
     const last = recentTurns.get(conversationId)
     if (!clientNonce && last && last.content === content.trim() && now - last.at < 700) return
@@ -1002,6 +1011,7 @@ export const useAiStore = defineStore('ai', () => {
     if (!persona.isAssistant) await ensureSchedule(persona.id).catch(() => null)
 
     if (sceneNote) {
+      assertNoteOwner()
       try {
         const capability = await aiApi.checkSceneNote(conversationId)
         if (capability?.supported !== true) throw new Error('服务端暂不支持场外说明')
@@ -1012,6 +1022,7 @@ export const useAiStore = defineStore('ai', () => {
         throw error
       }
     }
+    assertNoteOwner()
     const images = attachments.filter((a) => a.kind === 'image')
     const nonce = clientNonce ?? ulid()
     // clientNonce 必须与下面 generation 用的完全一致：
@@ -1027,6 +1038,7 @@ export const useAiStore = defineStore('ai', () => {
       composerSend: true,
     })
     onSent?.(sent)
+    assertNoteOwner()
 
     await generateOnServer(conversationId, persona, provider, content, nonce, 'reply', undefined, sent.id, false, sceneNote)
   }

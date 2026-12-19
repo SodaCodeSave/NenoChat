@@ -5,6 +5,8 @@ import type { AiPersona, AiProvider, Message } from '@nenochat/shared'
 const api = vi.hoisted(() => ({
   startGeneration: vi.fn(),
   retryGeneration: vi.fn(),
+  checkSceneNote: vi.fn(),
+  startSceneNote: vi.fn(),
   cancelGeneration: vi.fn(),
   findGeneration: vi.fn(),
   ensureSchedule: vi.fn(),
@@ -12,6 +14,7 @@ const api = vi.hoisted(() => ({
 }))
 
 const send = vi.hoisted(() => vi.fn())
+const authState = vi.hoisted(() => ({ user: { id: 'u1' }, draftOwner: ['srv-1', 'u1'] }))
 
 const conversationsState = vi.hoisted(() => ({
   byId: new Map([['c1', { id: 'c1', type: 'ai', aiPersonaId: 'p1' }]]),
@@ -21,7 +24,7 @@ vi.mock('@/api/ai', () => ({ aiApi: api }))
 vi.mock('@/stores/messages', () => ({ useMessagesStore: () => ({ send }) }))
 vi.mock('@/stores/conversations', () => ({ useConversationsStore: () => conversationsState }))
 vi.mock('@/stores/servers', () => ({ useServersStore: () => ({ currentId: 'srv-1' }) }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 'u1' } }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => authState }))
 vi.mock('@/platform/db', () => ({ hasLocalDb: () => false }))
 vi.mock('@/db/dao/ai', () => ({
   listPersonas: vi.fn(),
@@ -59,6 +62,7 @@ function prepareStore() {
 
 beforeEach(() => {
   setActivePinia(createPinia())
+  authState.draftOwner = ['srv-1', 'u1']
   vi.clearAllMocks()
   api.ensureSchedule.mockResolvedValue({ schedule: null })
   api.findGeneration.mockResolvedValue({ generation: null })
@@ -114,6 +118,35 @@ describe('生成请求失败时的回查与重发', () => {
     const store = prepareStore()
     await expect(store.sendTurn('c1', '在吗')).rejects.toThrow('fetch failed')
     expect(store.isGenerating('c1')).toBe(false)
+  })
+})
+
+describe('场外说明的服务端兼容与安全重试', () => {
+  it('旧服务端不接受场外说明时，不发正文也不降级为普通生成', async () => {
+    const { ApiError } = await import('@/api/http')
+    api.checkSceneNote.mockRejectedValueOnce(new ApiError('NOT_FOUND', 'missing', 404))
+    const store = prepareStore()
+    await expect(store.sendTurn('c1', '在吗', null, [], undefined, undefined, 'note-nonce', '慢一点'))
+      .rejects.toThrow('请更新服务端')
+    expect(send).not.toHaveBeenCalled()
+    expect(api.startGeneration).not.toHaveBeenCalled()
+    expect(api.startSceneNote).not.toHaveBeenCalled()
+  })
+
+  it('回执丢失只补发场外生成，正文只发送一次', async () => {
+    api.checkSceneNote.mockResolvedValueOnce({ supported: true })
+    api.startSceneNote.mockRejectedValueOnce(new Error('fetch failed'))
+      .mockResolvedValueOnce({ generation: { generationId: 'g-note', segments: 1 } })
+    const store = prepareStore()
+    await store.sendTurn('c1', '在吗', null, [], undefined, undefined, 'note-nonce', '慢一点')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(JSON.stringify(send.mock.calls)).not.toContain('慢一点')
+    expect(api.startGeneration).not.toHaveBeenCalled()
+    expect(api.startSceneNote).toHaveBeenCalledTimes(2)
+    expect(api.startSceneNote.mock.calls[0]).toEqual(api.startSceneNote.mock.calls[1])
+    expect(api.startSceneNote.mock.calls[0]?.[0]).toMatchObject({
+      clientNonce: 'note-nonce', retryUserMessageId: 'm1', sceneNote: '慢一点',
+    })
   })
 })
 
