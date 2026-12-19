@@ -233,7 +233,7 @@ export const TIME_AWARENESS_RULES_ROLEPLAY = [
 ].join('\n')
 
 /**
- * 接入 World 的扮演会话时间基准：世界时间与现实 1:1，位置、排班、营业都由服务端决定，
+ * 接入 World 的扮演会话时间基准：世界时钟、位置、排班、营业都由服务端决定，
  * 不能沿用「剧情时间以对话为准」那套——否则用户一句「天亮了」就会和真实排班打架。
  */
 export const WORLD_TIME_RULES = [

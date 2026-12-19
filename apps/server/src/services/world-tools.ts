@@ -339,14 +339,13 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
       case 'get_actor_wallet': {
         const actorId = await targetActorId(args.actorName)
         if (!actorId) return '没有找到这个人'
-        const clock = worldClock(worldRow.tz)
-        const wallet = await world.walletView(db, actorId, clock.minutes)
+        const wallet = await world.walletView(db, actorId, worldClock(worldRow.tz).minutes)
         if (!wallet) return '这个人还没有钱包'
         return `余额 ${wallet.balance} ${worldRow.currency}，今天收入 ${wallet.todayIncome}，累计收入 ${wallet.totalIncome}，累计支出 ${wallet.totalExpense}`
       }
 
       case 'get_nearby_businesses': {
-        const clock = worldClock(worldRow.tz)
+        const clock = world.clockOf(worldRow)
         const [businesses, locations] = await Promise.all([
           repo.listBusinesses(db, worldId),
           repo.listLocations(db, worldId),
@@ -368,7 +367,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
           business = await repo.findBusinessAtLocation(db, worldId, actor.location_id)
         }
         if (!business) return '没有找到这家店'
-        const clock = worldClock(worldRow.tz)
+        const clock = world.clockOf(worldRow)
         const open = isOpenAt(business.open_minute, business.close_minute, clock.minutes)
         const products = await repo.listProducts(db, business.id)
         const lines = products.map((product) => {

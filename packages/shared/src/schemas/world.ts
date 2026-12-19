@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { WORLD_CLOCK_RATES } from '../world/time'
 import {
   WORLD_BUSINESS_KINDS,
   WORLD_LOCATION_KINDS,
@@ -144,3 +145,12 @@ export type GenerateWorldInput = z.infer<typeof GenerateWorldSchema>
 export const CreateWorldFromDefinitionSchema = z.object({
   definition: WorldDefinitionSchema,
 })
+
+export const UpdateWorldClockSchema = z.object({
+  mode: z.enum(['real', 'virtual']).optional(),
+  rate: z.union(WORLD_CLOCK_RATES.map((rate) => z.literal(rate))).optional(),
+}).strict().refine((value) => value.mode !== undefined || value.rate !== undefined, '请指定时间模式或流速')
+
+export const JumpWorldClockSchema = z.object({
+  hhmm: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u, '请填写 24 小时制时间'),
+}).strict()

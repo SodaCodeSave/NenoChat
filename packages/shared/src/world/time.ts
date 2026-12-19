@@ -1,5 +1,5 @@
 /**
- * World 时间：与世界现实 1:1，权威是服务端 UTC 时间戳，这里只做时区换算。
+ * World 时间：服务端决定权威 UTC 时间戳，这里只做时区换算。
  * 时间不落库、不靠客户端计时器，任何时刻都可以用时间戳重新推导出来。
  */
 
@@ -113,4 +113,18 @@ export function isOpenAt(openMinute: number, closeMinute: number, minutes: numbe
 /** 一句话描述营业时间，如「08:00-22:00」 */
 export function renderOpenHours(openMinute: number, closeMinute: number): string {
   return `${minuteToHm(openMinute)}-${minuteToHm(closeMinute)}`
+}
+
+/** Per-town clock controls; gameplay rates may also pause the world. */
+export const WORLD_CLOCK_RATES = [0, 0.25, 0.5, 1, 2, 4, 8, 16] as const
+export type WorldClockRate = typeof WORLD_CLOCK_RATES[number]
+
+export interface WorldClockSnapshot {
+  mode: 'real' | 'virtual'
+  rate: WorldClockRate
+  serverNow: number
+  worldNow: number
+  tz: string
+  dayKey: string
+  hhmm: string
 }

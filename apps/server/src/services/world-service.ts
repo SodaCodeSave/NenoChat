@@ -59,6 +59,7 @@ import { now } from '../util/clock'
 import { emitMessageCreated } from '../ws/emitter'
 import { appendSystemMessage } from './message-service'
 import { detectCompletedHomeReturn } from './world-return-intent'
+import { clockOf, lockWorldClock, needsNow } from './world-clock'
 
 /**
  * World 服务：聊天优先世界模拟的唯一写入入口。
@@ -349,7 +350,7 @@ export async function ensurePersonaActor(
       updated_at: ts,
     })
     // 刚搬来的人不该一落地就饿，起点给饱一点
-    await saveNeedState(tx, actorId, initialNeedState(ts))
+    await saveNeedState(tx, actorId, initialNeedState(needsNow(world, ts)))
     await repo.touchWorld(tx, input.worldId, ts)
   })
   // 作息在接入时就排好：等到下一次对齐才生成，新角色会先在地图上消失一段时间
@@ -408,9 +409,7 @@ export function listWorlds(db: DB, ownerId: string): Promise<repo.WorldRow[]> {
   return repo.listWorlds(db, ownerId)
 }
 
-export function clockOf(world: repo.WorldRow, ts: number = now()) {
-  return worldClock(world.tz, ts)
-}
+export { clockOf } from './world-clock'
 
 function productView(row: repo.ProductRow): WorldProductView {
   return {
@@ -443,10 +442,11 @@ export async function getMapView(
   db: DB,
   input: { ownerId: string; worldId: string; viewerActorId?: string | null },
 ): Promise<WorldMapView> {
-  const world = await getWorld(db, input.ownerId, input.worldId)
+  const initial = await getWorld(db, input.ownerId, input.worldId)
   // 先对齐班次：到点该到岗的到岗、该下班的封账，地图读到的是对齐后的状态
-  await reconcileWorld(db, world.id).catch(() => 0)
-  const clock = worldClock(world.tz)
+  await reconcileWorld(db, initial.id).catch(() => 0)
+  const world = await getWorld(db, input.ownerId, initial.id)
+  const clock = clockOf(world)
 
   const [locations, businesses, products, actors, npcs, selfActor, events] = await Promise.all([
     repo.listLocations(db, world.id),
@@ -476,7 +476,7 @@ export async function getMapView(
     products: products.filter((product) => product.business_id === row.id).map(productView),
   }))
 
-  const wallet = selfActorId ? await walletView(db, selfActorId, clock.minutes) : null
+  const wallet = selfActorId ? await walletView(db, selfActorId, worldClock(world.tz, now()).minutes) : null
 
   return {
     world: {
@@ -876,7 +876,7 @@ export async function reconcileActorRoutines(
 ): Promise<{ moved: boolean; locationName: string | null }> {
   const world = await repo.findWorld(db, input.worldId)
   if (!world) return { moved: false, locationName: null }
-  const clock = worldClock(world.tz)
+  const clock = clockOf(world)
 
   const actor = await repo.findActor(db, input.actorId)
   if (!actor || actor.kind !== 'ai') return { moved: false, locationName: null }
@@ -1055,8 +1055,10 @@ export async function runActorNeeds(
 
   const ts = now()
   const sleeping = actor.activity_kind === 'sleeping'
-  const current = tickNeeds({ state: needStateOf(await repo.listNeeds(db, actor.id), ts), now: ts, sleeping })
+  const needTs = needsNow(world, ts)
+  const current = tickNeeds({ state: needStateOf(await repo.listNeeds(db, actor.id), needTs), now: needTs, sleeping })
   await saveNeedState(db, actor.id, current)
+  if (world.clock_mode === 'virtual' && world.clock_rate === 0) return { action: 'none', hunger: current.hunger, energy: current.energy }
 
   const action = decideNeedAction(current, sleeping)
   // 睡够了必须主动醒来：留着 'sleeping' 会让作息以为他还在睡，人就永远不动了
@@ -1066,7 +1068,7 @@ export async function runActorNeeds(
   }
   if (action === 'none') return { action: 'none', hunger: current.hunger, energy: current.energy }
 
-  const clock = worldClock(world.tz)
+  const clock = clockOf(world)
   const shifts = await repo.listShiftsOfActor(db, actor.id)
   const onDuty = shifts.some((row) =>
     isShiftActive(
@@ -1207,7 +1209,7 @@ export async function runActorNeeds(
   const fed: NeedState = {
     hunger: clampNeed(current.hunger + NEED_THRESHOLD.meal),
     energy: current.energy,
-    settledAt: ts,
+    settledAt: current.settledAt,
   }
   const notice = await withTx(db, async (tx) => {
     const currentActor = await lockActor(tx, world.id, actor.id)
@@ -1419,17 +1421,17 @@ export async function purchaseProduct(
     requiredLocationId?: string
   },
 ): Promise<PurchaseResult> {
-  const world = await repo.findWorld(db, input.worldId)
-  if (!world) return { ok: false, reason: 'not_found', detail: '世界不存在' }
-
-  const buyer = await repo.findActor(db, input.buyerActorId)
-  if (!buyer || buyer.world_id !== world.id) {
-    return { ok: false, reason: 'not_found', detail: '买家不存在' }
-  }
-
   const quantity = Math.max(1, Math.min(20, Math.floor(input.quantity ?? 1)))
 
   return withTx(db, async (tx) => {
+    await lockWorldClock(tx, input.worldId)
+    const world = await repo.findWorld(tx, input.worldId)
+    if (!world) return { ok: false, reason: 'not_found', detail: '世界不存在' } satisfies PurchaseResult
+    const buyer = await repo.findActor(tx, input.buyerActorId)
+    if (!buyer || buyer.world_id !== world.id) {
+      return { ok: false, reason: 'not_found', detail: '买家不存在' } satisfies PurchaseResult
+    }
+
     // 幂等前置：同一笔请求重放直接返回原交易，不再校验库存与余额
     const previous = await repo.findTransactionByKey(tx, input.idempotencyKey)
     if (previous) {
@@ -1482,7 +1484,7 @@ export async function purchaseProduct(
         detail: `${business.name}没有这个商品`,
       } satisfies PurchaseResult
     }
-    const clock = worldClock(world.tz)
+    const clock = clockOf(world)
     if (!isOpenAt(business.open_minute, business.close_minute, clock.minutes)) {
       return {
         ok: false,
@@ -1785,7 +1787,7 @@ export async function buildWorldContext(
     reconcile?: boolean
   },
 ): Promise<WorldContextBundle> {
-  const world = await getWorld(db, input.ownerId, input.worldId)
+  let world = await getWorld(db, input.ownerId, input.worldId)
   const behavior = await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)
   // 读上下文前先对齐：到点自动到岗、离开即暂停计时，模型看到的是对齐后的事实
   if (input.reconcile !== false) {
@@ -1794,8 +1796,9 @@ export async function buildWorldContext(
       actorId: input.actorId,
       behavior,
     }).catch(() => null)
+    world = await getWorld(db, input.ownerId, input.worldId)
   }
-  const clock = worldClock(world.tz)
+  const clock = clockOf(world)
 
   const actor = await repo.findActor(db, input.actorId)
   if (!actor) throw err.notFound('人物不存在')
@@ -1825,7 +1828,8 @@ export async function buildWorldContext(
   const businessProducts = business ? await repo.listProducts(db, business.id) : []
 
   const currentTs = now()
-  const sinceDayStart = currentTs - clock.minutes * 60_000
+  const needTs = needsNow(world, currentTs)
+  const sinceDayStart = currentTs - worldClock(world.tz, currentTs).minutes * 60_000
   const todayIncome = await repo.sumIncomeSince(db, actor.id, sinceDayStart)
 
   const npcOf = new Map(npcs.map((row) => [row.actor_id, row]))
@@ -1834,8 +1838,8 @@ export async function buildWorldContext(
   const actorNeeds =
     actor.kind === 'ai'
       ? tickNeeds({
-          state: needStateOf(await repo.listNeeds(db, actor.id), currentTs),
-          now: currentTs,
+          state: needStateOf(await repo.listNeeds(db, actor.id), needTs),
+          now: needTs,
           sleeping: actor.activity_kind === 'sleeping',
         })
       : null
@@ -2410,8 +2414,8 @@ async function closeAndSettle(
   if (!shift) return 0
 
   const windowLen = Math.max(1, shiftWindowMinutes(shift))
-  const cappedEnd = Math.min(ts, session.started_at + windowLen * 60_000)
-  const segment = Math.max(0, Math.floor((cappedEnd - session.started_at) / 60_000))
+  const cappedEnd = Math.min(session.status === 'paused' ? session.ended_at ?? ts : ts, session.started_at + windowLen * 60_000)
+  const segment = session.status === 'open' ? Math.max(0, Math.floor((cappedEnd - session.started_at) / 60_000)) : 0
   const minutes = Math.min(windowLen, session.accrued_minutes + segment)
   const wage = mode === 'window' ? Math.round((shift.hourly_wage * windowLen) / 60) : wageFor(shift.hourly_wage, minutes)
 
@@ -2502,22 +2506,23 @@ async function pauseSession(tx: DB, input: { session: repo.ShiftSessionRow; ts: 
 }
 
 /**
- * 把一个人的班次与现实时间对齐：到点自动到岗、离开自动暂停、班次结束自动封账。
+ * 把一个人的班次与世界时间对齐：到点自动到岗、离开自动暂停、班次结束自动封账。
  * 纯时间戳推导，不靠定时器，也不依赖客户端在线。
  */
 export async function reconcileActorShifts(
   db: DB,
   input: { worldId: string; actorId: string; behavior?: WorldBehavior },
 ): Promise<{ moved: boolean; settledWage: number; onShift: boolean }> {
-  const world = await repo.findWorld(db, input.worldId)
-  if (!world) return { moved: false, settledWage: 0, onShift: false }
-  const clock = worldClock(world.tz)
-  // 批量对齐时由调用方传入，避免每个 actor 都查一次用户设置
-  const behavior =
-    input.behavior ?? (await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR))
-
   const departures: Message[] = []
   const result = await withTx(db, async (tx) => {
+    await lockWorldClock(tx, input.worldId)
+    const world = await repo.findWorld(tx, input.worldId)
+    if (!world) return { moved: false, settledWage: 0, onShift: false }
+    const ts = now()
+    const clock = clockOf(world, ts)
+    // 批量对齐时由调用方传入，避免每个 actor 都查一次用户设置
+    const behavior =
+      input.behavior ?? (await readWorldBehavior(tx, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR))
     const actor = await lockActor(tx, world.id, input.actorId)
     if (!actor) return { moved: false, settledWage: 0, onShift: false }
 
@@ -2527,7 +2532,6 @@ export async function reconcileActorShifts(
     )
     let moved = false
     let settledWage = 0
-    const ts = now()
 
     // 先结旧账：窗口走完（或换了天）才结钱，中途走开只暂停计时
     for (const session of unsettled) {
@@ -2537,9 +2541,13 @@ export async function reconcileActorShifts(
       if (!shift) continue
       const business = await repo.findBusiness(tx, session.business_id)
       const left = !business || actor.location_id !== business.location_id
-      const windowOver = session.day_key !== clock.dayKey || clock.minutes >= shift.end_minute
+      const crossedModeChange = world.clock_mode_changed_at != null && session.created_at <= world.clock_mode_changed_at
+      const windowOver = session.day_key !== clock.dayKey || clock.minutes >= shift.end_minute ||
+        (crossedModeChange && world.clock_mode === 'real' && clock.minutes < shift.start_minute)
       if (windowOver) {
-        settledWage += await closeAndSettle(tx, { world, session, ts, mode: 'window' })
+        // 虚拟流速、跳时或切回现实时钟都不能把跳过的分钟变成整班工资。
+        const realWindow = world.clock_mode === 'real' && !crossedModeChange
+        settledWage += await closeAndSettle(tx, { world, session, ts, mode: realWindow ? 'window' : 'manual' })
         continue
       }
       if (left && session.status === 'open') {
@@ -2563,6 +2571,8 @@ export async function reconcileActorShifts(
       if (!business) continue
 
       const existing = await repo.findSessionByShiftDay(tx, shift.id, clock.dayKey)
+      // 切回真实时钟可能回到已经结过的那班，不能重新移到岗位或显示在岗。
+      if (existing?.status === 'closed') continue
       if (actor.location_id !== business.location_id) {
         // 已经在这个班次上打过卡又走开的人，不再被强行拖回店里
         if (existing) continue
@@ -2746,7 +2756,7 @@ export async function reconcileBusinesses(
 
 /**
  * NPC 顾客：按规则跑，不调用模型。
- * 现实时间每过一个时间槽，营业中的店铺可能来一位客人，买一件现货，钱进经营者钱包。
+ * 世界时间每过一个时间槽，营业中的店铺可能来一位客人，买一件现货，钱进经营者钱包。
  * 幂等键把「这个槽已经发生过」钉死，重复对齐不会多卖。
  */
 export async function runNpcCustomers(
@@ -2844,12 +2854,12 @@ export async function reconcileWorld(db: DB, worldId: string): Promise<number> {
   if (!world) return 0
   const behavior = await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR)
 
-  const clock = worldClock(world.tz)
+  const clock = clockOf(world)
 
   // 先交房租、上货，再开门迎客：客人得先有货可买
   await reconcileBusinesses(db, worldId, clock).catch(() => ({ rent: 0, restocked: 0 }))
 
-  // 再让 NPC 顾客按现实时间跑一轮：世界在没人看着的时候也在运转
+  // 再让 NPC 顾客按世界时间跑一轮：世界在没人看着的时候也在运转
   if (behavior.npcCustomers) {
     await runNpcCustomers(db, worldId, clock).catch(() => 0)
   }

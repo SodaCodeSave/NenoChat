@@ -8,6 +8,8 @@ import {
   WorldDefinitionSchema,
   MentionQuerySchema,
   MoveSchema,
+  UpdateWorldClockSchema,
+  JumpWorldClockSchema,
   PurchaseSchema,
   WorldQuerySchema,
   listWorldTemplates,
@@ -22,6 +24,7 @@ import * as worldService from '../../services/world-service'
 import * as worldGenerator from '../../services/world-generator'
 import { err } from '../../util/errors'
 import { readWorldChatScene } from '../../services/world-chat-scene'
+import { readOwnedClock, updateOwnedClock } from '../../services/world-clock'
 
 /**
  * World 的读写接口。
@@ -69,6 +72,26 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
     return worldService.deleteWorld(db, { ownerId: userId, worldId })
+  })
+
+  app.get('/world/:worldId/clock', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    return { clock: await readOwnedClock(db, worldId, userId) }
+  })
+
+  app.patch('/world/:worldId/clock', { preHandler: rateLimit({ max: 30, windowMs: 60_000 }) }, async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(UpdateWorldClockSchema, request.body)
+    return { clock: await updateOwnedClock(db, worldId, userId, input) }
+  })
+
+  app.post('/world/:worldId/clock/jump', { preHandler: rateLimit({ max: 30, windowMs: 60_000 }) }, async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(JumpWorldClockSchema, request.body)
+    return { clock: await updateOwnedClock(db, worldId, userId, input) }
   })
 
   app.get('/world/:worldId', async (request) => {

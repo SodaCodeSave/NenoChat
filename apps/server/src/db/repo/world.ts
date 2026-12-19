@@ -12,6 +12,12 @@ export interface WorldRow {
   currency: string
   created_at: number
   updated_at: number
+  clock_mode: 'real' | 'virtual'
+  clock_rate: import('@nenochat/shared').WorldClockRate
+  clock_anchor_real: number | null
+  clock_anchor_virtual: number | null
+  clock_anchor_elapsed: number | null
+  clock_mode_changed_at: number | null
 }
 
 export interface LocationRow {
@@ -156,7 +162,7 @@ export function findWorld(db: Executor, worldId: string): Promise<WorldRow | und
   return one<WorldRow>(db, 'SELECT * FROM worlds WHERE id = ?', [worldId])
 }
 
-export function insertWorld(db: Executor, row: WorldRow): Promise<WorldRow | undefined> {
+export function insertWorld(db: Executor, row: Omit<WorldRow, 'clock_mode' | 'clock_rate' | 'clock_anchor_real' | 'clock_anchor_virtual' | 'clock_anchor_elapsed' | 'clock_mode_changed_at'>): Promise<WorldRow | undefined> {
   return one<WorldRow>(
     db,
     `INSERT INTO worlds (id, owner_id, name, template_id, tz, currency, created_at, updated_at)
