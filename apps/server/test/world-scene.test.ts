@@ -336,6 +336,43 @@ describe('@ 店员点单', () => {
     ).toBe(true)
   })
 
+  it('熟客提示只取本人在该店的有效购买，闲聊不会产生购买', async () => {
+    const db = new Client({ connectionString: process.env.DATABASE_URL })
+    await db.connect()
+    try {
+      const { lastShopPurchase } = await import('../src/services/world-regular-customer')
+      const shops = await db.query('SELECT id, biz_key FROM world_businesses WHERE world_id = $1', [worldId])
+      const cafe = shops.rows.find((row) => row.biz_key === 'riverside_cafe').id
+      const store = shops.rows.find((row) => row.biz_key === 'town_store').id
+      const storeProduct = (await db.query('SELECT id FROM world_products WHERE business_id = $1 LIMIT 1', [store])).rows[0].id
+      expect(await lastShopPurchase(db, worldId, selfActorId, cafe)).toBe('拿铁')
+      expect(await lastShopPurchase(db, worldId, selfActorId, store)).toBeNull()
+      expect(await lastShopPurchase(db, worldId, zhouActorId, cafe)).toBeNull()
+      expect(await lastShopPurchase(db, 'other-world', selfActorId, cafe)).toBeNull()
+      await db.query('BEGIN')
+      await db.query(`INSERT INTO world_transactions
+        (id, world_id, actor_id, kind, amount, balance_after, business_id, product_id, idempotency_key, created_at)
+        VALUES ('regular-mismatch', $1, $2, 'purchase', -1, 0, $3, $4, 'regular-mismatch', $5)`,
+        [worldId, selfActorId, cafe, storeProduct, Date.now() + 100000])
+      expect(await lastShopPurchase(db, worldId, selfActorId, cafe)).toBe('拿铁')
+      await db.query('ROLLBACK')
+
+      const before = (await db.query('SELECT count(*)::int AS n FROM world_transactions WHERE actor_id = $1', [selfActorId])).rows[0].n
+      const content = '@林夏 你好'
+      const clientNonce = 'scene-regular-greeting'
+      upstreamCalls.length = 0
+      await api('POST', '/messages', { token, body: { conversationId, clientNonce, type: 'text', content, meta: { actorMentions: [baristaActorId] } } })
+      expect((await api('POST', '/ai/generations', { token, body: { conversationId, clientNonce, content } })).status).toBe(200)
+      const prompt = upstreamCalls.find((call) => call.isNpc)?.system
+      expect(prompt).toContain('店铺记录：对方上次在本店买过"拿铁"')
+      expect(prompt).toContain('不代表你亲眼见过')
+      expect(prompt).toContain('不要据此自动下单、扣款')
+      expect((await db.query('SELECT count(*)::int AS n FROM world_transactions WHERE actor_id = $1', [selfActorId])).rows[0].n).toBe(before)
+    } finally {
+      await db.end()
+    }
+  })
+
   it('店没开时只落一条权威拒绝，NPC 拿到同一个结果，不扣款', async () => {
     const snapshot = await api('GET', `/world/${worldId}`, { token })
     const business = snapshot.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')

@@ -111,6 +111,7 @@ import { appendSystemMessage } from './message-service'
 import * as voiceService from './voice-service'
 import * as voiceProviderService from './voice-provider-service'
 import * as worldService from './world-service'
+import { lastShopPurchase } from './world-regular-customer'
 import { buildWorldToolset, type WorldToolset } from './world-tools'
 import { createWorldActionJournal, moveOutcome, purchaseOutcome, type WorldActionJournal } from './world-action-outcome'
 import {
@@ -4568,6 +4569,7 @@ function buildNpcSystemPrompt(input: {
   /** 城镇概览：地名与人名以它为准，NPC 也不许自己编 */
   atlasText?: string | null
   userName: string
+  lastPurchase?: string | null
 }): string {
   /*
    * 只写一句「价格以工具为准」是不够的：模型不知道什么时候该调用，
@@ -4595,6 +4597,7 @@ function buildNpcSystemPrompt(input: {
     input.npc.speechStyle ? `说话风格：${input.npc.speechStyle}` : '',
     `对方是${input.userName}，和你聊天的人。`,
     '你只知道自己在场时看到、听到的事；别处发生的事你不知道，也不要编造。',
+    input.lastPurchase ? `店铺记录：对方上次在本店买过${JSON.stringify(input.lastPurchase)}。仅在话题合适时偶尔自然提及，不要每次都提；这不代表你亲眼见过那次购买。不要据此自动下单、扣款或假定对方这次要买。` : '',
     WORLD_TIME_RULES,
     WORLD_TOOL_RULES,
     shopRules,
@@ -4659,6 +4662,10 @@ async function runSceneParticipants(input: {
       continue
     }
 
+    const lastPurchase = npc.businessId
+      ? await lastShopPurchase(input.db, input.worldId, input.userActorId, npc.businessId)
+      : null
+
     const context = await worldService.buildWorldContext(input.db, {
       ownerId: input.ownerId,
       worldId: input.worldId,
@@ -4688,6 +4695,7 @@ async function runSceneParticipants(input: {
             .then((bundle) => bundle.text)
             .catch(() => null),
           userName: input.userName,
+          lastPurchase,
         }),
       },
       ...history.map((row) => {
