@@ -175,3 +175,33 @@ it('整班跳过不建上班记录，跨日结薪只按真实在岗分钟，回�
     GROUP BY idempotency_key HAVING count(*) > 1`, [worldId])
   expect(duplicates).toHaveLength(0)
 })
+
+it('商店按虚拟钟点营业；跳到开门时不会让冻结的需求时钟补跑', async () => {
+  await newWorld()
+  await freezeAt('2033-01-04T06:00')
+  const [shop] = await sql(`SELECT b.id, b.location_id, p.id AS product_id FROM world_businesses b
+    JOIN world_products p ON p.business_id = b.id WHERE b.world_id = $1 AND b.biz_key = 'riverside_cafe'
+    AND p.on_sale = 1 ORDER BY p.id LIMIT 1`, [worldId])
+  expect(shop).toBeTruthy()
+  await sql('UPDATE world_businesses SET open_minute = 480, close_minute = 1200 WHERE id = $1', [shop.id])
+  await api('POST', `/world/${worldId}/move`, { locationId: shop.location_id })
+
+  async function buy(clientNonce: string) {
+    return (await api('POST', `/world/${worldId}/purchase`, {
+      clientNonce, businessId: shop.id, productId: shop.product_id, quantity: 1,
+    })).body.result
+  }
+  expect(await buy('clock-before-open')).toMatchObject({ ok: false, reason: 'closed' })
+  const { needsNow } = await import('../src/services/world-clock')
+  const [before] = await sql('SELECT * FROM worlds WHERE id = $1', [worldId])
+  const beforeNeeds = needsNow(before, Number(before.clock_anchor_real) + 120_000)
+  await jump('08:15')
+  const [after] = await sql('SELECT * FROM worlds WHERE id = $1', [worldId])
+  expect(needsNow(after, Number(after.clock_anchor_real) + 120_000)).toBe(beforeNeeds)
+  expect(await buy('clock-after-open')).toMatchObject({ ok: true, quantity: 1 })
+
+  await api('PATCH', clockPath(), { rate: 2 })
+  const [resumed] = await sql('SELECT * FROM worlds WHERE id = $1', [worldId])
+  expect(needsNow(resumed, Number(resumed.clock_anchor_real))).toBe(beforeNeeds)
+  expect(needsNow(resumed, Number(resumed.clock_anchor_real) + 120_000)).toBe(beforeNeeds + 240_000)
+})
