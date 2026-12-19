@@ -915,6 +915,8 @@ export interface UserSettings {
   roleplayEnabled: boolean
   /** NenoWorld（Beta）总开关：关掉后聊天不再注入世界状态，导航与页面入口也会隐藏 */
   nenoWorldEnabled: boolean
+  /** 启动落点：page:<键> 进一级页面、ai:<会话id> 进该 AI 私聊；null 沿用上次会话 */
+  startupTarget: string | null
   /** AI 按作息自主走动；关掉后只在排班与用户带领下移动 */
   worldRoutinesEnabled: boolean
   /** 整班结算：离开工作地点只暂停计时、窗口走完按整班发薪；关掉则离开即按在岗分钟封账 */

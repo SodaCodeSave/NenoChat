@@ -137,6 +137,31 @@ describe('用户设置 PATCH /settings', () => {
     expect(res.json.settings.chatBgAccent).toBeNull()
   })
 
+  it('启动落点设置并回读，未传字段保持原值', async () => {
+    const res = await patchSettings({ startupTarget: 'page:contacts' })
+    expect(res.status).toBe(200)
+    expect(res.json.settings.startupTarget).toBe('page:contacts')
+
+    const kept = await patchSettings({ chatBgAccent: '#16a34a' })
+    expect(kept.json.settings.startupTarget).toBe('page:contacts')
+    expect((await meSettings()).startupTarget).toBe('page:contacts')
+  })
+
+  it('启动落点传 null 清除，回退到上次会话', async () => {
+    await patchSettings({ startupTarget: 'ai:c-123' })
+    const res = await patchSettings({ startupTarget: null })
+    expect(res.status).toBe(200)
+    expect(res.json.settings.startupTarget).toBeNull()
+  })
+
+  it('非法启动落点被拒绝', async () => {
+    const bad = await patchSettings({ startupTarget: 'page:unknown' })
+    expect(bad.status).toBe(400)
+    expect(bad.json.error.code).toBe('VALIDATION')
+    const ugly = await patchSettings({ startupTarget: 'ai:<script>' })
+    expect(ugly.status).toBe(400)
+  })
+
   it('非法主色被拒绝', async () => {
     const res = await patchSettings({ chatBgAccent: 'red' })
     expect(res.status).toBe(400)

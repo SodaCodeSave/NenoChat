@@ -22,7 +22,9 @@ describe('启动落点', () => {
   it('有上次会话记录时落在会话页', () => {
     expect(app).toContain('async function landOnLastConversation')
     expect(app).toContain('lastConversationOf(servers.currentId')
-    expect(app).toContain('await landOnLastConversation()')
+    // 没有指定落点时回退到上次会话；启动统一走 landOnStartup
+    expect(app).toContain('if (!path) return landOnLastConversation()')
+    expect(app).toContain('await landOnStartup()')
   })
 
   it('手机端不跳转，否则会跳过会话列表', () => {

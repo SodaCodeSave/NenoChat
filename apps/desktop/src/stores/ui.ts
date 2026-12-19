@@ -65,6 +65,8 @@ const ROLEPLAY_KEY = 'nenochat.roleplayEnabled'
 const WORLD_BEHAVIOR_KEY = 'nenochat.worldBehavior'
 /** 引导弹窗是否看过；纯本地，换设备会再看一次 */
 const NENO_WORLD_INTRO_KEY = 'nenochat.nenoWorldIntroSeen'
+/** 启动落点的本地镜像；真值在服务端 user_settings，首屏离线也能按上次落点跳转 */
+const STARTUP_TARGET_KEY = 'nenochat.startupTarget'
 
 /** 世界行为开关：世界服务按这份配置决定「开着的时候怎么做」 */
 export interface WorldBehaviorFlags {
@@ -436,6 +438,11 @@ export const useUiStore = defineStore('ui', () => {
   const worldBehavior = ref<WorldBehaviorFlags>(readMirroredWorldBehavior())
   /** 第一次进 NenoWorld 页面要弹的引导有没有看过 */
   const nenoWorldIntroSeen = ref(localStorage.getItem(NENO_WORLD_INTRO_KEY) === 'true')
+  /**
+   * 启动落点：page:<键> 进一级页面、ai:<会话id> 进该 AI 私聊；null 沿用上次会话。
+   * 真值跟账号走，localStorage 只做镜像：离线冷启动也能按上次落点跳。
+   */
+  const startupTarget = ref<string | null>(localStorage.getItem(STARTUP_TARGET_KEY))
 
   const navSection = ref<NavSection>('messages')
   const mobileTab = ref<MobileTab>('messages')
@@ -741,6 +748,24 @@ export const useUiStore = defineStore('ui', () => {
     void settingsApi.update({ nenoWorldEnabled: next }).catch(() => undefined)
   }
 
+  /**
+   * 设置启动落点：本地先生效并落镜像，再异步写服务端。
+   * null 表示清掉偏好，回退到「上次会话」。
+   */
+  function setStartupTarget(next: string | null): void {
+    startupTarget.value = next
+    if (next === null) localStorage.removeItem(STARTUP_TARGET_KEY)
+    else localStorage.setItem(STARTUP_TARGET_KEY, next)
+    void settingsApi.update({ startupTarget: next }).catch(() => undefined)
+  }
+
+  /** 只改本地镜像：服务端下发时用，避免回写触发一次多余的 PATCH */
+  function mirrorStartupTarget(next: string | null): void {
+    startupTarget.value = next
+    if (next === null) localStorage.removeItem(STARTUP_TARGET_KEY)
+    else localStorage.setItem(STARTUP_TARGET_KEY, next)
+  }
+
   function markNenoWorldIntroSeen(): void {
     nenoWorldIntroSeen.value = true
     localStorage.setItem(NENO_WORLD_INTRO_KEY, 'true')
@@ -824,9 +849,10 @@ export const useUiStore = defineStore('ui', () => {
     setChatBackground(settings.chatBgUrl, settings.chatBgAccent)
   }
 
-  /** 登出/切服务器时清掉上一账号的背景，避免下一账号首屏串台 */
+  /** 登出/切服务器时清掉上一账号的背景与落点，避免下一账号首屏串台 */
   function clearServerBackground(): void {
     setChatBackground(null, null)
+    mirrorStartupTarget(null)
   }
 
   function toggleConversationList(): void {
@@ -855,6 +881,7 @@ export const useUiStore = defineStore('ui', () => {
     // 老服务端可能没有这个字段：缺省按「开着」处理，别把功能误关
     mirrorRoleplayEnabled(settings.roleplayEnabled !== false)
     mirrorNenoWorldEnabled(settings.nenoWorldEnabled !== false)
+    mirrorStartupTarget(settings.startupTarget ?? null)
     mirrorWorldBehavior({
       routines: settings.worldRoutinesEnabled !== false,
       fullShiftWage: settings.worldFullShiftWage !== false,
@@ -913,6 +940,7 @@ export const useUiStore = defineStore('ui', () => {
     nenoWorldEnabled,
     worldBehavior,
     nenoWorldIntroSeen,
+    startupTarget,
     navSection,
     mobileTab,
     rightPanel,
@@ -962,6 +990,8 @@ export const useUiStore = defineStore('ui', () => {
     setAccentFollowBg,
     setNenoWorldEnabled,
     setRoleplayEnabled,
+    setStartupTarget,
+    mirrorStartupTarget,
     setWorldBehavior,
     markNenoWorldIntroSeen,
     resetNenoWorldIntro,

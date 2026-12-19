@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {
   SelectContent,
+  SelectGroup,
   SelectIcon,
   SelectItem,
   SelectItemIndicator,
   SelectItemText,
+  SelectLabel,
   SelectPortal,
   SelectRoot,
   SelectTrigger,
@@ -25,6 +27,8 @@ export interface SelectOption {
   icon?: string | null
   /** 选项左侧头像：设置后优先于 icon 显示，与 AI 选择框一致 */
   avatar?: { src?: string | null; name?: string; seed?: string }
+  /** 分组标题：相同标题的选项归到一组，组内渲染 SelectLabel */
+  group?: string
 }
 
 const props = withDefaults(
@@ -58,6 +62,18 @@ const currentOption = computed(() => {
   return props.options.find((option) => String(option.value) === String(model.value)) ?? null
 })
 const currentLabel = computed<string | null>(() => currentOption.value?.label ?? null)
+
+/** 按 group 把连续同组选项合并；无 group 的选项各自成组且不渲染标题 */
+const groupedOptions = computed<Array<{ label: string | null; options: typeof props.options }>>(() => {
+  const groups: Array<{ label: string | null; options: typeof props.options }> = []
+  for (const option of props.options) {
+    const label = option.group ?? null
+    const last = groups[groups.length - 1]
+    if (last && last.label === label && label !== null) last.options.push(option)
+    else groups.push({ label, options: [option] })
+  }
+  return groups
+})
 </script>
 
 <template>
@@ -101,8 +117,13 @@ const currentLabel = computed<string | null>(() => currentOption.value?.label ??
         class="pop-state z-50 max-h-72 min-w-[var(--reka-select-trigger-width)] origin-[var(--reka-select-content-transform-origin)] overflow-hidden rounded-xl bg-surface p-1 shadow-[var(--shadow-soft)]"
       >
         <SelectViewport class="max-h-70 overflow-y-auto">
+          <SelectGroup v-for="(group, gi) in groupedOptions" :key="gi">
+          <SelectLabel
+            v-if="group.label"
+            class="px-2.5 pt-2 pb-1 text-[11px] font-medium tracking-wide text-muted"
+          >{{ group.label }}</SelectLabel>
           <SelectItem
-            v-for="option in options"
+            v-for="option in group.options"
             :key="String(option.value)"
             :value="option.value"
             :disabled="option.disabled"
@@ -133,6 +154,7 @@ const currentLabel = computed<string | null>(() => currentOption.value?.label ??
               <Icon name="check" :size="13" :stroke-width="2.2" />
             </SelectItemIndicator>
           </SelectItem>
+        </SelectGroup>
         </SelectViewport>
       </SelectContent>
     </SelectPortal>

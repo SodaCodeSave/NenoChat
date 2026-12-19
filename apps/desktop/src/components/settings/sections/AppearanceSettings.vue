@@ -30,6 +30,7 @@ import { settingsApi } from '@/api/endpoints'
 import { resolveFileUrl } from '@/api/http'
 import { extractDominantColor } from '@/platform/bg-accent'
 import { useSettingsStatusStore } from '@/stores/settings-status'
+import StartupTargetSettings from '@/components/settings/StartupTargetSettings.vue'
 
 const ui = useUiStore()
 const settingsStatus = useSettingsStatusStore()
@@ -170,6 +171,9 @@ async function removeBackground(): Promise<void> {
 
 <template>
   <div class="space-y-3">
+    <SettingsBlock title="通用" />
+    <StartupTargetSettings />
+
     <SettingsBlock title="外观" />
     <SettingsCard id="theme" title="主题" description="切换后立即生效，无需保存" icon="sun">
       <SettingRow label="外观模式" description="跟随系统时，随操作系统的深浅色自动切换" stacked>

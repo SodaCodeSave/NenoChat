@@ -11,6 +11,7 @@ import { bootstrap } from '@/app/bootstrap'
 import { navTransitionName } from '@/app/nav-transition'
 import { firstRunGuidePath } from '@/app/first-run-guide'
 import { lastConversationOf } from '@/app/last-conversation'
+import { startupTargetPath } from '@/app/startup-target'
 import { applyPairLink, listenPairLink, takeStartupPairLink } from '@/app/pairing'
 import { scheduleStartupCheck } from '@/composables/use-updater'
 import UpdateDialog from '@/components/update/UpdateDialog.vue'
@@ -43,7 +44,7 @@ watch(
 )
 
 /**
- * 用户上次停留的会话：冷启动直接落回去，省得每次都从欢迎页再点一次。
+ * 上次停留的会话：设置没有指定落点时的旧行为，冷启动落回去省得从欢迎页再点一次。
  * 记录不存在（新设备、会话已删）时留在原地。
  */
 async function landOnLastConversation(): Promise<boolean> {
@@ -52,6 +53,26 @@ async function landOnLastConversation(): Promise<boolean> {
   const id = lastConversationOf(servers.currentId ?? '')
   if (!id || !useConversationsStore().byId.get(id)) return false
   await router.replace(`/c/${id}`)
+  return true
+}
+
+/**
+ * 启动落点：优先按用户在设置里指定的页面或 AI 私聊进入；
+ * 没有设置、设置失效（会话已删、开关关掉）时才回退到上次停留的会话。
+ * 手机端保留欢迎页，避免窄屏直接落进会话看不到会话列表。
+ */
+async function landOnStartup(): Promise<boolean> {
+  const ui = useUiStore()
+  if (ui.isMobile) return false
+  if (route.name !== 'home') return false
+
+  const path = startupTargetPath(ui.startupTarget, {
+    roleplayEnabled: ui.roleplayEnabled,
+    nenoWorldEnabled: ui.nenoWorldEnabled,
+    conversationIds: new Set(useConversationsStore().visible.map((item) => item.id)),
+  })
+  if (!path) return landOnLastConversation()
+  if (path !== route.path) await router.replace(path)
   return true
 }
 
@@ -77,7 +98,7 @@ async function start(): Promise<void> {
     // 落点先定好再解除加载态，否则首页会先闪一帧再跳走
     if (auth.isOffline) {
       if (route.meta.layout === 'bare') await router.replace('/')
-      await landOnLastConversation()
+      await landOnStartup()
       ready.value = true
       return
     }
@@ -97,7 +118,7 @@ async function start(): Promise<void> {
     }
     // 自动登录成功：地址栏若还停在登录/设置页，回到首页
     if (route.meta.layout === 'bare' && (route.name !== 'onboarding' || !guidePath)) await router.replace('/')
-    await landOnLastConversation()
+    await landOnStartup()
     ready.value = true
     return
   }

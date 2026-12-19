@@ -93,8 +93,9 @@ const allSections: SettingsSection[] = [
     key: 'appearance',
     label: '外观',
     icon: 'sun',
-    description: '主题、主题色与聊天输入偏好',
+    description: '启动页面、主题、主题色与聊天输入偏好',
     anchors: [
+      { id: 'startup', label: '启动页面', keywords: '打开软件 默认 进入 首页 AI 私聊 会话', icon: 'arrowUp' },
       { id: 'theme', label: '主题', keywords: '深色 浅色 系统 主题色 颜色 claude', icon: 'sun' },
       { id: 'font', label: '字体', keywords: '衬线 宋体 楷体 无衬线 自定义 字族', icon: 'textAa' },
       { id: 'reading', label: '阅读与时间', keywords: '字号 大小 密度 紧凑 间距 行距 列宽 宽度 时间 24小时 12小时 上午 下午', icon: 'clock' },

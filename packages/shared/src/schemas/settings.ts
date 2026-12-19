@@ -24,6 +24,13 @@ export const UserSettingsPatchSchema = z.object({
   roleplayEnabled: z.boolean().optional(),
   /** NenoWorld（Beta）总开关，跟账号走：换设备登录也是同一个状态 */
   nenoWorldEnabled: z.boolean().optional(),
+  /** 启动落点：page:messages|contacts|moments|world、ai:<会话id>，null 表示沿用上次会话 */
+  startupTarget: z
+    .string()
+    .max(128)
+    .regex(/^(page:(messages|contacts|moments|world)|ai:[A-Za-z0-9_-]+)$/, '启动落点格式无效')
+    .nullable()
+    .optional(),
   /** 世界行为细分开关，同样跟账号走 */
   worldRoutinesEnabled: z.boolean().optional(),
   worldFullShiftWage: z.boolean().optional(),

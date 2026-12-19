@@ -17,6 +17,8 @@ export interface UserSettingsRow {
   roleplay_enabled: number
   /** NenoWorld（Beta）总开关：0 表示用户彻底关掉了这个功能 */
   neno_world_enabled: number
+  /** 启动落点：page:<键> 或 ai:<会话id>；NULL 沿用上次会话 */
+  startup_target: string | null
   /** 以下五项是开着 NenoWorld 时的行为细分开关 */
   world_routines_enabled: number
   world_full_shift_wage: number
@@ -54,6 +56,7 @@ export function mapUserSettings(row: UserSettingsRow): UserSettings {
     chatBgAccent: row.chat_bg_accent,
     roleplayEnabled: row.roleplay_enabled !== 0,
     nenoWorldEnabled: row.neno_world_enabled !== 0,
+    startupTarget: row.startup_target ?? null,
     worldRoutinesEnabled: row.world_routines_enabled !== 0,
     worldFullShiftWage: row.world_full_shift_wage !== 0,
     worldEventCleanup: row.world_event_cleanup !== 0,
@@ -171,6 +174,7 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
     `UPDATE user_settings
      SET theme = ?, accent = ?, font_scale = ?, density = ?, send_key = ?, locale = ?,
          reduce_motion = ?, chat_bg_url = ?, chat_bg_accent = ?, roleplay_enabled = ?, neno_world_enabled = ?,
+         startup_target = ?,
          world_routines_enabled = ?, world_full_shift_wage = ?, world_event_cleanup = ?,
          world_npc_customers = ?, world_gossip = ?, world_needs_enabled = ?, updated_at = ?
      WHERE user_id = ?
@@ -188,6 +192,8 @@ export async function updateUserSettings(db: DB, userId: string, patch: Partial<
       patch.chatBgAccent === undefined ? current.chat_bg_accent : patch.chatBgAccent,
       patch.roleplayEnabled === undefined ? current.roleplay_enabled : patch.roleplayEnabled ? 1 : 0,
       patch.nenoWorldEnabled === undefined ? current.neno_world_enabled : patch.nenoWorldEnabled ? 1 : 0,
+      // 与背景两列同理：显式 null 表示清掉落点回退到「上次会话」
+      patch.startupTarget === undefined ? current.startup_target : patch.startupTarget,
       patch.worldRoutinesEnabled === undefined
         ? current.world_routines_enabled
         : patch.worldRoutinesEnabled
