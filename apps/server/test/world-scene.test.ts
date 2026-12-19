@@ -329,6 +329,9 @@ describe('@ 店员点单', () => {
     expect(npcUserText.split('@林夏 来一杯拿铁').length - 1).toBe(1)
     // 主角色读到 NPC 台词时带说话人前缀，不会误当成用户说的
     const primaryCall = upstreamCalls.find((call) => !call.isNpc)
+    const responsiveWorldTools = ['draft_appointment', 'respond_to_appointment', 'respond_to_household', 'propose_claimed_shop']
+    expect(primaryCall?.tools).toEqual(expect.arrayContaining(responsiveWorldTools))
+    expect(npcCall?.tools?.some((tool) => responsiveWorldTools.includes(tool))).toBe(false)
     expect(
       primaryCall?.messages.some(
         (message) => message.role === 'user' && message.content?.includes('（林夏：'),

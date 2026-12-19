@@ -2288,6 +2288,8 @@ async function runGenerationOnServer(
   const regenerating = input.mode === 'regenerate'
   const continuing = input.mode === 'continue'
   const retrying = Boolean(input.retryUserMessageId)
+  // HTTP 普通回合的 mode 默认是 reply，不是 undefined。
+  const allowWorldResponse = !input.systemNote && !input.sceneNote && (!input.mode || input.mode === 'reply')
   if (retrying && (regenerating || continuing || input.systemNote)) {
     throw err.validation('无法在此生成模式重试用户消息')
   }
@@ -2533,7 +2535,7 @@ async function runGenerationOnServer(
         worldId,
         actorId: worldActorId,
         budgetTokens: 700,
-        includeAppointmentInvites: !input.systemNote && !input.sceneNote && !input.mode,
+        includeAppointmentInvites: allowWorldResponse,
       })
       worldAtlas = await worldService
         .buildWorldAtlas(db, { ownerId: input.userId, worldId })
@@ -2546,8 +2548,8 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         userActorId,
         companionCanLead: true,
-        allowAppointmentResponse: !input.systemNote && !input.sceneNote && !input.mode,
-        allowAppointmentDraft: !input.systemNote && !input.sceneNote && !input.mode && !retrying,
+        allowAppointmentResponse: allowWorldResponse,
+        allowAppointmentDraft: allowWorldResponse && !retrying,
         actionJournal: worldActions,
         generationKey: `${input.conversationId}:${input.clientNonce}`,
         onToolStatus: (tool, phase) => {
