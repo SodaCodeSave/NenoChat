@@ -56,3 +56,27 @@ export function saveWorldTemplate(owner: Owner, name: string, definition: WorldD
   templates.push({ name: trimmed, definition: staticTemplateDefinition(definition) })
   localStorage.setItem(storageKey(owner), JSON.stringify(templates))
 }
+
+/** Mutations always address the current server/account namespace. */
+export function renameSavedTemplate(owner: Owner, oldName: string, name: string): void {
+  const trimmed = name.trim()
+  if (!trimmed || trimmed.length > 40) throw new Error('模板名须为 1 至 40 个字')
+  const templates = listSavedTemplates(owner)
+  const item = templates.find((row) => row.name === oldName)
+  if (!item) throw new Error('模板不存在')
+  if (templates.some((row) => row !== item && row.name === trimmed)) throw new Error('已有同名模板，请换个名字')
+  item.name = trimmed
+  localStorage.setItem(storageKey(owner), JSON.stringify(templates))
+}
+
+export function removeSavedTemplate(owner: Owner, name: string): void {
+  const templates = listSavedTemplates(owner)
+  if (!templates.some((row) => row.name === name)) throw new Error('模板不存在')
+  localStorage.setItem(storageKey(owner), JSON.stringify(templates.filter((row) => row.name !== name)))
+}
+
+export function exportSavedTemplate(owner: Owner, name: string): string {
+  const item = listSavedTemplates(owner).find((row) => row.name === name)
+  if (!item) throw new Error('模板不存在')
+  return JSON.stringify(item, null, 2)
+}

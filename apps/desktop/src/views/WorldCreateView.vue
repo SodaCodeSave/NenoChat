@@ -9,7 +9,7 @@ import Textarea from '@/components/ui/form/Textarea.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import WorldMapEditor from '@/components/world/WorldMapEditor.vue'
 import SaveWorldTemplate from '@/components/world/SaveWorldTemplate.vue'
-import { listSavedTemplates } from '@/components/world/saved-templates'
+import { listSavedTemplates, renameSavedTemplate, removeSavedTemplate, exportSavedTemplate } from '@/components/world/saved-templates'
 import { useAuthStore } from '@/stores/auth'
 import { definitionIssues, normalizeDefinition } from '@/components/world/definition-draft'
 import { ApiError } from '@/api/http'
@@ -35,6 +35,29 @@ function chooseTemplate(index: number): void {
   if (!template || (draft.value && !window.confirm('选择模板会替换当前草稿，确定继续吗？'))) return
   draft.value = JSON.parse(JSON.stringify(template.definition)) as WorldDefinition
   warnings.value = []
+}
+
+const templateError = ref('')
+function manageTemplate(name: string, action: 'rename' | 'remove' | 'export'): void {
+  const owner = auth.draftOwner
+  if (!owner) return
+  try {
+    templateError.value = ''
+    if (action === 'rename') {
+      const next = window.prompt('模板新名称', name)
+      if (next === null) return
+      renameSavedTemplate(owner, name, next)
+    } else if (action === 'remove') {
+      if (!window.confirm(`删除本地模板「${name}」？`)) return
+      removeSavedTemplate(owner, name)
+    } else {
+      const url = URL.createObjectURL(new Blob([exportSavedTemplate(owner, name)], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url; link.download = 'world-template.json'; link.click()
+      URL.revokeObjectURL(url)
+    }
+    templateRevision.value++
+  } catch (e) { templateError.value = e instanceof Error ? e.message : '模板操作失败' }
 }
 
 const prompt = ref('')
@@ -132,8 +155,14 @@ async function create(): Promise<void> {
           <p class="text-[13px] font-medium text-text-strong">本地模板</p>
           <p class="mt-1 text-[11px] text-muted">选择后可继续编辑，确认建城才会创建新世界。</p>
           <div class="mt-2 flex flex-wrap gap-2">
-            <button v-for="(template, index) in templates" :key="index" type="button" class="press rounded-lg bg-surface-3 px-3 py-1 text-[12px] text-text" :disabled="generating || creating" @click="chooseTemplate(index)">{{ template.name }}</button>
+            <div v-for="(template, index) in templates" :key="template.name" class="flex flex-wrap items-center gap-1 rounded-lg bg-surface-3 p-1">
+              <button type="button" class="press px-2 py-1 text-[12px] text-text" :disabled="generating || creating" @click="chooseTemplate(index)">{{ template.name }}</button>
+              <button type="button" class="px-1 text-[12px] text-muted" :aria-label="`重命名 ${template.name}`" @click="manageTemplate(template.name, 'rename')">重命名</button>
+              <button type="button" class="px-1 text-[12px] text-muted" :aria-label="`导出 ${template.name}`" @click="manageTemplate(template.name, 'export')">导出</button>
+              <button type="button" class="px-1 text-[12px] text-muted" :aria-label="`删除 ${template.name}`" @click="manageTemplate(template.name, 'remove')">删除</button>
+            </div>
           </div>
+          <p v-if="templateError" role="alert" class="mt-1 text-[12px] text-danger">{{ templateError }}</p>
         </section>
 
         <!-- 描述 -->

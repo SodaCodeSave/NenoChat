@@ -4,7 +4,7 @@ import { createApp, nextTick, reactive, type App } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { WorldDefinitionSchema } from '@nenochat/shared'
-import { listSavedTemplates } from '@/components/world/saved-templates'
+import { listSavedTemplates, renameSavedTemplate, removeSavedTemplate, exportSavedTemplate } from '@/components/world/saved-templates'
 
 const state = reactive<{ owner: readonly [string, string] | null }>({ owner: ['server-a', 'user-a'] })
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ get draftOwner() { return state.owner } }) }))
@@ -67,7 +67,14 @@ describe('本地世界模板', () => {
     state.owner = ['server-b', 'user-a']; await nextTick()
     expect(host.textContent).not.toContain('我的小镇')
     state.owner = ['server-a', 'user-a']; await nextTick()
-    button('我的小镇').click(); await nextTick()
+    vi.stubGlobal('prompt', vi.fn(() => '新名字'))
+    host.querySelector<HTMLButtonElement>('button[aria-label="重命名 我的小镇"]')!.click(); await nextTick()
+    expect(listSavedTemplates(['server-a', 'user-a'])[0]!.name).toBe('新名字')
+    expect(JSON.parse(exportSavedTemplate(['server-a', 'user-a'], '新名字')).definition.businesses[0].products[0].stock).toBeNull()
+    expect(() => exportSavedTemplate(['server-a', 'user-b'], '新名字')).toThrow()
+    expect(() => renameSavedTemplate(['server-b', 'user-a'], '新名字', 'x')).toThrow()
+    expect(() => removeSavedTemplate(['server-b', 'user-a'], '新名字')).toThrow()
+    button('新名字').click(); await nextTick()
     expect(create).not.toHaveBeenCalled()
     const previewPrice = [...host.querySelectorAll('input')].find(el => el.value === '19')!
     input(previewPrice, '25'); await nextTick()
@@ -77,5 +84,9 @@ describe('本地世界模板', () => {
     expect(create.mock.calls[0]![0].businesses[0].products[0]).toMatchObject({ price: 25, stock: null })
     expect(listSavedTemplates(['server-a', 'user-a'])[0]!.definition.businesses[0]!.products[0]!.price).toBe(19)
     expect(router.currentRoute.value.path).toBe('/world/created')
+    removeSavedTemplate(['server-a', 'user-a'], '新名字')
+    expect(listSavedTemplates(['server-a', 'user-a'])).toEqual([])
+    vi.unstubAllGlobals()
   })
 })
+
