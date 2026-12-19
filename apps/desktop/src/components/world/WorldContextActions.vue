@@ -20,9 +20,18 @@ async function chooseScene() {
   try {
     await conversations.refresh()
     const candidates = conversations.aiConversations
-    const bindings = await Promise.all(candidates.map(c => worldApi.sessionWorld(c.id)))
+    const bindings = await Promise.allSettled(candidates.map(c => worldApi.sessionWorld(c.id)))
     if (props.map.world.id !== worldId || request !== sceneRequest) return
-    sceneChoices.value = candidates.filter((_, i) => bindings[i]?.world?.id === worldId).map(c => ({ id: c.id, title: c.name || '场景会话' }))
+    if (bindings.length && bindings.every(binding => binding.status === 'rejected')) {
+      sceneState.value = 'error'
+      return
+    }
+    const nearby = new Set(people.value.map(person => person.id))
+    sceneChoices.value = candidates.filter((_, i) => {
+      const binding = bindings[i]
+      return binding?.status === 'fulfilled' && binding.value.world?.id === worldId
+        && !!binding.value.actorId && nearby.has(binding.value.actorId)
+    }).map(c => ({ id: c.id, title: c.name || '场景会话' }))
     sceneState.value = 'ready'
   } catch { if (props.map.world.id === worldId && request === sceneRequest) sceneState.value = 'error' }
 }
