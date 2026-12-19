@@ -4085,8 +4085,10 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
     try {
       result = await callOnce(messages, !toolsDropped)
     } catch (e) {
-      if (input.signal?.aborted || toolsDropped || round > 0) throw e
+      const toolFormatRejected = e instanceof UpstreamStatusError && (e.upstreamStatus === 400 || e.upstreamStatus === 422)
+      if (input.signal?.aborted || toolsDropped || round > 0 || !toolFormatRejected) throw e
       toolsDropped = true
+      messages.push({ role: 'system', content: '本轮模型不接受工具。你可以正常对话，但不能说任何需要工具的操作已经完成，也不要承诺会在后台代为完成。' })
       result = await callOnce(messages, false)
     }
     addUsage(result.usage)
