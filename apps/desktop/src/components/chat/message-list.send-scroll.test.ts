@@ -29,16 +29,26 @@ describe('发送消息后强制回到底部', () => {
     expect(viewSource).toContain('scrollToBottomOnSend: () => void')
   })
 
-  it('AI 对话在发起生成前就恢复贴底', () => {
-    const sendAt = viewSource.indexOf('async function handleSend(')
-    const aiAt = viewSource.indexOf('if (isAi.value)', sendAt)
-    const after = viewSource.slice(aiAt, aiAt + 400)
-    expect(after).toContain('messageList.value?.scrollToBottomOnSend()')
+  it('乐观气泡一出现就回底，不等待 AI 预检或服务端确认', () => {
+    const start = viewSource.indexOf('async function submitComposerMessage(')
+    expect(start).toBeGreaterThanOrEqual(0)
+    const stage = viewSource.indexOf('messages.stageSend({', start)
+    const scroll = viewSource.indexOf('messageList.value?.scrollToBottomOnSend()', stage)
+    expect(stage).toBeGreaterThan(start)
+    expect(scroll).toBeGreaterThan(stage)
+    expect(scroll).toBeLessThan(viewSource.indexOf('await ai.sendTurn(', start))
+    expect(scroll).toBeLessThan(viewSource.indexOf('await messages.send(', start))
   })
 
-  it('普通消息、附件、贴纸发送后都强制回底', () => {
-    const calls = viewSource.match(/messageList\.value\?\.scrollToBottomOnSend\(\)/g) ?? []
-    expect(calls.length).toBeGreaterThanOrEqual(4)
+  it('文字、附件、贴纸共用同一发送回底路径', () => {
+    for (const handler of ['handleSend', 'handleAttachment', 'handleSticker']) {
+      const start = viewSource.indexOf('async function ' + handler + '(')
+      expect(start).toBeGreaterThanOrEqual(0)
+      const body = viewSource.indexOf('): Promise<void> {', start)
+      expect(body).toBeGreaterThan(start)
+      const end = viewSource.indexOf('\n}', body)
+      expect(viewSource.slice(start, end)).toContain('await submitComposerMessage(')
+    }
     expect(viewSource).not.toContain('messageList.value?.scrollToBottom(true)')
   })
 })

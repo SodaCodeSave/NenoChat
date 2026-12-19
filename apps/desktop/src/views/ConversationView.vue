@@ -778,6 +778,25 @@ async function submitComposerMessage(id: string, item: FailedComposerMessage, fr
     finish()
   }
   if (current()) sendError.value = null
+  const images = item.attachments?.some((attachment) => attachment.kind === 'image')
+  messages.stageSend({
+    conversationId: id,
+    clientNonce: item.clientNonce,
+    content: item.content,
+    type: item.directType ?? (images ? 'image' : 'text'),
+    meta: {
+      ...(item.mentions ? { mentions: item.mentions.userIds, mentionAll: item.mentions.mentionAll } : {}),
+      ...(item.actorMentions?.length ? { actorMentions: item.actorMentions } : {}),
+      ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+      ...(item.stickerId ? { stickerId: item.stickerId } : {}),
+    },
+    replyToId: item.replyTo?.id ?? null,
+    composerSend: true,
+  })
+  finish()
+  if (current()) void nextTick(() => {
+    if (current()) messageList.value?.scrollToBottomOnSend()
+  })
   try {
     if (needsAiReply) {
       const extra = item.actorMentions?.length ? { actorMentions: item.actorMentions } : undefined
@@ -808,13 +827,13 @@ async function submitComposerMessage(id: string, item: FailedComposerMessage, fr
         showToast('消息已发送，AI 回复未生成')
       }
     } else {
+      messages.discardStagedSend(id, item.clientNonce)
       messages.rememberComposerFailure(id, { ...item, reason })
     }
   } finally {
     finish()
     turnBusy.value = false
     retryingNonce.value = null
-    if (sent && current()) void nextTick(() => messageList.value?.scrollToBottomOnSend())
   }
 }
 

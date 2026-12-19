@@ -175,3 +175,32 @@ describe('输入框失败消息只存在客户端内存', () => {
     expect(store.failedComposer).toEqual({})
   })
 })
+
+
+describe('即时显示提交', () => {
+  it('预检查及网络等待期间保留同一条 pending，回执只替换一次', async () => {
+    const store = useMessagesStore()
+    const options = { conversationId: 'c1', clientNonce: 'instant', content: '在吗', composerSend: true }
+    const staged = store.stageSend(options)
+    expect(store.messagesOf('c1')).toEqual([expect.objectContaining({ id: staged.id, localStatus: 'pending' })])
+    expect(mocks.request).not.toHaveBeenCalled()
+    expect(mocks.insertPending).not.toHaveBeenCalled()
+    let resolve!: (value: { message: Message }) => void
+    mocks.request.mockReturnValue(new Promise((r) => { resolve = r }))
+    const sending = store.send(options)
+    expect(store.messagesOf('c1')).toEqual([expect.objectContaining({ id: staged.id, localStatus: 'pending' })])
+    resolve({ message: confirmedMessage('instant') })
+    await sending
+    await store.applyCreated(confirmedMessage('instant'))
+    expect(store.messagesOf('c1')).toEqual([expect.objectContaining({ id: 'm-server', clientNonce: 'instant' })])
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+  })
+
+  it('预检查失败只移除 pending，不移除晚到的权威消息', async () => {
+    const store = useMessagesStore()
+    store.stageSend({ conversationId: 'c1', clientNonce: 'instant', content: '在吗', composerSend: true })
+    await store.applyCreated(confirmedMessage('instant'))
+    store.discardStagedSend('c1', 'instant')
+    expect(store.messagesOf('c1')).toHaveLength(1)
+  })
+})

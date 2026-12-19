@@ -232,10 +232,12 @@ export const useMessagesStore = defineStore('messages', () => {
     }
   }
 
-  /** 发送消息：乐观插入 → 优先走 WS → 失败落 outbox 等重连重试 */
-  async function send(options: SendOptions): Promise<Message> {
+  /** 立即在内存中显示提交，确认之前不写入本地数据库。 */
+  function stageSend(options: SendOptions): Message {
     const conversationId = options.conversationId
     const nonce = options.clientNonce ?? ulid()
+    const existing = messagesOf(conversationId).find((m) => m.clientNonce === nonce)
+    if (existing) return existing
     const now = Date.now()
     const list = messagesOf(conversationId)
     const localSeq = (list.length > 0 ? Math.max(...list.map((m) => m.seq)) : 0) + 1
@@ -261,6 +263,22 @@ export const useMessagesStore = defineStore('messages', () => {
       // 同 nonce 的残留行（上次重试失败留下的）先清掉，避免一次显示两条
       messages: sortAndTrim([...bucket.messages.filter((m) => m.clientNonce !== nonce), optimistic]),
     }))
+
+    return optimistic
+  }
+
+  function discardStagedSend(conversationId: string, nonce: string): void {
+    patchBucket(conversationId, (bucket) => ({
+      ...bucket,
+      messages: bucket.messages.filter((m) => m.clientNonce !== nonce || m.localStatus !== 'pending'),
+    }))
+  }
+
+  /** 发送消息并以 nonce 对齐服务端回执。 */
+  async function send(options: SendOptions): Promise<Message> {
+    const conversationId = options.conversationId
+    const nonce = options.clientNonce ?? ulid()
+    const optimistic = stageSend({ ...options, clientNonce: nonce })
 
     if (!options.composerSend && hasLocalDb() && serverId.value) {
       await deleteByNonce(serverId.value, nonce)
@@ -498,6 +516,8 @@ export const useMessagesStore = defineStore('messages', () => {
     preload,
     loadOlder,
     loadAround,
+    stageSend,
+    discardStagedSend,
     send,
     applyConfirmed,
     applyCreated,
