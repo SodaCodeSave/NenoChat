@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorldFirstDay from '@/components/world/WorldFirstDay.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { WorldMapView } from '@nenochat/shared'
@@ -152,6 +153,15 @@ async function confirmVisit(): Promise<void> {
     visitBusy.value = false
   }
 }
+const firstDayActorId = computed(() => typeof route.query.visit === 'string'
+  ? map.value?.actors.find(actor => actor.id === route.query.visit && actor.kind === 'ai')?.id ?? null
+  : null)
+function visitFirstDayActor(id: string): void {
+  if (!map.value?.actors.some(actor => actor.id === id && actor.kind === 'ai')) return
+  selectedActorId.value = id
+  previewVisit()
+}
+
 const businesses = computed(() => map.value?.businesses ?? [])
 const mySchedule = computed(() => world.schedule[worldId.value] ?? [])
 const mySessions = computed(() => world.sessions[worldId.value] ?? [])
@@ -449,6 +459,7 @@ watch([worldId, () => servers.currentId, () => auth.user?.id], ([, server, user]
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto">
           <p v-if="world.mapFailures?.[worldId]" class="world-info-block text-[12px] text-muted" role="alert">刷新失败，正在显示上次的地图。 <button type="button" class="min-h-11 text-accent" @click="refresh">重试</button></p>
           <WorldContextActions :map="map" />
+          <WorldFirstDay :map="map" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" :focus-actor-id="firstDayActorId" :transactions="world.transactions[worldId] ?? []" @visit="visitFirstDayActor" @locate="selectedId = $event" />
           <div id="world-details" class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid" :class="mobileDetailsOpen ? '' : 'hidden lg:block'">
             <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
             <WorldProperties :map="map" @changed="refresh" />

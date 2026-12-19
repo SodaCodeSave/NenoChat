@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { worldApi } from '@/api/world'
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
@@ -96,8 +97,17 @@ watch(() => JSON.stringify([auth.draftOwner, conversationId.value, auth.isAuthen
 }, { immediate: true })
 
 async function openWorld(): Promise<void> {
-  if (!worldId.value) return
-  await router.push(`/world/${worldId.value}`)
+  const id = worldId.value
+  const cid = conversationId.value
+  const authScope = JSON.stringify(auth.draftOwner)
+  if (!id || !cid) return
+  let focusActor: string | null = null
+  try {
+    const binding = await worldApi.sessionWorld(cid)
+    if (binding.world?.id === id) focusActor = binding.actorId
+  } catch { /* 旧服务端和网络失败仍可打开地图。 */ }
+  if (cid !== conversationId.value || id !== worldId.value || authScope !== JSON.stringify(auth.draftOwner)) return
+  await router.push({ path: '/world/' + encodeURIComponent(id), query: focusActor ? { visit: focusActor } : {} })
 }
 
 /** AI 会话当前的对话模式：头部居中的胶囊选择器 */
