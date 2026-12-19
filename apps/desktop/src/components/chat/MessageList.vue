@@ -116,6 +116,7 @@ const debugOn = computed(() => ai.globalSettings?.debugMode ?? false)
 
 type Row =
   | { kind: 'day'; key: string; ts: number }
+  | { kind: 'world-day'; key: string; label: string }
   | { kind: 'unread'; key: string }
   | {
       kind: 'message'
@@ -223,6 +224,13 @@ const historyRows = computed<Row[]>(() => {
       prev = null
     }
 
+    const currentWorld = message.meta?.worldTime
+    if (currentWorld?.boundary) {
+      output.push({ kind: 'world-day', key: `world-${message.id}`, label:
+        `${currentWorld.boundary === 'jump' ? '世界时间调整' : '世界日期'} · ${currentWorld.dayKey} ${currentWorld.hhmm}` })
+      prev = null
+    }
+
     // 第一条晚于进入时会话已读位置的消息之前画线，之后不再画
     if (!unreadPlaced && message.seq > unreadAfter!) {
       output.push({ kind: 'unread', key: 'unread-divider' })
@@ -326,6 +334,7 @@ const rows = computed<Row[]>(() => {
 const ESTIMATE = {
   message: 56,
   day: 34,
+  'world-day': 34,
   unread: 32,
   decision: 22,
   'generation-debug': 22,
@@ -954,6 +963,12 @@ defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
         <div v-if="row.kind === 'day'" class="my-3 flex items-center gap-3 px-4">
           <span class="h-px flex-1 bg-line" />
           <span class="text-[11px] text-muted">{{ dayLabel(row.ts) }}</span>
+          <span class="h-px flex-1 bg-line" />
+        </div>
+
+        <div v-else-if="row.kind === 'world-day'" class="my-3 flex items-center gap-3 px-4">
+          <span class="h-px flex-1 bg-line" />
+          <span class="text-[11px] text-muted">{{ row.label }}</span>
           <span class="h-px flex-1 bg-line" />
         </div>
 

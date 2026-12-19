@@ -674,7 +674,7 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
             >{{ message.meta?.actor?.role }}</span
           >
           <span v-if="isOwn" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
-          <span class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
+          <span class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}<template v-if="message.meta?.worldTime"> · 世界 {{ message.meta.worldTime.hhmm }}</template></span>
           <!-- 置顶标记：不点开置顶列表也要看得出来这条被钉住了 -->
           <Icon v-if="message.pinnedAt" name="pin" :size="11" class="text-muted" />
           <span v-if="message.editedAt && !deleted" class="text-[11px] text-muted">（已编辑）</span>

@@ -65,10 +65,10 @@ export function updateOwnedClock(db: DB, worldId: string, ownerId: string, chang
     if (mode === before.mode && rate === before.rate && target === before.worldNow) return before
     const updated = await one<WorldRow>(tx, `
       UPDATE worlds SET clock_mode = ?, clock_rate = ?, clock_anchor_real = ?, clock_anchor_virtual = ?, clock_anchor_elapsed = ?,
-                        clock_mode_changed_at = ?, updated_at = ?
+                        clock_mode_changed_at = ?, clock_jump_version = clock_jump_version + ?, updated_at = ?
       WHERE id = ? RETURNING *
     `, [mode, rate, ts, mode === 'virtual' ? target : null, needsNow(world, ts),
-      mode !== before.mode ? ts : world.clock_mode_changed_at, ts, worldId])
+      mode !== before.mode ? ts : world.clock_mode_changed_at, change.hhmm !== undefined && target !== before.worldNow ? 1 : 0, ts, worldId])
     if (!updated) throw err.notFound('世界不存在')
     return snapshotWorldClock(updated, ts)
   })

@@ -230,6 +230,7 @@ export interface MessageMeta {
   im?: ImMessageSource
   mentions?: string[]
   /** @ 到的 World 人物（actor id）；同名 NPC 靠 id 而不是名字区分 */
+  worldTime?: { worldId: string; timestamp: number; tz: string; dayKey: string; hhmm: string; jump: number; boundary?: 'jump' | 'day' }
   actorMentions?: string[]
   /** 这条消息由哪个 World 人物发出（senderType='actor' 时必填） */
   actor?: { id: string; name: string; role?: string }

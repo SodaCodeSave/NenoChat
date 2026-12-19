@@ -4,6 +4,11 @@ import { MessageType } from '../enums'
 
 export const MessageMetaSchema = z
   .object({
+    worldTime: z.object({
+      worldId: z.string().min(1), timestamp: z.number().int(), tz: z.string().min(1),
+      dayKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), hhmm: z.string().regex(/^\d{2}:\d{2}$/),
+      jump: z.number().int().nonnegative(), boundary: z.enum(['jump', 'day']).optional(),
+    }).optional(),
     mentions: z.array(z.string()).max(50).optional(),
     /** @ 到的 World 人物（actor id）。与 mentions（用户 id）分开，同名 NPC 靠 id 区分 */
     actorMentions: z.array(z.string()).max(10).optional(),
@@ -73,7 +78,7 @@ export const SendMessageSchema = z.object({
     .enum([MessageType.Text, MessageType.Image, MessageType.File, MessageType.Sticker, MessageType.Voice])
     .default(MessageType.Text),
   content: z.string().max(8000, '单条消息过长').default(''),
-  meta: MessageMetaSchema.optional(),
+  meta: MessageMetaSchema.omit({ worldTime: true }).optional(),
   replyToId: z.string().min(1).nullable().optional(),
 })
 export type SendMessageInput = z.infer<typeof SendMessageSchema>

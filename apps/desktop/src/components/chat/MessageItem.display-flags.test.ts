@@ -10,7 +10,7 @@ let app: App | null = null
 const host = document.createElement('div')
 document.body.appendChild(host)
 
-function mount(isOwn: boolean, flags: Partial<MessageDisplayFlags> = {}): void {
+function mount(isOwn: boolean, flags: Partial<MessageDisplayFlags> = {}, worldTime = false): void {
   const pinia = createPinia()
   setActivePinia(pinia)
   const ui = useUiStore()
@@ -28,6 +28,7 @@ function mount(isOwn: boolean, flags: Partial<MessageDisplayFlags> = {}): void {
           senderType: SenderType.User,
           type: 'text',
           content: '你好',
+          meta: worldTime ? { worldTime: { worldId: 'w', timestamp: 0, tz: 'UTC', dayKey: '1970-01-01', hhmm: '12:34', jump: 0 } } : null,
           seq: 1,
           createdAt: 0,
           updatedAt: 0,
@@ -114,4 +115,12 @@ describe('QQ 气泡样式显示细分', () => {
     mount(false, { otherId: false })
     expect(hasHeader()).toBe(false)
   })
+})
+
+it('世界时间仅在现有消息头时间可见时一起展示', () => {
+  mount(false, {}, true)
+  expect(host.textContent).toContain('世界 12:34')
+  reset()
+  mount(false, { otherId: false }, true)
+  expect(host.textContent).not.toContain('世界 12:34')
 })

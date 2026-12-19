@@ -9,7 +9,9 @@ import {
 } from '@nenochat/shared'
 import type { Executor } from '../db'
 import { withTx } from '../db/tx'
-import { run } from '../db'
+import { one, run } from '../db'
+import { lockWorldClock, snapshotWorldClock } from './world-clock'
+import type { WorldRow } from '../db/repo/world'
 import * as messagesRepo from '../db/repo/messages'
 import * as aiRepo from '../db/repo/ai'
 import type { MessageRow } from '../db/repo/messages'
@@ -82,6 +84,33 @@ function extractMentionIds(meta: MessageMeta | null): string[] {
   return [...new Set(raw.filter((id) => typeof id === 'string' && id.length > 0))]
 }
 
+/** Capture only the clock of the conversation owner's bound virtual world. */
+async function stampWorldTime(db: Executor, conversationId: string, ts: number, meta: MessageMeta | null): Promise<MessageMeta | null> {
+  const clean = { ...(meta ?? {}) }
+  delete clean.worldTime
+  const binding = await one<{ id: string }>(db, `SELECT w.id FROM ai_sessions s
+    JOIN conversations c ON c.id = s.conversation_id
+    JOIN worlds w ON w.id = s.world_id AND w.owner_id = c.ai_owner_user_id
+    WHERE s.conversation_id = ?`, [conversationId])
+  if (binding) {
+    await lockWorldClock(db, binding.id)
+    const world = await one<WorldRow>(db, 'SELECT * FROM worlds WHERE id = ?', [binding.id])
+    if (world?.clock_mode === 'virtual') {
+      const clock = snapshotWorldClock(world, Math.max(ts, now()))
+      const previous = await one<{ meta: string | null }>(db,
+        'SELECT meta FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1', [conversationId])
+      let prior: MessageMeta['worldTime']
+      try { prior = previous?.meta ? (JSON.parse(previous.meta) as MessageMeta).worldTime : undefined } catch { /* old invalid metadata */ }
+      const boundary = prior?.worldId === world.id
+        ? prior.jump !== world.clock_jump_version ? 'jump' : prior.dayKey !== clock.dayKey ? 'day' : undefined
+        : undefined
+      clean.worldTime = { worldId: world.id, timestamp: clock.worldNow, tz: clock.tz,
+        dayKey: clock.dayKey, hhmm: clock.hhmm, jump: world.clock_jump_version, ...(boundary ? { boundary } : {}) }
+    }
+  }
+  return Object.keys(clean).length ? clean : null
+}
+
 /**
  * 发消息的唯一写路径。
  * 权限校验、幂等、seq 分配、会话冗余字段、变更日志全部在同一个事务内完成，
@@ -107,10 +136,9 @@ export async function send(db: Executor, input: SendMessageInput): Promise<SendM
     if (replyToId && !reply.matched) {
       throw err.validation('被回复的消息不存在')
     }
-    const meta = reply.meta
-
     const seq = await conversationsRepo.nextSeq(tx, input.conversationId)
     const ts = now()
+    const meta = await stampWorldTime(tx, input.conversationId, ts, reply.meta)
 
     const row = await messagesRepo.insert(tx, {
       conversationId: input.conversationId,
@@ -177,6 +205,7 @@ function buildForwardMeta(source: MessageRow, sourceLabel: string): MessageMeta 
   delete meta.clientNonce
   delete meta.ai
   delete meta.im
+  delete meta.worldTime
   meta.forwardedFrom = sourceLabel
   return meta
 }
@@ -241,9 +270,10 @@ export async function forward(
 
       const created: Message[] = []
       for (const source of sources) {
-        const meta = buildForwardMeta(source, sourceLabels.get(source.conversation_id) ?? '会话')
+        const forwardMeta = buildForwardMeta(source, sourceLabels.get(source.conversation_id) ?? '会话')
         const seq = await conversationsRepo.nextSeq(tx, targetId)
         const ts = now()
+        const meta = await stampWorldTime(tx, targetId, ts, forwardMeta)
         const row = await messagesRepo.insert(tx, {
           conversationId: targetId,
           senderId: input.userId,
@@ -308,9 +338,10 @@ export async function appendSystemMessage(
     const replyPreview = input.replyToId
       ? await buildReplyPreview(tx, input.conversationId, input.replyToId)
       : null
-    const meta = replyPreview
+    const replyMeta = replyPreview
       ? { ...(input.meta ?? {}), replyTo: replyPreview }
       : (input.meta ?? null)
+    const meta = await stampWorldTime(tx, input.conversationId, ts, replyMeta)
     const row = await messagesRepo.insert(tx, {
       conversationId: input.conversationId,
       senderId: input.senderId ?? null,

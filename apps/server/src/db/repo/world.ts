@@ -18,6 +18,7 @@ export interface WorldRow {
   clock_anchor_virtual: number | null
   clock_anchor_elapsed: number | null
   clock_mode_changed_at: number | null
+  clock_jump_version: number
 }
 
 export interface LocationRow {
@@ -162,7 +163,7 @@ export function findWorld(db: Executor, worldId: string): Promise<WorldRow | und
   return one<WorldRow>(db, 'SELECT * FROM worlds WHERE id = ?', [worldId])
 }
 
-export function insertWorld(db: Executor, row: Omit<WorldRow, 'clock_mode' | 'clock_rate' | 'clock_anchor_real' | 'clock_anchor_virtual' | 'clock_anchor_elapsed' | 'clock_mode_changed_at'>): Promise<WorldRow | undefined> {
+export function insertWorld(db: Executor, row: Omit<WorldRow, 'clock_mode' | 'clock_rate' | 'clock_anchor_real' | 'clock_anchor_virtual' | 'clock_anchor_elapsed' | 'clock_mode_changed_at' | 'clock_jump_version'>): Promise<WorldRow | undefined> {
   return one<WorldRow>(
     db,
     `INSERT INTO worlds (id, owner_id, name, template_id, tz, currency, created_at, updated_at)
