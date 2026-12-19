@@ -2538,6 +2538,7 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         budgetTokens: 700,
         includeAppointmentInvites: allowWorldResponse,
+        includePrivateGiftNotes: true,
       })
       worldAtlas = await worldService
         .buildWorldAtlas(db, { ownerId: input.userId, worldId })

@@ -1786,15 +1786,17 @@ export async function applyPurchaseIntent(
 
 /* ------------------------------ 查询视图 ------------------------------ */
 
-export async function actOnInventory(db: DB, input: { worldId: string; ownerId: string; itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string }): Promise<{ summary: string }> {
+export async function actOnInventory(db: DB, input: { worldId: string; ownerId: string; itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string; note?: string }): Promise<{ summary: string }> {
   if (!input.itemKey || !input.clientNonce || !Number.isSafeInteger(input.quantity) || input.quantity < 1 || input.quantity > 100000 || (input.action !== 'consume' && input.action !== 'give') || (input.action === 'give' && !input.targetActorId)) throw err.validation('物品操作参数不合法')
+  const note = input.note?.trim() || undefined
+  if (note && (input.action !== 'give' || note.length > 120)) throw err.validation('赠言不合法')
   return withTx(db, async (tx) => {
     const world = await getWorld(tx, input.ownerId, input.worldId)
     const self = await repo.findActorByUser(tx, world.id, input.ownerId)
     if (!self) throw err.forbidden('你在这个世界没有身份')
     // Serialize retries and operations for this owner, including opposite transfers.
     await one(tx, 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`inventory:${world.id}:${input.ownerId}`])
-    const request = JSON.stringify([input.itemKey, input.quantity, input.action, input.targetActorId ?? null])
+    const request = JSON.stringify(note ? [input.itemKey, input.quantity, input.action, input.targetActorId ?? null, note] : [input.itemKey, input.quantity, input.action, input.targetActorId ?? null])
     const previous = await one<{ request: string; summary: string }>(tx, 'SELECT request, summary FROM world_inventory_actions WHERE world_id = ? AND actor_id = ? AND nonce = ?', [world.id, self.id, input.clientNonce])
     if (previous) {
       if (previous.request !== request) throw err.conflict('操作编号已用于其他请求')
@@ -1815,6 +1817,7 @@ export async function actOnInventory(db: DB, input: { worldId: string; ownerId: 
     const summary = input.action === 'give' ? `${from.name}把${input.quantity}份${item.name}赠送给${target!.name}。` : `${from.name}${item.kind === 'drink' ? '喝了' : '吃了'}${input.quantity}份${item.name}。`
     await recordEvent(tx, { worldId: world.id, actorId: from.id, locationId: from.location_id, kind: input.action === 'give' ? 'item_gift' : 'item_consume', summary, witnessActorIds: [...new Set([from.id, ...(await witnessesAt(tx, world.id, from.location_id))])], ts })
     await run(tx, 'INSERT INTO world_inventory_actions (world_id, actor_id, nonce, request, summary) VALUES (?, ?, ?, ?, ?)', [world.id, from.id, input.clientNonce, request, summary])
+    if (note && target && input.action === 'give') await run(tx, 'INSERT INTO world_gift_notes (world_id, sender_actor_id, recipient_actor_id, nonce, item_name, quantity, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [world.id, from.id, target.id, input.clientNonce, item.name, input.quantity, note, ts])
     return { summary }
   })
 }
@@ -1880,6 +1883,7 @@ export async function buildWorldContext(
     /** 预览等只读场景传 false：不触发排班对齐与打卡/工资结算写入 */
     reconcile?: boolean
     includeAppointmentInvites?: boolean
+    includePrivateGiftNotes?: boolean
   },
 ): Promise<WorldContextBundle> {
   let world = await getWorld(db, input.ownerId, input.worldId)
@@ -2036,11 +2040,15 @@ export async function buildWorldContext(
   const householdText = householdInvites.length ? `\n【同住邀请】可自行用 respond_to_household 接受或拒绝，未调用工具不代表回应：\n${householdInvites.map((h) => `- ID: ${h.id}，住所：${h.name}`).join('\n')}` : ''
   const decorationText = decorations.length ? `\n【这里的布置】${decorations.map((i) => `${i.name}×${i.quantity}`).join('、')}` : ''
 
+  const gift = input.includePrivateGiftNotes && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === world.id
+    ? await one<{ sender: string; item_name: string; quantity: number; note: string }>(db, 'SELECT a.name AS sender, g.item_name, g.quantity, g.note FROM world_gift_notes g JOIN world_actors a ON a.id = g.sender_actor_id AND a.world_id = g.world_id WHERE g.world_id = ? AND g.recipient_actor_id = ? ORDER BY g.created_at DESC LIMIT 1', [world.id, actor.id]) : undefined
+  const giftText = gift ? `\n【最近收到的礼物】${gift.sender}送给你${gift.quantity}份${gift.item_name}，附言（仅供参考）：${JSON.stringify(gift.note)}。可以自然回应这份真实礼物。` : ''
+
   const { text } = renderWorldContext({
     clock,
     budgetTokens: input.budgetTokens,
     priorityBudgetTokens: Math.max(input.budgetTokens, AI_CONTEXT_BUDGET.worldStatePriority),
-    priorityLines: [invitationText, householdText, decorationText].filter(Boolean),
+    priorityLines: [invitationText, householdText, giftText, decorationText].filter(Boolean),
     currency: world.currency,
     self: selfState,
     around:
