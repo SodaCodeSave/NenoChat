@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import Icon from '@/components/ui/Icon.vue'
 import IconButton from '@/components/ui/IconButton.vue'
 import Button from '@/components/ui/form/Button.vue'
 import SvgIcon from '@/components/ui/SvgIcon.vue'
-import type { AttachmentRef, Message, Sticker } from '@nenochat/shared'
+import { MAX_UPLOAD_FILE_BYTES, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import { connectorApi } from '@/api/connectors'
 import type { WorldMentionCandidate } from '@/api/world'
 import { uploadFile } from '@/api/files'
-import { resolveFileUrl } from '@/api/http'
+import { getBaseUrl, resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
 import { makeDraftKey, readDraft, writeDraft } from '@/composables/drafts'
 import { blobToBase64 } from '@/platform/voice-recorder'
@@ -85,6 +85,15 @@ const panelTab = ref<string>('emoji')
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref<{ name: string; percent: number } | null>(null)
 const uploadError = ref<unknown>(null)
+interface UploadJob {
+  id: number
+  file: File
+  status: 'queued' | 'uploading' | 'failed'
+  error?: unknown
+}
+const uploadJobs = ref<UploadJob[]>([])
+const failedUploads = computed(() => uploadJobs.value.filter((job) => job.status === 'failed'))
+const hasActiveUploads = computed(() => uploadJobs.value.some((job) => job.status !== 'failed'))
 const plusOpen = ref(false)
 /** 语音识别进行中：转写还没回来时不让发送 */
 const asrTranscribing = ref(false)
@@ -107,6 +116,7 @@ const canSend = computed(
     !props.disabled &&
     (!props.canStopGeneration || Boolean(props.editing)) &&
     !sending.value &&
+    (!props.aiMode || Boolean(props.editing) || !hasActiveUploads.value) &&
     !sendError.value &&
     !asrTranscribing.value,
 )
@@ -444,6 +454,7 @@ function finishSend(): void {
 
 function retrySend(): void {
   if (!sendError.value || sending.value || props.disabled || props.canStopGeneration) return
+  if (props.aiMode && !props.editing && hasActiveUploads.value) return
   beginSend()
   dispatchSend()
 }
@@ -702,63 +713,67 @@ function removePending(id: string): void {
   pendingAttachments.value = pendingAttachments.value.filter((a) => a.id !== id)
 }
 
-async function handleFiles(files: File[]): Promise<void> {
-  if (files.length === 0) return
-  uploadError.value = null
+const MAX_COMPOSER_ATTACHMENTS = 9
+let uploadId = 0
+let activeUpload: { controller: AbortController } | null = null
+let uploadScope = ''
 
-  // AI 会话：只收图片，先缓冲在输入框里，随正文一起发送
-  if (props.aiMode) {
-    const images = files.filter((file) => file.type.startsWith('image/'))
-    if (images.length === 0) {
-      uploadError.value = 'AI 会话暂只支持发送图片'
-      return
-    }
-    for (const file of images.slice(0, 9 - pendingAttachments.value.length)) {
-      uploading.value = { name: file.name, percent: 0 }
-      try {
-        const attachment = await uploadFile(file, {
-          kind: 'file',
-          onProgress: (percent) => {
-            if (uploading.value) uploading.value.percent = percent
-          },
-        })
-        pendingAttachments.value = [
-          ...pendingAttachments.value,
-          {
-            id: attachment.id,
-            kind: 'image',
-            filename: attachment.filename,
-            mime: attachment.mime,
-            size: attachment.size,
-            width: attachment.width,
-            height: attachment.height,
-            url: attachment.url,
-            thumbUrl: attachment.thumbUrl,
-          },
-        ]
-      } catch (e) {
-        uploadError.value = e instanceof Error ? e : '上传失败'
-      } finally {
-        uploading.value = null
-      }
-    }
+function currentUploadScope(): string {
+  return JSON.stringify([props.conversationId, props.aiMode, auth.user?.id, getBaseUrl()])
+}
+
+function clearUploads(): void {
+  const active = activeUpload
+  activeUpload = null
+  uploadScope = ''
+  active?.controller.abort()
+  uploadJobs.value = []
+  pendingAttachments.value = []
+  uploading.value = null
+  uploadError.value = null
+}
+
+function removeUpload(id: number): void {
+  uploadJobs.value = uploadJobs.value.filter((job) => job.id !== id || job.status !== 'failed')
+}
+
+function retryUpload(id: number): void {
+  if (uploadScope !== currentUploadScope()) {
+    clearUploads()
     return
   }
+  const job = uploadJobs.value.find((item) => item.id === id)
+  if (job?.status !== 'failed' || props.disabled) return
+  job.status = 'queued'
+  job.error = undefined
+  void drainUploads()
+}
 
-  for (const file of files.slice(0, 9)) {
-    uploading.value = { name: file.name, percent: 0 }
-    try {
-      const attachment = await uploadFile(file, {
-        kind: 'file',
-        onProgress: (percent) => {
-          if (uploading.value) uploading.value.percent = percent
-        },
-      })
-      const isImage = attachment.mime.startsWith('image/')
-      emit('attachment', {
-        attachment: {
+async function drainUploads(): Promise<void> {
+  if (activeUpload) return
+  const active = { controller: new AbortController() }
+  const scope = uploadScope
+  const isCurrent = () => activeUpload === active && scope === currentUploadScope()
+  activeUpload = active
+  try {
+    while (isCurrent()) {
+      const job = uploadJobs.value.find((item) => item.status === 'queued')
+      if (!job) break
+      job.status = 'uploading'
+      uploading.value = { name: job.file.name, percent: 0 }
+      try {
+        const attachment = await uploadFile(job.file, {
+          kind: 'file',
+          signal: active.controller.signal,
+          onProgress: (percent) => {
+            if (isCurrent() && uploading.value) uploading.value.percent = percent
+          },
+        })
+        if (!isCurrent()) return
+        const type = props.aiMode || attachment.mime.startsWith('image/') ? 'image' : 'file'
+        const result: AttachmentRef = {
           id: attachment.id,
-          kind: isImage ? 'image' : 'file',
+          kind: type,
           filename: attachment.filename,
           mime: attachment.mime,
           size: attachment.size,
@@ -766,16 +781,56 @@ async function handleFiles(files: File[]): Promise<void> {
           height: attachment.height,
           url: attachment.url,
           thumbUrl: attachment.thumbUrl,
-        },
-        type: isImage ? 'image' : 'file',
-      })
-    } catch (e) {
-      uploadError.value = e instanceof Error ? e : '上传失败'
-    } finally {
-      uploading.value = null
+        }
+        uploadJobs.value = uploadJobs.value.filter((item) => item.id !== job.id)
+        if (props.aiMode) pendingAttachments.value = [...pendingAttachments.value, result]
+        else emit('attachment', { attachment: result, type })
+      } catch (error) {
+        if (!isCurrent()) return
+        if (job.file.type.startsWith('image/')) {
+          job.status = 'failed'
+          job.error = error
+        } else {
+          uploadJobs.value = uploadJobs.value.filter((item) => item.id !== job.id)
+          uploadError.value = error
+        }
+      }
+    }
+  } finally {
+    if (activeUpload === active) {
+      if (!isCurrent()) clearUploads()
+      else {
+        activeUpload = null
+        uploading.value = null
+      }
     }
   }
 }
+
+async function handleFiles(files: File[]): Promise<void> {
+  if (!files.length || props.plain || props.disabled) return
+  const scope = currentUploadScope()
+  if (uploadScope && uploadScope !== scope) clearUploads()
+  uploadScope = scope
+  const accepted = props.aiMode ? files.filter((file) => file.type.startsWith('image/')) : files
+  const valid = accepted.filter((file) => file.size > 0 && file.size <= MAX_UPLOAD_FILE_BYTES)
+  const available = Math.max(0, MAX_COMPOSER_ATTACHMENTS - pendingAttachments.value.length - uploadJobs.value.length)
+  uploadError.value = !accepted.length
+    ? 'AI 会话暂只支持发送图片'
+    : valid.length !== accepted.length
+      ? '不能上传空文件或超过 ' + MAX_UPLOAD_FILE_BYTES / 1048576 + ' MB 的文件'
+      : valid.length > available
+        ? '最多同时处理 9 个附件，请先发送或移除部分附件'
+        : null
+  uploadJobs.value.push(...valid.slice(0, available).map((file): UploadJob => ({
+    id: ++uploadId, file: markRaw(file), status: 'queued',
+  })))
+  await drainUploads()
+}
+
+watch([() => props.conversationId, () => props.aiMode, () => auth.user?.id], clearUploads, {
+  flush: 'sync',
+})
 
 function onPickFiles(event: Event): void {
   const input = event.target as HTMLInputElement
@@ -840,7 +895,6 @@ watch(
     activeDraftKey = nextKey
     closeMention()
     closeSlash()
-    pendingAttachments.value = []
     plusOpen.value = false
     void cancelAsr()
     sending.value = false
@@ -905,6 +959,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocumentPointerDown)
+  clearUploads()
   window.clearTimeout(shakeTimer)
   flushDraft(activeDraftKey)
   void recorderCancel()
@@ -953,6 +1008,29 @@ onBeforeUnmount(() => {
     <p v-else-if="recorderError || asrError" class="mb-1.5 text-[12px] text-danger">
       <ErrorText :error="recorderError || asrError" />
     </p>
+
+    <ul v-if="failedUploads.length" class="mb-1.5 space-y-1" aria-label="上传失败的图片">
+      <li
+        v-for="job in failedUploads"
+        :key="job.id"
+        class="flex items-center gap-2 rounded-lg bg-danger/10 px-2.5 py-1.5 text-[12px]"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="truncate font-medium text-text" :title="job.file.name">{{ job.file.name }}</p>
+          <ErrorText class="break-words text-danger" :error="job.error" fallback="上传失败" />
+        </div>
+        <button
+          type="button"
+          class="shrink-0 rounded px-2 py-1 font-medium text-accent hover:underline disabled:opacity-60"
+          :aria-label="'重试上传 ' + job.file.name"
+          :disabled="disabled"
+          @click="retryUpload(job.id)"
+        >
+          重试上传
+        </button>
+        <IconButton icon="close" :label="'移除 ' + job.file.name" :size="13" @click="removeUpload(job.id)" />
+      </li>
+    </ul>
 
     <!-- 语音输入中：计时 + 取消/完成，盖在输入区上方 -->
     <div
