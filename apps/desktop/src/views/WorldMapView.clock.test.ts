@@ -299,7 +299,7 @@ describe('World map clock entry', () => {
 it('renders map avatars, initials for missing or failed images, and keeps location focus', async () => {
   mocks.map.mockResolvedValue({ map: {
     world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23' }, businesses: [],
-    locations: [{ id: 'place', name: '咖啡店', x: 100, y: 100, w: 150, h: 150, kind: 'public' }],
+    locations: [{ id: 'place', name: '咖啡店', x: 100, y: 100, w: 200, h: 150, kind: 'public' }],
     actors: [
       { id: 'self', name: '小明', locationId: 'place', kind: 'user', isSelf: true, avatarUrl: '/files/me.png' },
       { id: 'ai', name: '阿青', locationId: 'place', kind: 'ai', isSelf: false, avatarUrl: '/files/ai.png' },
@@ -396,4 +396,16 @@ describe('World map actor information', () => {
     expect(host.querySelector('[aria-label="人物信息"]')).toBeNull()
     expect(router.currentRoute.value.path).toBe('/world/river')
   })
+})
+
+
+it('caps crowded map markers and announces the total', async () => {
+  mocks.map.mockResolvedValue({ map: {
+    world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23' }, businesses: [],
+    locations: [{ id: 'place', name: '广场', x: 100, y: 100, w: 100, h: 100, kind: 'public' }],
+    actors: Array.from({ length: 12 }, (_, i) => ({ id: `a${i}`, name: `居民${i}`, locationId: 'place', kind: 'npc', isSelf: false })),
+  } })
+  await mount()
+  expect(host.querySelectorAll('.map-dot')).toHaveLength(2)
+  expect(host.textContent).toContain('共 12 人')
 })

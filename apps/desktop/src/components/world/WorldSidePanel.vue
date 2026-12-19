@@ -31,8 +31,7 @@ const businesses = computed(() => props.map.businesses)
 /** 镇上的人：自己所在的地点排前面，其余按名字排 */
 const selfLocationId = computed(() => props.map.actors.find((row) => row.isSelf)?.locationId ?? null)
 const people = computed(() =>
-  props.map.actors
-    .filter((row) => !row.isSelf)
+  [...props.map.actors]
     .sort(
       (a, b) =>
         Number(b.locationId !== null && b.locationId === selfLocationId.value) -
@@ -46,10 +45,10 @@ const people = computed(() =>
   <div class="flex flex-col">
     <!-- 镇上的人：谁也不许凭空出现，位置和活动都由服务端推导 -->
     <section v-if="people.length > 0" class="panel-stagger world-info-block" :style="{ '--panel-index': 0 }">
-      <p class="text-[13px] font-medium text-text-strong">镇上的人</p>
+      <p class="text-[13px] font-medium text-text-strong">镇上的人（{{ people.length }}）</p>
       <ul class="mt-0.5 flex flex-col gap-1">
         <li
-          v-for="person in people.slice(0, 8)"
+          v-for="person in people"
           :key="person.id"
           class="flex items-baseline justify-between gap-3 text-[12px]"
         >

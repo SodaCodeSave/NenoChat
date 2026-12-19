@@ -19,6 +19,7 @@ import WorldAppointments from '@/components/world/WorldAppointments.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
 import { rememberMapSelection, restoreMapSelection } from './world-map-selection'
+import { layoutActors } from './world-actor-layout'
 
 /**
  * 只读的城市视图：看得到世界在怎么运转，但不在这里操作。
@@ -76,18 +77,11 @@ const dots = computed(() => {
     const center = locationId === 'nowhere' ? null : centerOf(locationId)
     if (!center) continue
     const location = map.value!.locations.find((row) => row.id === locationId)!
-    const step = 48
-    const columns = Math.max(1, Math.min(actors.length, Math.floor(Math.min(location.w, 960) / step)))
-    actors.forEach((actor, index) => {
+    const layout = layoutActors(actors, location)
+    layout.markers.forEach(({ actor, x, y }, index) => {
       out.push({
-        id: actor.id,
-        name: actor.name,
-        avatarUrl: actor.avatarUrl,
-        x: Math.max(24, Math.min(976, center.x + (index % columns - (Math.min(columns, actors.length - Math.floor(index / columns) * columns) - 1) / 2) * step)),
-        y: center.y + Math.floor(index / columns) * 64,
-        self: actor.isSelf,
-        kind: actor.kind,
-        fresh: !seenDots.has(actor.id),
+        id: actor.id, name: actor.name, avatarUrl: actor.avatarUrl, x, y,
+        self: actor.isSelf, kind: actor.kind, fresh: !seenDots.has(actor.id),
         delay: Math.min(index * 24, 240),
       })
     })
@@ -355,6 +349,8 @@ watch([worldId, () => servers.currentId, () => auth.user?.id], ([, server, user]
                   {{ business.open ? '营业中' : '未营业' }}
                 </text>
               </g>
+
+              <text v-for="location in map.locations.filter(l => map!.actors.filter(a => a.locationId === l.id).length > layoutActors(map!.actors.filter(a => a.locationId === l.id), l).markers.length)" :key="`count-${location.id}`" :x="location.x + location.w / 2" :y="Math.max(48, Math.min(842, location.y + location.h / 2 + 52))" text-anchor="middle" class="fill-text text-[12px]">共 {{ map.actors.filter(a => a.locationId === location.id).length }} 人，完整名单见镇上的人</text>
 
               <g
                 v-for="dot in dots"
