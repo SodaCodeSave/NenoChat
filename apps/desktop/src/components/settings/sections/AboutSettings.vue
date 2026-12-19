@@ -53,7 +53,7 @@ const checkLabel = computed(() => {
     case 'installing':
       return '安装中…'
     case 'error':
-      return '检查失败'
+      return updates.errorPhase === 'install' ? '安装失败' : '检查失败'
     default:
       return '检查更新'
   }

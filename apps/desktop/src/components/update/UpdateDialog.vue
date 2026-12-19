@@ -9,6 +9,7 @@ import {
   dismissUpdateDialog,
   installUpdate,
   requestInstallPermission,
+  retryUpdate,
   updaterState,
 } from '@/composables/use-updater'
 import { CLIENT_VERSION } from '@/version'
@@ -53,6 +54,7 @@ const showPrimary = computed(
 
 function runPrimary(): void {
   if (state.status === 'needs-permission') void requestInstallPermission()
+  else if (state.status === 'error') retryUpdate()
   else void installUpdate()
 }
 </script>
@@ -73,7 +75,7 @@ function runPrimary(): void {
         </span>
         <span class="text-muted">（当前 {{ CLIENT_VERSION }}）</span>
       </p>
-      <p v-else class="text-[13px] text-text">
+      <p v-else-if="state.status === 'up-to-date'" class="text-[13px] text-text">
         当前版本
         <span class="mx-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-[12px] text-text-strong">
           {{ CLIENT_VERSION }}

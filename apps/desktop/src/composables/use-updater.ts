@@ -66,6 +66,7 @@ interface PendingUpdate {
 interface UpdaterState {
   status: UpdaterStatus
   error: string
+  errorPhase: 'check' | 'install' | null
   /** 新版本号 */
   version: string
   /** 更新说明（已剔除下载表格） */
@@ -92,6 +93,7 @@ interface UpdaterState {
 const state = reactive<UpdaterState>({
   status: 'idle',
   error: '',
+  errorPhase: null,
   version: '',
   notes: '',
   size: '',
@@ -212,6 +214,7 @@ export async function checkForUpdates(auto: boolean): Promise<void> {
   if (state.host === 'unsupported') {
     if (!auto) {
       state.status = 'error'
+      state.errorPhase = 'check'
       state.error = '当前环境不支持应用内更新'
       state.dialogOpen = true
     }
@@ -223,6 +226,11 @@ export async function checkForUpdates(auto: boolean): Promise<void> {
 
   state.status = 'checking'
   state.error = ''
+  state.errorPhase = null
+  pending = null
+  state.version = ''
+  state.notes = ''
+  state.size = ''
   try {
     const { release, via } = await loadRelease()
     state.apiVia = via
@@ -262,9 +270,11 @@ export async function checkForUpdates(auto: boolean): Promise<void> {
     state.dialogOpen = true
   } catch (e) {
     state.status = 'error'
+    state.errorPhase = 'check'
     state.error = describeError(e)
     state.checkedAt = Date.now()
     writeLastCheck(state.checkedAt)
+    if (!auto) state.dialogOpen = true
     // 后台检查失败不打扰用户，错误只留在状态里供设置页查看
   }
 }
@@ -336,6 +346,7 @@ async function installAndroid(plan: Extract<UpdatePlan, { kind: 'android' }>): P
 export async function installUpdate(): Promise<void> {
   if (!pending || state.status === 'downloading' || state.status === 'installing') return
   state.error = ''
+  state.errorPhase = null
   try {
     if (pending.plan.kind === 'desktop') {
       await installDesktop(pending.release, pending.plan)
@@ -346,9 +357,15 @@ export async function installUpdate(): Promise<void> {
     // 用户主动取消不当作失败，状态已经由 cancelDownload 收尾
     if (e instanceof UpdateCancelled) return
     state.status = 'error'
+    state.errorPhase = 'install'
     state.error = describeError(e)
     state.dialogOpen = true
   }
+}
+
+export function retryUpdate(): void {
+  if (state.errorPhase === 'check') void checkForUpdates(false)
+  else if (state.errorPhase === 'install') void installUpdate()
 }
 
 /** 缺少安装权限时跳系统设置，用户返回后再点一次立即更新 */
