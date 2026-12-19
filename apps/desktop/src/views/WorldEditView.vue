@@ -108,14 +108,14 @@ onMounted(load)
       </button>
     </header>
 
-    <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4">
-      <div class="mx-auto flex max-w-[1180px] flex-col gap-3">
+    <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:overflow-hidden">
+      <div class="mx-auto flex max-w-[1180px] flex-col gap-3 lg:h-full lg:min-h-0">
         <p v-if="loading" class="py-10 text-center text-[12px] text-muted">正在读取定义…</p>
         <div v-else-if="!definition" class="rounded-xl bg-surface-2 px-4 py-8 text-center">
           <p class="text-[13px] text-text-strong">读不到这座城</p>
           <p class="mt-1 text-[12px] text-muted"><ErrorText :error="error" fallback="它可能已经被删掉了" /></p>
         </div>
-        <WorldMapEditor v-else v-model="definition" :disabled="saving" />
+        <WorldMapEditor v-else v-model="definition" class="lg:flex-1" :disabled="saving" />
       </div>
     </div>
   </div>

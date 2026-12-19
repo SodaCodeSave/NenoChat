@@ -71,6 +71,31 @@ export function newLocation(locations: WorldDefinitionLocation[]): WorldDefiniti
   }
 }
 
+/** 编辑器内的地点预设；只创建地点，店铺需另行开设。 */
+export const LOCATION_PRESETS = [
+  { key: 'home', name: '温馨住处', kind: 'home', description: '一处安静的住所。', w: 220, h: 180 },
+  { key: 'apartments', name: '公寓', kind: 'home', description: '供居民居住的公寓。', w: 260, h: 220 },
+  { key: 'cafe', name: '咖啡馆', kind: 'business', description: '适合歇脚聊天的咖啡馆。', w: 240, h: 200 },
+  { key: 'shop', name: '街角商店', kind: 'business', description: '街角的一间小店。', w: 240, h: 200 },
+  { key: 'park', name: '公园', kind: 'public', description: '居民散步休憩的公园。', w: 300, h: 220 },
+  { key: 'square', name: '广场', kind: 'public', description: '大家相聚的公共广场。', w: 300, h: 200 },
+] satisfies Array<Pick<WorldDefinitionLocation, 'key' | 'name' | 'kind' | 'description' | 'w' | 'h'>>
+
+export function newPresetLocation(locations: WorldDefinitionLocation[], preset: typeof LOCATION_PRESETS[number]): WorldDefinitionLocation {
+  const created: WorldDefinitionLocation = { ...preset, key: uniqueKey(locations.map((row) => row.key), preset.key), x: 0, y: 0 }
+  // 使用同一套布局校验寻找空位；无空位时保留可编辑的草稿并显示布局问题。
+  for (let y = 0; y <= LAYOUT.height - created.h; y += LAYOUT.snap) {
+    for (let x = 0; x <= LAYOUT.width - created.w; x += LAYOUT.snap) {
+      created.x = x
+      created.y = y
+      if (!layoutIssues([created, ...locations]).some((issue) => issue.key === created.key)) return created
+    }
+  }
+  created.x = 0
+  created.y = 0
+  return created
+}
+
 export function newBusiness(businesses: WorldDefinitionBusiness[], locationKey: string): WorldDefinitionBusiness {
   return {
     key: uniqueKey(

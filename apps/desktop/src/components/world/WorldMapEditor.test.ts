@@ -147,6 +147,34 @@ describe('可视化城市编辑器', () => {
     expect(definition.businesses[1]!.locationKey).toBe('street')
   })
 
+  it('选择预设后只在草稿中添加可编辑的地点，重复选择使用不同 key', async () => {
+    const definition = mount()
+    const click = (label: string) => {
+      const button = [...host.querySelectorAll('button')].find((row) => row.textContent?.trim() === label)
+      expect(button).toBeTruthy()
+      button!.click()
+    }
+    click('地点预设')
+    await nextTick()
+    expect(host.textContent).toContain('店铺可在添加后另行开设')
+    click('咖啡馆')
+    await nextTick()
+    const added = definition.locations.at(-1)!
+    expect(added).toMatchObject({ key: 'cafe', name: '咖啡馆', kind: 'business' })
+    expect(definition.businesses).toHaveLength(1)
+    const input = [...host.querySelectorAll('input')].find((row) => row.value === '咖啡馆')!
+    input.value = '新咖啡馆'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(added.name).toBe('新咖啡馆')
+    click('地点预设')
+    await nextTick()
+    click('咖啡馆')
+    await nextTick()
+    expect(definition.locations.at(-1)!.key).toBe('cafe-2')
+    expect(host.textContent).not.toContain('压在一起')
+  })
+
   it('「整理」按网格重排，压在一起的方块被分开', async () => {
     const definition = mount()
     definition.locations[1]!.x = 40

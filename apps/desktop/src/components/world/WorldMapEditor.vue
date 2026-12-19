@@ -20,11 +20,13 @@ import TextInput from '@/components/ui/form/TextInput.vue'
 import Textarea from '@/components/ui/form/Textarea.vue'
 import { autoArrange } from '@nenochat/shared'
 import {
+  LOCATION_PRESETS,
   definitionIssues,
   minuteToTime,
   newBusiness,
   newJob,
   newLocation,
+  newPresetLocation,
   newProduct,
   newStaff,
   timeToMinute,
@@ -52,6 +54,7 @@ const KIND_LABEL: Record<string, string> = {
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 
+const showPresets = ref(false)
 const canvasRef = ref<HTMLElement | null>(null)
 const selectedKey = ref<string | null>(definition.value.locations[0]?.key ?? null)
 const dragging = ref<{
@@ -177,6 +180,13 @@ function addLocation(): void {
   selectedKey.value = created.key
 }
 
+function addPreset(preset: typeof LOCATION_PRESETS[number]): void {
+  const created = newPresetLocation(definition.value.locations, preset)
+  definition.value.locations.push(created)
+  selectedKey.value = created.key
+  showPresets.value = false
+}
+
 function removeSelected(): void {
   const location = selected.value
   if (!location) return
@@ -210,10 +220,10 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
 </script>
 
 <template>
-  <div class="grid min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_336px]">
+  <div class="grid min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_336px] lg:grid-rows-[minmax(0,1fr)]">
     <!-- 左：平面图 -->
     <section class="animate-rise-in flex min-h-0 flex-col gap-2">
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <p class="text-[12px] font-medium text-text-strong">城市平面</p>
         <p class="min-w-0 flex-1 truncate text-[11px] text-muted">拖动方块摆位置，右下角拉大小，点一下编辑</p>
         <button
@@ -233,10 +243,17 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           @click="addLocation"
         >
           <Icon name="plus" :size="12" />
-          加地点
+          自定义地点
         </button>
+        <button type="button" class="shrink-0 rounded-md bg-surface-3 px-2 py-1 text-[11.5px] text-text hover:bg-surface-2 disabled:opacity-40" :disabled="disabled || definition.locations.length >= 12" :aria-expanded="showPresets" @click="showPresets = !showPresets">地点预设</button>
       </div>
 
+      <div v-if="showPresets" class="rounded-xl bg-surface-2 p-3">
+        <p class="text-[11px] text-muted">选择地点预设；店铺可在添加后另行开设。</p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <button v-for="preset in LOCATION_PRESETS" :key="preset.key" type="button" class="rounded-md bg-surface px-2 py-1 text-[11.5px] text-text hover:bg-surface-3" :disabled="disabled" @click="addPreset(preset)">{{ preset.name }}</button>
+        </div>
+      </div>
       <div
         ref="canvasRef"
         class="relative mx-auto w-full max-w-[720px] touch-none overflow-hidden rounded-xl border border-line bg-surface-2 select-none"
@@ -284,7 +301,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           v-if="locations.length === 0"
           class="absolute inset-0 grid place-items-center text-[12px] text-muted"
         >
-          还没有地点，点右上角「加地点」
+          还没有地点，点右上角添加地点
         </p>
       </div>
 
@@ -294,7 +311,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
     </section>
 
     <!-- 右：选中那栋楼的资料 -->
-    <aside class="scroll-area flex min-h-0 flex-col gap-3 overflow-y-auto lg:max-h-full">
+    <aside class="scroll-area flex min-h-0 flex-col gap-3 lg:overflow-y-auto">
       <!-- 城本身 -->
       <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
         <p class="text-[12px] font-medium text-text-strong">这座城</p>

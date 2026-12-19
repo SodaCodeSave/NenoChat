@@ -104,6 +104,31 @@ describe('编辑页', () => {
     expect(saveButton().disabled).toBe(true)
   })
 
+  it('长资料面板在宽屏有独立滚动容器，窄屏保留页面滚动', async () => {
+    const long = baseDefinition()
+    long.businesses[0]!.products = Array.from({ length: 12 }, (_, i) => ({ key: `p${i}`, name: `商品${i}`, kind: 'goods' as const, price: 5, stock: null, onSale: true }))
+    await mountWith(long)
+    const inspector = host.querySelector('aside')!
+    expect([...inspector.querySelectorAll('input')].some((input) => input.value === '商品11')).toBe(true)
+    expect(inspector.textContent).toContain('招聘岗位')
+    expect(inspector.className).toContain('lg:overflow-y-auto')
+    const outer = inspector.closest('.overflow-y-auto')!
+    expect(outer.className).toContain('lg:overflow-hidden')
+    expect(inspector.parentElement!.className).toContain('lg:grid-rows-[minmax(0,1fr)]')
+  })
+
+  it('添加预设只修改草稿，保存前不会写入服务端', async () => {
+    await mountWith(baseDefinition())
+    const button = (label: string) => [...host.querySelectorAll('button')].find((row) => row.textContent?.trim() === label)!
+    button('地点预设').click()
+    await nextTick()
+    button('公园').click()
+    await nextTick()
+    expect(saveDefinition).not.toHaveBeenCalled()
+    expect(saveButton().disabled).toBe(false)
+    expect(host.textContent).toContain('有未保存的改动')
+  })
+
   it('改过才能保存，提交的是整份定义', async () => {
     await mountWith(baseDefinition())
 
