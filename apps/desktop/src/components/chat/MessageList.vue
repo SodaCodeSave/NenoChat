@@ -899,9 +899,11 @@ defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
 
 <template>
   <div class="relative flex min-h-0 flex-1 flex-col">
+    <slot name="top-overlay" />
     <div
       ref="scroller"
-      class="scroll-area relative min-h-0 flex-1 touch-pan-y px-0 py-2"
+      class="scroll-area relative min-h-0 flex-1 touch-pan-y px-0 pb-2"
+      :class="$slots['top-overlay'] ? 'pt-12 sm:pt-8' : 'pt-2'"
       :style="chatBgStyle"
       @scroll.passive="onScroll"
       @wheel.passive="cancelEasing"

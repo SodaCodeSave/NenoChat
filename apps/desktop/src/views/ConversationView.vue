@@ -1150,14 +1150,6 @@ onBeforeUnmount(() => {
           @close="searchOpen = false"
         />
 
-        <WorldChatSceneStrip
-          v-if="worldScene && !agentGuide"
-          :key="conversationId"
-          :scene="worldScene"
-          :can-address="!composerDisabled && !editing && !selectionMode"
-          @address="messageInput?.insertActorMention($event)"
-        />
-
         <MessageList
           ref="messageList"
           :messages="allMessages"
@@ -1188,6 +1180,14 @@ onBeforeUnmount(() => {
           @toggle-select="toggleSelect"
           @branch="switchBranch"
         >
+          <template #top-overlay v-if="worldScene && !agentGuide">
+            <WorldChatSceneStrip
+              :key="conversationId"
+              :scene="worldScene"
+              :can-address="!composerDisabled && !editing && !selectionMode"
+              @address="messageInput?.insertActorMention($event)"
+            />
+          </template>
           <template #reply-failure>
             <ErrorText v-if="failedReply" :error="failedReply.error" fallback="AI 回复失败" />
           </template>

@@ -49,6 +49,7 @@ describe('场景 @ 人物', () => {
     expect(source).toContain('item.actorMentions?.length ? { actorMentions: item.actorMentions } : undefined')
     expect(source).toContain('useWorldChatScene(')
     expect(source).toContain('messageInput?.insertActorMention($event)')
+    expect(source).toContain('<template #top-overlay v-if="worldScene && !agentGuide">')
   })
 
   it('设置页提供接入与脱离城市的入口', () => {
@@ -60,8 +61,9 @@ describe('场景 @ 人物', () => {
 
   it('地图页拉取排班与招聘，信息交给侧栏组件渲染', () => {
     const source = lf(mapSource)
-    expect(source).toContain('world.loadSchedule(worldId.value')
-    expect(source).toContain('world.loadJobs(worldId.value')
+    expect(source).toContain('if (id !== worldId.value) return')
+    expect(source).toContain('world.loadSchedule(id, snapshot?.selfActorId')
+    expect(source).toContain('world.loadJobs(id)')
     expect(source).toContain('<WorldSidePanel')
   })
 

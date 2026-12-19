@@ -58,15 +58,16 @@ function address(person: WorldChatScenePerson): void {
 </script>
 
 <template>
-  <section class="shrink-0 px-3" aria-label="当前城市场景">
+  <section class="pointer-events-none absolute inset-x-0 top-0 z-20 px-3" aria-label="当前城市场景">
+    <div aria-hidden="true" data-world-scene-fade class="pointer-events-none absolute inset-x-0 top-0 -z-10 h-14 bg-linear-to-b from-surface/85 via-surface/40 to-transparent sm:h-11" />
     <div class="mx-auto flex max-w-3xl justify-center">
       <button
         type="button"
-        class="group inline-flex min-h-12 min-w-12 max-w-full items-center rounded-full text-left focus-visible:outline-2 focus-visible:outline-accent sm:min-h-8"
+        class="pointer-events-auto group inline-flex min-h-12 min-w-12 max-w-full items-center rounded-full text-left focus-visible:outline-2 focus-visible:outline-accent sm:min-h-8"
         :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
-        <span class="inline-flex min-w-0 items-center gap-2 rounded-full bg-surface-2/65 px-3 py-1 text-xs leading-4 text-muted transition-colors group-hover:bg-surface-2 group-hover:text-text group-active:bg-surface-2">
+        <span class="inline-flex min-w-0 items-center gap-2 rounded-full bg-raised/80 px-3 py-1 backdrop-blur-sm text-xs leading-4 text-muted transition-colors group-hover:bg-surface-2 group-hover:text-text group-active:bg-surface-2">
           <Icon name="globe" :size="12" class="shrink-0" />
           <span class="min-w-0 truncate text-text" :title="scene.locationName ?? undefined">{{ scene.locationName ?? '地点未知' }}</span>
           <span v-if="worldTime" class="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap border-l-[0.5px] border-line pl-2" data-world-virtual-time>
@@ -78,7 +79,7 @@ function address(person: WorldChatScenePerson): void {
         </span>
       </button>
     </div>
-    <div v-if="expanded" class="scroll-area mx-auto mb-1 max-h-[min(28dvh,10rem)] w-fit min-w-0 max-w-full space-y-2 overflow-auto rounded-xl border-[0.5px] border-line bg-surface px-3 py-2 text-xs sm:max-w-md">
+    <div v-if="expanded" class="pointer-events-auto scroll-area mx-auto mb-1 max-h-[min(28dvh,10rem)] w-fit min-w-0 max-w-full space-y-2 overflow-auto rounded-xl border-[0.5px] border-line bg-surface px-3 py-2 text-xs sm:max-w-md">
       <p v-if="!present.length" class="text-muted">暂无在场人物</p>
       <ul v-if="present.length" class="flex flex-wrap gap-2" aria-label="在场人物">
         <li v-for="person in present" :key="person.actorId" class="max-w-full">
