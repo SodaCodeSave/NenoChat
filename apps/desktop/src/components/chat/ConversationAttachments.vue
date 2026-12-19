@@ -126,6 +126,7 @@ function togglePreview(key: string, raw: string, filename: string): void {
     <p v-if="loading" role="status" class="text-[12px] text-muted">正在加载…</p>
     <Button
       v-if="!loading && !unsupported && (error || nextBefore !== null)"
+      :icon="error ? 'refresh' : 'chevronDown'"
       size="sm"
       @click="load"
     >{{ error ? '重试' : '加载更早的图片与文件' }}</Button>
