@@ -108,6 +108,11 @@ watch(
 )
 
 const selfActor = computed(() => map.value?.actors.find((row) => row.isSelf) ?? null)
+const actorDestination = computed(() => {
+  const id = selectedActor.value?.locationId
+  if (!id || !selfActor.value || id === selfActor.value.locationId) return null
+  return map.value?.locations.find((location) => location.id === id) ?? null
+})
 const businesses = computed(() => map.value?.businesses ?? [])
 const mySchedule = computed(() => world.schedule[worldId.value] ?? [])
 const mySessions = computed(() => world.sessions[worldId.value] ?? [])
@@ -349,6 +354,7 @@ watch(worldId, async () => {
           <p class="text-[12px] text-text">地点：{{ selectedActor.locationName ?? '未知' }}</p>
           <p v-if="selectedActor.shiftEndsAt" class="mt-1 text-[12px] text-muted">预计 {{ selectedActor.shiftEndsAt }} 下班（世界时间）</p>
           <p v-if="selectedActor.activity" class="mt-1 text-[12px] text-muted">活动：{{ selectedActor.activity }}</p>
+          <button v-if="actorDestination" type="button" class="mt-2 rounded bg-surface-2 px-3 py-2 text-[12px]" @click="selectedId = actorDestination.id; selectedActorId = null">去找 TA</button>
         </section>
         <!-- 自己的状态固定在栏顶：滚动信息时不丢掉「我在哪、我有多少钱」 -->
         <div v-if="selfActor" class="shrink-0 border-b border-line px-3 py-2.5">

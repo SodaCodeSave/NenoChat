@@ -136,6 +136,22 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     })
   })
 
+  app.patch('/world/:worldId/appointments/:appointmentId', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, appointmentId } = request.params as { worldId: string; appointmentId: string }
+    const input = parse(z.object({ hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }).strict(), request.body)
+    return withTx(db, async (tx) => {
+      await lockWorldClock(tx, worldId)
+      const world = await one<WorldRow>(tx, 'SELECT * FROM worlds WHERE id = ? AND owner_id = ?', [worldId, ownerId])
+      if (!world) throw err.notFound('世界不存在')
+      const clock = snapshotWorldClock(world)
+      const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm)
+      const updated = await one(tx, `UPDATE world_appointments SET target_at = ?, tz = ?, status = 'draft', response = CASE WHEN invited_actor_id IS NULL THEN NULL ELSE 'pending' END WHERE id = ? AND owner_id = ? AND world_id = ? AND status <> 'cancelled' RETURNING id`, [targetAt, clock.tz, appointmentId, ownerId, worldId])
+      if (!updated) throw err.notFound('计划不存在或状态已变更')
+      return { ok: true }
+    })
+  })
+
   for (const action of ['confirm', 'cancel'] as const) {
     app.post(`/world/:worldId/appointments/:appointmentId/${action}`, async (request) => {
       const ownerId = await requireUserId(request)

@@ -76,6 +76,7 @@ export interface WorldAppointment {
 export const worldApi = {
   appointments: (id: string) => http.get<{ appointments: WorldAppointment[] }>(p(`/world/${encodeURIComponent(id)}/appointments`)),
   createAppointment: (id: string, body: { title: string; hhmm: string; invitedActorId?: string }) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/appointments`), body),
+  rescheduleAppointment: (id: string, appointmentId: string, hhmm: string) => http.patch<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}`), { hhmm }),
   appointmentAction: (id: string, appointmentId: string, action: 'confirm' | 'cancel') => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}/${action}`), {}),
   receiptOptions: (worldId: string, messageId: string) => http.get<{ options: Array<{ name: string; location: string }> }>(p(`/world/${encodeURIComponent(worldId)}/action-receipts/${encodeURIComponent(messageId)}/options`)),
   templates: () => http.get<{ templates: Array<{ id: string; name: string; tz: string }> }>(p('/world/templates')),

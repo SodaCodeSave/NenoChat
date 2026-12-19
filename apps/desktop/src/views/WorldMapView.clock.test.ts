@@ -299,6 +299,28 @@ it('地图人物住房入口可编辑并提交月租', async () => {
 })
 
 describe('World map actor information', () => {
+  it('focuses a different valid actor location without moving', async () => {
+    mocks.map.mockResolvedValue({ map: {
+      world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23' }, businesses: [], recentEvents: [],
+      actors: [
+        { id: 'self', name: '我', locationId: 'home', isSelf: true, kind: 'user' },
+        { id: 'other', name: '小林', locationId: 'cafe', isSelf: false, kind: 'ai' },
+        { id: 'same', name: '小王', locationId: 'home', isSelf: false, kind: 'ai' },
+      ],
+      locations: [{ id: 'home', name: '家', x: 0, y: 0, w: 200, h: 200 }, { id: 'cafe', name: '咖啡店', x: 300, y: 0, w: 200, h: 200 }],
+    } })
+    await mount()
+    host.querySelector<SVGElement>('[aria-label="查看小王的信息"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+    expect(host.querySelector('[aria-label="人物信息"]')!.textContent).not.toContain('去找 TA')
+    host.querySelector<SVGElement>('[aria-label="查看小林的信息"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+    button('去找 TA', host).click()
+    await nextTick()
+    expect(host.querySelectorAll('.map-location')[1]!.getAttribute('style')).toContain('var(--accent)')
+    expect(host.textContent).toContain('回到全景')
+    expect(mocks.map).toHaveBeenCalledTimes(1)
+  })
   it('opens the current actor details with keyboard and closes without moving', async () => {
     mocks.map.mockResolvedValue({ map: {
       world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23', label: '10:23' },

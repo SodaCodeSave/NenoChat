@@ -8,6 +8,8 @@ const hhmm = ref('')
 const invitedActorId = ref('')
 const error = ref('')
 const busy = ref(false)
+const editingId = ref('')
+const editTime = ref('')
 const dueCount = computed(() => items.value.filter((item) => item.due).length)
 let poll: ReturnType<typeof setInterval> | undefined
 let latestRequest = 0
@@ -30,7 +32,7 @@ async function create() {
   await act(async () => { await worldApi.createAppointment(props.worldId, { title: title.value, hhmm: hhmm.value, invitedActorId: invitedActorId.value || undefined }); title.value = ''; hhmm.value = '' })
 }
 watch(() => props.worldId, () => {
-  items.value = []; error.value = ''; invitedActorId.value = ''; title.value = ''; hhmm.value = ''
+  items.value = []; error.value = ''; invitedActorId.value = ''; title.value = ''; hhmm.value = ''; editingId.value = ''; editTime.value = ''
   void load()
 }, { immediate: true })
 onMounted(() => {
@@ -61,6 +63,11 @@ onUnmounted(() => {
     <ul class="mt-2 space-y-2">
       <li v-for="item in items" :key="item.id" class="flex flex-wrap items-center gap-2 text-xs">
         <span class="flex-1">{{ item.title }} · {{ new Intl.DateTimeFormat('zh-CN', { timeZone: item.tz, dateStyle: 'short', timeStyle: 'short' }).format(item.targetAt) }} · {{ item.status === 'draft' ? '待本人确认' : item.response ? ({ pending: '等待角色回应', accepted: item.due ? '已接受 · 已到时间' : '已接受', declined: '已拒绝' }[item.response ?? 'pending']) : item.due ? '已到时间' : '已计划' }}</span>
+        <form v-if="editingId === item.id" class="flex gap-2" @submit.prevent="act(async () => { await worldApi.rescheduleAppointment(worldId, item.id, editTime); editingId = '' })">
+          <input v-model="editTime" type="time" required aria-label="修改世界时间" class="rounded bg-surface p-2" />
+          <button :disabled="busy">保存</button><button type="button" @click="editingId = ''">取消修改</button>
+        </form>
+        <button v-else :disabled="busy" @click="editingId = item.id; editTime = new Intl.DateTimeFormat('en-GB', { timeZone: item.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(item.targetAt)">修改时间</button>
         <button v-if="item.status === 'draft'" :disabled="busy" @click="act(() => worldApi.appointmentAction(worldId, item.id, 'confirm'))">{{ item.invitedActorId ? '确认并发送' : '本人确认' }}</button>
         <button :disabled="busy" @click="act(() => worldApi.appointmentAction(worldId, item.id, 'cancel'))">取消</button>
       </li>
