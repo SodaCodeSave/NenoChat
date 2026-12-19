@@ -25,6 +25,7 @@ import * as worldGenerator from '../../services/world-generator'
 import { err } from '../../util/errors'
 import { readWorldChatScene } from '../../services/world-chat-scene'
 import { readOwnedClock, updateOwnedClock } from '../../services/world-clock'
+import { previewWorldClock } from '../../services/world-clock-preview'
 
 /**
  * World 的读写接口。
@@ -85,6 +86,13 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const { worldId } = request.params as { worldId: string }
     const input = parse(UpdateWorldClockSchema, request.body)
     return { clock: await updateOwnedClock(db, worldId, userId, input) }
+  })
+
+  app.get('/world/:worldId/clock/preview', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(JumpWorldClockSchema, request.query)
+    return { preview: await previewWorldClock(db, worldId, userId, input.hhmm) }
   })
 
   app.post('/world/:worldId/clock/jump', { preHandler: rateLimit({ max: 30, windowMs: 60_000 }) }, async (request) => {

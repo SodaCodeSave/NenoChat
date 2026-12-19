@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   clock: vi.fn(),
   updateClock: vi.fn(),
   jumpClock: vi.fn(),
+  previewClock: vi.fn(),
   map: vi.fn(),
 }))
 vi.mock('@/api/world', () => ({
@@ -80,6 +81,7 @@ beforeEach(() => {
     },
   }))
   mocks.clock.mockResolvedValue({ clock: real })
+  mocks.previewClock.mockImplementation(async (_id: string, time: string) => ({ preview: { target: { dayKey: '2026-12-20', hhmm: time, tz: 'UTC' }, changes: ['咖啡店开门'], omitted: 0 } }))
 })
 afterEach(async () => {
   app?.unmount()
@@ -118,8 +120,9 @@ describe('World map clock entry', () => {
     expect(button('跳到此时', dialog).disabled).toBe(true)
 
     button('清晨', dialog).click()
-    await nextTick()
-    expect(dialog.textContent).toContain('明天 06:00')
+    await flush()
+    expect(dialog.textContent).toContain('2026-12-20 06:00')
+    expect(dialog.textContent).toContain('咖啡店开门')
     const jumped = { ...virtual, rate: 0, worldNow: Date.UTC(2026, 11, 20, 6), dayKey: '2026-12-20', hhmm: '06:00' }
     mocks.jumpClock.mockResolvedValue({ clock: jumped })
     button('跳到此时', dialog).click()
@@ -128,6 +131,23 @@ describe('World map clock entry', () => {
     expect(dialog.textContent).toContain('已前进到 06:00')
     expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('06:00')
     expect(mocks.map).toHaveBeenCalledTimes(4)
+  })
+
+  it('ignores stale previews after the selected time changes', async () => {
+    mocks.clock.mockResolvedValue({ clock: { ...virtual, rate: 0 } })
+    let resolveFirst!: (value: unknown) => void
+    mocks.previewClock.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve }))
+    await mount()
+    const dialog = await open()
+    button('清晨', dialog).click()
+    await nextTick()
+    button('中午', dialog).click()
+    await flush()
+    expect(dialog.textContent).toContain('2026-12-20 12:00')
+    resolveFirst({ preview: { target: { dayKey: '2026-12-21', hhmm: '06:00', tz: 'UTC' }, changes: ['过期结果'], omitted: 0 } })
+    await flush()
+    expect(dialog.textContent).not.toContain('过期结果')
+    expect(dialog.textContent).toContain('2026-12-20 12:00')
   })
 
   it('shows an explicit old-server reason while keeping the actual map time', async () => {
@@ -182,6 +202,7 @@ describe('World map clock entry', () => {
     const beforeGap = Date.UTC(2027, 2, 14, 6, 30)
     const snapshot = { ...virtual, tz: 'America/New_York', rate: 0, worldNow: beforeGap, hhmm: '01:30' }
     mocks.clock.mockResolvedValue({ clock: snapshot })
+    mocks.previewClock.mockResolvedValue({ preview: { target: { dayKey: '2027-03-14', hhmm: '03:00', tz: 'America/New_York' }, changes: [], omitted: 0 } })
     await mount()
     const dialog = await open()
     expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('01:30')
@@ -189,7 +210,7 @@ describe('World map clock entry', () => {
     input.value = '02:30'
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await nextTick()
-    expect(dialog.textContent).toContain('今天 02:30')
+    expect(dialog.textContent).toContain('2027-03-14 03:00')
     mocks.jumpClock.mockResolvedValue({
       clock: { ...snapshot, worldNow: Date.UTC(2027, 2, 14, 7), hhmm: '03:00' },
     })

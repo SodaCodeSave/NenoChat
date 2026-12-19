@@ -78,6 +78,9 @@ export const worldApi = {
   map: (worldId: string) => http.get<{ map: WorldMapView }>(p(`/world/${worldId}`)),
   clock: (worldId: string) =>
     http.get<{ clock: WorldClockSnapshot }>(p(`/world/${worldId}/clock`)),
+  previewClock: (worldId: string, hhmm: string) =>
+    http.get<{ preview: { target: { timestamp: number; dayKey: string; hhmm: string; tz: string }; changes: string[]; omitted: number } }>(
+      p(`/world/${worldId}/clock/preview`), { query: { hhmm } }),
   updateClock: (worldId: string, body: { mode?: WorldClockSnapshot['mode']; rate?: number }) =>
     http.patch<{ clock: WorldClockSnapshot }>(p(`/world/${worldId}/clock`), body),
   jumpClock: (worldId: string, body: { hhmm: string }) =>

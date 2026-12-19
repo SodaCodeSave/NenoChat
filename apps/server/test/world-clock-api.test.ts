@@ -205,3 +205,43 @@ it('商店按虚拟钟点营业；跳到开门时不会让冻结的需求时钟�
   expect(needsNow(resumed, Number(resumed.clock_anchor_real))).toBe(beforeNeeds)
   expect(needsNow(resumed, Number(resumed.clock_anchor_real) + 120_000)).toBe(beforeNeeds + 240_000)
 })
+
+
+it('跳时预告只读并按配置展示营业和排班变化，目标与跳时一致', async () => {
+  await newWorld()
+  await freezeAt('2033-01-04T06:00')
+  const [shop] = await sql("SELECT id FROM world_businesses WHERE world_id = $1 AND biz_key = 'riverside_cafe'", [worldId])
+  await sql('UPDATE world_businesses SET open_minute = 480, close_minute = 1200 WHERE id = $1', [shop.id])
+  await sql(`INSERT INTO world_shifts
+    (id, world_id, actor_id, business_id, job_id, job_title, weekdays, start_minute, end_minute, hourly_wage, active, created_at)
+    VALUES ($1, $2, $3, $4, NULL, '测试', '0,1,2,3,4,5,6', 540, 600, 100, 1, $5)`,
+  ['preview-shift', worldId, actorId, shop.id, Date.now()])
+  const before = await sql('SELECT * FROM worlds WHERE id = $1', [worldId])
+  const sessions = await sql('SELECT * FROM world_shift_sessions WHERE world_id = $1', [worldId])
+  const transactions = await sql('SELECT * FROM world_transactions WHERE world_id = $1', [worldId])
+  const url = clockPath() + '/preview?hhmm=11%3A00'
+  expect((await api('GET', url, undefined, '')).status).toBe(401)
+  expect((await api('GET', url, undefined, outsiderToken)).status).toBe(404)
+  expect((await api('GET', clockPath() + '/preview?hhmm=25%3A00')).status).toBe(400)
+  const result = await api('GET', url)
+  expect(result.status).toBe(200)
+  expect(result.body.preview.target).toMatchObject({ dayKey: '2033-01-04', hhmm: '11:00' })
+  expect(result.body.preview.changes.join(' ')).toContain('开门')
+  expect(result.body.preview.changes.join(' ')).toContain('排班预定')
+  expect(result.body.preview.changes.join(' ')).toContain('结束班次')
+  expect(await sql('SELECT * FROM worlds WHERE id = $1', [worldId])).toEqual(before)
+  expect(await sql('SELECT * FROM world_shift_sessions WHERE world_id = $1', [worldId])).toEqual(sessions)
+  expect(await sql('SELECT * FROM world_transactions WHERE world_id = $1', [worldId])).toEqual(transactions)
+  expect((await jump('11:00')).worldNow).toBe(result.body.preview.target.timestamp)
+})
+
+it('夏令时缺失钟点的预告与实际跳时采用相同目标', async () => {
+  await newWorld()
+  await freezeAt('2033-01-04T06:00')
+  await sql('UPDATE worlds SET tz = $1, clock_anchor_virtual = $2 WHERE id = $3',
+    ['America/New_York', Date.parse('2026-03-08T06:30:00Z'), worldId])
+  const result = await api('GET', clockPath() + '/preview?hhmm=02%3A30')
+  expect(result.status).toBe(200)
+  expect(result.body.preview.target).toMatchObject({ dayKey: '2026-03-08', hhmm: '03:00' })
+  expect((await jump('02:30')).worldNow).toBe(result.body.preview.target.timestamp)
+})

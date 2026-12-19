@@ -84,10 +84,33 @@ const modeText = computed(() => !clock.value ? '' : clock.value.mode === 'real'
   : clock.value.rate === 0 ? '暂停' : clock.value.rate === 1 ? '虚拟' : String(clock.value.rate) + '×')
 const validTarget = computed(() => /^([01]\d|2[0-3]):[0-5]\d$/.test(target.value))
 const canJump = computed(() => validTarget.value && target.value !== hhmm.value)
+const forecast = ref<{ target: { dayKey: string; hhmm: string; tz: string }; changes: string[]; omitted: number } | null>(null)
+const forecastState = ref<'idle' | 'loading' | 'error' | 'ready'>('idle')
+let forecastVersion = 0
+watch([() => props.worldId, target, open, () => clock.value?.mode, pending], async ([worldId, time, visible, mode, writing]) => {
+  const version = ++forecastVersion
+  forecast.value = null
+  forecastState.value = 'idle'
+  if (!visible || mode !== 'virtual' || writing || !validTarget.value || !worldId) return
+  forecastState.value = 'loading'
+  try {
+    const result = await worldApi.previewClock(worldId, time)
+    if (version !== forecastVersion) return
+    forecast.value = result.preview
+    forecastState.value = 'ready'
+  } catch {
+    if (version === forecastVersion) forecastState.value = 'error'
+  }
+}, { flush: 'sync' })
 const preview = computed(() => {
   if (!validTarget.value) return '选择目标时间，只会向前跳时。'
   if (!canJump.value) return '已经是这个时间，不用跳时。'
-  return '将前进到' + (target.value > hhmm.value ? '今天' : '明天') + ' ' + target.value
+  if (forecastState.value === 'loading') return '正在读取跳时预告…'
+  if (forecastState.value === 'error') return '暂时无法读取跳时预告，仍可跳时。'
+  if (!forecast.value) return ''
+  const f = forecast.value
+  return `将前进到 ${f.target.dayKey} ${f.target.hhmm}（${f.target.tz}）。` +
+    (f.changes.length ? f.changes.join('；') + (f.omitted ? `；另有 ${f.omitted} 项` : '') : '这段时间没有营业或排班变化。')
 })
 
 function apiError(e: unknown, fallback: string): string {
@@ -152,6 +175,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   scope++
+  forecastVersion++
   if (interval !== undefined) clearInterval(interval)
   window.removeEventListener('focus', onFocus)
 })
