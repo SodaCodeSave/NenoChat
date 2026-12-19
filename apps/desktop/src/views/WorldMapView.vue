@@ -402,7 +402,6 @@ watch([worldId, () => servers.currentId, () => auth.user?.id], ([, server, user]
         {{ mobileDetailsOpen ? '收起城市详情' : '查看城市详情' }}
       </button>
       <aside
-        id="world-details"
         class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[560px]"
 
       >
@@ -450,7 +449,7 @@ watch([worldId, () => servers.currentId, () => auth.user?.id], ([, server, user]
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto">
           <p v-if="world.mapFailures?.[worldId]" class="world-info-block text-[12px] text-muted" role="alert">刷新失败，正在显示上次的地图。 <button type="button" class="min-h-11 text-accent" @click="refresh">重试</button></p>
           <WorldContextActions :map="map" />
-          <div class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid" :class="mobileDetailsOpen ? '' : 'hidden lg:block'">
+          <div id="world-details" class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid" :class="mobileDetailsOpen ? '' : 'hidden lg:block'">
             <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
             <WorldProperties :map="map" @changed="refresh" />
             <WorldHousing :map="map" @changed="refresh" />
