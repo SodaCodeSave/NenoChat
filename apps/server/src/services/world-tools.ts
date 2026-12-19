@@ -1,3 +1,4 @@
+import { proposeShop } from './world-property-business'
 import { moveOutcome, outcomeForTool, purchaseOutcome, type WorldActionJournal, type WorldActionKind, type WorldActionOutcome } from './world-action-outcome'
 import {
   isOpenAt,
@@ -6,12 +7,13 @@ import {
   type ChatToolDef,
 } from '@nenochat/shared'
 import { createHash } from 'node:crypto'
-import { one, type DB } from '../db'
+import { all, one, type DB } from '../db'
 import { withTx } from '../db/tx'
 import { lockWorldClock, snapshotWorldClock } from './world-clock'
 import { nextWorldClockOccurrence } from './world-clock-math'
 import * as repo from '../db/repo/world'
 import * as world from './world-service'
+import { respondHousehold } from './world-household'
 
 /**
  * 世界交互工具：供聊天模型按用户自然语言调用。
@@ -48,6 +50,7 @@ export interface WorldToolset {
 const LABELS: Record<string, string> = {
   draft_appointment: '起草约见',
   respond_to_appointment: '回应邀约',
+  respond_to_household: '回应同住邀请',
   search_available_jobs: '看招聘',
   apply_for_job: '应聘',
   get_work_schedule: '看排班',
@@ -97,7 +100,12 @@ const APPOINTMENT_DRAFT_TOOL: ChatToolDef = {
 }
 
 const APPOINTMENT_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_appointment', description: '可选：对用户已确认发给你的待回应邀约接受或拒绝。仅工具成功才表示状态已更新。', parameters: { type: 'object', properties: { appointmentId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['appointmentId', 'response'] } } }
+const HOUSEHOLD_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_household', description: '自行接受或拒绝发给你的同住邀请。只有调用成功才代表回应；不会移动人物。', parameters: { type: 'object', properties: { householdId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['householdId', 'response'] } } }
 
+const SHOP_PROPOSAL_TOOL: ChatToolDef = { type: 'function', function: {
+  name: 'propose_claimed_shop', description: '为用户已分配给你的认领地点提出店名、营业时间和商品示例。先不传参数调用以查看你的待开业地点及 claimId；再用完整参数保存提案。用户确认后才开业。',
+  parameters: { type: 'object', properties: { claimId: { type: 'string' }, name: { type: 'string' }, kind: { type: 'string', enum: ['cafe', 'convenience', 'restaurant', 'shop'] }, openMinute: { type: 'integer' }, closeMinute: { type: 'integer' }, products: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string', enum: ['drink', 'food', 'goods'] }, price: { type: 'integer' } }, required: ['name', 'price'] } } }, required: [] }
+} }
 const TOOL_DEFS: ChatToolDef[] = [
   {
     type: 'function',
@@ -335,6 +343,22 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
     if (!worldRow) return '这个世界不存在了'
 
     switch (name) {
+      case 'respond_to_household': {
+        const response = str(args.response)
+        if (!options.allowAppointmentResponse || !['accepted', 'declined'].includes(response) || worldRow.owner_id !== ownerId) return '无法回应同住邀请'
+        const updated = await respondHousehold(db, { worldId, ownerId, actorId: options.actorId, householdId: str(args.householdId), response: response as 'accepted' | 'declined' })
+        return updated ? (response === 'accepted' ? '已接受同住邀请，人物位置未改变' : '已拒绝同住邀请') : '无法回应同住邀请'
+      }
+      case 'propose_claimed_shop': {
+        if (!options.allowAppointmentResponse || worldRow.owner_id !== ownerId) return '只有当前角色的本人聊天可以提出开店方案'
+        const { claimId, ...proposal } = args
+        if (!str(claimId)) {
+          const claims = await all(db, `SELECT c.id, l.name FROM world_property_claims c JOIN world_locations l ON l.id = c.location_id WHERE c.world_id = ? AND c.owner_id = ? AND c.actor_id = ? AND c.business_id IS NULL`, [worldId, ownerId, options.actorId])
+          return JSON.stringify(claims)
+        }
+        await proposeShop(db, worldId, ownerId, options.actorId, str(claimId), proposal)
+        return '店铺提案已保存，等待用户确认开业'
+      }
       case 'draft_appointment': {
         const title = str(args.title).trim()
         const hhmm = str(args.hhmm)
@@ -633,7 +657,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
 
   return {
     tools: options.companionCanLead
-      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL] : []), ...(options.allowAppointmentDraft ? [APPOINTMENT_DRAFT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
+      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL, HOUSEHOLD_TOOL, SHOP_PROPOSAL_TOOL] : []), ...(options.allowAppointmentDraft ? [APPOINTMENT_DRAFT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
         ? {
           ...tool,
           function: {

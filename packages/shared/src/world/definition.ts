@@ -25,6 +25,8 @@ export interface WorldDefinitionLocation {
   name: string
   kind: WorldLocationKind
   description: string
+  /** 空房屋的挂牌条件；仅供游戏内确认，不自动扣款。 */
+  propertyTerms?: { mode: 'buyout' | 'rent'; amount: number; period?: 'daily' | 'weekly' | 'monthly' } | null
   x: number
   y: number
   w: number
@@ -152,6 +154,17 @@ export function validateWorldDefinition(definition: WorldDefinition): string[] {
   }
   checkKeyUnique(definition.businesses, '店铺', errors)
 
+  for (const location of definition.locations) {
+    const terms = location.propertyTerms
+    if (!terms) continue
+    if (location.kind !== 'business' || definition.businesses.some((row) => row.locationKey === location.key)) {
+      errors.push(`「${location.name}」必须是没有店铺的地点才能挂牌`)
+    }
+    if (!Number.isInteger(terms.amount) || terms.amount < 1 || terms.amount > 100000) errors.push(`「${location.name}」的挂牌金额不合法`)
+    if (terms.mode === 'rent' ? !['daily', 'weekly', 'monthly'].includes(terms.period ?? '') : terms.mode !== 'buyout' || terms.period != null) {
+      errors.push(`「${location.name}」的挂牌条件不合法`)
+    }
+  }
   const locationOf = new Map(definition.locations.map((row) => [row.key, row]))
 
   for (const business of definition.businesses) {

@@ -1,3 +1,4 @@
+import { savePropertyTerms } from './world-property-terms'
 import {
   DEFAULT_WORLD_TEMPLATE_ID,
   NPC_SALE_SLOT_MINUTES,
@@ -2037,8 +2038,13 @@ export async function buildWorldContext(
     ? await all<{ id: string; title: string; target_at: number; tz: string }>(db, "SELECT id, title, target_at, tz FROM world_appointments WHERE owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? ORDER BY target_at LIMIT 5", [input.ownerId, input.worldId, actor.id, snapshotWorldClock(world).worldNow])
     : []
   const invitationText = invitations.length ? `\n【待回应邀约】可选使用 respond_to_appointment 接受或拒绝，未调用工具不代表已回应：\n${invitations.map((a) => `- ID: ${a.id}，${a.title}，${new Intl.DateTimeFormat('zh-CN', { timeZone: a.tz, dateStyle: 'short', timeStyle: 'short' }).format(a.target_at)}（${a.tz}）`).join('\n')}` : ''
+  const householdInvites = input.includeAppointmentInvites && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; name: string }>(db, "SELECT h.id, l.name FROM world_households h JOIN world_locations l ON l.id = h.home_location_id AND l.world_id = h.world_id WHERE h.owner_id = ? AND h.world_id = ? AND h.invited_actor_id = ? AND h.response = 'pending' LIMIT 5", [input.ownerId, input.worldId, actor.id]) : []
+  const decorations = location ? await all<{ name: string; quantity: number }>(db, "SELECT i.name, i.quantity FROM world_household_items i JOIN world_households h ON h.id = i.household_id WHERE h.world_id = ? AND h.home_location_id = ? AND h.response = 'accepted' AND i.storage = 'decoration' ORDER BY i.name LIMIT 20", [world.id, location.id]) : []
+  const householdText = householdInvites.length ? `\n【同住邀请】可自行用 respond_to_household 接受或拒绝，未调用工具不代表回应：\n${householdInvites.map((h) => `- ID: ${h.id}，住所：${h.name}`).join('\n')}` : ''
+  const decorationText = decorations.length ? `\n【这里的布置】${decorations.map((i) => `${i.name}×${i.quantity}`).join('、')}` : ''
   return {
-    text: text + invitationText,
+    text: text + invitationText + householdText + decorationText,
     clockLabel: clock.label,
     self: {
       actorId: actor.id,
@@ -3051,6 +3057,9 @@ export async function loadDefinition(db: DB, ownerId: string, worldId: string): 
       id: row.id,
       key: row.loc_key,
       name: row.name,
+      propertyTerms: row.property_mode === 'rent' && row.property_amount != null && (row.property_period === 'daily' || row.property_period === 'weekly' || row.property_period === 'monthly')
+        ? { mode: 'rent' as const, amount: row.property_amount, period: row.property_period }
+        : row.property_mode === 'buyout' && row.property_amount != null ? { mode: 'buyout' as const, amount: row.property_amount } : null,
       kind: row.kind as WorldDefinition['locations'][number]['kind'],
       description: row.description,
       x: row.x,
@@ -3133,6 +3142,10 @@ export async function saveDefinition(
 
   return withTx(db, async (tx) => {
     const current = await loadDefinition(tx, input.ownerId, world.id)
+    const currentLocationIds = new Set(current.locations.map((row) => row.id))
+    if (input.definition.locations.some((row) => row.id && !currentLocationIds.has(row.id))) {
+      return { ok: false, errors: ['地点不属于这个世界'] }
+    }
     const keepLocationIds = new Set(input.definition.locations.map((row) => row.id).filter(Boolean))
     const keepBusinessIds = new Set(input.definition.businesses.map((row) => row.id).filter(Boolean))
 
@@ -3258,6 +3271,7 @@ export async function saveDefinition(
           w: location.w,
           h: location.h,
         })
+        await savePropertyTerms(tx, location.id, world.id, location.propertyTerms)
         locationIdOf.set(location.key, location.id)
         continue
       }
@@ -3274,6 +3288,7 @@ export async function saveDefinition(
         w: location.w,
         h: location.h,
       })
+      await savePropertyTerms(tx, id, world.id, location.propertyTerms)
       locationIdOf.set(location.key, id)
       added += 1
     }

@@ -22,6 +22,9 @@ export interface WorldRow {
 }
 
 export interface LocationRow {
+  property_mode?: string | null
+  property_amount?: number | null
+  property_period?: string | null
   id: string
   world_id: string
   loc_key: string

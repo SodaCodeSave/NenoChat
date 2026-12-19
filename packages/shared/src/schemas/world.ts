@@ -70,6 +70,10 @@ const WorldLocationSchema = z.object({
   name: z.string().trim().min(1).max(40),
   kind: z.enum(WORLD_LOCATION_KINDS),
   description: z.string().trim().max(200).default(''),
+  propertyTerms: z.discriminatedUnion('mode', [
+    z.object({ mode: z.literal('buyout'), amount: z.number().int().min(1).max(100000) }).strict(),
+    z.object({ mode: z.literal('rent'), amount: z.number().int().min(1).max(100000), period: z.enum(['daily', 'weekly', 'monthly']) }).strict(),
+  ]).nullable().optional(),
   x: z.number(),
   y: z.number(),
   w: z.number(),

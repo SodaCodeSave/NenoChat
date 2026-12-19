@@ -1,3 +1,4 @@
+import * as propertyBusiness from '../../services/world-property-business'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
@@ -33,6 +34,7 @@ import { readWorldChatScene } from '../../services/world-chat-scene'
 import { readOwnedClock, updateOwnedClock } from '../../services/world-clock'
 import { previewWorldClock } from '../../services/world-clock-preview'
 import { readReceiptOptions } from '../../services/world-action-options'
+import { inviteHousehold, listHouseholds, transferHouseholdItem } from '../../services/world-household'
 
 /**
  * World 的读写接口。
@@ -40,6 +42,42 @@ import { readReceiptOptions } from '../../services/world-action-options'
  */
 export async function worldRoutes(app: FastifyInstance): Promise<void> {
   const db = getDb()
+
+  app.get('/world/:worldId/properties', async request => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    return propertyBusiness.listProperties(db, worldId, ownerId)
+  })
+  app.post('/world/:worldId/properties/:locationId/claim', async request => {
+    const ownerId = await requireUserId(request)
+    const { worldId, locationId } = request.params as { worldId: string; locationId: string }
+    const input = parse(z.object({ actorId: z.string().min(1), confirm: z.literal(true), expected: z.object({ mode: z.enum(['rent', 'buyout']), amount: z.number().int().nonnegative(), period: z.enum(['daily', 'weekly', 'monthly']).nullable() }) }), request.body)
+    return propertyBusiness.claimProperty(db, worldId, ownerId, locationId, input.actorId, input.expected)
+  })
+  app.post('/world/:worldId/property-claims/:claimId/open', async request => {
+    const ownerId = await requireUserId(request)
+    const { worldId, claimId } = request.params as { worldId: string; claimId: string }
+    parse(z.object({ confirm: z.literal(true) }), request.body)
+    return propertyBusiness.openShop(db, worldId, ownerId, claimId)
+  })
+
+  app.get('/world/:worldId/households', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    return listHouseholds(db, worldId, ownerId)
+  })
+  app.post('/world/:worldId/households', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(z.object({ homeId: z.string().min(1), playerId: z.string().min(1), actorId: z.string().min(1) }).strict(), request.body)
+    return inviteHousehold(db, { worldId, ownerId, ...input })
+  })
+  app.post('/world/:worldId/households/:householdId/items', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, householdId } = request.params as { worldId: string; householdId: string }
+    const input = parse(z.object({ itemKey: z.string().min(1).max(200), quantity: z.number().int().min(1).max(100000), storage: z.enum(['decoration', 'locker']), direction: z.enum(['put', 'take']) }).strict(), request.body)
+    return transferHouseholdItem(db, { worldId, ownerId, householdId, ...input })
+  })
 
   /** 已注册的世界模板 */
   app.get('/world/templates', async () => {

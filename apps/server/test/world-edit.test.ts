@@ -82,6 +82,26 @@ describe('读回定义', () => {
   })
 })
 
+describe('房屋挂牌条件', () => {
+  it('经 HTTP 保存和读回，拒绝无效条件及店铺挂牌', async () => {
+    const next = clone()
+    const place = next.locations.find((row) => !next.businesses.some((shop) => shop.locationKey === row.key))!
+    place.kind = 'business'
+    place.propertyTerms = { mode: 'rent', amount: 75, period: 'weekly' }
+    const saved = await api('PUT', `/world/${worldId}/definition`, { token, body: next })
+    expect(saved.status).toBe(200)
+    const read = await api<{ definition: WorldDefinition }>('GET', `/world/${worldId}/definition`, { token })
+    expect(read.json.definition.locations.find((row) => row.id === place.id)?.propertyTerms).toEqual(place.propertyTerms)
+    const invalid = structuredClone(next)
+    invalid.locations.find((row) => row.id === place.id)!.propertyTerms = { mode: 'buyout', amount: -1 }
+    expect((await api('PUT', `/world/${worldId}/definition`, { token, body: invalid })).status).toBe(400)
+    const occupied = structuredClone(next)
+    occupied.locations.find((row) => row.key === occupied.businesses[0]!.locationKey)!.propertyTerms = { mode: 'buyout', amount: 100 }
+    expect((await api('PUT', `/world/${worldId}/definition`, { token, body: occupied })).status).toBe(400)
+    expect((await api('PUT', `/world/${worldId}/definition`, { token, body: base })).status).toBe(200)
+  })
+})
+
 describe('保存定义', () => {
   it('改世界名、商品价格与地点坐标后，地图与菜单同步', async () => {
     const next = clone()
