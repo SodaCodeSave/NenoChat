@@ -29,6 +29,7 @@ import { useUiStore } from '@/stores/ui'
 import { copyToClipboard } from '@/api/error-display'
 import { useImageReveal } from '@/composables/image-reveal'
 import GridReveal from './GridReveal.vue'
+import WorldReceiptOptions from './WorldReceiptOptions.vue'
 
 const props = defineProps<{
   message: Message
@@ -630,12 +631,13 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
     </span>
 
     <!-- 旁白：世界里的位置、交易这类变化不是谁说的话，居中弱化，不占头像与气泡 -->
-    <div v-if="isNarration" class="flex justify-center py-1">
+    <div v-if="isNarration" class="flex flex-col items-center py-1">
       <p
         class="max-w-[86%] text-center text-[12px] leading-relaxed break-words whitespace-pre-wrap text-muted italic"
       >
         {{ message.content }}
       </p>
+      <WorldReceiptOptions v-if="message.senderType === 'system' && message.type === 'system' && message.meta?.worldActionSuggestion?.kind === 'open_shops'" :message="message" />
     </div>
 
     <div

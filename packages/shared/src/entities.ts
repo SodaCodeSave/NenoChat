@@ -226,6 +226,8 @@ export interface ImMessageSource {
 }
 
 export interface MessageMeta {
+  /** 服务端 World 失败回执的白名单建议，不接受客户端输入。 */
+  worldActionSuggestion?: { kind: 'open_shops'; worldId: string }
   /** Trusted transport metadata attached only by the IM bridge. */
   im?: ImMessageSource
   mentions?: string[]

@@ -2432,6 +2432,8 @@ async function runGenerationOnServer(
           senderType: 'system',
           type: 'system',
           content: `*${outcome.text}*`,
+          ...(outcome.status === 'rejected' && outcome.suggestion === 'open_shops'
+            ? { meta: { worldActionSuggestion: { kind: 'open_shops' as const, worldId } } } : {}),
         })
       })
       const mentioned = actorMentionsOf(userRow?.meta)

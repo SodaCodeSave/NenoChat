@@ -350,7 +350,7 @@ describe('@ 店员点单', () => {
       const clientNonce = 'scene-closed-shop-action'
       upstreamCalls.length = 0
       const sent = await api('POST', '/messages', { token, body: {
-        conversationId, clientNonce, type: 'text', content, meta: { actorMentions: [baristaActorId] },
+        conversationId, clientNonce, type: 'text', content, meta: { actorMentions: [baristaActorId], worldActionSuggestion: { kind: 'open_shops', worldId } },
       } })
       expect(sent.status).toBeLessThan(300)
       expect((await api('POST', '/ai/generations', {
@@ -359,6 +359,30 @@ describe('@ 店员点单', () => {
       const history = await api('GET', `/conversations/${conversationId}/messages?limit=50`, { token })
       expect(history.json.messages.filter((row: any) =>
         row.senderType === 'system' && row.content.includes('现在没营业'))).toHaveLength(1)
+      const receipt = history.json.messages.find((row: any) => row.senderType === 'system' && row.content.includes('现在没营业'))
+      expect(receipt.meta.worldActionSuggestion).toEqual({ kind: 'open_shops', worldId })
+      const state = async () => (await db.query(`SELECT
+        (SELECT json_agg(t ORDER BY t.id) FROM world_transactions t WHERE t.world_id = $1) AS transactions,
+        (SELECT json_agg(a ORDER BY a.id) FROM world_actors a WHERE a.world_id = $1) AS actors,
+        (SELECT json_agg(s ORDER BY s.id) FROM world_shift_sessions s WHERE s.world_id = $1) AS shifts,
+        (SELECT count(*) FROM messages WHERE conversation_id = $2) AS messages`, [worldId, conversationId])).rows[0]
+      const beforeOptions = await state()
+      const options = await api('GET', `/world/${worldId}/action-receipts/${receipt.id}/options`, { token })
+      expect(options.status).toBe(200)
+      expect(options.json.options.some((shop: any) => shop.name === business.name)).toBe(false)
+      expect(options.json.options.length).toBeGreaterThan(0)
+      expect(await state()).toEqual(beforeOptions)
+      expect((await api('GET', `/world/${worldId}/action-receipts/${receipt.id}/options`)).status).toBe(401)
+      const userMessage = history.json.messages.find((row: any) => row.clientNonce === clientNonce)
+      expect(userMessage.meta?.worldActionSuggestion).toBeUndefined()
+      expect((await api('GET', `/world/${worldId}/action-receipts/${userMessage.id}/options`, { token })).status).toBe(404)
+      expect((await api('GET', `/world/not-this-world/action-receipts/${receipt.id}/options`, { token })).status).toBe(404)
+      const outsider = await api('POST', '/auth/register', { body: {
+        username: 'receipt_outsider', password: 'pass12345', displayName: '路人', device: device('receipt-outsider'),
+      } })
+      expect((await api('GET', `/world/${worldId}/action-receipts/${receipt.id}/options`,
+        { token: outsider.json.tokens.accessToken })).status).toBe(404)
+
       expect(upstreamCalls.find((call) => call.isNpc)?.system).toContain('- 未完成：这次没买成')
       expect(upstreamCalls.find((call) => call.isNpc && call.messages.some((message) => message.role === 'tool'))
         ?.messages.find((message) => message.role === 'tool')?.content).toContain('现在没营业，没有扣款')

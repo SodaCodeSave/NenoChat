@@ -69,6 +69,7 @@ export interface PurchaseOutcome {
 }
 
 export const worldApi = {
+  receiptOptions: (worldId: string, messageId: string) => http.get<{ options: Array<{ name: string; location: string }> }>(p(`/world/${encodeURIComponent(worldId)}/action-receipts/${encodeURIComponent(messageId)}/options`)),
   templates: () => http.get<{ templates: Array<{ id: string; name: string; tz: string }> }>(p('/world/templates')),
   list: () => http.get<{ worlds: WorldSummary[] }>(p('/world')),
   create: (body: { name?: string; templateId?: string }) =>

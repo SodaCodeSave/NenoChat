@@ -26,6 +26,7 @@ import { err } from '../../util/errors'
 import { readWorldChatScene } from '../../services/world-chat-scene'
 import { readOwnedClock, updateOwnedClock } from '../../services/world-clock'
 import { previewWorldClock } from '../../services/world-clock-preview'
+import { readReceiptOptions } from '../../services/world-action-options'
 
 /**
  * World 的读写接口。
@@ -106,6 +107,13 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
     return { map: await worldService.getMapView(db, { ownerId: userId, worldId }) }
+  })
+
+  /** Only a server-generated failure receipt in the caller's bound world can request options. */
+  app.get('/world/:worldId/action-receipts/:messageId/options', async (request) => {
+    const userId = await requireUserId(request)
+    const { worldId, messageId } = request.params as { worldId: string; messageId: string }
+    return readReceiptOptions(db, { userId, worldId, messageId })
   })
 
   /** @ 候选：同地点的人排前面，并标出是否在场 */

@@ -8,6 +8,7 @@ export interface WorldActionOutcome {
   status: 'confirmed' | 'unchanged' | 'rejected'
   text: string
   /** 数据库已在之前处理过这个 nonce，只把旧结果回给模型，不再发旁白。 */
+  suggestion?: 'open_shops'
   replayed?: true
 }
 
@@ -69,6 +70,7 @@ export function purchaseOutcome(result: PurchaseResult, currency: string, key: s
   if (!result.ok) {
     return {
       kind: 'purchase', key, status: 'rejected',
+      ...(result.reason === 'closed' ? { suggestion: 'open_shops' as const } : {}),
       text: `这次没买成：${result.detail ?? '交易没有完成'}，没有扣款`,
     }
   }

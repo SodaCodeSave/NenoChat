@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+
+const receiptOptions = vi.hoisted(() => vi.fn())
+vi.mock('@/api/world', () => ({ worldApi: { receiptOptions } }))
 import { createApp, h, reactive, type App } from 'vue'
 import { createPinia } from 'pinia'
 import { SenderType, type Message } from '@nenochat/shared'
@@ -44,6 +48,25 @@ afterEach(() => {
 })
 
 describe('世界旁白', () => {
+  it('只对可信系统回执展示只读选项，点击只获取列表', async () => {
+    receiptOptions.mockResolvedValue({ options: [{ name: '便利店', location: '街口' }] })
+    mount({ content: '*没有营业*', meta: { worldActionSuggestion: { kind: 'open_shops', worldId: 'w1' } } })
+    const button = host.querySelector('button')!
+    expect(button.textContent).toContain('看看还开着的店')
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await nextTick()
+    expect(receiptOptions).toHaveBeenCalledWith('w1', 'm1')
+    expect(host.textContent).toContain('便利店 · 街口')
+    expect(host.querySelectorAll('button')).toHaveLength(1)
+  })
+
+  it('不把普通文本或伪装的用户元数据转为建议', () => {
+    mount({ senderType: SenderType.User, type: 'text', content: '现在没营业，看看还开着的店', meta: { worldActionSuggestion: { kind: 'open_shops', worldId: 'w1' } } })
+    expect(host.textContent).not.toContain('暂时无法查看')
+    expect([...host.querySelectorAll('button')].some(b => b.textContent?.includes('看看还开着的店'))).toBe(false)
+  })
+
   it('居中、弱化，不做成某个人的发言', () => {
     mount({ content: '*你到了二十四小时便利店*' })
     const line = host.querySelector('p')
