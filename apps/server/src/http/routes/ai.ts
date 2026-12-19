@@ -57,9 +57,14 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
   })
 
   /** 服务器统一供 AI 的个人视图：余额、可用模型与单价、充值链接、设置页推广横幅 */
-  app.get('/ai/balance', async (request) => {
+  app.get<{ Querystring: { modelOnly?: string } }>('/ai/balance', async (request) => {
     const userId = await requireUserId(request)
     const enabled = await getSharedAiMode(db)
+    // 会话设置只要模型名，不读余额、不扫描模型报价，也不读取推广配置。
+    if (request.query.modelOnly === '1') {
+      const provider = enabled ? await aiRepo.defaultProvider(db, aiRepo.SYSTEM_AI_OWNER_ID) : null
+      return { enabled, defaultProviderModel: provider?.model ?? null }
+    }
     // 推广横幅两种模式下都随本接口下发；未开启时为 null，客户端不渲染
     const storedAd = await getProviderAd(db)
     const ad =

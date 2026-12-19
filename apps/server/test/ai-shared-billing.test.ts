@@ -168,6 +168,10 @@ describe('全服共享 AI 模式', () => {
     const balance = await api('GET', '/ai/balance', { token: bobToken })
     expect(balance.json.enabled).toBe(true)
     expect(balance.json.balance).toBeCloseTo(4.997, 6)
+
+    const chatModel = await api('GET', '/ai/balance?modelOnly=1', { token: bobToken })
+    expect(chatModel.status).toBe(200)
+    expect(chatModel.json).toEqual({ enabled: true, defaultProviderModel: 'shared-model' })
   })
 
   it('余额耗尽后走服务器供应商被拒绝', async () => {

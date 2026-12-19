@@ -190,6 +190,10 @@ export const aiApi = {
       } | null
     }>(p('/ai/balance')),
 
+  /** 旧服务端会忽略参数并返回完整余额数据；enabled 仍可靠，但没有默认模型名。 */
+  sharedChatModel: () =>
+    http.get<{ enabled: boolean; defaultProviderModel?: string | null }>(p('/ai/balance?modelOnly=1')),
+
   previewProactive: (id: string) => http.post<{ reason: string; segments: string[]; idleHours: number; trigger?: string }>(p(`/ai/personas/${id}/proactive-preview`), {}),
   personas: () => http.get<{ personas: AiPersona[] }>(p('/ai/personas')),
   createPersona: (body: PersonaInput) => http.post<{ persona: AiPersona }>(p('/ai/personas'), body),

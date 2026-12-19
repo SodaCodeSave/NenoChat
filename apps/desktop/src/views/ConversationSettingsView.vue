@@ -9,6 +9,8 @@ import AvatarUploader from '@/components/settings/AvatarUploader.vue'
 import Button from '@/components/ui/form/Button.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import Icon from '@/components/ui/Icon.vue'
+import { PERSONA_SECTIONS } from '@/components/settings/persona-sections'
+import { describeChatModel } from '@/composables/conversation-model'
 import MemoryPanel from '@/components/ai/MemoryPanel.vue'
 import SchedulePanel from '@/components/ai/SchedulePanel.vue'
 import { conversationApi, userApi } from '@/api/endpoints'
@@ -111,6 +113,42 @@ const pageTitle = computed(() => {
 
 /** 会话里只做跳转：角色设定统一在独立的角色设置页里改，改完全局生效 */
 const persona = computed<AiPersona | null>(() => ai.personaOf(conversationId.value) ?? null)
+
+const sharedAi = ref<{ enabled: boolean; defaultProviderModel?: string | null } | null>(null)
+const checkingSharedAi = ref(false)
+
+// 不等模型接口才渲染设置页，也不为真人或群聊读取 AI 模型；切会话/服务器即作废旧结果。
+watch([isAiConversation, conversationId, () => servers.currentId], ([isAi], _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  sharedAi.value = null
+  checkingSharedAi.value = isAi
+  if (!isAi) return
+  void aiApi.sharedChatModel().then(({ enabled, defaultProviderModel }) => {
+    if (!stale) sharedAi.value = { enabled, defaultProviderModel }
+  }).catch(() => undefined).finally(() => {
+    if (!stale) checkingSharedAi.value = false
+  })
+}, { immediate: true })
+
+const currentModel = computed(() => describeChatModel(
+  persona.value,
+  ai.providerOf(persona.value),
+  sharedAi.value,
+  checkingSharedAi.value || ai.loading,
+))
+
+const currentModelTarget = computed(() => {
+  const target = persona.value
+  return currentModel.value.source === 'role' && target && !target.isAssistant && ui.roleplayEnabled
+    ? {
+        name: 'persona-editor',
+        params: { personaId: target.id },
+        query: { from: '/settings/conversation/' + conversationId.value },
+        hash: '#' + PERSONA_SECTIONS.model.id,
+      }
+    : { name: 'settings', params: { section: 'ai' }, hash: '#providers' }
+})
 
 type PanelKey = 'memory' | 'schedule'
 /** 记忆与日程共用展开位，桌面折叠区块与手机抽屉互斥 */
@@ -485,6 +523,20 @@ function backToChat(): void {
         <template v-else-if="detail">
           <!-- AI 会话：角色本身在独立页面里编辑，这里只给摘要与入口 -->
           <template v-if="isAiConversation">
+            <RouterLink
+              :to="currentModelTarget"
+              class="enter-rise flex items-center gap-3 rounded-xl bg-surface-2 px-4 py-3 hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <Icon name="cpu" :size="16" class="shrink-0 text-muted" />
+              <span class="shrink-0 text-[13px] font-medium text-text">当前模型</span>
+              <span class="ml-auto min-w-0 text-right">
+                <span class="block truncate text-[13px] text-text" :title="currentModel.label">
+                  {{ currentModel.label }}
+                </span>
+                <span v-if="currentModel.hint" class="block text-[11px] text-muted">{{ currentModel.hint }}</span>
+              </span>
+              <Icon name="chevronRight" :size="15" class="shrink-0 text-muted" />
+            </RouterLink>
             <!-- 角色卡片只在扮演开着时出现：关掉后角色这个概念整体隐去 -->
             <section v-if="ui.roleplayEnabled && !persona" class="enter-rise rounded-xl bg-surface-2 p-6 text-center">
               <p class="text-[13px] text-text">这个会话还没有绑定 AI 角色</p>

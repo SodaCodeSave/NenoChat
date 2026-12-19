@@ -9,7 +9,7 @@ import Button from '@/components/ui/form/Button.vue'
 import Alert from '@/components/ui/form/Alert.vue'
 import ConfirmDialog from '@/components/ui/form/ConfirmDialog.vue'
 import PersonaEditor from '@/components/settings/PersonaEditor.vue'
-import { PERSONA_SECTION_LIST } from '@/components/settings/persona-sections'
+import { PERSONA_SECTIONS, PERSONA_SECTION_LIST } from '@/components/settings/persona-sections'
 import { aiApi } from '@/api/ai'
 import { useAiStore } from '@/stores/ai'
 import { useConversationsStore } from '@/stores/conversations'
@@ -192,6 +192,12 @@ onMounted(() => {
   }
   void load()
 })
+
+watch([loading, persona, () => route.hash], ([busy, target, hash]) => {
+  if (!busy && target && hash === '#' + PERSONA_SECTIONS.model.id) {
+    void goToSection(PERSONA_SECTIONS.model.id)
+  }
+}, { flush: 'post' })
 
 onBeforeUnmount(() => {
   scrollEl.value?.removeEventListener('scroll', onScroll)

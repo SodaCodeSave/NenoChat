@@ -435,6 +435,14 @@ watch(
   { immediate: true },
 )
 
+// 会话设置可直接打开 AI 服务商卡片；桌面和手机共用当前滚动容器。
+watch([() => route.hash, scrollEl], async ([hash, container]) => {
+  if (!container || hash !== '#providers' || activeSection.value !== 'ai') return
+  await nextTick()
+  container.querySelector('#providers')?.scrollIntoView({ block: 'start' })
+  activeAnchor.value = 'providers'
+}, { flush: 'post' })
+
 /** 滚动容器在列表页与内容页之间切换，监听要跟着搬家 */
 watch(scrollEl, (current, previous) => {
   previous?.removeEventListener('scroll', onScroll)
