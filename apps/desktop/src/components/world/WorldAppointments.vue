@@ -68,12 +68,12 @@ onUnmounted(() => {
     <ul class="mt-1.5 flex flex-col gap-1">
       <li v-for="item in items" :key="item.id" class="flex flex-wrap items-center gap-2 text-[12px]">
         <span class="flex-1">{{ item.title }} · {{ new Intl.DateTimeFormat('zh-CN', { timeZone: item.tz, dateStyle: 'short', timeStyle: 'short' }).format(item.targetAt) }} · {{ item.status === 'draft' ? '待本人确认' : item.response ? ({ pending: '等待角色回应', accepted: item.due ? '已接受 · 已到时间' : '已接受', declined: '已拒绝' }[item.response ?? 'pending']) : item.due ? '已到时间' : '已计划' }}</span>
+        <button v-if="item.status === 'draft'" :disabled="busy" class="press rounded-lg bg-accent-soft px-2 py-1 text-[12px] text-accent disabled:opacity-40" @click="act(() => worldApi.appointmentAction(worldId, item.id, 'confirm'))">{{ item.invitedActorId ? '确认并发送' : '本人确认' }}</button>
         <form v-if="editingId === item.id" class="flex gap-2" @submit.prevent="act(async () => { await worldApi.rescheduleAppointment(worldId, item.id, editTime); editingId = '' })">
           <TextInput v-model="editTime" type="time" required aria-label="修改世界时间" size="sm" class="w-24" />
           <button :disabled="busy" class="press rounded-lg bg-surface-3 px-2 py-1 text-[12px] text-text disabled:opacity-40">保存</button><button type="button" class="press rounded-lg px-2 py-1 text-[12px] text-muted" @click="editingId = ''">取消修改</button>
         </form>
         <button v-else :disabled="busy" class="press rounded-lg bg-surface-3 px-2 py-1 text-[12px] text-text disabled:opacity-40" @click="editingId = item.id; editTime = new Intl.DateTimeFormat('en-GB', { timeZone: item.tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(item.targetAt)">修改时间</button>
-        <button v-if="item.status === 'draft'" :disabled="busy" class="press rounded-lg bg-accent-soft px-2 py-1 text-[12px] text-accent disabled:opacity-40" @click="act(() => worldApi.appointmentAction(worldId, item.id, 'confirm'))">{{ item.invitedActorId ? '确认并发送' : '本人确认' }}</button>
         <button :disabled="busy" class="press rounded-lg px-2 py-1 text-[12px] text-muted disabled:opacity-40" @click="act(() => worldApi.appointmentAction(worldId, item.id, 'cancel'))">取消</button>
       </li>
     </ul>

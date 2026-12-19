@@ -60,8 +60,8 @@ async function retire(householdId: string, accepted: boolean) {
       <button :disabled="busy || !home || !actor" type="submit" class="underline">发送邀请</button>
     </form>
     <div v-for="h in data.households" :key="h.id" class="mt-3 border-t border-line pt-2 text-xs">
-      <p>{{ map.locations.find(l => l.id === h.home_location_id)?.name }} · {{ map.actors.find(a => a.id === h.invited_actor_id)?.name }} · {{ ({ accepted: '已接受', declined: '已拒绝', pending: '等待回应', withdrawn: '已撤回', ended: '已结束' })[h.response] }}</p>
-      <button v-if="h.response === 'pending' || h.response === 'accepted'" :disabled="busy" class="underline" @click="retire(h.id, h.response === 'accepted')">{{ h.response === 'pending' ? '撤回邀请' : '结束同住' }}</button>
+      <div class="flex flex-wrap items-center gap-2"><p>{{ map.locations.find(l => l.id === h.home_location_id)?.name }} · {{ map.actors.find(a => a.id === h.invited_actor_id)?.name }} · {{ ({ accepted: '同住已生效', declined: '已拒绝', pending: '等待角色回应', withdrawn: '已撤回', ended: '已结束' })[h.response] }}</p>
+      <button v-if="h.response === 'pending' || h.response === 'accepted'" :disabled="busy" class="underline" @click="retire(h.id, h.response === 'accepted')">{{ h.response === 'pending' ? '撤回邀请' : '结束同住' }}</button></div>
       <template v-if="h.response === 'accepted'">
         <p class="mt-2">背包物品</p>
         <p v-for="item in items" :key="item.key">{{ item.name }} × {{ item.quantity }} <button :disabled="busy" class="underline" @click="transfer(h.id, item.key, 'decoration', 'put')">摆放</button> <button :disabled="busy" class="underline" @click="transfer(h.id, item.key, 'locker', 'put')">存入储物柜</button></p>

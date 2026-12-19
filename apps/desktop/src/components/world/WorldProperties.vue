@@ -47,9 +47,9 @@ const time = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${St
       <button type="button" class="ml-2 underline" :disabled="!!pending" @click="claim(item)">确认认领并支付</button>
     </div>
     <div v-for="item in claims" :key="item.id" class="mt-2 space-y-1">
-      <p>{{ item.name }} · {{ item.businessId ? '已开业' : '已认领' }}</p>
-      <p v-if="item.mode === 'rent'">租期：{{ item.leaseEndAt === null ? '期限未知' : new Intl.DateTimeFormat('zh-CN', { timeZone: map.world.tz, dateStyle: 'medium', timeStyle: 'short' }).format(item.leaseEndAt) }}<template v-if="item.leaseEndAt !== null && item.leaseEndAt <= worldNow">（已到期）</template> · {{ item.amount }} {{ map.world.currency }} / {{ period(item.period) }} <button type="button" class="underline" :disabled="!!pending" @click="renew(item)">手动续租</button></p>
-      <template v-if="item.proposal"><p>{{ item.proposal.name }} · {{ time(item.proposal.openMinute) }}–{{ time(item.proposal.closeMinute) }}</p><p>{{ item.proposal.products.map(p => `${p.name} ${p.price}`).join('、') }}</p><button v-if="!item.businessId" type="button" class="underline" :disabled="!!pending" @click="open(item)">确认开业</button></template>
+      <div class="flex flex-wrap items-center gap-2"><p>{{ item.name }} · {{ item.mode === 'rent' && item.leaseEndAt !== null && item.leaseEndAt <= worldNow ? '租约已到期' : item.businessId ? '已开业' : item.proposal ? '待本人确认开业' : '等待角色提出方案' }}</p><button v-if="item.mode === 'rent'" type="button" class="underline" :disabled="!!pending" @click="renew(item)">手动续租</button><button v-if="item.proposal && !item.businessId && !(item.mode === 'rent' && item.leaseEndAt !== null && item.leaseEndAt <= worldNow)" type="button" class="underline" :disabled="!!pending" @click="open(item)">确认开业</button></div>
+      <p v-if="item.mode === 'rent'">租期：{{ item.leaseEndAt === null ? '期限未知' : new Intl.DateTimeFormat('zh-CN', { timeZone: map.world.tz, dateStyle: 'medium', timeStyle: 'short' }).format(item.leaseEndAt) }}<template v-if="item.leaseEndAt !== null && item.leaseEndAt <= worldNow">（已到期）</template> · {{ item.amount }} {{ map.world.currency }} / {{ period(item.period) }}</p>
+      <template v-if="item.proposal"><p>{{ item.proposal.name }} · {{ time(item.proposal.openMinute) }}–{{ time(item.proposal.closeMinute) }}</p><p>{{ item.proposal.products.map(p => `${p.name} ${p.price}`).join('、') }}</p></template>
       <p v-else>请在聊天中请负责角色提出店铺方案，然后刷新。</p>
     </div>
   </section>
