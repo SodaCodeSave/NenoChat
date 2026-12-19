@@ -3,7 +3,7 @@ import { all, one, run, type DB } from '../db'
 import { withTx } from '../db/tx'
 import { err } from '../util/errors'
 
-type Household = { id: string; world_id: string; owner_id: string; home_location_id: string; player_actor_id: string; invited_actor_id: string; response: string }
+type Household = { id: string; world_id: string; owner_id: string; home_location_id: string; player_actor_id: string; invited_actor_id: string; response: string; previous_home_location_id: string | null; previous_housing_tenure: string | null }
 
 export async function listHouseholds(db: DB, worldId: string, ownerId: string) {
   if (!await one(db, 'SELECT id FROM worlds WHERE id = ? AND owner_id = ?', [worldId, ownerId])) throw err.notFound('世界不存在')
@@ -37,6 +37,12 @@ export async function respondHousehold(db: DB, input: { worldId: string; ownerId
       AND EXISTS (SELECT 1 FROM world_actors o WHERE o.world_id = h.world_id AND o.owner_id = h.owner_id AND o.home_location_id = h.home_location_id AND o.housing_tenure = 'owned')
       FOR UPDATE OF h, a`, [input.householdId, input.worldId, input.ownerId, input.actorId])
     if (!household) return false
+    if (input.response === 'accepted') {
+      const active = await one(tx, "SELECT id FROM world_households WHERE world_id = ? AND invited_actor_id = ? AND response = 'accepted' AND id <> ?", [input.worldId, input.actorId, household.id])
+      if (active) return false
+      await run(tx, `UPDATE world_households SET previous_home_location_id = a.home_location_id, previous_housing_tenure = a.housing_tenure
+        FROM world_actors a WHERE world_households.id = ? AND a.id = ?`, [household.id, input.actorId])
+    }
     await run(tx, 'UPDATE world_households SET response = ? WHERE id = ?', [input.response, household.id])
     if (input.response === 'accepted') {
       await run(tx, `UPDATE world_actors SET housing_tenure = CASE WHEN home_location_id = ? THEN housing_tenure ELSE NULL END,
@@ -44,6 +50,36 @@ export async function respondHousehold(db: DB, input: { worldId: string; ownerId
       [household.home_location_id, household.home_location_id, Date.now(), input.actorId, input.worldId, input.ownerId])
     }
     return true
+  })
+}
+
+export async function retireHousehold(db: DB, input: { worldId: string; ownerId: string; householdId: string; expected: 'pending' | 'accepted' }) {
+  return withTx(db, async (tx) => {
+    await one(tx, 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`inventory:${input.worldId}:${input.ownerId}`])
+    const household = await one<Household>(tx, `SELECT h.* FROM world_households h JOIN worlds w ON w.id = h.world_id AND w.owner_id = h.owner_id
+      WHERE h.id = ? AND h.world_id = ? AND h.owner_id = ? FOR UPDATE OF h`, [input.householdId, input.worldId, input.ownerId])
+    if (!household) throw err.notFound('共同住所不存在')
+    if ((household.response === 'withdrawn' && input.expected === 'pending') || (household.response === 'ended' && input.expected === 'accepted')) return { response: household.response }
+    if (household.response === 'declined') throw err.notFound('共同住所不存在')
+    if (household.response !== input.expected) throw err.conflict('共同住所状态已变更，请刷新后重试')
+    if (household.response === 'pending') {
+      await run(tx, "UPDATE world_households SET response = 'withdrawn' WHERE id = ?", [household.id])
+      return { response: 'withdrawn' }
+    }
+    const items = await all<{ item_key: string; name: string; kind: string; quantity: number }>(tx, 'SELECT item_key, name, kind, quantity FROM world_household_items WHERE household_id = ? FOR UPDATE', [household.id])
+    for (const item of items) {
+      await run(tx, `INSERT INTO world_inventory (actor_id, item_key, name, kind, quantity, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (actor_id, item_key) DO UPDATE SET quantity = world_inventory.quantity + EXCLUDED.quantity, updated_at = EXCLUDED.updated_at`, [household.player_actor_id, item.item_key, item.name, item.kind, item.quantity, Date.now()])
+    }
+    await run(tx, 'DELETE FROM world_household_items WHERE household_id = ?', [household.id])
+    if (household.previous_home_location_id) {
+      await run(tx, `UPDATE world_actors SET home_location_id = ?, housing_tenure = ?, updated_at = ?
+        WHERE id = ? AND world_id = ? AND owner_id = ? AND home_location_id = ?
+        AND EXISTS (SELECT 1 FROM world_locations WHERE id = ? AND world_id = ? AND kind = 'home')`,
+      [household.previous_home_location_id, household.previous_housing_tenure, Date.now(), household.invited_actor_id, input.worldId, input.ownerId, household.home_location_id, household.previous_home_location_id, input.worldId])
+    }
+    await run(tx, "UPDATE world_households SET response = 'ended' WHERE id = ?", [household.id])
+    return { response: 'ended' }
   })
 }
 

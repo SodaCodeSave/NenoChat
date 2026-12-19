@@ -36,6 +36,16 @@ async function transfer(householdId: string, itemKey: string, storage: 'decorati
     message.value = '物品已移动'
   } catch { message.value = '操作未完成，请检查数量和共同住所状态。' } finally { busy.value = false }
 }
+async function retire(householdId: string, accepted: boolean) {
+  if (busy.value || !window.confirm(accepted ? '结束同住？摆放和储物柜中的物品将返回你的背包。' : '撤回这条同住邀请？')) return
+  busy.value = true
+  try {
+    const result = await worldApi.retireHousehold(props.map.world.id, householdId, accepted ? 'accepted' : 'pending')
+    await refresh()
+    emit('changed')
+    message.value = result.response === 'ended' ? '同住已结束，物品已返回背包' : '邀请已撤回'
+  } catch { await refresh(); message.value = '状态可能已变更，请确认后重试。' } finally { busy.value = false }
+}
 </script>
 
 <template>
@@ -49,7 +59,8 @@ async function transfer(householdId: string, itemKey: string, storage: 'decorati
       <button :disabled="busy || !home || !actor" type="submit" class="underline">发送邀请</button>
     </form>
     <div v-for="h in data.households" :key="h.id" class="mt-3 border-t border-line pt-2 text-xs">
-      <p>{{ map.locations.find(l => l.id === h.home_location_id)?.name }} · {{ map.actors.find(a => a.id === h.invited_actor_id)?.name }} · {{ h.response === 'accepted' ? '已接受' : h.response === 'declined' ? '已拒绝' : '等待回应' }}</p>
+      <p>{{ map.locations.find(l => l.id === h.home_location_id)?.name }} · {{ map.actors.find(a => a.id === h.invited_actor_id)?.name }} · {{ ({ accepted: '已接受', declined: '已拒绝', pending: '等待回应', withdrawn: '已撤回', ended: '已结束' })[h.response] }}</p>
+      <button v-if="h.response === 'pending' || h.response === 'accepted'" :disabled="busy" class="underline" @click="retire(h.id, h.response === 'accepted')">{{ h.response === 'pending' ? '撤回邀请' : '结束同住' }}</button>
       <template v-if="h.response === 'accepted'">
         <p class="mt-2">背包物品</p>
         <p v-for="item in items" :key="item.key">{{ item.name }} × {{ item.quantity }} <button :disabled="busy" class="underline" @click="transfer(h.id, item.key, 'decoration', 'put')">摆放</button> <button :disabled="busy" class="underline" @click="transfer(h.id, item.key, 'locker', 'put')">存入储物柜</button></p>

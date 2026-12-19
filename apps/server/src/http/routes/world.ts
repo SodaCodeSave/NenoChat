@@ -34,7 +34,7 @@ import { readWorldChatScene } from '../../services/world-chat-scene'
 import { readOwnedClock, updateOwnedClock } from '../../services/world-clock'
 import { previewWorldClock } from '../../services/world-clock-preview'
 import { readReceiptOptions } from '../../services/world-action-options'
-import { inviteHousehold, listHouseholds, transferHouseholdItem } from '../../services/world-household'
+import { inviteHousehold, listHouseholds, retireHousehold, transferHouseholdItem } from '../../services/world-household'
 
 /**
  * World 的读写接口。
@@ -77,6 +77,12 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const { worldId, householdId } = request.params as { worldId: string; householdId: string }
     const input = parse(z.object({ itemKey: z.string().min(1).max(200), quantity: z.number().int().min(1).max(100000), storage: z.enum(['decoration', 'locker']), direction: z.enum(['put', 'take']) }).strict(), request.body)
     return transferHouseholdItem(db, { worldId, ownerId, householdId, ...input })
+  })
+  app.post('/world/:worldId/households/:householdId/retire', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, householdId } = request.params as { worldId: string; householdId: string }
+    const input = parse(z.object({ confirm: z.literal(true), expected: z.enum(['pending', 'accepted']) }).strict(), request.body)
+    return retireHousehold(db, { worldId, ownerId, householdId, expected: input.expected })
   })
 
   /** 已注册的世界模板 */
