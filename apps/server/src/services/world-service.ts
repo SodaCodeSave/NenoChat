@@ -3150,6 +3150,10 @@ export interface SaveDefinitionResult {
  * 整份保存：定义里有 id 的更新、没 id 的新增、库里存在但定义里没有的删除。
  * 删除一律带保护——能删的前提是没人正在用、也没有账目要留。
  */
+class DefinitionSaveRejected extends Error {
+  constructor(readonly result: SaveDefinitionResult) { super('World definition was not saved') }
+}
+
 export async function saveDefinition(
   db: DB,
   input: { ownerId: string; worldId: string; definition: WorldDefinition },
@@ -3166,7 +3170,7 @@ export async function saveDefinition(
     const current = await loadDefinition(tx, input.ownerId, world.id)
     const currentLocationIds = new Set(current.locations.map((row) => row.id))
     if (input.definition.locations.some((row) => row.id && !currentLocationIds.has(row.id))) {
-      return { ok: false, errors: ['地点不属于这个世界'] }
+      throw new DefinitionSaveRejected({ ok: false, errors: ['地点不属于这个世界'] })
     }
     const keepLocationIds = new Set(input.definition.locations.map((row) => row.id).filter(Boolean))
     const keepBusinessIds = new Set(input.definition.businesses.map((row) => row.id).filter(Boolean))
@@ -3174,6 +3178,18 @@ export async function saveDefinition(
     // 被删掉的实体先做保护检查，任何一条不满足就整份不落库
     const guards: string[] = []
     for (const location of current.locations) {
+      const replacement = input.definition.locations.find((row) => row.id === location.id)
+      if (!replacement || replacement.kind !== location.kind) {
+        await one(tx, 'SELECT id FROM world_locations WHERE world_id = ? AND id = ? FOR UPDATE', [world.id, location.id])
+      const claim = await one(tx, 'SELECT 1 FROM world_property_claims WHERE world_id = ? AND location_id = ? LIMIT 1', [world.id, location.id])
+        const household = await one(tx, "SELECT 1 FROM world_households WHERE world_id = ? AND home_location_id = ? AND response IN ('accepted', 'pending') LIMIT 1", [world.id, location.id])
+        const resident = !replacement || (location.kind === 'home' && replacement.kind !== 'home')
+          ? await one(tx, 'SELECT 1 FROM world_actors WHERE world_id = ? AND home_location_id = ? LIMIT 1', [world.id, location.id])
+          : null
+        if (claim) guards.push(`「${location.name}」已有产权或租赁记录，不能删除或更改类型`)
+        if (household) guards.push(`「${location.name}」有进行中或已接受的同住邀请，不能删除或更改类型`)
+        if (resident) guards.push(`「${location.name}」有居民登记住所，不能删除或更改类型`)
+      }
       if (keepLocationIds.has(location.id)) continue
       const [shopCount, actorCount] = await Promise.all([
         repo.countBusinessesAtLocation(tx, location.id!),
@@ -3188,8 +3204,7 @@ export async function saveDefinition(
         guards.push(`「${business.name}」还有人在当班，先下班`)
       }
     }
-    if (guards.length > 0) return { ok: false, errors: guards }
-
+    if (guards.length > 0) throw new DefinitionSaveRejected({ ok: false, errors: guards })
     // 1) 世界本身的元信息
     await repo.updateWorldMeta(
       tx,
@@ -3227,7 +3242,7 @@ export async function saveDefinition(
           repo.countOpenSessionsOfActor(tx, staff.id),
         ])
         if (bills > 0 || openSessions > 0) {
-          return { ok: false, errors: [`「${staff.name}」有交易记录或正在当班，删不掉`] }
+          throw new DefinitionSaveRejected({ ok: false, errors: [`「${staff.name}」有交易记录或正在当班，删不掉`] })
         }
         await repo.deleteActor(tx, staff.id)
         removed += 1
@@ -3260,7 +3275,7 @@ export async function saveDefinition(
         if (!job.id || keepJobIds.has(job.id)) continue
         // 岗位上还排着人时不能直接删，否则工资依据会凭空消失
         const shifts = await repo.countShiftsOfJob(tx, business.id, job.title)
-        if (shifts > 0) return { ok: false, errors: [`岗位「${job.title}」上还有人排班，先让他下班`] }
+        if (shifts > 0) throw new DefinitionSaveRejected({ ok: false, errors: [`岗位「${job.title}」上还有人排班，先让他下班`] })
         await repo.deleteJob(tx, job.id)
         removed += 1
       }
@@ -3273,7 +3288,7 @@ export async function saveDefinition(
           repo.countOpenSessionsOfActor(tx, staff.id),
         ])
         if (bills > 0 || openSessions > 0) {
-          return { ok: false, errors: [`「${staff.name}」有交易记录或正在当班，删不掉`] }
+          throw new DefinitionSaveRejected({ ok: false, errors: [`「${staff.name}」有交易记录或正在当班，删不掉`] })
         }
         await repo.deleteActor(tx, staff.id)
         removed += 1
@@ -3319,8 +3334,7 @@ export async function saveDefinition(
     const businessIdOf = new Map<string, string>()
     for (const business of input.definition.businesses) {
       const locationId = locationIdOf.get(business.locationKey)
-      if (!locationId) return { ok: false, errors: [`店铺「${business.name}」指向了不存在的地点`] }
-
+      if (!locationId) throw new DefinitionSaveRejected({ ok: false, errors: [`店铺「${business.name}」指向了不存在的地点`] })
       if (business.id) {
         await repo.updateBusiness(tx, business.id, {
           location_id: locationId,
@@ -3524,6 +3538,9 @@ export async function saveDefinition(
     await repo.touchWorld(tx, world.id, ts)
     const definition = await loadDefinition(tx, input.ownerId, world.id)
     return { ok: true, errors: [], definition, removed, added }
+  }).catch((error: unknown) => {
+    if (error instanceof DefinitionSaveRejected) return error.result
+    throw error
   })
 }
 

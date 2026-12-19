@@ -5,6 +5,8 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import type { WorldDefinition } from '@nenochat/shared'
+import { Client } from 'pg'
+import { autoArrange } from '../../../packages/shared/src/world/layout'
 
 const dataDir = mkdtempSync(path.join(tmpdir(), 'nenochat-world-edit-'))
 process.env.NODE_ENV = 'test'
@@ -103,6 +105,54 @@ describe('房屋挂牌条件', () => {
 })
 
 describe('保存定义', () => {
+  it('保护有产权、同住邀请或登记居民的地点，同时允许删除空地点', async () => {
+    const next = clone()
+    next.locations.push({ key: 'guard_home', name: '保护测试屋', kind: 'home', description: '', x: 10, y: 10, w: 20, h: 20 })
+    next.locations = autoArrange(next.locations)
+    expect((await api('PUT', `/world/${worldId}/definition`, { token, body: next })).status).toBe(200)
+    const read = await api<{ definition: WorldDefinition }>('GET', `/world/${worldId}/definition`, { token })
+    const definition = read.json.definition
+    const home = definition.locations.find((row) => row.key === 'guard_home')!
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    try {
+      const actors = await client.query('SELECT id, owner_id, home_location_id FROM world_actors WHERE world_id = $1 LIMIT 2', [worldId])
+      expect(actors.rows.length).toBeGreaterThanOrEqual(2)
+      const [actor, other] = actors.rows
+      const rejectEdit = async (remove: boolean, message: string) => {
+        const edit = structuredClone(definition)
+        edit.name = '不应保存'
+        if (remove) edit.locations = edit.locations.filter((row) => row.id !== home.id)
+        else edit.locations.find((row) => row.id === home.id)!.kind = 'public'
+        const saved = await api<{ errors: string[] }>('PUT', `/world/${worldId}/definition`, { token, body: edit })
+        expect(saved.status).toBe(400)
+        expect(saved.json.errors.join('')).toContain(message)
+        const unchanged = await api<{ definition: WorldDefinition }>('GET', `/world/${worldId}/definition`, { token })
+        expect(unchanged.json.definition.name).toBe(definition.name)
+        expect(unchanged.json.definition.locations.find((row) => row.id === home.id)?.kind).toBe('home')
+      }
+      await client.query('INSERT INTO world_property_claims (id, world_id, location_id, owner_id, actor_id, mode, amount, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', ['edit-claim', worldId, home.id, actor.owner_id, actor.id, 'buyout', 1, Date.now()])
+      await rejectEdit(true, '产权')
+      await rejectEdit(false, '产权')
+      await client.query('DELETE FROM world_property_claims WHERE id = $1', ['edit-claim'])
+      for (const response of ['pending', 'accepted']) {
+        await client.query('INSERT INTO world_households (id, world_id, owner_id, home_location_id, player_actor_id, invited_actor_id, response, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', ['edit-household', worldId, actor.owner_id, home.id, actor.id, other.id, response, Date.now()])
+        await rejectEdit(true, '同住')
+        await rejectEdit(false, '同住')
+        await client.query('DELETE FROM world_households WHERE id = $1', ['edit-household'])
+      }
+      await client.query('UPDATE world_actors SET home_location_id = $1 WHERE id = $2', [home.id, actor.id])
+      await rejectEdit(true, '居民')
+      await rejectEdit(false, '居民')
+      await client.query('UPDATE world_actors SET home_location_id = $1 WHERE id = $2', [actor.home_location_id, actor.id])
+      const empty = structuredClone(definition)
+      empty.locations = empty.locations.filter((row) => row.id !== home.id)
+      expect((await api('PUT', `/world/${worldId}/definition`, { token, body: empty })).status).toBe(200)
+    } finally {
+      await client.end()
+    }
+  })
+
   it('改世界名、商品价格与地点坐标后，地图与菜单同步', async () => {
     const next = clone()
     next.name = '雾凇镇'
@@ -341,4 +391,26 @@ describe('用定义建城', () => {
     })
     expect(created.status).toBe(400)
   })
+})
+
+
+it('晚期校验拒绝删除有排班的岗位时，先前删掉的商品也会回滚', async () => {
+  const created = await api<{ worldId: string; actorId: string }>('POST', '/world', { token, body: { name: '事务回滚测试' } })
+  const id = created.json.worldId
+  const path = '/world/' + id + '/definition'
+  const fixture = (await api<{ definition: WorldDefinition }>('GET', path, { token })).json.definition
+  const shop = fixture.businesses.find((b) => b.jobs.length > 0 && b.products.length > 1)!
+  const job = shop.jobs[0]!
+  const product = shop.products[0]!
+  const pg = new Client({ connectionString: process.env.DATABASE_URL })
+  await pg.connect()
+  try {
+    await pg.query("INSERT INTO world_shifts (id,world_id,actor_id,business_id,job_id,job_title,weekdays,start_minute,end_minute,hourly_wage,created_at) VALUES ('atomic-edit-shift',$1,$2,$3,$4,$5,'0',100,200,10,0)", [id,created.json.actorId,shop.id,job.id,job.title])
+    shop.products = shop.products.filter((p) => p.id !== product.id)
+    shop.jobs = shop.jobs.filter((j) => j.id !== job.id)
+    const rejected = await api('PUT',path,{token,body:fixture})
+    expect(rejected.status).toBe(400)
+    expect((await pg.query("SELECT id FROM world_products WHERE id = $1",[product.id])).rowCount).toBe(1)
+    expect((await pg.query("SELECT id FROM world_jobs WHERE id = $1",[job.id])).rowCount).toBe(1)
+  } finally { await pg.end() }
 })

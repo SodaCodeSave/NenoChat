@@ -16,7 +16,7 @@ export async function inviteHousehold(db: DB, input: { worldId: string; ownerId:
   return withTx(db, async (tx) => {
     const home = await one(tx, `SELECT l.id FROM world_locations l JOIN worlds w ON w.id = l.world_id
       WHERE l.id = ? AND l.world_id = ? AND l.kind = 'home' AND w.owner_id = ?
-      AND EXISTS (SELECT 1 FROM world_actors a WHERE a.world_id = w.id AND a.owner_id = w.owner_id AND a.home_location_id = l.id AND a.housing_tenure = 'owned')`, [input.homeId, input.worldId, input.ownerId])
+      AND EXISTS (SELECT 1 FROM world_actors a WHERE a.world_id = w.id AND a.owner_id = w.owner_id AND a.home_location_id = l.id AND a.housing_tenure = 'owned') FOR UPDATE OF l`, [input.homeId, input.worldId, input.ownerId])
     const player = await one(tx, "SELECT id FROM world_actors WHERE id = ? AND world_id = ? AND owner_id = ? AND user_id = ? AND kind = 'user'", [input.playerId, input.worldId, input.ownerId, input.ownerId])
     const actor = await one(tx, "SELECT id FROM world_actors WHERE id = ? AND world_id = ? AND owner_id = ? AND kind = 'ai'", [input.actorId, input.worldId, input.ownerId])
     if (!home || !player || !actor) throw err.notFound('住所或人物不存在')
