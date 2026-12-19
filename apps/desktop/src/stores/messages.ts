@@ -49,9 +49,6 @@ interface OutboxSendPayload {
   replyToId?: string | null
 }
 
-/** 启动预载的并发度：一组 3 个会话并行拉取，冷启动几十个会话也不会挤爆网络与 IPC */
-const PRELOAD_CONCURRENCY = 3
-
 export interface SendOptions {
   conversationId: string
   content: string
@@ -136,17 +133,48 @@ export const useMessagesStore = defineStore('messages', () => {
     return mergeMessages(list, incoming)
   }
 
-  /** 首次进入会话：本地镜像立即可用，网络结果回来后再合并 */
+  const initialLoads = new Map<string, Promise<void>>()
+  let initialEpoch = 0
+
+  /** 打开会话先读本地镜像；同一账号的并发初载只读一次。强刷仍在旧请求完成后重新读。 */
   async function loadInitial(conversationId: string, options: { force?: boolean } = {}): Promise<void> {
     if (buckets.value[conversationId]?.loaded && !options.force) return
+    const scope = { epoch: initialEpoch, serverId: serverId.value, userId: myId.value }
+    const current = () =>
+      scope.epoch === initialEpoch && scope.serverId === serverId.value && scope.userId === myId.value
+    const key = JSON.stringify([scope.serverId, scope.userId, conversationId])
+    const pending = initialLoads.get(key)
+    if (pending) {
+      if (!options.force) return pending
+      await pending.catch(() => undefined)
+      if (current()) return loadInitial(conversationId, options)
+      return
+    }
+
+    const task = readInitial(conversationId, scope.serverId, current)
+    initialLoads.set(key, task)
+    try {
+      await task
+    } finally {
+      if (initialLoads.get(key) === task) initialLoads.delete(key)
+    }
+  }
+
+  async function readInitial(
+    conversationId: string,
+    sourceServerId: string,
+    current: () => boolean,
+  ): Promise<void> {
+    const canReadLocal = hasLocalDb() && !!sourceServerId
     patchBucket(conversationId, (bucket) => ({ ...bucket, loading: true }))
 
     try {
-      if (hasLocalDb() && serverId.value) {
-        const local = await listMessages(serverId.value, {
+      if (canReadLocal) {
+        const local = await listMessages(sourceServerId, {
           conversationId,
           limit: 50,
         })
+        if (!current()) return
         if (local.messages.length > 0) {
           patchBucket(conversationId, (bucket) => ({
             ...bucket,
@@ -156,8 +184,10 @@ export const useMessagesStore = defineStore('messages', () => {
         }
       }
 
+      if (!current()) return
       try {
         const remote = await messageApi.page(conversationId, { limit: 50 })
+        if (!current()) return
         patchBucket(conversationId, (bucket) => ({
           ...bucket,
           messages: merge(bucket.messages, remote.messages),
@@ -165,31 +195,23 @@ export const useMessagesStore = defineStore('messages', () => {
           loaded: true,
         }))
 
-        if (hasLocalDb() && serverId.value) {
-          // 一页 50 条合并成 3 条语句写入，不再逐条 2-3 次 IPC
-          await upsertMessagesBatched(serverId.value, remote.messages)
+        if (canReadLocal && current()) {
+          await upsertMessagesBatched(sourceServerId, remote.messages)
         }
       } catch (e) {
-        // 离线时远端拉不到不算失败：本地镜像已经渲染，标记已加载避免重复请求
-        if (hasLocalDb() && serverId.value) {
+        if (!current()) return
+        // 离线时继续展示本地镜像，不把断网当作页面加载失败。
+        if (canReadLocal) {
           patchBucket(conversationId, (bucket) => ({ ...bucket, loaded: true }))
         } else {
           throw e
         }
       }
     } finally {
-      patchBucket(conversationId, (bucket) => ({ ...bucket, loading: false }))
+      if (current()) patchBucket(conversationId, (bucket) => ({ ...bucket, loading: false }))
     }
   }
 
-  /** 启动后逐批预载最近一页消息，点开会话时直接用内存数据渲染；单个会话失败不影响其余 */
-  async function preload(conversationIds: string[]): Promise<void> {
-    const pending = conversationIds.filter((id) => !buckets.value[id]?.loaded)
-    for (let start = 0; start < pending.length; start += PRELOAD_CONCURRENCY) {
-      const chunk = pending.slice(start, start + PRELOAD_CONCURRENCY)
-      await Promise.allSettled(chunk.map((id) => loadInitial(id)))
-    }
-  }
 
   async function loadOlder(conversationId: string): Promise<void> {
     const target = buckets.value[conversationId]
@@ -500,6 +522,8 @@ export const useMessagesStore = defineStore('messages', () => {
   }
 
   function reset(): void {
+    initialEpoch++
+    initialLoads.clear()
     failedComposer.value = {}
     buckets.value = {}
   }
@@ -513,7 +537,6 @@ export const useMessagesStore = defineStore('messages', () => {
     messagesOf,
     lastMessageOf,
     loadInitial,
-    preload,
     loadOlder,
     loadAround,
     stageSend,
