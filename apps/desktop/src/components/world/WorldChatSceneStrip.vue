@@ -55,30 +55,31 @@ function address(person: WorldChatScenePerson): void {
   expanded.value = false
   emit('address', person)
 }
-const atAGlance = computed(() => present.value.slice(0, 3).map((person) => person.name).join('、'))
 </script>
 
 <template>
-  <section class="shrink-0 border-b-[0.5px] border-line bg-surface px-4" aria-label="当前城市场景">
-    <button
-      type="button"
-      class="mx-auto flex min-h-12 w-full max-w-3xl items-center gap-2 text-left text-xs text-muted hover:text-text focus-visible:outline-2 focus-visible:outline-accent sm:min-h-9"
-      :aria-expanded="expanded"
-      @click="expanded = !expanded"
-    >
-      <Icon name="globe" :size="14" class="shrink-0" />
-      <span class="min-w-0 shrink truncate font-medium text-text">{{ scene.locationName ?? '地点未知' }}</span>
-      <span class="min-w-0 flex-1 truncate">
-        {{ atAGlance ? `在场：${atAGlance}${present.length > 3 ? '等' : ''}` : '暂无在场人物' }}
-      </span>
-      <span v-if="worldTime" class="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap" data-world-virtual-time>
-        <span>虚拟</span>
-        <time :datetime="worldTime" class="font-medium tabular-nums text-text">{{ worldTime }}</time>
-        <span v-if="paused">暂停</span>
-      </span>
-      <Icon name="chevronDown" :size="14" class="shrink-0" :class="{ 'rotate-180': expanded }" />
-    </button>
-    <div v-if="expanded" class="scroll-area mx-auto max-h-[min(30dvh,12rem)] max-w-3xl space-y-2 overflow-y-auto pb-3 text-xs">
+  <section class="shrink-0 px-3" aria-label="当前城市场景">
+    <div class="mx-auto flex max-w-3xl justify-center">
+      <button
+        type="button"
+        class="group inline-flex min-h-12 min-w-12 max-w-full items-center rounded-full text-left focus-visible:outline-2 focus-visible:outline-accent sm:min-h-8"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        <span class="inline-flex min-w-0 items-center gap-2 rounded-full bg-surface-2/65 px-3 py-1 text-xs leading-4 text-muted transition-colors group-hover:bg-surface-2 group-hover:text-text group-active:bg-surface-2">
+          <Icon name="globe" :size="12" class="shrink-0" />
+          <span class="min-w-0 truncate text-text" :title="scene.locationName ?? undefined">{{ scene.locationName ?? '地点未知' }}</span>
+          <span v-if="worldTime" class="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap border-l-[0.5px] border-line pl-2" data-world-virtual-time>
+            <span>虚拟</span>
+            <time :datetime="worldTime" class="tabular-nums text-text">{{ worldTime }}</time>
+            <span v-if="paused">暂停</span>
+          </span>
+          <Icon name="chevronDown" :size="12" class="shrink-0" :class="{ 'rotate-180': expanded }" />
+        </span>
+      </button>
+    </div>
+    <div v-if="expanded" class="scroll-area mx-auto mb-1 max-h-[min(28dvh,10rem)] w-fit min-w-0 max-w-full space-y-2 overflow-auto rounded-xl border-[0.5px] border-line bg-surface px-3 py-2 text-xs sm:max-w-md">
+      <p v-if="!present.length" class="text-muted">暂无在场人物</p>
       <ul v-if="present.length" class="flex flex-wrap gap-2" aria-label="在场人物">
         <li v-for="person in present" :key="person.actorId" class="max-w-full">
           <button

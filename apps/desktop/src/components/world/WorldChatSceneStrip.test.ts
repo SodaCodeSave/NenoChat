@@ -88,6 +88,8 @@ describe('聊天里的在场名单和 @ 选择', () => {
     try {
       expect(host.textContent).toContain('咖啡馆')
       expect(host.textContent).not.toContain('街道')
+      expect(host.textContent).not.toContain('周叔')
+      expect(host.querySelector('section > div > button')?.classList.contains('w-full')).toBe(false)
       host.querySelector('button')!.click()
       await nextTick()
       expect(host.textContent).toContain('街道')
