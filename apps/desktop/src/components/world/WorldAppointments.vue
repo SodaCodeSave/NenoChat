@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { worldActionError } from './world-action-error'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { worldApi, type WorldAppointment } from '@/api/world'
 import TextInput from '@/components/ui/form/TextInput.vue'
@@ -30,7 +31,7 @@ async function load() {
 async function act(fn: () => Promise<unknown>) {
   if (busy.value) return
   busy.value = true; error.value = ''
-  try { await fn(); await load() } catch { error.value = '操作失败，请重试' } finally { busy.value = false }
+  try { await fn(); await load() } catch (e) { error.value = worldActionError(e) } finally { busy.value = false }
 }
 async function create() {
   await act(async () => { await worldApi.createAppointment(props.worldId, { title: title.value, hhmm: hhmm.value, invitedActorId: invitedActorId.value || undefined }); title.value = ''; hhmm.value = '' })

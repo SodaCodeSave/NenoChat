@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { worldActionError } from './world-action-error'
 import { computed, ref } from 'vue'
 import type { WorldMapView, WorldActorView } from '@nenochat/shared'
 import { worldApi } from '@/api/world'
@@ -49,8 +50,8 @@ async function save(): Promise<void> {
     })
     editing.value = null
     emit('changed')
-  } catch {
-    error.value = '保存失败，请重试'
+  } catch (e) {
+    error.value = worldActionError(e)
   } finally { saving.value = false }
 }
 </script>

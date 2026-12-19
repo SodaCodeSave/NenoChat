@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { worldActionError } from './world-action-error'
 import Select from '@/components/ui/form/Select.vue'
 import { computed, ref, watch } from 'vue'
 import type { WorldMapView, WorldInventoryItemView } from '@nenochat/shared'
@@ -24,7 +25,7 @@ async function invite() {
     await worldApi.inviteHousehold(props.map.world.id, { homeId: home.value, playerId: player.value.id, actorId: actor.value })
     message.value = '邀请已发出，等待角色在聊天中回应；双方位置不会改变。'
     await refresh()
-  } catch { message.value = '邀请失败，请检查住所和人物。' } finally { busy.value = false }
+  } catch (e) { message.value = worldActionError(e) } finally { busy.value = false }
 }
 async function transfer(householdId: string, itemKey: string, storage: 'decoration' | 'locker', direction: 'put' | 'take') {
   if (busy.value) return
@@ -34,7 +35,7 @@ async function transfer(householdId: string, itemKey: string, storage: 'decorati
     await refresh()
     emit('changed')
     message.value = '物品已移动'
-  } catch { message.value = '操作未完成，请检查数量和共同住所状态。' } finally { busy.value = false }
+  } catch (e) { message.value = worldActionError(e) } finally { busy.value = false }
 }
 async function retire(householdId: string, accepted: boolean) {
   if (busy.value || !window.confirm(accepted ? '结束同住？摆放和储物柜中的物品将返回你的背包。' : '撤回这条同住邀请？')) return
@@ -44,7 +45,7 @@ async function retire(householdId: string, accepted: boolean) {
     await refresh()
     emit('changed')
     message.value = result.response === 'ended' ? '同住已结束，物品已返回背包' : '邀请已撤回'
-  } catch { await refresh(); message.value = '状态可能已变更，请确认后重试。' } finally { busy.value = false }
+  } catch (e) { message.value = worldActionError(e) } finally { busy.value = false }
 }
 </script>
 

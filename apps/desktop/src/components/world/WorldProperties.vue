@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { worldActionError } from './world-action-error'
 import Select from '@/components/ui/form/Select.vue'
 import { ref, watch } from 'vue'
 import type { WorldMapView } from '@nenochat/shared'
@@ -19,19 +20,19 @@ async function claim(item: PropertyListing) {
   if (!actor) { error.value = '请选择经营角色'; return }
   pending.value = item.id; error.value = ''
   try { await worldApi.claimProperty(props.map.world.id, item.id, actor, { mode: item.mode, amount: item.amount, period: item.period }); await refresh(); emit('changed') }
-  catch { error.value = '认领失败，请检查余额和挂牌状态' } finally { pending.value = '' }
+  catch (e) { error.value = worldActionError(e) } finally { pending.value = '' }
 }
 async function renew(item: PropertyClaim) {
   if (!window.confirm(`确认支付 ${item.amount} ${props.map.world.currency} 续租${period(item.period)}？`)) return
   pending.value = item.id; error.value = ''
   try { await worldApi.renewProperty(props.map.world.id, item.id, { amount: item.amount, leaseEndAt: item.leaseEndAt }); await refresh(); emit('changed') }
-  catch { error.value = '续租失败，请检查余额并刷新租约' } finally { pending.value = '' }
+  catch (e) { error.value = worldActionError(e) } finally { pending.value = '' }
 }
 const period = (value: string | null) => ({ daily: '1 世界日', weekly: '7 世界日', monthly: '30 世界日' }[value ?? ''] ?? '未知周期')
 async function open(item: PropertyClaim) {
   pending.value = item.id; error.value = ''
   try { await worldApi.openProperty(props.map.world.id, item.id); await refresh(); emit('changed') }
-  catch { error.value = '开业失败，请刷新后重试' } finally { pending.value = '' }
+  catch (e) { error.value = worldActionError(e) } finally { pending.value = '' }
 }
 const time = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`
 </script>
