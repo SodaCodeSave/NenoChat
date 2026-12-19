@@ -846,13 +846,8 @@ async function drainUploads(): Promise<void> {
         else emit('attachment', { attachment: result, type })
       } catch (error) {
         if (!isCurrent()) return
-        if (job.file.type.startsWith('image/')) {
-          job.status = 'failed'
-          job.error = error
-        } else {
-          uploadJobs.value = uploadJobs.value.filter((item) => item.id !== job.id)
-          uploadError.value = error
-        }
+        job.status = 'failed'
+        job.error = error
       }
     }
   } finally {
@@ -1095,7 +1090,7 @@ onBeforeUnmount(() => {
       <ErrorText :error="recorderError || asrError" />
     </p>
 
-    <ul v-if="failedUploads.length" class="mb-1.5 space-y-1" aria-label="上传失败的图片">
+    <ul v-if="failedUploads.length" class="mb-1.5 space-y-1" aria-label="上传失败的附件">
       <li
         v-for="job in failedUploads"
         :key="job.id"
