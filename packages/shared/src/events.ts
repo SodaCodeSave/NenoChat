@@ -118,8 +118,8 @@ export interface ServerEventPayloads {
   'stickerPack.removed': { packId: string }
   'attachment.upserted': { attachment: Attachment }
 
-  'ai.delta': { generationId: string; conversationId: string; index: number; delta: string }
-  'ai.segment': { generationId: string; conversationId: string; index: number; text: string }
+  'ai.delta': { generationId: string; conversationId: string; clientNonce?: string; index: number; delta: string }
+  'ai.segment': { generationId: string; conversationId: string; clientNonce?: string; index: number; text: string }
   /** 连接器动作的实时进度：在流式生成开始前逐个动作推送 */
   'ai.connector.status': {
     conversationId: string

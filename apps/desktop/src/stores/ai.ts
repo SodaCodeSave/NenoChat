@@ -520,11 +520,13 @@ export const useAiStore = defineStore('ai', () => {
     } catch (e) {
       if (activeServerTurns.get(conversationId) !== turn) return
       activeServerTurns.delete(conversationId)
+      delete stopPending.value[conversationId]
       dropServerDelta(conversationId)
       delete streaming.value[conversationId]
       disarmServerWatchdog(conversationId)
       generating.value[conversationId] = false
-      if (turn.userMessageId && !turn.stopAccepted) {
+      if (turn.stopAccepted) return
+      if (turn.userMessageId) {
         failedReplies.value[conversationId] = { userMessageId: turn.userMessageId, error: e }
       }
       throw e
@@ -729,9 +731,12 @@ export const useAiStore = defineStore('ai', () => {
   function applyServerDelta(payload: {
     generationId: string
     conversationId: string
+    clientNonce?: string
     index: number
     delta: string
   }): void {
+    const turn = activeServerTurns.get(payload.conversationId)
+    if (turn && payload.clientNonce && payload.clientNonce !== turn.clientNonce) return
     if (finishedServerTurns.get(payload.conversationId) === payload.generationId) return
     const target = streaming.value[payload.conversationId]
     if (target?.generationId === payload.generationId && payload.index < (target.index ?? 0)) return
@@ -758,9 +763,12 @@ export const useAiStore = defineStore('ai', () => {
   function applyServerSegment(payload: {
     generationId: string
     conversationId: string
+    clientNonce?: string
     index: number
     text: string
   }): void {
+    const turn = activeServerTurns.get(payload.conversationId)
+    if (turn && payload.clientNonce && payload.clientNonce !== turn.clientNonce) return
     if (finishedServerTurns.get(payload.conversationId) === payload.generationId) return
     const target = streaming.value[payload.conversationId]
     if (target && (target.generationId !== payload.generationId || payload.index < (target.index ?? 0))) return

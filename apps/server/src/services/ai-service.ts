@@ -2811,6 +2811,8 @@ async function runGenerationOnServer(
   }
   const model = persona.model_override ?? provider.model
 
+  // 组装上下文期间，其他设备仍可能送来下一条消息；开工前再确认一次。
+  if (retrySource && !signal.aborted) await userMessageForReplyRetry(db, input)
   const generationId = await aiRepo.createGeneration(db, {
     conversationId: input.conversationId,
     userId: input.userId,
@@ -2823,7 +2825,7 @@ async function runGenerationOnServer(
     memoryItemIds,
   })
 
-  const terminal = { generationId, conversationId: input.conversationId, clientNonce }
+  const terminal = { generationId, conversationId: input.conversationId, clientNonce: input.clientNonce }
   const finishCancelled = async (messageIds: string[]): Promise<void> => {
     await aiRepo.finishGeneration(db, generationId, { status: 'cancelled', messageIds })
     await emitAiDone(db, { ...terminal, cancelled: true, messageIds, model })
@@ -2955,8 +2957,7 @@ async function runGenerationOnServer(
     pendingDelta = ''
     void (async () => {
       await emitAiDelta(db, {
-        generationId,
-        conversationId: input.conversationId,
+        ...terminal,
         index: segIndex,
         delta: text,
       })
@@ -3005,8 +3006,7 @@ async function runGenerationOnServer(
     for (let i = 0; i < ready.length; i++) {
       void (async () => {
         await emitAiSegment(db, {
-          generationId,
-          conversationId: input.conversationId,
+          ...terminal,
           index: startIndex + i,
           // 表情、语音与生图标记都在落库时才拆成真正的消息，实时气泡里不能露出原始标记
           text: stripVoiceMarkers(stripStickerMarkers(stripImageMarkers(stripPlaceholderNotes(ready[i]!)))),

@@ -199,6 +199,15 @@ describe('已发消息的 AI 回复控制', () => {
     expect(api.retryGeneration.mock.calls[0]![0]).toMatchObject({ retryUserMessageId: 'm1', content: '' })
     expect(api.retryGeneration.mock.calls[0]![0].clientNonce).not.toBe(firstNonce)
     store.applyServerError(failure)
+    store.applyServerDelta({
+      conversationId: 'c1', generationId: 'old-other-turn', clientNonce: 'earlier-nonce',
+      index: 0, delta: '迟到的旧回复',
+    })
+    store.applyServerSegment({
+      conversationId: 'c1', generationId: 'old-other-turn', clientNonce: 'earlier-nonce',
+      index: 0, text: '迟到的旧分段',
+    })
+    expect(store.streaming.c1).toBeUndefined()
     expect(store.isGenerating('c1')).toBe(true)
     expect(store.failedReplies.c1).toBeUndefined()
   })
@@ -218,4 +227,21 @@ describe('已发消息的 AI 回复控制', () => {
     expect(store.failedReplies.c1).toBeUndefined()
     expect(api.replySuggestions).not.toHaveBeenCalled()
   })
+
+  it('停止已确认而启动请求随后失败时，不把用户停止当成回复失败', async () => {
+    let failStart!: (error: Error) => void
+    api.startGeneration.mockImplementationOnce(() => new Promise((_, reject) => { failStart = reject }))
+    api.cancelGeneration.mockResolvedValue({ ok: true })
+    const store = prepareStore()
+    const running = store.sendTurn('c1', '在吗')
+    await vi.waitFor(() => expect(api.startGeneration).toHaveBeenCalledTimes(1))
+    await store.stopServerTurn('c1')
+    failStart(new Error('连接中断'))
+    await expect(running).resolves.toBeUndefined()
+    expect(api.startGeneration).toHaveBeenCalledTimes(1)
+    expect(store.stopPending.c1).toBeUndefined()
+    expect(store.isGenerating('c1')).toBe(false)
+    expect(store.failedReplies.c1).toBeUndefined()
+  })
+
 })

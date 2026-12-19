@@ -128,14 +128,14 @@ type AiConversationId = string
 
 export async function emitAiDelta(
   db: DB,
-  payload: { generationId: AiGenerationId; conversationId: AiConversationId; index: number; delta: string },
+  payload: { generationId: AiGenerationId; conversationId: AiConversationId; clientNonce?: string; index: number; delta: string },
 ): Promise<void> {
   hub().sendToUsers(await memberIds(db, payload.conversationId), 'ai.delta', payload)
 }
 
 export async function emitAiSegment(
   db: DB,
-  payload: { generationId: AiGenerationId; conversationId: AiConversationId; index: number; text: string },
+  payload: { generationId: AiGenerationId; conversationId: AiConversationId; clientNonce?: string; index: number; text: string },
 ): Promise<void> {
   hub().sendToUsers(await memberIds(db, payload.conversationId), 'ai.segment', payload)
 }
