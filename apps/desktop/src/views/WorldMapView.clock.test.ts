@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   previewClock: vi.fn(),
   map: vi.fn(),
   updateHousing: vi.fn(),
+  move: vi.fn(async () => ({})),
 }))
 vi.mock('@/api/world', () => ({
   worldApi: {
@@ -320,6 +321,11 @@ describe('World map actor information', () => {
     expect(host.querySelectorAll('.map-location')[1]!.getAttribute('style')).toContain('var(--accent)')
     expect(host.textContent).toContain('回到全景')
     expect(mocks.map).toHaveBeenCalledTimes(1)
+    expect(mocks.move).not.toHaveBeenCalled()
+    button('确认出发', host).click()
+    await flush()
+    expect(mocks.move).toHaveBeenCalledOnce()
+    expect(mocks.move).toHaveBeenCalledWith('river', { locationId: 'cafe' })
   })
   it('opens the current actor details with keyboard and closes without moving', async () => {
     mocks.map.mockResolvedValue({ map: {

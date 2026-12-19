@@ -146,9 +146,10 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
       if (!world) throw err.notFound('世界不存在')
       const clock = snapshotWorldClock(world)
       const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm)
-      const updated = await one(tx, `UPDATE world_appointments SET target_at = ?, tz = ?, status = 'draft', response = CASE WHEN invited_actor_id IS NULL THEN NULL ELSE 'pending' END WHERE id = ? AND owner_id = ? AND world_id = ? AND status <> 'cancelled' RETURNING id`, [targetAt, clock.tz, appointmentId, ownerId, worldId])
+      const updated = await one<{ id: string }>(tx, `UPDATE world_appointments SET id = ?, target_at = ?, tz = ?, status = 'draft', response = CASE WHEN invited_actor_id IS NULL THEN NULL ELSE 'pending' END WHERE id = ? AND owner_id = ? AND world_id = ? AND status <> 'cancelled' RETURNING id`, [randomUUID(), targetAt, clock.tz, appointmentId, ownerId, worldId])
       if (!updated) throw err.notFound('计划不存在或状态已变更')
-      return { ok: true }
+      // 重新发出新的邀约 ID；旧对话回合不能接受已改时的邀约。
+      return { ok: true, id: updated.id }
     })
   })
 

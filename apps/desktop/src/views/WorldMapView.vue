@@ -17,7 +17,7 @@ import { cameraFor, cameraTransform } from './world-camera'
 
 /**
  * 只读的城市视图：看得到世界在怎么运转，但不在这里操作。
- * 移动、购买、找工作都回聊天里说，地图不做第二个入口。
+ * 地图提供经用户确认的找人移动，其他日常行动也可在聊天中发起。
  */
 const route = useRoute()
 const router = useRouter()
@@ -113,6 +113,35 @@ const actorDestination = computed(() => {
   if (!id || !selfActor.value || id === selfActor.value.locationId) return null
   return map.value?.locations.find((location) => location.id === id) ?? null
 })
+const pendingVisit = ref<string | null>(null)
+const visitBusy = ref(false)
+const visitError = ref('')
+const pendingVisitLocation = computed(() => map.value?.locations.find((row) => row.id === pendingVisit.value) ?? null)
+watch([worldId, selectedId], ([, id]) => {
+  if (pendingVisit.value !== id) pendingVisit.value = null
+  visitError.value = ''
+})
+function previewVisit(): void {
+  if (!actorDestination.value) return
+  selectedId.value = actorDestination.value.id
+  pendingVisit.value = actorDestination.value.id
+  selectedActorId.value = null
+}
+async function confirmVisit(): Promise<void> {
+  const target = pendingVisitLocation.value
+  const id = worldId.value
+  if (!target || visitBusy.value) return
+  visitBusy.value = true
+  visitError.value = ''
+  try {
+    const moved = await world.move(id, target.id)
+    if (id !== worldId.value || pendingVisit.value !== target.id) return
+    if (moved) pendingVisit.value = null
+    else visitError.value = '暂时无法前往，请重试。'
+  } finally {
+    visitBusy.value = false
+  }
+}
 const businesses = computed(() => map.value?.businesses ?? [])
 const mySchedule = computed(() => world.schedule[worldId.value] ?? [])
 const mySessions = computed(() => world.sessions[worldId.value] ?? [])
@@ -354,7 +383,15 @@ watch(worldId, async () => {
           <p class="text-[12px] text-text">地点：{{ selectedActor.locationName ?? '未知' }}</p>
           <p v-if="selectedActor.shiftEndsAt" class="mt-1 text-[12px] text-muted">预计 {{ selectedActor.shiftEndsAt }} 下班（世界时间）</p>
           <p v-if="selectedActor.activity" class="mt-1 text-[12px] text-muted">活动：{{ selectedActor.activity }}</p>
-          <button v-if="actorDestination" type="button" class="mt-2 rounded bg-surface-2 px-3 py-2 text-[12px]" @click="selectedId = actorDestination.id; selectedActorId = null">去找 TA</button>
+          <button v-if="actorDestination" type="button" class="mt-2 rounded bg-surface-2 px-3 py-2 text-[12px]" @click="previewVisit">去找 TA</button>
+        </section>
+        <section v-if="pendingVisitLocation" class="shrink-0 border-b border-line px-3 py-2.5" aria-label="确认前往">
+          <p class="text-[12px] text-text">前往 {{ pendingVisitLocation.name }}？</p>
+          <div class="mt-1 flex flex-wrap gap-2">
+            <button type="button" class="min-h-11 rounded bg-accent-soft px-3 text-xs" :disabled="visitBusy" @click="confirmVisit">确认出发</button>
+            <button type="button" class="min-h-11 rounded px-3 text-xs text-muted" :disabled="visitBusy" @click="pendingVisit = null">取消</button>
+          </div>
+          <p v-if="visitError" role="alert" class="text-xs">{{ visitError }}</p>
         </section>
         <!-- 自己的状态固定在栏顶：滚动信息时不丢掉「我在哪、我有多少钱」 -->
         <div v-if="selfActor" class="shrink-0 border-b border-line px-3 py-2.5">
