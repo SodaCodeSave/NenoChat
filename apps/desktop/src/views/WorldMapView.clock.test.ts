@@ -15,15 +15,16 @@ const mocks = vi.hoisted(() => ({
   previewClock: vi.fn(),
   map: vi.fn(),
   updateHousing: vi.fn(),
+  inventory: vi.fn(),
+  transactions: vi.fn(),
+  jobs: vi.fn(),
+  schedule: vi.fn(),
   move: vi.fn(async () => ({})),
 }))
 vi.mock('@/api/world', () => ({
   worldApi: {
     ...mocks,
-    inventory: async () => ({ items: [] }),
-    transactions: async () => ({ transactions: [] }),
-    jobs: async () => ({ jobs: [] }),
-    schedule: async () => ({ schedule: [], sessions: [] }),
+
   },
 }))
 vi.mock('@/components/world/WorldSidePanel.vue', () => ({ default: { template: '<div />' } }))
@@ -99,6 +100,10 @@ beforeEach(() => {
       businesses: [],
     },
   }))
+  mocks.inventory.mockResolvedValue({ items: [] })
+  mocks.transactions.mockResolvedValue({ transactions: [] })
+  mocks.jobs.mockResolvedValue({ jobs: [] })
+  mocks.schedule.mockResolvedValue({ schedule: [], sessions: [] })
   mocks.clock.mockResolvedValue({ clock: real })
   mocks.previewClock.mockImplementation(async (_id: string, time: string) => ({ preview: { target: { dayKey: '2026-12-20', hhmm: time, tz: 'UTC' }, changes: ['咖啡店开门'], omitted: 0 } }))
 })
@@ -110,6 +115,30 @@ afterEach(async () => {
 })
 
 describe('World map clock entry', () => {
+  it('shows the map while inventory is pending and reports a separate failure', async () => {
+    mocks.inventory.mockImplementation(() => new Promise(() => {}))
+    mocks.schedule.mockRejectedValueOnce(new Error('offline'))
+    await mount()
+    expect(host.querySelector('[aria-label="城市地图"]')).not.toBeNull()
+    expect(host.textContent).not.toContain('正在读取城市')
+    expect(host.textContent).toContain('排班读取失败')
+    button('重试', host).click()
+    await flush()
+    expect(host.textContent).not.toContain('排班读取失败')
+  })
+
+  it('ignores a late map response after changing worlds', async () => {
+    let resolve!: (value: unknown) => void
+    mocks.map.mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+    await mount()
+    await router.push('/world/other')
+    await flush()
+    resolve({ map: { world: { id: 'river', name: '旧世界' }, clock: { hhmm: '10:23' }, actors: [], locations: [], businesses: [] } })
+    await flush()
+    expect(host.textContent).toContain('other')
+    expect(host.textContent).not.toContain('旧世界')
+  })
+
   it('offers an accessible mobile disclosure for city details', async () => {
     await mount()
     const toggle = button('查看城市详情', host)

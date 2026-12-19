@@ -37,7 +37,9 @@ const worldId = computed(() => String(route.params.worldId ?? ''))
 const map = computed<WorldMapView | null>(() => world.mapOf(worldId.value))
 const loading = ref(false)
 const refreshing = ref(false)
-let refreshAgain = false
+let request = 0
+let restoreOnLoad = true
+const errors = ref({ inventory: false, transactions: false, jobs: false, schedule: false })
 
 /** 地点 → 中心坐标：人物圆点按所在地点摆在其中心 */
 function centerOf(locationId: string | null): { x: number; y: number } | null {
@@ -157,50 +159,45 @@ const jobs = computed(() => world.jobs[worldId.value] ?? [])
 const openCount = computed(() => businesses.value.filter((row) => row.open).length)
 const working = computed(() => selfActor.value?.activityKind === 'working')
 
-async function load(): Promise<WorldMapView | null> {
+async function load(): Promise<void> {
   const id = worldId.value
-  const snapshot = await world.loadMap(id)
-  if (id !== worldId.value) return null
-  if (snapshot) recapSnapshot.value = snapshot
-  await Promise.all([
-    world.loadInventory(id),
-    world.loadTransactions(id),
-    world.loadJobs(id),
-    world.loadSchedule(id, snapshot?.selfActorId ?? undefined),
-  ])
-  return id === worldId.value ? snapshot : null
-}
-
-async function refresh(): Promise<void> {
-  if (refreshing.value) {
-    refreshAgain = true
-    return
-  }
-  refreshing.value = true
-  try {
-    await load()
-  } finally {
-    refreshing.value = false
-    if (refreshAgain) {
-      refreshAgain = false
-      void refresh()
-    }
-  }
-}
-
-onMounted(async () => {
+  const server = servers.currentId
+  const user = auth.user?.id
+  const token = ++request
+  const current = () => token === request && id === worldId.value && server === servers.currentId && user === auth.user?.id
   loading.value = true
-  try {
-    const serverId = servers.currentId
-    const userId = auth.user?.id ?? null
-    const snapshot = await load()
-    if (snapshot && serverId === servers.currentId && userId === (auth.user?.id ?? null)) {
-      selectedId.value = restoreMapSelection({ serverId, userId, worldId: worldId.value, ownerId: snapshot.world.ownerId }, snapshot.locations.map(location => location.id))
+  refreshing.value = true
+  const snapshot = await world.loadMap(id, current)
+  if (!current()) return
+  if (snapshot) {
+    recapSnapshot.value = snapshot
+    if (restoreOnLoad && selectedId.value === null) {
+      selectedId.value = restoreMapSelection({ serverId: server, userId: user ?? null, worldId: id, ownerId: snapshot.world.ownerId }, snapshot.locations.map(location => location.id))
     }
-  } finally {
-    loading.value = false
+    restoreOnLoad = false
   }
-  // 聊天里说过「去某地」之后切回来，位置应当已经变了
+  loading.value = false
+  refreshing.value = false
+  const tasks = [
+    ['inventory', () => world.loadInventory(id, current)],
+    ['transactions', () => world.loadTransactions(id, current)],
+    ['jobs', () => world.loadJobs(id, current)],
+    ['schedule', () => world.loadSchedule(id, snapshot?.selfActorId ?? undefined, current)],
+  ] as const
+  await Promise.allSettled(tasks.map(async ([key, run]) => {
+    try {
+      const ok = await run()
+      if (current()) errors.value[key] = !ok
+    } catch {
+      if (current()) errors.value[key] = true
+    }
+  }))
+}
+
+function refresh(): void { void load() }
+
+onMounted(() => {
+  void load()
   window.addEventListener('focus', onFocus)
 })
 
@@ -209,25 +206,29 @@ onBeforeUnmount(() => {
   if (snapshot && mountedServerId === servers.currentId && mountedUserId === (auth.user?.id ?? null)) {
     rememberMapSelection({ serverId: mountedServerId, userId: mountedUserId, worldId: worldId.value, ownerId: snapshot.world.ownerId }, selectedId.value)
   }
+  request++
   window.removeEventListener('focus', onFocus)
 })
 
-/** 回到窗口就重读一次：世界在别处被改过（聊天里移动、上班、交易） */
 function onFocus(): void {
-  if (document.visibilityState === 'hidden') return
-  void refresh()
+  if (document.visibilityState !== 'hidden') refresh()
 }
 
-// 从列表切到另一个世界时，同一个组件要重新取数据
-watch(worldId, async () => {
+watch([worldId, () => servers.currentId, () => auth.user?.id], ([, server, user], [, oldServer, oldUser]) => {
   recapSnapshot.value = null
-  loading.value = true
-  try {
-    await load()
-  } finally {
-    loading.value = false
+  restoreOnLoad = true
+  errors.value = { inventory: false, transactions: false, jobs: false, schedule: false }
+  if (server !== oldServer || user !== oldUser) {
+    world.maps = {}
+    world.mapFailures = {}
+    world.inventory = {}
+    world.transactions = {}
+    world.jobs = {}
+    world.schedule = {}
+    world.sessions = {}
   }
-})
+  void load()
+}, { flush: 'sync' })
 </script>
 
 <template>
@@ -393,7 +394,7 @@ watch(worldId, async () => {
 
       <button
         type="button"
-        class="min-h-12 shrink-0 border-t border-line px-4 text-left text-sm text-text lg:hidden"
+        class="min-h-12 shrink-0 border-t border-line px-4 text-left text-[13px] text-text lg:hidden"
         :aria-expanded="mobileDetailsOpen"
         aria-controls="world-details"
         @click="mobileDetailsOpen = !mobileDetailsOpen"
@@ -402,11 +403,11 @@ watch(worldId, async () => {
       </button>
       <aside
         id="world-details"
-        class="min-h-0 flex-1 flex-col border-t border-line lg:flex lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[560px]"
-        :class="mobileDetailsOpen ? 'flex' : 'hidden'"
+        class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[560px]"
+
       >
         <!-- 状态块固定在滚动区外：滚动信息流时「我在哪、我有多少钱」始终可见 -->
-        <div class="shrink-0">
+        <div :class="mobileDetailsOpen ? 'shrink-0' : 'hidden lg:block lg:shrink-0'">
           <section v-if="selectedActor" class="world-info-block" aria-label="人物信息">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-[13px] font-medium text-text-strong">{{ selectedActor.name }}</h2>
@@ -447,14 +448,17 @@ watch(worldId, async () => {
         </div>
 
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto">
-          <div class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid">
-            <WorldContextActions :map="map" />
+          <p v-if="world.mapFailures?.[worldId]" class="world-info-block text-[12px] text-muted" role="alert">刷新失败，正在显示上次的地图。 <button type="button" class="min-h-11 text-accent" @click="refresh">重试</button></p>
+          <WorldContextActions :map="map" />
+          <div class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid" :class="mobileDetailsOpen ? '' : 'hidden lg:block'">
             <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
             <WorldProperties :map="map" @changed="refresh" />
             <WorldHousing :map="map" @changed="refresh" />
+            <div v-if="errors.inventory" role="alert" class="world-info-block text-xs text-muted">物品读取失败 <button type="button" class="text-accent" @click="refresh">重试</button></div>
             <WorldHousehold :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
             <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
             <WorldAppointments :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
+            <div v-if="errors.transactions || errors.jobs || errors.schedule" role="alert" class="world-info-block text-xs text-muted">{{ [errors.transactions && '交易', errors.jobs && '工作', errors.schedule && '排班'].filter(Boolean).join('、') }}读取失败 <button type="button" class="text-accent" @click="refresh">重试</button></div>
             <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
           </div>
         </div>

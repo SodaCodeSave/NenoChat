@@ -17,6 +17,7 @@ export const useWorldStore = defineStore('world', () => {
   const worlds = ref<WorldSummary[]>([])
   const selectedWorldId = ref<string | null>(null)
   const maps = ref<Record<string, WorldMapView>>({})
+  const mapFailures = ref<Record<string, boolean>>({})
   const inventory = ref<Record<string, WorldInventoryItemView[]>>({})
   const transactions = ref<Record<string, WorldTransactionView[]>>({})
   const candidates = ref<Record<string, WorldMentionCandidate[]>>({})
@@ -73,6 +74,7 @@ export const useWorldStore = defineStore('world', () => {
       worlds.value = worlds.value.filter((row) => row.id !== worldId)
       if (selectedWorldId.value === worldId) selectedWorldId.value = null
       delete maps.value[worldId]
+      delete mapFailures.value[worldId]
       delete inventory.value[worldId]
       delete transactions.value[worldId]
       delete candidates.value[worldId]
@@ -89,55 +91,67 @@ export const useWorldStore = defineStore('world', () => {
     }
   }
 
-  async function loadMap(worldId: string): Promise<WorldMapView | null> {
-    selectedWorldId.value = worldId
+  async function loadMap(worldId: string, current: () => boolean = () => true): Promise<WorldMapView | null> {
+    if (current()) selectedWorldId.value = worldId
     loading.value = true
     try {
       const result = await worldApi.map(worldId)
+      if (!current()) return null
       maps.value[worldId] = result.map
+      delete mapFailures.value[worldId]
       return result.map
     } catch {
+      if (!current()) return null
+      mapFailures.value[worldId] = true
       return maps.value[worldId] ?? null
     } finally {
       loading.value = false
     }
   }
 
-  async function loadInventory(worldId: string): Promise<void> {
+  async function loadInventory(worldId: string, current: () => boolean = () => true): Promise<boolean> {
     try {
       const result = await worldApi.inventory(worldId)
+      if (!current()) return false
       inventory.value[worldId] = result.items
+      return true
     } catch {
-      /* 忽略 */
+      return false
     }
   }
 
-  async function loadTransactions(worldId: string): Promise<void> {
+  async function loadTransactions(worldId: string, current: () => boolean = () => true): Promise<boolean> {
     try {
       const result = await worldApi.transactions(worldId)
+      if (!current()) return false
       transactions.value[worldId] = result.transactions
+      return true
     } catch {
-      /* 忽略 */
+      return false
     }
   }
 
   /** @ 候选：只在世界会话里拉，失败静默 */
-  async function loadJobs(worldId: string): Promise<void> {
+  async function loadJobs(worldId: string, current: () => boolean = () => true): Promise<boolean> {
     try {
       const result = await worldApi.jobs(worldId)
+      if (!current()) return false
       jobs.value[worldId] = result.jobs
+      return true
     } catch {
-      /* 忽略 */
+      return false
     }
   }
 
-  async function loadSchedule(worldId: string, actorId?: string): Promise<void> {
+  async function loadSchedule(worldId: string, actorId?: string, current: () => boolean = () => true): Promise<boolean> {
     try {
       const result = await worldApi.schedule(worldId, actorId)
+      if (!current()) return false
       schedule.value[worldId] = result.schedule
       sessions.value[worldId] = result.sessions
+      return true
     } catch {
-      /* 忽略 */
+      return false
     }
   }
 
@@ -216,6 +230,7 @@ export const useWorldStore = defineStore('world', () => {
     templates,
     loadTemplates,
     maps,
+    mapFailures,
     inventory,
     transactions,
     sessionWorld,
