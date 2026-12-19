@@ -6,7 +6,7 @@ import viewSource from '../../views/ConversationView.vue?raw'
 
 describe('置顶消息', () => {
   it('消息上带置顶标记，置顶后不用点开列表也能看出来', () => {
-    expect(itemSource).toContain('<Icon v-if="message.pinnedAt && !isSimple" name="pin"')
+    expect(itemSource).toContain('<Icon v-if="message.pinnedAt" name="pin"')
   })
 
   it('头部入口按置顶数量显隐', () => {

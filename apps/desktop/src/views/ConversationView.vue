@@ -1159,7 +1159,6 @@ onBeforeUnmount(() => {
           :streaming="aiStreamRow"
           :select-mode="selectionMode"
           :selected-ids="selectedIds"
-          :is-group="isGroup"
           :can-edit-message="mayEditMessage"
           :last-reply-id="lastReplyId"
           :branch-info="branchInfo"

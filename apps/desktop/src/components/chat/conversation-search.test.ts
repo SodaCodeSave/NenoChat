@@ -16,8 +16,8 @@ describe('会话内搜索', () => {
   })
 
   it('输入停下 220ms 才发请求，旧结果不覆盖新结果', () => {
-    expect(panelSource).toMatch(/window\.setTimeout\(\(\) => void run\(q\), 220\)/)
-    expect(panelSource).toMatch(/if \(keyword\.value\.trim\(\) !== q\) return/)
+    expect(panelSource).toMatch(/window\.setTimeout\(\(\) => void run\(q, epoch\), 220\)/)
+    expect(panelSource).toMatch(/if \(epoch !== requestEpoch\) return/)
   })
 
   it('命中按 seq 正序排，切上一条/下一条是时间方向', () => {

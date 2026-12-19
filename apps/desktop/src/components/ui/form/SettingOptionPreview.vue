@@ -159,12 +159,6 @@ const fonts: Record<string, string> = {
         <rect x="22" y="17" width="22" height="7" rx="3" fill="var(--accent)" />
         <rect x="25" y="20" width="14" height="1.5" rx="0.75" fill="var(--surface)" opacity="0.9" />
       </template>
-      <template v-else-if="value === 'simple'">
-        <rect x="4" y="6" width="17" height="2" rx="1" fill="var(--selected)" />
-        <rect x="4" y="11" width="11" height="2" rx="1" fill="var(--selected)" opacity="0.6" />
-        <rect x="25" y="17" width="19" height="7" rx="3" fill="var(--accent)" />
-        <rect x="28" y="20" width="13" height="1.5" rx="0.75" fill="var(--surface)" opacity="0.9" />
-      </template>
       <template v-else>
         <circle cx="5" cy="7" r="2.5" fill="var(--muted)" />
         <rect x="10" y="5.5" width="11" height="2.5" rx="1.25" fill="var(--text-strong)" opacity="0.75" />

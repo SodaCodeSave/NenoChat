@@ -56,8 +56,6 @@ const props = defineProps<{
   /** 多选模式：点击整行切换选中，隐藏菜单与操作条 */
   selectMode?: boolean
   selected?: boolean
-  /** 群聊会话：简洁样式下靠它决定是否显示发送者名字 */
-  isGroup?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -85,15 +83,32 @@ const isNarration = computed(
 /** 系统与撤回消息不参与多选 */
 const selectable = computed(() => !deleted.value && !isNarration.value)
 
-/* ------------------------- 消息样式（Discord / QQ / 简洁） ------------------------- */
+/* ------------------------- 消息样式（Discord / QQ 气泡） ------------------------- */
 
 const isQq = computed(() => ui.messageStyle === 'qq')
-/** 简洁对话样式：无头像无名字，自己的消息有气泡，对方消息平铺 */
-const isSimple = computed(() => ui.messageStyle === 'simple')
-/** 自己的消息靠右排布：QQ 与简洁样式共用同一套镜像与主题色 */
-const ownSide = computed(() => (isQq.value || isSimple.value) && props.isOwn)
+/** 自己的消息靠右排布：气泡样式下我方镜像对齐 */
+const ownSide = computed(() => isQq.value && props.isOwn)
 
-/** 包进气泡的内容：QQ 风格为全部文本消息，简洁样式仅自己的消息；贴纸/图片/文件/系统与撤回消息保持平铺 */
+/** 当前发送方对应的气泡 / 头像 / ID 开关 */
+const showBubbleSide = computed(() =>
+  props.isOwn ? ui.messageDisplay.ownBubble : ui.messageDisplay.otherBubble,
+)
+const showAvatarSide = computed(() =>
+  props.isOwn ? ui.messageDisplay.ownAvatar : ui.messageDisplay.otherAvatar,
+)
+const showIdSide = computed(() =>
+  props.isOwn ? ui.messageDisplay.ownId : ui.messageDisplay.otherId,
+)
+/** 气泡只在气泡样式且该侧开关打开时生效 */
+const bubbleEnabled = computed(() => isQq.value && showBubbleSide.value)
+/** 头像列：Discord 风格恒显示，气泡样式按该侧头像开关 */
+const showAvatar = computed(() => !isQq.value || showAvatarSide.value)
+/** 头部信息：Discord 风格恒显示，气泡样式按该侧 ID 开关 */
+const showIdentityHeader = computed(
+  () => props.showHeader && (!isQq.value || showIdSide.value),
+)
+
+/** 包进气泡的内容：气泡样式下按该侧开关决定，贴纸/图片/文件/系统与撤回消息保持平铺 */
 const momentShare = computed(() => parseMomentShare(props.message.content))
 const momentCard = computed<MomentCard | null>(() => {
   const metaCard = props.message.meta?.momentCard ?? null
@@ -116,7 +131,7 @@ const nenoActions = computed(() => props.message.meta?.actions ?? [])
 /** 动态卡片自带版式，不再套气泡 */
 const bubbleNeeded = computed(
   () =>
-    (isQq.value || (isSimple.value && props.isOwn)) &&
+    bubbleEnabled.value &&
     props.message.type === 'text' &&
     !deleted.value &&
     !momentCard.value,
@@ -142,13 +157,10 @@ const imStatusLabel = computed(() => {
 })
 
 const contentAlign = computed(() => {
-  if (!isQq.value && !isSimple.value) return ''
+  if (!isQq.value) return ''
   if (props.message.type === 'system') return 'flex flex-col items-center'
   return ownSide.value ? 'flex flex-col items-end' : 'flex flex-col items-start'
 })
-
-/** 简洁样式下的头部：仅群聊里别人的消息显示一个纯名字，不显示时间与「我」标 */
-const simpleHeader = computed(() => isSimple.value && props.isGroup === true && !props.isOwn)
 
 /** 把正文按 @提及 与链接切开，其余原样保留 */
 const segments = computed(() => {
@@ -207,7 +219,7 @@ function revealWidth(attachment: { width?: number | null; height?: number | null
  * 纯图片没有附言时段落不渲染，自然也没有气泡。
  */
 const imageCaptionBubbleClass = computed(() => {
-  if (!(isQq.value || (isSimple.value && props.isOwn)) || !isImage.value || deleted.value) return ''
+  if (!bubbleEnabled.value || !isImage.value || deleted.value) return ''
   return ownSide.value
     ? 'max-w-[78%] rounded-2xl rounded-tr-md bg-accent px-3 py-2 text-accent-text'
     : 'max-w-[78%] rounded-2xl rounded-tl-md bg-surface-2 px-3 py-2 text-text'
@@ -588,8 +600,8 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
       @touchend="press.onTouchEnd"
       @touchcancel="press.onTouchEnd"
     >
-      <!-- 头像列：同一组内只有首条显示；简洁样式整体不显示头像 -->
-      <div v-if="!isSimple" class="w-9 shrink-0">
+      <!-- 头像列：同一组内只有首条显示；气泡样式按该侧头像开关决定是否保留占位 -->
+      <div v-if="showAvatar" class="w-9 shrink-0">
         <Avatar
           v-if="showHeader"
           :name="senderName"
@@ -600,24 +612,24 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
       </div>
 
       <div class="min-w-0 flex-1" :class="contentAlign">
-        <!-- 头部：简洁样式只在群聊里别人的消息上保留纯名字 -->
+        <!-- 头部：气泡样式按该侧 ID 开关决定是否显示 -->
         <div
-          v-if="showHeader && (!isSimple || simpleHeader)"
+          v-if="showIdentityHeader"
           class="flex items-baseline gap-1.5"
           :class="ownSide ? 'justify-end' : ''"
         >
           <span class="text-[13.5px] font-medium text-text-strong">{{ senderName }}</span>
           <!-- 世界人物带身份标记：同样是名字，读者要知道这是店员还是 AI 角色 -->
           <span
-            v-if="message.senderType === 'actor' && message.meta?.actor?.role && !isSimple"
+            v-if="message.senderType === 'actor' && message.meta?.actor?.role"
             class="rounded bg-surface-3 px-1 text-[10px] text-muted"
             >{{ message.meta?.actor?.role }}</span
           >
-          <span v-if="isOwn && !isSimple" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
-          <span v-if="!isSimple" class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
+          <span v-if="isOwn" class="rounded bg-surface-3 px-1 text-[10px] text-muted">我</span>
+          <span class="text-[11px] text-muted">{{ formatMessageTime(message.createdAt) }}</span>
           <!-- 置顶标记：不点开置顶列表也要看得出来这条被钉住了 -->
-          <Icon v-if="message.pinnedAt && !isSimple" name="pin" :size="11" class="text-muted" />
-          <span v-if="message.editedAt && !deleted && !isSimple" class="text-[11px] text-muted">（已编辑）</span>
+          <Icon v-if="message.pinnedAt" name="pin" :size="11" class="text-muted" />
+          <span v-if="message.editedAt && !deleted" class="text-[11px] text-muted">（已编辑）</span>
         </div>
 
         <p v-if="imStatusLabel && !deleted" class="text-[11px] text-muted">{{ imStatusLabel }}</p>

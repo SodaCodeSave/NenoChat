@@ -39,8 +39,6 @@ const props = defineProps<{
   selectMode?: boolean
   /** 已选中的消息 id 集合 */
   selectedIds?: Set<string>
-  /** 群聊会话：简洁样式下发送者名字只在这里显示 */
-  isGroup?: boolean
   canEditMessage?: (message: Message) => boolean
   /** 本会话最后一条 AI 回复的 id：分支切换器挂在它下面 */
   lastReplyId?: string | null
@@ -74,6 +72,11 @@ const debug = useDebugStore()
 const ui = useUiStore()
 const reveal = useImageReveal()
 void reveal.ensureLoaded()
+
+/** 等待动画按对方消息排版：气泡样式下对方头像关闭时不再保留头像列占位 */
+const waitAvatarVisible = computed(
+  () => ui.messageStyle !== 'qq' || ui.messageDisplay.otherAvatar,
+)
 
 /** 工具模式正在生成图像：在消息流里先显示网格等待动画 */
 const imageGenerating = computed(
@@ -969,12 +972,12 @@ defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
 
         <ImagePromptDebug v-else-if="row.kind === 'image-prompt'" :prompt="row.prompt" />
 
-        <!-- 生图等待动画：头像占位 + gap 与 AI 消息正文共用一条左基线，简洁样式无头像 -->
+        <!-- 生图等待动画：头像占位 + gap 与 AI 消息正文共用一条左基线，对方头像关闭时不保留占位 -->
         <div
           v-else-if="row.kind === 'image-reveal-wait'"
           class="my-2 flex justify-start gap-2.5 px-4"
         >
-          <div v-if="ui.messageStyle !== 'simple'" class="w-9 shrink-0" aria-hidden="true" />
+          <div v-if="waitAvatarVisible" class="w-9 shrink-0" aria-hidden="true" />
           <div class="w-full max-w-[240px]">
             <GridReveal caption="正在生成图像" :aspect="1" />
           </div>
@@ -1019,7 +1022,6 @@ defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
           :reply="row.reply"
           :select-mode="selectMode"
           :selected="Boolean(selectMode && selectedIds?.has(row.message.id))"
-          :is-group="isGroup"
           @reply="onReply"
           @recall="onRecall"
           @edit="onEdit"

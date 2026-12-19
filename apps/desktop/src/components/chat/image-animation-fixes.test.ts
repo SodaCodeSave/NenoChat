@@ -5,7 +5,7 @@ import itemSource from './MessageItem.vue?raw'
 
 /**
  * 图像生成动画的三处修复：
- * 1. 等待动画贴左基线，与 AI 消息正文对齐（简洁样式无头像）
+ * 1. 等待动画贴左基线，与 AI 消息正文对齐（对方头像关闭时无头像占位）
  * 2. 手机长按图片只出菜单，不再被抬手的合成 click 打开预览
  * 3. 已揭示完成的图片再次挂载直接显示终态，不重播动画
  */
@@ -21,12 +21,13 @@ describe('生图等待动画贴左对齐', () => {
     expect(waitRow).not.toContain('pl-[3.25rem]')
   })
 
-  it('简洁样式不显示头像占位，等待动画贴到 px-4', () => {
+  it('对方头像关闭时不显示头像占位，等待动画贴到 px-4', () => {
     const waitRow = listSource.slice(
       listSource.indexOf("row.kind === 'image-reveal-wait'"),
       listSource.indexOf('<ThinkingAnimation'),
     )
-    expect(waitRow).toContain(`ui.messageStyle !== 'simple'`)
+    expect(waitRow).toContain('v-if="waitAvatarVisible"')
+    expect(listSource).toContain("ui.messageStyle !== 'qq' || ui.messageDisplay.otherAvatar")
   })
 })
 

@@ -21,6 +21,7 @@ import {
   type IconMotionDuration,
   type InputStyle,
   type LinkDisplay,
+  type MessageDisplayKey,
   type MessageStyle,
   type ThinkingAnimationStyle,
   type TimeFormat,
@@ -90,6 +91,19 @@ const shortcuts = computed(() => {
     { label: '图片预览左右翻页', keys: ['← / →'] },
   ]
 })
+
+const messageDisplayItems: Array<{
+  key: MessageDisplayKey
+  label: string
+  description: string
+}> = [
+  { key: 'otherBubble', label: '对方气泡', description: '关闭后对方消息不套气泡底色，直接平铺显示' },
+  { key: 'ownBubble', label: '我方气泡', description: '关闭后我方消息不套主题色气泡，直接平铺显示' },
+  { key: 'otherAvatar', label: '对方头像', description: '关闭后对方消息不显示头像，也不再保留头像列占位' },
+  { key: 'ownAvatar', label: '我方头像', description: '关闭后我方消息不显示头像，也不再保留头像列占位' },
+  { key: 'otherId', label: '对方 ID 显示', description: '关闭后隐藏对方消息的昵称、时间、置顶与已编辑标记' },
+  { key: 'ownId', label: '我方 ID 显示', description: '关闭后隐藏我方消息的昵称、时间、「我」标、置顶与已编辑标记' },
+]
 
 const input = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -503,7 +517,6 @@ async function removeBackground(): Promise<void> {
           :options="[
             { value: 'discord', label: '扁平流式' },
             { value: 'qq', label: 'QQ 气泡' },
-            { value: 'simple', label: '简洁对话' },
           ]"
           aria-label="消息样式"
           @update:model-value="ui.setMessageStyle($event as MessageStyle)"
@@ -513,6 +526,21 @@ async function removeBackground(): Promise<void> {
           </template>
         </Segmented>
       </SettingRow>
+
+      <template v-if="ui.messageStyle === 'qq'">
+        <SettingRow
+          v-for="item in messageDisplayItems"
+          :key="item.key"
+          :label="item.label"
+          :description="item.description"
+        >
+          <Switch
+            :model-value="ui.messageDisplay[item.key]"
+            :aria-label="item.label"
+            @update:model-value="ui.setMessageDisplay(item.key, $event)"
+          />
+        </SettingRow>
+      </template>
 
       <SettingRow
         label="输入样式"

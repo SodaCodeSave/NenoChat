@@ -46,18 +46,15 @@ describe('SettingOptionPreview 真实渲染', () => {
     expect(capsule).not.toBe(classic)
   })
 
-  it('扁平流式保留头像与名字，不加气泡底色', async () => {
+  it('QQ 气泡画双方气泡，扁平流式保留头像与名字且不加气泡底色', async () => {
     const discord = await render('messageStyle', 'discord')
+    const qq = await render('messageStyle', 'qq')
     expect(discord).toContain('<circle')
     expect(discord).toContain('fill="var(--text-strong)"')
     expect(discord).not.toContain('rx="3" fill="var(--surface-2)"')
-  })
-
-  it('简洁对话不画头像与身份信息，只有自己的消息有气泡', async () => {
-    const simple = await render('messageStyle', 'simple')
-    expect(simple).not.toContain('<circle')
-    expect(simple).not.toContain('fill="var(--muted)"')
-    expect(simple).toContain('height="7" rx="3" fill="var(--accent)"')
+    expect(qq).toContain('rx="3" fill="var(--surface-2)"')
+    expect(qq).toContain('rx="3" fill="var(--accent)"')
+    expect(qq).not.toContain('<circle')
   })
 
   it('经典输入框比胶囊高，下方还有工具行', async () => {

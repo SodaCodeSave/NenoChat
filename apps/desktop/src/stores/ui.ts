@@ -16,6 +16,8 @@ const THEME_KEY = 'nenochat.theme'
 const ACCENT_KEY = 'nenochat.accent'
 const ACCENT_MANUAL_KEY = 'nenochat.accentManual'
 const MESSAGE_STYLE_KEY = 'nenochat.messageStyle'
+/** 气泡样式下按发送方区分的显示开关（气泡 / 头像 / ID 头部） */
+const MESSAGE_DISPLAY_KEY = 'nenochat.messageDisplay'
 const INPUT_STYLE_KEY = 'nenochat.inputStyle'
 const LINK_DISPLAY_KEY = 'nenochat.linkDisplay'
 const SEND_KEY_KEY = 'nenochat.sendKey'
@@ -173,8 +175,48 @@ export type MobileTab = 'messages' | 'contacts' | 'moments' | 'me'
 export type PrimaryNavKey = 'messages' | 'contacts' | 'moments'
 const PRIMARY_NAV_KEYS: readonly PrimaryNavKey[] = ['messages', 'contacts', 'moments']
 export type RightPanel = 'none' | 'members' | 'memory' | 'detail'
-/** 消息排版风格：discord 扁平流式，qq 气泡式（自己靠右），simple 简洁对话（无头像无名字） */
-export type MessageStyle = 'discord' | 'qq' | 'simple'
+/** 消息排版风格：discord 扁平流式，qq 气泡式（自己靠右，细分开关控制气泡/头像/ID） */
+export type MessageStyle = 'discord' | 'qq'
+/** 气泡样式的显示细分：按对方 / 我方分别控制气泡、头像与 ID 头部 */
+export interface MessageDisplayFlags {
+  /** 对方消息是否套气泡底色 */
+  otherBubble: boolean
+  /** 我方消息是否套主题色气泡 */
+  ownBubble: boolean
+  /** 对方消息是否显示头像 */
+  otherAvatar: boolean
+  /** 我方消息是否显示头像 */
+  ownAvatar: boolean
+  /** 对方消息是否显示头部信息（昵称、时间、置顶、已编辑） */
+  otherId: boolean
+  /** 我方消息是否显示头部信息（昵称、时间、「我」标、置顶、已编辑） */
+  ownId: boolean
+}
+export type MessageDisplayKey = keyof MessageDisplayFlags
+const MESSAGE_DISPLAY_DEFAULT: MessageDisplayFlags = {
+  otherBubble: true,
+  ownBubble: true,
+  otherAvatar: true,
+  ownAvatar: true,
+  otherId: true,
+  ownId: true,
+}
+const MESSAGE_DISPLAY_KEYS = Object.keys(MESSAGE_DISPLAY_DEFAULT) as MessageDisplayKey[]
+
+/** 显示细分从 localStorage 读回：缺省或坏字段按开启处理，不把功能误关 */
+function readMessageDisplay(raw: string | null): MessageDisplayFlags {
+  if (!raw) return { ...MESSAGE_DISPLAY_DEFAULT }
+  try {
+    const parsed = JSON.parse(raw) as Partial<Record<MessageDisplayKey, unknown>>
+    const next = { ...MESSAGE_DISPLAY_DEFAULT }
+    for (const key of MESSAGE_DISPLAY_KEYS) {
+      if (typeof parsed[key] === 'boolean') next[key] = parsed[key]
+    }
+    return next
+  } catch {
+    return { ...MESSAGE_DISPLAY_DEFAULT }
+  }
+}
 /** 会话列表选中项的高亮方式：mask 灰底遮罩，accent 实心主题色底 */
 export type ConversationActiveStyle = 'mask' | 'accent'
 /** 输入样式：classic 多行工具条，capsule 胶囊单行并收起工具入口 */
@@ -273,7 +315,11 @@ function readEnum<T extends string>(raw: string | null, candidates: readonly T[]
   return candidates.includes(raw as T) ? (raw as T) : fallback
 }
 
-const MESSAGE_STYLES: readonly MessageStyle[] = ['discord', 'qq', 'simple']
+/** 旧版「简洁对话」已并入 QQ 气泡：读到旧值按气泡样式处理 */
+function readMessageStyle(raw: string | null): MessageStyle {
+  if (raw === 'qq' || raw === 'simple') return 'qq'
+  return 'discord'
+}
 const CONVERSATION_ACTIVE_STYLES: readonly ConversationActiveStyle[] = ['mask', 'accent']
 const CHAT_FONT_SCALES: readonly ChatFontScale[] = [0.9, 1, 1.12, 1.25]
 const CHAT_COL_WIDTHS: readonly ChatColWidth[] = ['narrow', 'normal', 'wide']
@@ -374,7 +420,11 @@ export const useUiStore = defineStore('ui', () => {
   )
   /** 消息排版风格，纯本地偏好不进服务器设置 */
   const messageStyle = ref<MessageStyle>(
-    readEnum(localStorage.getItem(MESSAGE_STYLE_KEY), MESSAGE_STYLES, 'discord'),
+    readMessageStyle(localStorage.getItem(MESSAGE_STYLE_KEY)),
+  )
+  /** 气泡样式的显示细分：气泡 / 头像 / ID 分别按对方与我方控制 */
+  const messageDisplay = ref<MessageDisplayFlags>(
+    readMessageDisplay(localStorage.getItem(MESSAGE_DISPLAY_KEY)),
   )
   /** 会话列表选中态样式，纯本地偏好 */
   const conversationActiveStyle = ref<ConversationActiveStyle>(
@@ -580,6 +630,12 @@ export const useUiStore = defineStore('ui', () => {
   function setMessageStyle(next: MessageStyle): void {
     messageStyle.value = next
     localStorage.setItem(MESSAGE_STYLE_KEY, next)
+  }
+
+  /** 切换气泡样式下的单条显示开关 */
+  function setMessageDisplay(key: MessageDisplayKey, next: boolean): void {
+    messageDisplay.value = { ...messageDisplay.value, [key]: next }
+    localStorage.setItem(MESSAGE_DISPLAY_KEY, JSON.stringify(messageDisplay.value))
   }
 
   function setConversationActiveStyle(next: ConversationActiveStyle): void {
@@ -919,6 +975,7 @@ export const useUiStore = defineStore('ui', () => {
     thinkingAnimationStyle,
     sendKey,
     messageStyle,
+    messageDisplay,
     conversationActiveStyle,
     inputStyle,
     linkDisplay,
@@ -956,6 +1013,7 @@ export const useUiStore = defineStore('ui', () => {
     setAccent,
     setAccentManual,
     setMessageStyle,
+    setMessageDisplay,
     setConversationActiveStyle,
     setInputStyle,
     setLinkDisplay,

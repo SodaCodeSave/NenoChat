@@ -4,16 +4,25 @@ import { createApp, h, reactive, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { SenderType, type Message } from '@nenochat/shared'
 import MessageItem from './MessageItem.vue'
-import { useUiStore, type MessageStyle } from '@/stores/ui'
+import { useUiStore, type MessageDisplayFlags, type MessageStyle } from '@/stores/ui'
 
 let app: App | null = null
 const host = document.createElement('div')
 document.body.appendChild(host)
 
-function mount(message: Partial<Message>, style: MessageStyle, isOwn: boolean): void {
+function mount(
+  message: Partial<Message>,
+  style: MessageStyle,
+  isOwn: boolean,
+  flags: Partial<MessageDisplayFlags> = {},
+): void {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useUiStore().setMessageStyle(style)
+  const ui = useUiStore()
+  ui.setMessageStyle(style)
+  for (const [key, value] of Object.entries(flags)) {
+    ui.setMessageDisplay(key as keyof MessageDisplayFlags, value)
+  }
   app = createApp({
     render: () =>
       h(MessageItem, {
@@ -63,15 +72,16 @@ describe('图片附言的气泡', () => {
     expect(caption()?.className).not.toContain('bg-accent')
   })
 
-  it('简洁样式下只有自己的附言有气泡', () => {
-    mount({ content: '看看这张' }, 'simple', true)
-    expect(caption()?.className).toContain('bg-accent')
+  it('QQ 样式下关闭我方气泡后自己的附言保持平铺', () => {
+    mount({ content: '看看这张' }, 'qq', true, { ownBubble: false })
+    expect(caption()?.className).not.toContain('bg-accent')
+    expect(caption()?.className).not.toContain('rounded-2xl')
   })
 
-  it('简洁样式下别人的附言保持平铺', () => {
-    mount({ content: '看看这张' }, 'simple', false)
-    expect(caption()?.className).not.toContain('bg-accent')
+  it('QQ 样式下关闭对方气泡后别人的附言保持平铺', () => {
+    mount({ content: '看看这张' }, 'qq', false, { otherBubble: false })
     expect(caption()?.className).not.toContain('bg-surface-2')
+    expect(caption()?.className).not.toContain('rounded-2xl')
   })
 
   it('discord 样式不加气泡', () => {
