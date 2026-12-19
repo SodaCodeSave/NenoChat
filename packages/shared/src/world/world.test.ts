@@ -83,6 +83,19 @@ function clock(): WorldClock {
 }
 
 describe('renderWorldContext', () => {
+  it('优先保留当前邀请与位置，旧事件先让出预算', () => {
+    const { text } = renderWorldContext({
+      clock: clock(), budgetTokens: 80, priorityBudgetTokens: 100,
+      self: { actorName: '小禾', locationName: '河岸咖啡', activity: '工作', jobTitle: '咖啡师', onShift: true, balance: 300, todayIncome: 0 },
+      priorityLines: ['【同住邀请】等待回应', '【待回应邀约】等待回应'],
+      around: { presentActors: [], recentEvents: ['旧事件'.repeat(100)] },
+    })
+    expect(text).toContain('你在河岸咖啡')
+    expect(text).toContain('咖啡师')
+    expect(text).toContain('【同住邀请】')
+    expect(text).toContain('【待回应邀约】')
+    expect(text).not.toContain('旧事件')
+  })
   it('包含自身状态与在场人物', () => {
     const { text } = renderWorldContext({
       clock: clock(),

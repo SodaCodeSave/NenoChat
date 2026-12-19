@@ -1,5 +1,6 @@
 import { savePropertyTerms } from './world-property-terms'
 import {
+  AI_CONTEXT_BUDGET,
   DEFAULT_WORLD_TEMPLATE_ID,
   NPC_SALE_SLOT_MINUTES,
   businessMinutes,
@@ -2025,9 +2026,21 @@ export async function buildWorldContext(
     needs: actorNeeds ? { hunger: actorNeeds.hunger, energy: actorNeeds.energy } : undefined,
   }
 
+  const invitations = input.includeAppointmentInvites && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; title: string; target_at: number; tz: string }>(db, "SELECT id, title, target_at, tz FROM world_appointments WHERE owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? ORDER BY target_at LIMIT 5", [input.ownerId, input.worldId, actor.id, snapshotWorldClock(world).worldNow])
+    : []
+  const invitationText = invitations.length ? `\n【待回应邀约】可选使用 respond_to_appointment 接受或拒绝，未调用工具不代表已回应：\n${invitations.map((a) => `- ID: ${a.id}，${a.title}，${new Intl.DateTimeFormat('zh-CN', { timeZone: a.tz, dateStyle: 'short', timeStyle: 'short' }).format(a.target_at)}（${a.tz}）`).join('\n')}` : ''
+  const householdInvites = input.includeAppointmentInvites && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; name: string }>(db, "SELECT h.id, l.name FROM world_households h JOIN world_locations l ON l.id = h.home_location_id AND l.world_id = h.world_id WHERE h.owner_id = ? AND h.world_id = ? AND h.invited_actor_id = ? AND h.response = 'pending' LIMIT 5", [input.ownerId, input.worldId, actor.id]) : []
+  const decorations = location ? await all<{ name: string; quantity: number }>(db, "SELECT i.name, i.quantity FROM world_household_items i JOIN world_households h ON h.id = i.household_id WHERE h.world_id = ? AND h.home_location_id = ? AND h.response = 'accepted' AND i.storage = 'decoration' ORDER BY i.name LIMIT 20", [world.id, location.id]) : []
+  const householdText = householdInvites.length ? `\n【同住邀请】可自行用 respond_to_household 接受或拒绝，未调用工具不代表回应：\n${householdInvites.map((h) => `- ID: ${h.id}，住所：${h.name}`).join('\n')}` : ''
+  const decorationText = decorations.length ? `\n【这里的布置】${decorations.map((i) => `${i.name}×${i.quantity}`).join('、')}` : ''
+
   const { text } = renderWorldContext({
     clock,
     budgetTokens: input.budgetTokens,
+    priorityBudgetTokens: Math.max(input.budgetTokens, AI_CONTEXT_BUDGET.worldStatePriority),
+    priorityLines: [invitationText, householdText, decorationText].filter(Boolean),
     currency: world.currency,
     self: selfState,
     around:
@@ -2056,17 +2069,8 @@ export async function buildWorldContext(
         : undefined,
   })
 
-  const invitations = input.includeAppointmentInvites && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
-    ? await all<{ id: string; title: string; target_at: number; tz: string }>(db, "SELECT id, title, target_at, tz FROM world_appointments WHERE owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? ORDER BY target_at LIMIT 5", [input.ownerId, input.worldId, actor.id, snapshotWorldClock(world).worldNow])
-    : []
-  const invitationText = invitations.length ? `\n【待回应邀约】可选使用 respond_to_appointment 接受或拒绝，未调用工具不代表已回应：\n${invitations.map((a) => `- ID: ${a.id}，${a.title}，${new Intl.DateTimeFormat('zh-CN', { timeZone: a.tz, dateStyle: 'short', timeStyle: 'short' }).format(a.target_at)}（${a.tz}）`).join('\n')}` : ''
-  const householdInvites = input.includeAppointmentInvites && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
-    ? await all<{ id: string; name: string }>(db, "SELECT h.id, l.name FROM world_households h JOIN world_locations l ON l.id = h.home_location_id AND l.world_id = h.world_id WHERE h.owner_id = ? AND h.world_id = ? AND h.invited_actor_id = ? AND h.response = 'pending' LIMIT 5", [input.ownerId, input.worldId, actor.id]) : []
-  const decorations = location ? await all<{ name: string; quantity: number }>(db, "SELECT i.name, i.quantity FROM world_household_items i JOIN world_households h ON h.id = i.household_id WHERE h.world_id = ? AND h.home_location_id = ? AND h.response = 'accepted' AND i.storage = 'decoration' ORDER BY i.name LIMIT 20", [world.id, location.id]) : []
-  const householdText = householdInvites.length ? `\n【同住邀请】可自行用 respond_to_household 接受或拒绝，未调用工具不代表回应：\n${householdInvites.map((h) => `- ID: ${h.id}，住所：${h.name}`).join('\n')}` : ''
-  const decorationText = decorations.length ? `\n【这里的布置】${decorations.map((i) => `${i.name}×${i.quantity}`).join('、')}` : ''
   return {
-    text: text + invitationText + householdText + decorationText,
+    text,
     clockLabel: clock.label,
     self: {
       actorId: actor.id,

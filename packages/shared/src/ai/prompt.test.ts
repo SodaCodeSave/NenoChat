@@ -2034,6 +2034,29 @@ describe('表情消息的历史注记', () => {
 })
 
 describe('城镇概览注入', () => {
+  it('世界状态使用独立预算，日程仍保持 420', () => {
+    const budget = deriveContextBudget()
+    expect(budget.schedule).toBe(420)
+    expect(budget.worldState).toBe(700)
+    expect(budget.worldStatePriority).toBe(900)
+    const { messages } = composeChatPrompt({
+      persona: persona(), recent: [], userInput: '你好', userName: '小禾',
+      worldContext: '【世界状态】' + '世'.repeat(2000),
+      schedule: { personaId: 'p1', dayKey: '2026-12-09', items: [{ start: '09:00', end: '18:00', activity: '日'.repeat(2000) }], source: 'manual', updatedAt: 0 },
+    })
+    const world = String(messages.find((message) => String(message.content).startsWith('【世界状态】'))?.content)
+    const schedule = String(messages.find((message) => String(message.content).startsWith('【今日日程'))?.content)
+    expect(estimateTokens(world)).toBeGreaterThan(420)
+    expect(estimateTokens(world)).toBeLessThanOrEqual(701)
+    expect(estimateTokens(schedule)).toBeLessThanOrEqual(421)
+    expect(estimateTokens(schedule)).toBeGreaterThan(400)
+    const priority = composeChatPrompt({
+      persona: persona(), recent: [], userInput: '你好', userName: '小禾',
+      worldContext: '【世界状态】【同住邀请】' + '世'.repeat(2000),
+    }).messages.find((message) => String(message.content).startsWith('【世界状态】'))
+    expect(estimateTokens(String(priority?.content))).toBeGreaterThan(700)
+    expect(estimateTokens(String(priority?.content))).toBeLessThanOrEqual(901)
+  })
   it('概览作为稳定块插在世界状态之前', () => {
     const { messages, parts } = composeChatPrompt({
       persona: persona({ systemPrompt: '你是林夏，河岸咖啡的咖啡师。' }),

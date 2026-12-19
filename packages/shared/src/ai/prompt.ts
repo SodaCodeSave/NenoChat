@@ -692,7 +692,7 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   const parts: PromptPartNote[] = []
   const memoryItemIds: string[] = []
   const roleplay = (input.chatMode ?? ChatMode.Daily) === ChatMode.Roleplay
-  const worldBound = Boolean(input.worldContext?.trim()) && budget.schedule > 0
+  const worldBound = Boolean(input.worldContext?.trim()) && budget.worldStatePriority > 0
   const globalPrompt = roleplay ? PLATFORM_RULES_ROLEPLAY : PLATFORM_RULES
   const persona = input.persona
   // 非 World 扮演不给任何现实时钟：连 {{time}} / {{date}} 占位符也不能把真实日期带进剧情。
@@ -1046,7 +1046,9 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // World 状态块只给接入了 World 的会话。位置与活动每轮都可能变，
   // 和【此刻】一起放在末尾，不破坏前面的稳定前缀。
   // 规程排在状态之前：它跨轮不变，放进缓存前缀里，不跟每轮都变的状态一起重算。
-  const worldBlock = input.worldContext?.trim() ? truncateByToken(input.worldContext.trim(), budget.schedule) : ''
+  const worldText = input.worldContext?.trim() ?? ''
+  const worldLimit = /【(?:待回应邀约|同住邀请)】/.test(worldText) ? budget.worldStatePriority : budget.worldState
+  const worldBlock = worldText ? truncateByToken(worldText, worldLimit) : ''
   if (worldBlock || input.worldActionOutcomes?.trim()) {
     messages.push({ role: 'system', content: WORLD_TOOL_RULES })
     parts.push({ label: '世界操作规程', source: 'world', tokens: estimateTokens(WORLD_TOOL_RULES) })

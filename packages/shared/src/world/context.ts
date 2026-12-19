@@ -72,6 +72,9 @@ export interface WorldContextInput {
   /** 货币单位，如「金币」；只用于渲染价目 */
   currency?: string
   budgetTokens: number
+  /** 当前邀请等必须先于历史事件的状态 */
+  priorityLines?: string[]
+  priorityBudgetTokens?: number
 }
 
 export interface WorldContextRender {
@@ -155,7 +158,8 @@ function aroundLines(around: WorldAroundState, currency: string): string[] {
  * 角色连自己在哪、在干什么都不知道时，注入这块就没意义了。
  */
 export function renderWorldContext(input: WorldContextInput): WorldContextRender {
-  const base = [`【世界状态】${input.clock.label}`, ...selfLines(input.self)]
+  const base = [`【世界状态】${input.clock.label}`, ...selfLines(input.self), ...(input.priorityLines ?? [])]
+  const effectiveBudget = Math.min(input.priorityBudgetTokens ?? input.budgetTokens, Math.max(input.budgetTokens, roughTokens(base.join('\n'))))
   let dropped = 0
 
   const budgetOf = (lines: string[]): number => roughTokens(lines.join('\n'))
@@ -179,11 +183,11 @@ export function renderWorldContext(input: WorldContextInput): WorldContextRender
     }
 
     // 传闻最不可靠，超预算先砍它，再从最旧的事件开始砍，留下的都是刚发生的
-    while (heard.length > 0 && budgetOf([...base, ...body()]) > input.budgetTokens) {
+    while (heard.length > 0 && budgetOf([...base, ...body()]) > effectiveBudget) {
       heard.pop()
       dropped += 1
     }
-    while (events.length > 0 && budgetOf([...base, ...body()]) > input.budgetTokens) {
+    while (events.length > 0 && budgetOf([...base, ...body()]) > effectiveBudget) {
       events.pop()
       dropped += 1
     }
@@ -191,7 +195,7 @@ export function renderWorldContext(input: WorldContextInput): WorldContextRender
     let kept = body()
 
     // 事件砍完还超预算，就从在场人物里去掉最后几个（排在前面的更近）
-    while (kept.length > 0 && budgetOf([...base, ...kept]) > input.budgetTokens && input.around.presentActors.length > 0) {
+    while (kept.length > 0 && budgetOf([...base, ...kept]) > effectiveBudget && input.around.presentActors.length > 0) {
       const trimmed = kept.map((line) => (line.startsWith('在场的人：') ? null : line)).filter((line): line is string => !!line)
       if (trimmed.length === kept.length) break
       kept = trimmed

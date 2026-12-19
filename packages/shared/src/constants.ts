@@ -137,6 +137,9 @@ export interface ContextBudget {
   postHistory: number
   /** 当天日程：全天安排 + 使用说明，是跨轮稳定块；「此刻在做什么」单独放在请求尾部 */
   schedule: number
+  /** 世界状态的常规预算及优先信息上限 */
+  worldState: number
+  worldStatePriority: number
   /** 城镇概览：地方、店铺、居民，世界内不随时间变，进稳定前缀吃缓存 */
   worldAtlas: number
   /** 长期画像：每若干个压缩批次重写一次，跨会话都注入 */
@@ -173,6 +176,8 @@ export function deriveContextBudget(limits?: Partial<AiContextLimits> | null): C
     example: Math.round(persona * 0.25),
     postHistory: Math.round(persona * 0.18),
     schedule: 420,
+    worldState: 700,
+    worldStatePriority: 900,
     worldAtlas: 420,
     // 记忆按总量切分：画像 25% / 摘要 20% / 常驻+相关 55%，三份加起来正好是用户设的总量
     profile: Math.round(memory * 0.25),
