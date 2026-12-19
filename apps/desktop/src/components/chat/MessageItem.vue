@@ -390,18 +390,27 @@ const cachedUrls = ref<Record<string, string>>({})
 
 watch(
   () => props.message.meta?.attachments,
-  async (list) => {
+  async (list, _previous, onCleanup) => {
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    cachedUrls.value = {}
     if (!list || list.length === 0) return
     const resolved = await Promise.all(
       list.map(async (attachment) => {
         try {
-          const url = await resolveAttachmentUrl(attachment.url, attachment.kind)
+          // 图片列表仅解析真正的缩略图；没有缩略图时等用户打开预览再请求原图。
+          const source = isImage.value
+            ? (attachment.thumbUrl && attachment.thumbUrl !== attachment.url ? attachment.thumbUrl : null)
+            : attachment.url
+          if (!source) return null
+          const url = await resolveAttachmentUrl(source, attachment.kind)
           return url ? ([attachment.id, url] as const) : null
         } catch {
           return null
         }
       }),
     )
+    if (cancelled) return
     const next = Object.fromEntries(resolved.filter((item): item is readonly [string, string] => item !== null))
     if (Object.keys(next).length > 0) cachedUrls.value = { ...cachedUrls.value, ...next }
   },
@@ -414,10 +423,12 @@ const attachments = computed(() =>
     ...attachment,
     url: resolveFileUrl(attachment.url) ?? attachment.url,
     thumbUrl: resolveFileUrl(attachment.thumbUrl ?? attachment.url) ?? attachment.url,
-    displayUrl:
-      cachedUrls.value[attachment.id] ??
-      resolveFileUrl(attachment.thumbUrl ?? attachment.url) ??
-      attachment.url,
+    displayUrl: isImage.value
+      ? (cachedUrls.value[attachment.id] ??
+        (attachment.thumbUrl && attachment.thumbUrl !== attachment.url
+          ? resolveFileUrl(attachment.thumbUrl) ?? attachment.thumbUrl
+          : ''))
+      : (cachedUrls.value[attachment.id] ?? resolveFileUrl(attachment.thumbUrl ?? attachment.url) ?? attachment.url),
   })),
 )
 
@@ -872,11 +883,11 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
               type="button"
               class="block cursor-pointer overflow-hidden rounded-lg"
               :style="useReveal ? { width: revealWidth(attachment) } : undefined"
-              @click="previewImage(attachment.displayUrl, $event)"
+              @click="previewImage(attachment.url, $event)"
             >
               <GridReveal
-                v-if="useReveal"
-                :src="attachment.url"
+                v-if="useReveal && attachment.displayUrl"
+                :src="attachment.displayUrl"
                 :alt="attachment.filename"
                 :aspect="
                   attachment.width && attachment.height
@@ -886,7 +897,7 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
                 @error="markImageLoaded(attachment.id)"
               />
               <img
-                v-else
+                v-else-if="attachment.displayUrl"
                 :src="attachment.displayUrl"
                 :alt="attachment.filename"
                 class="img-fade max-h-[300px] w-auto max-w-full object-cover"
@@ -895,6 +906,7 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
                 @load="markImageLoaded(attachment.id)"
                 @error="markImageLoaded(attachment.id)"
               />
+              <span v-else class="block rounded-lg bg-black/5 px-6 py-8 text-sm text-muted">点击查看图片</span>
             </button>
             <p
               v-if="message.content"
