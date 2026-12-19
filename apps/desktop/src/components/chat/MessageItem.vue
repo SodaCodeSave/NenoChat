@@ -768,8 +768,8 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
                   <template v-for="piece in displayedStreamPieces" :key="piece.key">
                     <span
                       v-if="piece.delay || piece.action"
-                      :class="{ 'stream-char': piece.delay, 'scene-action': piece.action }"
-                      :style="{ animationDelay: piece.delay }"
+                      :class="{ 'stream-char': !!piece.delay, 'scene-action': piece.action }"
+                      :style="piece.delay ? { animationDelay: piece.delay } : undefined"
                       >{{ piece.text }}</span
                     >
                     <template v-else>{{ piece.text }}</template>

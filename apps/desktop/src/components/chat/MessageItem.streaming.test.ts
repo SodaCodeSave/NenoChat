@@ -15,7 +15,7 @@ interface Harness {
   flush: () => Promise<void>
 }
 
-function mountStreaming(content: string, markdown = true, sceneActions = false, senderType = SenderType.Ai): Harness {
+function mountStreaming(content: string, markdown = true, sceneActions = false, senderType: Message['senderType'] = SenderType.Ai): Harness {
   const pinia = createPinia()
   if (!markdown) useUiStore(pinia).setAiMarkdown(false)
 
