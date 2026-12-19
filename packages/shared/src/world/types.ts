@@ -3,6 +3,8 @@
  * 保证「地图上看到的」和「聊天里说得出来的」是同一份数据。
  */
 
+import type { WorldClockSnapshot } from './time'
+
 export interface WorldChatScenePerson {
   actorId: string
   name: string
@@ -16,6 +18,8 @@ export interface WorldChatScene {
   worldId: string
   locationName: string | null
   people: WorldChatScenePerson[]
+  /** 仅虚拟时钟模式提供；旧服务端或现实模式均可省略。 */
+  clock?: WorldClockSnapshot
 }
 
 export interface WorldSummary {

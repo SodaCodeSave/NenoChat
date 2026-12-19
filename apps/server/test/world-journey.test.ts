@@ -7,6 +7,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import type { AddressInfo } from 'node:net'
+import type { WorldChatScene, WorldClockSnapshot } from '@nenochat/shared'
 
 const tempRoot = path.resolve(tmpdir())
 const dataDir = mkdtempSync(path.join(tempRoot, 'nenochat-world-journey-'))
@@ -22,8 +23,6 @@ const order = '@林夏 请来一杯拿铁'
 const closedOrder = '@林夏 还能再来一杯拿铁吗'
 const goOn = '天快黑了，接下来听你的。'
 type LlmMessage = { role: string; content: string | null }
-type Person = { actorId: string; name: string; locationName: string | null; present: boolean; canMention: boolean }
-type Scene = { worldId: string; locationName: string | null; people: Person[] }
 type Actor = { id: string; name: string; locationId: string | null; isSelf: boolean }
 type Location = { id: string; name: string; kind: string }
 type Business = { id: string; key: string; name: string; locationId: string; products: Array<{ key: string; name: string; price: number; stock: number | null }> }
@@ -109,8 +108,8 @@ async function map(): Promise<MapView> {
   return (await api<{ map: MapView }>('GET', `/world/${worldId}`)).map
 }
 
-async function scene(): Promise<Scene> {
-  const { scene } = await api<{ scene: Scene | null }>('GET', `/ai/sessions/${conversationId}/world/scene`)
+async function scene(): Promise<WorldChatScene> {
+  const { scene } = await api<{ scene: WorldChatScene | null }>('GET', `/ai/sessions/${conversationId}/world/scene`)
   expect(scene?.worldId).toBe(worldId)
   return scene!
 }
@@ -187,6 +186,7 @@ it('同一会话连走散步、到店点单、打烊拒绝和 AI 送回家，所
   const latte = cafe.products.find((row) => row.key === 'cafe_latte')!
   expect(typeof latte.stock).toBe('number')
   const homeScene = await scene()
+  expect(homeScene).not.toHaveProperty('clock')
   expect(homeScene.locationName).toBe(home.name)
   expect(homeScene.people).toEqual(expect.arrayContaining([
     expect.objectContaining({ actorId: companionId, present: true, canMention: false }),
@@ -241,4 +241,24 @@ it('同一会话连走散步、到店点单、打烊拒绝和 AI 送回家，所
   expect(final.actors.find((row) => row.id === companionId)?.locationId).toBe(home.id)
   expect((await chat()).filter((row) => row.senderType === 'system' && row.content.includes('一起到了' + home.name)))
     .toHaveLength(1)
+})
+
+it('虚拟时钟随聊天场景返回，跳时后取新快照；现实时间不增加字段或副作用', async () => {
+  const clockPath = `/world/${worldId}/clock`
+  const before = await scene()
+  expect(before).not.toHaveProperty('clock')
+  await api('PATCH', clockPath, { mode: 'virtual', rate: 0 })
+  const { clock } = await api<{ clock: WorldClockSnapshot }>('POST', clockPath + '/jump', { hhmm: '07:15' })
+  const [ledgerBefore] = await sql('SELECT count(*) AS count FROM world_business_ledger WHERE world_id = $1', [worldId])
+  const virtual = await scene()
+  expect(virtual.clock).toMatchObject({
+    mode: 'virtual', rate: 0, hhmm: '07:15', tz: clock.tz, dayKey: clock.dayKey, worldNow: clock.worldNow,
+  })
+  expect(virtual.clock!.serverNow).toBeGreaterThanOrEqual(clock.serverNow)
+  expect(virtual.locationName).toBe(before.locationName)
+  expect(virtual.people).toEqual(before.people)
+  const [ledgerAfter] = await sql('SELECT count(*) AS count FROM world_business_ledger WHERE world_id = $1', [worldId])
+  expect(ledgerAfter.count).toBe(ledgerBefore.count)
+  await api('PATCH', clockPath, { mode: 'real' })
+  expect(await scene()).not.toHaveProperty('clock')
 })

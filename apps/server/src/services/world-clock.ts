@@ -6,7 +6,9 @@ import { now } from '../util/clock'
 import { err } from '../util/errors'
 import { nextWorldClockOccurrence } from './world-clock-math'
 
-export function gameNow(world: WorldRow, realNow = now()): number {
+export type WorldClockSource = Pick<WorldRow, 'tz' | 'clock_mode' | 'clock_rate' | 'clock_anchor_real' | 'clock_anchor_virtual'>
+
+export function gameNow(world: WorldClockSource, realNow = now()): number {
   if (world.clock_mode !== 'virtual' || world.clock_anchor_real == null || world.clock_anchor_virtual == null) return realNow
   return world.clock_anchor_virtual + Math.floor(Math.max(0, realNow - world.clock_anchor_real) * world.clock_rate)
 }
@@ -22,7 +24,7 @@ export function clockOf(world: WorldRow, realNow = now()) {
   return worldClock(world.tz, gameNow(world, realNow))
 }
 
-export function snapshotWorldClock(world: WorldRow, realNow = now()): WorldClockSnapshot {
+export function snapshotWorldClock(world: WorldClockSource, realNow = now()): WorldClockSnapshot {
   const worldNow = gameNow(world, realNow)
   const { dayKey, hhmm } = worldClock(world.tz, worldNow)
   return {

@@ -1,8 +1,9 @@
 import type { WorldChatScene } from '@nenochat/shared'
 import { all, one, type DB } from '../db'
 import { err } from '../util/errors'
+import { snapshotWorldClock, type WorldClockSource } from './world-clock'
 
-interface SceneRow {
+interface SceneRow extends WorldClockSource {
   world_id: string
   self_location_id: string | null
   self_location_name: string | null
@@ -28,6 +29,7 @@ export async function readWorldChatScene(db: DB, conversationId: string, userId:
   // 位置和在场名单在同一个数据库语句中读取，不因一次移动显示两套地点。
   const rows = await all<SceneRow>(db, `
     SELECT w.id AS world_id, self.location_id AS self_location_id, here.name AS self_location_name,
+      w.tz, w.clock_mode, w.clock_rate, w.clock_anchor_real, w.clock_anchor_virtual,
       s.actor_id AS companion_id, actor.id AS actor_id, actor.name AS actor_name, actor.kind AS actor_kind,
       actor.location_id AS actor_location_id, there.name AS actor_location_name, actor.job_title,
       npc.title AS npc_title
@@ -46,6 +48,7 @@ export async function readWorldChatScene(db: DB, conversationId: string, userId:
   return {
     worldId: first.world_id,
     locationName: first.self_location_name,
+    ...(first.clock_mode === 'virtual' ? { clock: snapshotWorldClock(first) } : {}),
     people: rows.flatMap((row) => {
       if (!row.actor_id || !row.actor_name) return []
       return [{
