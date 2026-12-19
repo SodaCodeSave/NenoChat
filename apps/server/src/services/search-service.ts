@@ -24,6 +24,7 @@ function searchMessages(
   keyword: string,
   limit: number,
   conversationId?: string,
+  beforeSeq?: number,
 ): Promise<SearchMessageHit[]> {
   const membership = `JOIN conversation_members cm
        ON cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.left_at IS NULL`
@@ -35,9 +36,9 @@ function searchMessages(
                   LEFT JOIN users u ON u.id = m.sender_id
                   ${membership}
                   WHERE m.content ILIKE ? AND m.deleted_at IS NULL AND m.replaced_at IS NULL AND c.deleted_at IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = m.id AND d.user_id = cm.user_id)${scopeFilter(conversationId)}`
+                    AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = m.id AND d.user_id = cm.user_id)${scopeFilter(conversationId)}${conversationId && beforeSeq !== undefined ? ' AND m.seq < ?' : ''}`
 
-  const scopeParams = conversationId ? [conversationId] : []
+  const scopeParams = conversationId ? [conversationId, ...(beforeSeq !== undefined ? [beforeSeq] : [])] : []
 
   const rows = (async () => {
     const like = `%${keyword.replace(/[%_]/g, '')}%`
@@ -48,7 +49,7 @@ function searchMessages(
 
     return all<MessageHitRow>(
       db,
-      `${select} ORDER BY m.created_at DESC LIMIT ?`,
+      `${select} ORDER BY ${conversationId ? 'm.seq' : 'm.created_at'} DESC LIMIT ?`,
       [userId, like, ...scopeParams, limit],
     )
   })()
@@ -96,7 +97,7 @@ async function searchConversations(
 export async function search(
   db: Executor,
   userId: string,
-  query: { q: string; scope: 'all' | 'messages' | 'users' | 'conversations'; conversationId?: string; limit: number },
+  query: { q: string; scope: 'all' | 'messages' | 'users' | 'conversations'; conversationId?: string; beforeSeq?: number; limit: number },
 ): Promise<SearchResponse> {
   const keyword = query.q.trim()
   const limit = query.limit
@@ -104,11 +105,15 @@ export async function search(
   const wantUsers = query.scope === 'all' || query.scope === 'users'
   const wantConversations = query.scope === 'all' || query.scope === 'conversations'
 
+  const hits = wantMessages
+    ? await searchMessages(db, userId, keyword, limit + (query.conversationId ? 1 : 0), query.conversationId, query.beforeSeq)
+    : []
+  const hasMore = Boolean(query.conversationId && hits.length > limit)
+  const messages = hits.slice(0, limit)
   return {
     query: keyword,
-    messages: wantMessages
-      ? await searchMessages(db, userId, keyword, limit, query.conversationId)
-      : [],
+    nextBeforeSeq: hasMore ? messages[messages.length - 1]!.message.seq : null,
+    messages,
     users: wantUsers ? await searchUsers(db, userId, keyword, limit) : [],
     conversations: wantConversations ? await searchConversations(db, userId, keyword, limit) : [],
   }

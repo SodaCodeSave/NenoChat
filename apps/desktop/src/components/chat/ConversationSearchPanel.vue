@@ -22,6 +22,7 @@ const emit = defineEmits<{
 
 const keyword = ref('')
 const hits = ref<SearchMessageHit[]>([])
+const nextBeforeSeq = ref<number | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
 const activeIndex = ref(0)
@@ -67,6 +68,7 @@ watch([keyword, () => props.conversationId, () => props.open], () => {
   jumped.value = false
   const q = keyword.value.trim()
   hits.value = []
+  nextBeforeSeq.value = null
   error.value = null
   if (!q || !props.open) {
     hits.value = []
@@ -86,12 +88,33 @@ async function run(q: string, epoch: number): Promise<void> {
     // 关键词、会话或开关已变化，不允许旧结果覆盖当前面板。
     if (epoch !== requestEpoch) return
     hits.value = response.messages
+    nextBeforeSeq.value = response.nextBeforeSeq ?? null
     // 搜索结果默认落在最新一条上，符合「找刚才那句话」的用法
     activeIndex.value = Math.max(0, response.messages.length - 1)
   } catch {
     if (epoch !== requestEpoch) return
     hits.value = []
     error.value = '搜索失败'
+  } finally {
+    if (epoch === requestEpoch) loading.value = false
+  }
+}
+
+async function loadMore(): Promise<void> {
+  const before = nextBeforeSeq.value
+  if (before === null || loading.value) return
+  const epoch = requestEpoch
+  const selected = current.value?.message.id
+  loading.value = true
+  error.value = null
+  try {
+    const response = await searchApi.query(keyword.value.trim(), 'messages', 50, props.conversationId, before)
+    if (epoch !== requestEpoch) return
+    hits.value = [...hits.value, ...response.messages]
+    nextBeforeSeq.value = response.nextBeforeSeq ?? null
+    activeIndex.value = Math.max(0, ordered.value.findIndex((hit) => hit.message.id === selected))
+  } catch {
+    if (epoch === requestEpoch) error.value = '加载更多失败，请重试'
   } finally {
     if (epoch === requestEpoch) loading.value = false
   }
@@ -201,6 +224,9 @@ onBeforeUnmount(() => {
         />
         <IconButton icon="close" label="关闭搜索" :size="15" @click="close" />
       </div>
+      <button v-if="nextBeforeSeq !== null" type="button" class="mt-2 text-xs text-accent" :disabled="loading" @click="loadMore">
+        加载更早的搜索结果（当前结果不完整）
+      </button>
       <ul
         v-if="resultRows.length && !loading"
         ref="resultList"

@@ -10,8 +10,9 @@ export const searchApi = {
     scope: 'all' | 'messages' | 'users' | 'conversations' = 'all',
     limit = 20,
     conversationId?: string,
+    beforeSeq?: number,
   ) =>
     http.get<SearchResponse>(p('/search'), {
-      query: conversationId ? { q, scope, limit, conversationId } : { q, scope, limit },
+      query: conversationId ? { q, scope, limit, conversationId, ...(beforeSeq === undefined ? {} : { beforeSeq }) } : { q, scope, limit },
     }),
 }

@@ -11,7 +11,7 @@ import apiSource from '../../api/search.ts?raw'
 describe('会话内搜索', () => {
   it('搜索请求带上会话 id，服务端才走短词允许的范围内检索', () => {
     expect(apiSource).toContain('conversationId?: string')
-    expect(apiSource).toContain('conversationId ? { q, scope, limit, conversationId } : { q, scope, limit }')
+    expect(apiSource).toContain('beforeSeq?: number')
     expect(panelSource).toContain("searchApi.query(q, 'messages', 50, props.conversationId)")
   })
 

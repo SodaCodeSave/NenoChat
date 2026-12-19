@@ -57,6 +57,26 @@ describe('会话历史查找', () => {
     expect(jump).toHaveBeenLastCalledWith('late')
   })
 
+  it('搜索结果有下一页时标明不完整并加载更早命中', async () => {
+    vi.useFakeTimers()
+    const hit = (id: string, seq: number) => ({ message: { id, seq, content: '关键词' + id, createdAt: 1 } })
+    query.mockResolvedValueOnce({ messages: [hit('new', 51)], nextBeforeSeq: 51 })
+      .mockResolvedValueOnce({ messages: [hit('old', 2)], nextBeforeSeq: null })
+    const jump = vi.fn()
+    app = createApp({ render: () => h(ConversationSearchPanel, { open: true, conversationId: 'one', onJump: jump }) })
+    app.mount(host)
+    const input = host.querySelector('input')!
+    input.value = '关键词'; input.dispatchEvent(new Event('input'))
+    await vi.advanceTimersByTimeAsync(230)
+    expect(host.textContent).toContain('当前结果不完整')
+    findButton('加载更早').click(); await pause()
+    expect(query).toHaveBeenLastCalledWith('关键词', 'messages', 50, 'one', 51)
+    expect(host.textContent).toContain('关键词old')
+    expect(host.textContent).not.toContain('当前结果不完整')
+    findButton('关键词old').click()
+    expect(jump).toHaveBeenCalledWith('old')
+  })
+
   it('附件目录按页加载，不抢先下载原图，可预览或跳回老消息', async () => {
     const jump = vi.fn()
     const item = { id: 'picture', kind: 'image', filename: '雨天.png', url: 'https://fixture.invalid/image', size: 2, mime: 'image/png' }
