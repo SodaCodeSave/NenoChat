@@ -297,3 +297,26 @@ it('地图人物住房入口可编辑并提交月租', async () => {
   await flush()
   expect(mocks.updateHousing).toHaveBeenCalledWith('river', 'npc', { homeLocationId: 'home', tenure: 'rented', rent: 80, rentPeriod: 'monthly' })
 })
+
+describe('World map actor information', () => {
+  it('opens the current actor details with keyboard and closes without moving', async () => {
+    mocks.map.mockResolvedValue({ map: {
+      world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23', label: '10:23' },
+      actors: [{ id: 'a', name: '小林', locationId: 'cafe', locationName: '咖啡店', activity: '读书', isSelf: false, kind: 'persona' }],
+      locations: [{ id: 'cafe', name: '咖啡店', x: 0, y: 0, w: 200, h: 200 }], businesses: [],
+    } })
+    await mount()
+    const marker = host.querySelector<SVGGElement>('[aria-label="查看小林的信息"]')!
+    expect(marker.getAttribute('tabindex')).toBe('0')
+    marker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    const card = host.querySelector('[aria-label="人物信息"]')!
+    expect(card.textContent).toContain('咖啡店')
+    expect(card.textContent).toContain('读书')
+    expect(card.textContent).not.toContain('空闲')
+    button('关闭人物信息', host).click()
+    await nextTick()
+    expect(host.querySelector('[aria-label="人物信息"]')).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/world/river')
+  })
+})

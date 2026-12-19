@@ -85,6 +85,8 @@ const dots = computed(() => {
 })
 
 /** 选中的地点：镜头推近看它，再点一次或点空白处退回全景 */
+const selectedActorId = ref<string | null>(null)
+const selectedActor = computed(() => map.value?.actors.find((row) => row.id === selectedActorId.value) ?? null)
 const selectedId = ref<string | null>(null)
 const selectedLocation = computed(
   () => map.value?.locations.find((row) => row.id === selectedId.value) ?? null,
@@ -99,6 +101,7 @@ watch(
   worldId,
   () => {
     selectedId.value = null
+    selectedActorId.value = null
   },
 )
 
@@ -290,13 +293,20 @@ watch(worldId, async () => {
               <g
                 v-for="dot in dots"
                 :key="dot.id"
-                class="map-dot pointer-events-none"
+                class="map-dot cursor-pointer"
+                role="button"
+                tabindex="0"
+                :aria-label="`查看${dot.name}的信息`"
+                @click.stop="selectedActorId = dot.id"
+                @keydown.enter.stop.prevent="selectedActorId = dot.id"
+                @keydown.space.stop.prevent="selectedActorId = dot.id"
                 :class="{ 'map-dot-in': dot.fresh }"
                 :style="{
                   transform: `translate(${dot.x}px, ${dot.y}px)`,
                   animationDelay: dot.fresh ? `${dot.delay}ms` : undefined,
                 }"
               >
+                <circle r="24" fill="transparent" />
                 <circle v-if="dot.self" r="21" fill="var(--accent)" />
                 <foreignObject x="-18" y="-18" width="36" height="36">
                   <Avatar :name="dot.name" :src="dot.avatarUrl" :seed="dot.id" :size="36" />
@@ -329,6 +339,14 @@ watch(worldId, async () => {
       <aside
         class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l"
       >
+        <section v-if="selectedActor" class="shrink-0 border-b border-line px-3 py-3" aria-label="人物信息">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-[13px] font-medium text-text-strong">{{ selectedActor.name }}</h2>
+            <button type="button" class="min-h-11 min-w-11 text-[12px] text-muted" aria-label="关闭人物信息" @click="selectedActorId = null">关闭</button>
+          </div>
+          <p class="text-[12px] text-text">地点：{{ selectedActor.locationName ?? '未知' }}</p>
+          <p v-if="selectedActor.activity" class="mt-1 text-[12px] text-muted">活动：{{ selectedActor.activity }}</p>
+        </section>
         <!-- 自己的状态固定在栏顶：滚动信息时不丢掉「我在哪、我有多少钱」 -->
         <div v-if="selfActor" class="shrink-0 border-b border-line px-3 py-2.5">
           <div class="flex items-baseline justify-between gap-2">
