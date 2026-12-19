@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   jumpClock: vi.fn(),
   previewClock: vi.fn(),
   map: vi.fn(),
+  updateHousing: vi.fn(),
 }))
 vi.mock('@/api/world', () => ({
   worldApi: {
@@ -270,4 +271,29 @@ it('renders map avatars, initials for missing or failed images, and keeps locati
   host.querySelector<SVGElement>('.map-location')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   await nextTick()
   expect(host.textContent).toContain('回到全景')
+})
+
+it('地图人物住房入口可编辑并提交月租', async () => {
+  mocks.map.mockResolvedValue({ map: {
+    world: { id: 'river', name: '小镇', currency: '币' }, clock: { hhmm: '10:23' },
+    actors: [{ id: 'npc', name: '小林', role: '居民', isSelf: false, locationId: null, homeLocationId: null }],
+    locations: [{ id: 'home', name: '公寓', kind: 'home', x: 0, y: 0, w: 10, h: 10 }], businesses: [], recentEvents: [],
+  } })
+  mocks.updateHousing.mockResolvedValue({ ok: true })
+  await mount()
+  expect(host.textContent).toContain('住所：未分配')
+  button('编辑小林的住房', host).click()
+  await nextTick()
+  const home = host.querySelector<HTMLSelectElement>('select[aria-label="住所"]')!
+  home.value = 'home'; home.dispatchEvent(new Event('change'))
+  await nextTick()
+  const tenure = host.querySelector<HTMLSelectElement>('select[aria-label="居住方式"]')!
+  tenure.value = 'rented'; tenure.dispatchEvent(new Event('change'))
+  await nextTick()
+  const rent = host.querySelector<HTMLInputElement>('input[aria-label="月租"]')!
+  rent.value = '80'; rent.dispatchEvent(new Event('input'))
+  await nextTick()
+  host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  await flush()
+  expect(mocks.updateHousing).toHaveBeenCalledWith('river', 'npc', { homeLocationId: 'home', tenure: 'rented', rent: 80, rentPeriod: 'monthly' })
 })

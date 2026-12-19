@@ -5,6 +5,7 @@ import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
+import WorldHousing from '@/components/world/WorldHousing.vue'
 import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
@@ -342,6 +343,7 @@ watch(worldId, async () => {
         </div>
 
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+          <WorldHousing :map="map" @changed="refresh" />
           <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
         </div>
       </aside>

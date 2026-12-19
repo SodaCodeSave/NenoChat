@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
 import {
   ApplyJobSchema,
@@ -114,6 +115,27 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     const { worldId, messageId } = request.params as { worldId: string; messageId: string }
     return readReceiptOptions(db, { userId, worldId, messageId })
+  })
+
+  app.patch('/world/:worldId/actors/:actorId/housing', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, actorId } = request.params as { worldId: string; actorId: string }
+    await worldService.getWorld(db, ownerId, worldId)
+    const input = parse(z.object({
+      homeLocationId: z.string().min(1).nullable(),
+      tenure: z.enum(['rented', 'owned']).nullable(),
+      rent: z.number().int().min(0).max(2147483647).nullable(),
+      rentPeriod: z.literal('monthly').nullable(),
+    }).strict().refine((v) => v.homeLocationId !== null || (v.tenure === null && v.rent === null && v.rentPeriod === null))
+      .refine((v) => v.tenure === 'rented' ? v.rent !== null && v.rentPeriod === 'monthly' : v.rent === null && v.rentPeriod === null), request.body)
+    const actor = await repo.findActor(db, actorId)
+    if (!actor || actor.world_id !== worldId) throw err.notFound('人物不存在')
+    if (input.homeLocationId) {
+      const location = await repo.findLocation(db, input.homeLocationId)
+      if (!location || location.world_id !== worldId || location.kind !== 'home') throw err.validation('住所必须是本世界的居住地点')
+    }
+    await repo.updateActorHousing(db, actorId, worldId, input)
+    return { ok: true }
   })
 
   /** @ 候选：同地点的人排前面，并标出是否在场 */

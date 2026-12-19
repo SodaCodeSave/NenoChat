@@ -80,6 +80,10 @@ export interface ActorRow {
   job_business_id: string | null
   job_title: string
   home_location_id?: string | null
+  housing_tenure?: string | null
+  housing_rent?: number | null
+  housing_rent_period?: string | null
+  housing_configured?: number
   created_at: number
   updated_at: number
 }
@@ -1288,4 +1292,8 @@ export function listBusinessLedger(db: Executor, businessId: string, limit: numb
     'SELECT * FROM world_business_ledger WHERE business_id = ? ORDER BY created_at DESC LIMIT ?',
     [businessId, limit],
   )
+}
+
+export async function updateActorHousing(db: Executor, actorId: string, worldId: string, input: { homeLocationId: string | null; tenure: string | null; rent: number | null; rentPeriod: string | null }): Promise<void> {
+  await run(db, 'UPDATE world_actors SET home_location_id = ?, housing_tenure = ?, housing_rent = ?, housing_rent_period = ?, housing_configured = 1, updated_at = ? WHERE id = ? AND world_id = ?', [input.homeLocationId, input.tenure, input.rent, input.rentPeriod, Date.now(), actorId, worldId])
 }

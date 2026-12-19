@@ -519,6 +519,11 @@ export async function getMapView(
       activityKind: row.activity_kind,
       jobTitle: row.job_title,
       jobBusinessName: row.job_business_id ? (businessName.get(row.job_business_id) ?? null) : null,
+      homeLocationId: row.home_location_id ?? null,
+      homeLocationName: row.home_location_id ? (locationName.get(row.home_location_id) ?? null) : null,
+      housingTenure: (row.housing_tenure as 'rented' | 'owned' | null) ?? null,
+      housingRent: row.housing_rent ?? null,
+      housingRentPeriod: (row.housing_rent_period as 'monthly' | null) ?? null,
       isSelf: row.id === selfActorId,
     })),
     selfActorId,
@@ -846,7 +851,7 @@ export async function ensureRoutinePlan(
 
   const ts = now()
   const plan = planDefaultRoutine({ actorId: actor.id, homeLocationId: home.id, spots })
-  await repo.setActorHome(db, actor.id, home.id, ts)
+  if (!actor.housing_configured) await repo.setActorHome(db, actor.id, home.id, ts)
   for (const window of plan) {
     await repo.insertRoutine(db, {
       id: ulid(),

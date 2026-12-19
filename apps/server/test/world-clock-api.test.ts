@@ -1,6 +1,6 @@
 import { testDatabaseUrl } from './helpers/pg'
 import { Client } from 'pg'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -307,4 +307,50 @@ it('地图仅向世界所有者返回用户及所属角色头像', async () => {
   expect(response.body.map.actors.filter((actor: any) => actor.kind === 'npc').every((actor: any) => actor.avatarUrl === null)).toBe(true)
   expect((await api('GET', `/world/${worldId}`, undefined, outsiderToken)).status).toBe(404)
   expect((await api('GET', `/world/${worldId}`, undefined, '')).status).toBe(401)
+})
+
+
+it('住房接口隔离世界并保存租住、自有与明确未分配，旧住所不推断产权', async () => {
+  await newWorld()
+  const initial = (await api('GET', `/world/${worldId}`)).body.map
+  const home = initial.locations.find((l: any) => l.kind === 'home')
+  const publicLocation = initial.locations.find((l: any) => l.kind !== 'home')
+  const person = initial.actors.find((a: any) => a.id === actorId)
+  expect(person.housingTenure).toBeNull()
+  const path = `/world/${worldId}/actors/${actorId}/housing`
+  const rented = { homeLocationId: home.id, tenure: 'rented', rent: 0, rentPeriod: 'monthly' }
+  expect((await api('PATCH', path, rented, '')).status).toBe(401)
+  expect((await api('PATCH', path, rented, outsiderToken)).status).toBe(404)
+  expect((await api('PATCH', path, { ...rented, homeLocationId: publicLocation.id })).status).toBe(400)
+  expect((await api('PATCH', path, { ...rented, rent: -1 })).status).toBe(400)
+  expect((await api('PATCH', path, { ...rented, rentPeriod: null })).status).toBe(400)
+  const before = await sql('SELECT count(*)::int AS count FROM world_transactions WHERE world_id = $1', [worldId])
+  expect((await api('PATCH', path, rented)).status).toBe(200)
+  let updated = (await api('GET', `/world/${worldId}`)).body.map.actors.find((a: any) => a.id === actorId)
+  expect(updated).toMatchObject({ homeLocationId: home.id, housingTenure: 'rented', housingRent: 0, housingRentPeriod: 'monthly' })
+  expect((await api('PATCH', path, { homeLocationId: home.id, tenure: 'owned', rent: null, rentPeriod: null })).status).toBe(200)
+  expect((await api('PATCH', path, { homeLocationId: null, tenure: null, rent: null, rentPeriod: null })).status).toBe(200)
+  updated = (await api('GET', `/world/${worldId}`)).body.map.actors.find((a: any) => a.id === actorId)
+  expect(updated).toMatchObject({ homeLocationId: null, housingTenure: null, housingRent: null })
+  expect(await sql('SELECT count(*)::int AS count FROM world_transactions WHERE world_id = $1', [worldId])).toEqual(before)
+})
+
+
+it('旧数据库快照应用住房迁移保留已有住所，不推断产权或租金', async () => {
+  await newWorld()
+  const home = (await sql("SELECT id FROM world_locations WHERE world_id = $1 AND kind = 'home' LIMIT 1", [worldId]))[0]
+  const client = new Client({ connectionString: process.env.DATABASE_URL })
+  await client.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('UPDATE world_actors SET home_location_id = $1 WHERE id = $2', [home.id, actorId])
+    await client.query('ALTER TABLE world_actors DROP COLUMN housing_tenure, DROP COLUMN housing_rent, DROP COLUMN housing_rent_period, DROP COLUMN housing_configured')
+    const migration = readFileSync(new URL('../src/db/migrations/0091_world_actor_housing.sql', import.meta.url), 'utf8')
+    await client.query(migration)
+    const row = (await client.query('SELECT home_location_id, housing_tenure, housing_rent, housing_rent_period, housing_configured FROM world_actors WHERE id = $1', [actorId])).rows[0]
+    expect(row).toEqual({ home_location_id: home.id, housing_tenure: null, housing_rent: null, housing_rent_period: null, housing_configured: 0 })
+  } finally {
+    await client.query('ROLLBACK')
+    await client.end()
+  }
 })

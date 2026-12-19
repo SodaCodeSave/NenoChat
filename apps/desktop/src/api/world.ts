@@ -77,6 +77,8 @@ export const worldApi = {
   remove: (worldId: string) =>
     http.delete<{ ok: boolean; unboundSessions: number }>(p(`/world/${worldId}`)),
   map: (worldId: string) => http.get<{ map: WorldMapView }>(p(`/world/${worldId}`)),
+  updateHousing: (worldId: string, actorId: string, body: { homeLocationId: string | null; tenure: 'rented' | 'owned' | null; rent: number | null; rentPeriod: 'monthly' | null }) =>
+    http.patch<{ ok: boolean }>(p(`/world/${worldId}/actors/${actorId}/housing`), body),
   clock: (worldId: string) =>
     http.get<{ clock: WorldClockSnapshot }>(p(`/world/${worldId}/clock`)),
   previewClock: (worldId: string, hhmm: string) =>

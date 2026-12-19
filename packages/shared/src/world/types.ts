@@ -83,6 +83,11 @@ export interface WorldActorView {
   activityKind: string
   jobTitle: string
   jobBusinessName: string | null
+  homeLocationId?: string | null
+  homeLocationName?: string | null
+  housingTenure?: 'rented' | 'owned' | null
+  housingRent?: number | null
+  housingRentPeriod?: 'monthly' | null
   /** 自己是这个 Actor 时为真 */
   isSelf: boolean
 }
