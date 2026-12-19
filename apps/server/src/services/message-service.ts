@@ -297,6 +297,8 @@ export async function appendSystemMessage(
     memoryGenerationId?: string
     aiIndex?: number | null
     clientNonce?: string | null
+    /** 外层事务写入时由调用方在提交后广播。 */
+    broadcast?: boolean
   },
 ): Promise<Message> {
   const message = await withTx(db, async (tx) => {
@@ -342,7 +344,7 @@ export async function appendSystemMessage(
     return mapped
   })
 
-  await emitMessageCreated(db, message, null)
+  if (input.broadcast !== false) await emitMessageCreated(db, message, null)
   return message
 }
 

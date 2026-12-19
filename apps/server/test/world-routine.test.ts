@@ -23,6 +23,8 @@ let app: FastifyInstance
 let token = ''
 let worldId = ''
 let aiActorId = ''
+let conversationId = ''
+let selfActorId = ''
 let storeLocationId = ''
 let cafeLocationId = ''
 let cafeBusinessId = ''
@@ -104,6 +106,7 @@ beforeAll(async () => {
     body: { name: '作息小镇' },
   })
   worldId = created.json.worldId
+  selfActorId = created.json.actorId
 
   const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
   cafeLocationId = map.json.map.businesses.find((row: any) => row.key === 'riverside_cafe').locationId
@@ -131,6 +134,7 @@ beforeAll(async () => {
     token,
     body: { personaId: persona.json.persona.id, providerId: provider.json.provider.id },
   })
+  conversationId = conv.json.conversation.id
   const bound = await api<{ worldId: string; actorId: string }>('POST', `/ai/sessions/${conv.json.conversation.id}/world`, {
     token,
     body: { worldId },
@@ -210,5 +214,88 @@ describe('AI 的自主生活', () => {
     await pinRoutineTo(aiActorId, cafeLocationId)
     const actor = await actorOf(aiActorId)
     expect(actor.locationId).toBe(storeLocationId)
+  })
+})
+
+describe('同行场景里不悄悄离开', () => {
+  it.each(['active', 'daily', 'expired', 'distant'] as const)('%s: 到点上班，只通知在场的活跃场景', async (kind) => {
+    const mode = await api('PATCH', `/ai/conversations/${conversationId}/mode`, {
+      token, body: { chatMode: kind === 'daily' ? 'daily' : 'roleplay' },
+    })
+    expect(mode.status).toBe(200)
+    expect((await api('PATCH', '/settings', {
+      token, body: { worldNeedsEnabled: false, worldRoutinesEnabled: false },
+    })).status).toBe(200)
+    const sent = await api<{ message: { id: string } }>('POST', '/messages', {
+      token, body: { conversationId, clientNonce: `routine-presence-${kind}`, type: 'text', content: '今天的风真舒服' },
+    })
+    expect(sent.status).toBeLessThan(300)
+    if (kind === 'expired') {
+      await sql("UPDATE messages SET created_at = $2 WHERE conversation_id = $1 AND sender_type = 'user'",
+        [conversationId, Date.now() - 6 * 60_000])
+    }
+
+    await sql('DELETE FROM world_shifts WHERE actor_id = $1', [aiActorId])
+    await sql("UPDATE world_actors SET location_id = $2, activity_kind = 'idle' WHERE id = $1", [aiActorId, storeLocationId])
+    await sql("UPDATE world_actors SET location_id = $2 WHERE id = $1",
+      [selfActorId, kind === 'distant' ? cafeLocationId : storeLocationId])
+    await sql(
+      `INSERT INTO world_shifts (id, world_id, actor_id, business_id, job_id, job_title, weekdays,
+         start_minute, end_minute, hourly_wage, active, created_at)
+         VALUES ($1, $2, $3, $4, NULL, '服务员', '0,1,2,3,4,5,6', 0, 1440, 100, 1, $5)`,
+      [`depart-${kind}`, worldId, aiActorId, cafeBusinessId, Date.now()],
+    )
+    const response = await Promise.all([actorOf(aiActorId), actorOf(aiActorId)])
+    expect(response.map((actor) => actor.locationId)).toEqual([cafeLocationId, cafeLocationId])
+    const history = await api<{ messages: Array<{ senderType: string; content: string }> }>(
+      'GET', `/conversations/${conversationId}/messages?limit=50`, { token },
+    )
+    expect(history.status).toBe(200)
+    const notices = history.json.messages.filter((row) => row.senderType === 'system' && row.content.includes('到上班时间了'))
+    // 只有第一种场景应通知；连读或其他场景均不能补出第二条。
+    expect(notices.map((row) => row.content)).toEqual(['*阿禾到上班时间了，先去河岸咖啡。*'])
+  })
+
+  it('活跃同行时真的回住处，睡觉旁白只写一次', async () => {
+    await sql('DELETE FROM world_shifts WHERE actor_id = $1', [aiActorId])
+    await sql("UPDATE world_actors SET location_id = $2, activity_kind = 'idle' WHERE id = ANY($1::text[])",
+      [[aiActorId, selfActorId], storeLocationId])
+    await sql("UPDATE world_needs SET value = CASE WHEN need_key = 'energy' THEN 3 ELSE 95 END, settled_at = $2 WHERE actor_id = $1",
+      [aiActorId, Date.now()])
+    expect((await api('POST', '/messages', {
+      token, body: { conversationId, clientNonce: 'routine-presence-sleep', type: 'text', content: '再陪我坐一会儿' },
+    })).status).toBeLessThan(300)
+    expect((await api('PATCH', '/settings', { token, body: { worldNeedsEnabled: true } })).status).toBe(200)
+    const asleep = await Promise.all([actorOf(aiActorId), actorOf(aiActorId)])
+    expect(asleep.map((actor) => actor.activityKind)).toEqual(['sleeping', 'sleeping'])
+    expect(asleep[0]?.locationId).not.toBe(storeLocationId)
+    const history = await api<{ messages: Array<{ senderType: string; content: string }> }>(
+      'GET', `/conversations/${conversationId}/messages?limit=50`, { token },
+    )
+    expect(history.json.messages.filter((row) => row.senderType === 'system' && row.content === '*阿禾困了，先回家休息。*')).toHaveLength(1)
+  })
+
+  it('同行时去吃饭保留真实扣款与离场旁白', async () => {
+    const stock = await sql<{ id: string; name: string }>("SELECT id, name FROM world_businesses WHERE world_id = $1 AND location_id = $2",
+      [worldId, storeLocationId])
+    const store = stock[0]!
+    await sql("UPDATE world_businesses SET open_minute = 0, close_minute = 0 WHERE id = $1", [store.id])
+    await sql("UPDATE world_products SET on_sale = 0 WHERE business_id <> $1 AND world_id = $2", [store.id, worldId])
+    await sql("UPDATE world_actors SET location_id = $2, activity_kind = 'idle' WHERE id = ANY($1::text[])",
+      [[aiActorId, selfActorId], cafeLocationId])
+    await sql("UPDATE world_wallets SET balance = 50 WHERE actor_id = $1", [aiActorId])
+    await sql("UPDATE world_needs SET value = CASE WHEN need_key = 'hunger' THEN 3 ELSE 95 END, settled_at = $2 WHERE actor_id = $1",
+      [aiActorId, Date.now()])
+    expect((await api('POST', '/messages', {
+      token, body: { conversationId, clientNonce: 'routine-presence-meal', type: 'text', content: '聊到哪里了？' },
+    })).status).toBeLessThan(300)
+    expect((await actorOf(aiActorId)).locationId).toBe(storeLocationId)
+    const wallet = await sql<{ balance: number }>("SELECT balance FROM world_wallets WHERE actor_id = $1", [aiActorId])
+    expect(Number(wallet[0]?.balance)).toBeLessThan(50)
+    const history = await api<{ messages: Array<{ senderType: string; content: string }> }>(
+      'GET', `/conversations/${conversationId}/messages?limit=50`, { token },
+    )
+    expect(history.json.messages.filter((row) => row.senderType === 'system' &&
+      row.content === `*阿禾饿了，先去${store.name}吃点东西。*`)).toHaveLength(1)
   })
 })

@@ -40,6 +40,7 @@ import {
   type WorldDefinition,
   type WorldInventoryItemView,
   type WorldMapView,
+  type Message,
   type NeedState,
   type WorldPresentActor,
   type WorldProductView,
@@ -48,13 +49,15 @@ import {
 } from '@nenochat/shared'
 import { createHash } from 'node:crypto'
 import type { DB } from '../db'
-import { all, run } from '../db'
+import { all, one, run } from '../db'
 import { withTx } from '../db/tx'
 import * as repo from '../db/repo/world'
 import * as memoryRepo from '../db/repo/memory'
 import { DEFAULT_WORLD_BEHAVIOR, readWorldBehavior, type WorldBehavior } from '../db/repo/settings'
 import { err } from '../util/errors'
 import { now } from '../util/clock'
+import { emitMessageCreated } from '../ws/emitter'
+import { appendSystemMessage } from './message-service'
 import { detectCompletedHomeReturn } from './world-return-intent'
 
 /**
@@ -669,6 +672,63 @@ async function spreadGossip(db: DB, worldId: string): Promise<number> {
   return told
 }
 
+/**
+ * 只在双方同处一地且刚聊过天时记录离场。旁白和真实移动同事务落库，
+ * 调用方在事务提交后广播，不给远程、日常或长时间没在玩的会话发消息。
+ */
+const COMPANION_DEPARTURE_WINDOW_MS = 5 * 60_000
+async function writeCompanionDeparture(
+  tx: DB,
+  world: repo.WorldRow,
+  actor: repo.ActorRow,
+  destinationId: string,
+  reason: string,
+  ts: number,
+): Promise<Message | null> {
+  if (actor.kind !== 'ai' || !actor.location_id || destinationId === actor.location_id) return null
+  const scene = await one<{ conversation_id: string }>(tx, `
+    SELECT s.conversation_id
+    FROM ai_sessions s
+    JOIN conversations c ON c.id = s.conversation_id AND c.deleted_at IS NULL
+    JOIN conversation_members cm ON cm.conversation_id = c.id
+      AND cm.user_id = c.ai_owner_user_id AND cm.left_at IS NULL
+    JOIN ai_personas p ON p.id = s.persona_id AND p.deleted_at IS NULL
+      AND p.is_system = 0 AND p.is_assistant = 0
+    JOIN world_actors self ON self.world_id = s.world_id
+      AND self.kind = 'user' AND self.user_id = c.ai_owner_user_id
+    LEFT JOIN user_settings prefs ON prefs.user_id = c.ai_owner_user_id
+    JOIN LATERAL (
+      SELECT m.created_at FROM messages m
+      WHERE m.conversation_id = c.id AND m.sender_id = c.ai_owner_user_id
+        AND m.sender_type = 'user' AND m.deleted_at IS NULL AND m.created_at >= ?
+        AND NOT EXISTS (SELECT 1 FROM message_user_deletions d
+                        WHERE d.message_id = m.id AND d.user_id = m.sender_id)
+      ORDER BY m.seq DESC LIMIT 1
+    ) recent ON TRUE
+    WHERE s.world_id = ? AND s.actor_id = ? AND s.chat_mode = 'roleplay'
+      AND c.type = 'ai' AND c.ai_owner_user_id = ? AND self.location_id = ?
+      AND COALESCE(prefs.neno_world_enabled, 1) <> 0
+      AND COALESCE(prefs.roleplay_enabled, 1) <> 0
+    ORDER BY recent.created_at DESC, s.conversation_id LIMIT 1
+  `, [ts - COMPANION_DEPARTURE_WINDOW_MS, world.id, actor.id, world.owner_id, actor.location_id])
+  if (!scene) return null
+  return appendSystemMessage(tx, {
+    conversationId: scene.conversation_id,
+    senderType: 'system',
+    type: 'system',
+    content: `*${actor.name}${reason}*`,
+    broadcast: false,
+  }).catch(() => null)
+}
+
+async function lockActor(db: DB, worldId: string, actorId: string): Promise<repo.ActorRow | undefined> {
+  return one<repo.ActorRow>(db, 'SELECT * FROM world_actors WHERE world_id = ? AND id = ? FOR UPDATE', [worldId, actorId])
+}
+
+async function publishDeparture(db: DB, notice: Message | null): Promise<void> {
+  if (notice) await emitMessageCreated(db, notice, null).catch(() => undefined)
+}
+
 /* ------------------------------ 移动 ------------------------------ */
 
 export async function moveActor(
@@ -1026,7 +1086,11 @@ export async function runActorNeeds(
     const homeId = actor.home_location_id ?? (await defaultHomeLocationId(db, world.id))
     if (!homeId) return { action: 'none', hunger: current.hunger, energy: current.energy }
     if (actor.activity_kind !== 'sleeping' || actor.location_id !== homeId) {
-      await withTx(db, async (tx) => {
+      const notice = await withTx(db, async (tx) => {
+        const currentActor = await lockActor(tx, world.id, actor.id)
+        if (!currentActor || currentActor.location_id !== actor.location_id ||
+            (currentActor.activity_kind === 'sleeping' && currentActor.location_id === homeId)) return null
+        const departure = await writeCompanionDeparture(tx, world, currentActor, homeId, '困了，先回家休息。', ts)
         await repo.updateActorState(tx, actor.id, {
           locationId: homeId,
           activity: '回家睡觉',
@@ -1043,7 +1107,9 @@ export async function runActorNeeds(
           witnessActorIds: [actor.id, ...(await witnessesAt(tx, world.id, homeId))],
           ts,
         })
+        return departure
       })
+      await publishDeparture(db, notice)
     }
     return { action: 'sleep', hunger: current.hunger, energy: current.energy }
   }
@@ -1143,13 +1209,23 @@ export async function runActorNeeds(
     energy: current.energy,
     settledAt: ts,
   }
-  await saveNeedState(db, actor.id, fed)
-  await repo.updateActorState(db, actor.id, {
-    locationId: meal.location.id,
-    activity: `在${meal.business.name}吃${meal.meal.name}`,
-    activityKind: 'eating',
-    ts,
+  const notice = await withTx(db, async (tx) => {
+    const currentActor = await lockActor(tx, world.id, actor.id)
+    await saveNeedState(tx, actor.id, fed)
+    // 若角色已被另一路径挪走，仍结算已吃到的饭，但不覆盖新位置。
+    if (!currentActor || currentActor.location_id !== actor.location_id) return null
+    const departure = await writeCompanionDeparture(
+      tx, world, currentActor, meal.location.id, `饿了，先去${meal.business.name}吃点东西。`, ts,
+    )
+    await repo.updateActorState(tx, actor.id, {
+      locationId: meal.location.id,
+      activity: `在${meal.business.name}吃${meal.meal.name}`,
+      activityKind: 'eating',
+      ts,
+    })
+    return departure
   })
+  await publishDeparture(db, notice)
   return {
     action: 'eat',
     hunger: fed.hunger,
@@ -2422,8 +2498,9 @@ export async function reconcileActorShifts(
   const behavior =
     input.behavior ?? (await readWorldBehavior(db, world.owner_id).catch(() => DEFAULT_WORLD_BEHAVIOR))
 
-  return withTx(db, async (tx) => {
-    const actor = await repo.findActor(tx, input.actorId)
+  const departures: Message[] = []
+  const result = await withTx(db, async (tx) => {
+    const actor = await lockActor(tx, world.id, input.actorId)
     if (!actor) return { moved: false, settledWage: 0, onShift: false }
 
     const shifts = await repo.listShiftsOfActor(tx, actor.id)
@@ -2471,6 +2548,10 @@ export async function reconcileActorShifts(
       if (actor.location_id !== business.location_id) {
         // 已经在这个班次上打过卡又走开的人，不再被强行拖回店里
         if (existing) continue
+        const departure = await writeCompanionDeparture(
+          tx, world, actor, business.location_id, `到上班时间了，先去${business.name}。`, ts,
+        )
+        if (departure) departures.push(departure)
         await repo.updateActorState(tx, actor.id, {
           locationId: business.location_id,
           activity: `在${business.name}当${shift.job_title}`,
@@ -2529,6 +2610,8 @@ export async function reconcileActorShifts(
     if (moved || settledWage > 0) await repo.touchWorld(tx, world.id, ts)
     return { moved, settledWage, onShift }
   })
+  for (const departure of departures) await publishDeparture(db, departure)
+  return result
 }
 
 /** 主动下班：把人从班次里摘出来并结算，人还留在原地 */
