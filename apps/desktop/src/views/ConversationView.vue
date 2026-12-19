@@ -2,6 +2,7 @@
 import { worldApi } from '@/api/world'
 import ErrorText from '@/components/ui/ErrorText.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useReplyBranches } from '@/composables/reply-branches'
 import { errorText } from '@/api/error-display'
 import { aiApi } from '@/api/ai'
 import { resolveFileUrl } from '@/api/http'
@@ -513,28 +514,7 @@ const lastReplyId = computed<string | null>(() => {
 })
 
 /** 同槽位的候选回复：只有重生成过才会多于一条 */
-const branchInfo = ref<{ ids: string[]; index: number } | null>(null)
-
-async function loadBranches(messageId: string | null): Promise<void> {
-  if (!messageId) {
-    branchInfo.value = null
-    return
-  }
-  try {
-    const { branches, activeId } = await messageApi.branches(messageId)
-    if (branches.length < 2) {
-      branchInfo.value = null
-      return
-    }
-    const index = branches.findIndex((branch) => branch.id === activeId)
-    branchInfo.value = { ids: branches.map((branch) => branch.id), index: index < 0 ? 0 : index }
-  } catch {
-    // 分支只是附加信息，取不到就不显示切换器，别影响正常阅读
-    branchInfo.value = null
-  }
-}
-
-watch(lastReplyId, (id) => void loadBranches(id), { immediate: true })
+const branchInfo = useReplyBranches(conversationId, lastReplyId, messageApi.branches)
 
 /** 切到上一条/下一条候选回复：服务端挪 replaced_at，本端重新拉最近的记录 */
 async function switchBranch(delta: number): Promise<void> {
