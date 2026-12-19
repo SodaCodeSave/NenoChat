@@ -9,6 +9,7 @@ import SvgIcon from '@/components/ui/SvgIcon.vue'
 import { MAX_UPLOAD_FILE_BYTES, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import { connectorApi } from '@/api/connectors'
 import type { WorldMentionCandidate } from '@/api/world'
+import { resolveWorldMentions, worldMentionTokens } from './world-mentions'
 import { uploadFile } from '@/api/files'
 import { getBaseUrl, resolveFileUrl } from '@/api/http'
 import { useVoiceRecorder } from '@/composables/use-voice-recorder'
@@ -204,6 +205,13 @@ const mentionIndex = ref(0)
 const mentionStart = ref(-1)
 const mentionQuery = ref('')
 const mentionList = ref<HTMLElement | null>(null)
+const explicitActorMentions = new Map<string, string>()
+watch(draftKey, () => explicitActorMentions.clear(), { flush: 'sync' })
+watch(text, (value) => {
+  for (const name of explicitActorMentions.keys()) {
+    if (!worldMentionTokens(value, [name]).length) explicitActorMentions.delete(name)
+  }
+})
 
 const memberCandidates = computed<MentionCandidate[]>(() =>
   members
@@ -343,6 +351,7 @@ function pickMention(candidate: MentionCandidate): void {
   if (mentionStart.value < 0) return
   const start = mentionStart.value
   const end = start + 1 + mentionQuery.value.length
+  if (candidate.actorId) explicitActorMentions.set(candidate.name, candidate.actorId)
   const insertion = `@${candidate.name} `
   text.value = text.value.slice(0, start) + insertion + text.value.slice(end)
   closeMention()
@@ -377,6 +386,29 @@ function insertMention(_userId: string, displayName: string): void {
   })
 }
 
+/** 场景条点选精确绑定人物 ID；不会自动发送，也不会覆盖已写的草稿。 */
+function insertActorMention(person: WorldMentionCandidate): void {
+  if (!props.aiMode || props.disabled || props.editing || props.plain || sending.value || !person.present) return
+  if (!worldCandidates.value.some((candidate) => candidate.actorId === person.actorId)) return
+  const separator = text.value && !/\s$/.test(text.value) ? ' ' : ''
+  explicitActorMentions.set(person.name, person.actorId)
+  text.value += `${separator}@${person.name} `
+  closeMention()
+  void nextTick(() => {
+    const el = textarea.value
+    if (!el) return
+    el.focus()
+    el.setSelectionRange(text.value.length, text.value.length)
+    autoGrow()
+  })
+}
+
+watch(worldCandidates, () => {
+  if (textarea.value !== document.activeElement) return
+  if (!mentionOpen.value || mentionCandidates.value.length === 0) updateMention()
+  else mentionIndex.value = Math.min(mentionIndex.value, mentionCandidates.value.length - 1)
+})
+
 /** 拖拽投递的文件也走这条上传管线，与文件选择器、Ctrl+V 粘贴共用 */
 
 /** 从正文解析 @ 提及：按显示名匹配成员，@全体成员 触发全体提醒 */
@@ -398,17 +430,10 @@ function collectMentions(): MentionSummary | null {
   return { userIds: [...userIds], mentionAll }
 }
 
-/** 从正文解析 @ 到的世界人物：按名字匹配，命中才算 */
+/** 手打按完整名字识别；显式点选时使用确切 ID，不被同名 NPC 冒领。 */
 function collectActorMentions(): string[] {
   if (!props.aiMode) return []
-  const actors = props.worldActors ?? []
-  const ids = new Set<string>()
-  for (const match of text.value.matchAll(/(?:^|\s)@([^\s@]+)/g)) {
-    const name = match[1]!
-    const hit = actors.find((actor) => actor.name === name || actor.name.startsWith(name))
-    if (hit) ids.add(hit.actorId)
-  }
-  return [...ids]
+  return resolveWorldMentions(text.value, props.worldActors ?? [], explicitActorMentions)
 }
 
 function beginSend(): void {
@@ -506,7 +531,7 @@ function sendText(content: string): void {
   })
 }
 
-defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText, consumeSceneNote })
+defineExpose({ insertMention, handleFiles, failSend, finishSend, sendText, consumeSceneNote, insertActorMention })
 
 function onKeydown(event: KeyboardEvent): void {
   // 中文输入法组词中的 Enter 是「选词」，不能当成发送
@@ -1413,16 +1438,17 @@ onBeforeUnmount(() => {
         v-if="mentionOpen && mentionCandidates.length > 0"
         class="pop-in absolute bottom-full left-2 mb-2 w-[248px] origin-bottom-left overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-soft)]"
       >
-        <p class="border-b border-line px-3 py-1.5 text-[11px] text-muted">提及成员</p>
+        <p class="border-b border-line px-3 py-1.5 text-xs text-muted">{{ aiMode ? '在场人物' : '提及成员' }}</p>
         <div ref="mentionList" class="scroll-area max-h-[220px] py-1">
           <button
             v-for="(candidate, index) in mentionCandidates"
-            :key="candidate.userId ?? 'all'"
+            :key="candidate.actorId ?? candidate.userId ?? 'all'"
             type="button"
             class="flex w-full items-center gap-2 px-3 py-1.5 text-left transition-colors"
             :class="index === mentionIndex ? 'mention-active bg-surface-2' : 'hover:bg-surface-2'"
             @mouseenter="mentionIndex = index"
             @mousedown.prevent="pickMention(candidate)"
+            @click="pickMention(candidate)"
           >
             <Avatar
               :name="candidate.name"
@@ -1431,8 +1457,9 @@ onBeforeUnmount(() => {
               :size="22"
             />
             <span class="min-w-0 flex-1 truncate text-[13px] text-text">{{ candidate.name }}</span>
+            <span v-if="candidate.actorId && candidate.role" class="max-w-[45%] truncate text-xs text-muted">{{ candidate.role }}</span>
             <span
-              v-if="candidate.userId === null"
+              v-else-if="candidate.userId === null"
               class="rounded bg-accent-soft px-1 text-[10px] text-accent"
             >
               全体

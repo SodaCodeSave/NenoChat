@@ -14,7 +14,6 @@ interface SceneRow {
   actor_location_name: string | null
   job_title: string | null
   npc_title: string | null
-  npc_id: string | null
 }
 
 /** 只读聊天场景，不驱动作息、不查账，也不触碰地图的 reconcile。 */
@@ -31,7 +30,7 @@ export async function readWorldChatScene(db: DB, conversationId: string, userId:
     SELECT w.id AS world_id, self.location_id AS self_location_id, here.name AS self_location_name,
       s.actor_id AS companion_id, actor.id AS actor_id, actor.name AS actor_name, actor.kind AS actor_kind,
       actor.location_id AS actor_location_id, there.name AS actor_location_name, actor.job_title,
-      npc.title AS npc_title, npc.actor_id AS npc_id
+      npc.title AS npc_title
     FROM ai_sessions s
     JOIN worlds w ON w.id = s.world_id AND w.owner_id = ?
     LEFT JOIN user_settings settings ON settings.user_id = w.owner_id
@@ -55,9 +54,8 @@ export async function readWorldChatScene(db: DB, conversationId: string, userId:
         role: row.npc_title || row.job_title || (row.actor_kind === 'ai' ? 'AI 角色' : '居民'),
         locationName: row.actor_location_name,
         present: row.self_location_name !== null && row.self_location_id === row.actor_location_id,
-        canMention: row.npc_id !== null && row.actor_id !== row.companion_id,
+        canMention: row.actor_kind === 'npc' && row.actor_id !== row.companion_id,
       }]
     }).sort((a, b) => Number(b.present) - Number(a.present) || a.name.localeCompare(b.name, 'zh')),
   }
 }
-

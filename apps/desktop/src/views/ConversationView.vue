@@ -48,7 +48,8 @@ import { useServersStore } from '@/stores/servers'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { useTypingStore } from '@/stores/typing'
 import { useUiStore } from '@/stores/ui'
-import { useWorldStore } from '@/stores/world'
+import WorldChatSceneStrip from '@/components/world/WorldChatSceneStrip.vue'
+import { useWorldChatScene } from '@/composables/world-chat-scene'
 
 /** 单次转发条数上限，与服务端 ForwardMessagesSchema 一致 */
 const FORWARD_MAX = 50
@@ -67,7 +68,6 @@ const debug = useDebugStore()
 const typing = useTypingStore()
 const notifications = useSystemNotificationsStore()
 const ui = useUiStore()
-const world = useWorldStore()
 
 const conversationId = computed(() => String(route.params.conversationId ?? ''))
 
@@ -83,32 +83,23 @@ const allMessages = computed(() =>
     .filter((message) => message.localStatus !== 'failed' && !message.replacedAt),
 )
 
-/** 当前会话接入的 World；为空表示这条会话不接世界 */
-const worldId = computed(() => (isAi.value ? (world.sessionWorld[conversationId.value] ?? null) : null))
-/** @ 候选：只取在场的人，不在场的人提出去也不会应答 */
-const worldActors = computed(() => (worldId.value ? world.candidateListOf(worldId.value) : []))
+const { scene: worldScene, worldId, worldActors } = useWorldChatScene(() => {
+  const owner = auth.draftOwner
+  const id = conversationId.value
+  if (!id || !isAi.value || !ui.nenoWorldEnabled || !auth.isAuthenticated || !owner) return null
+  return { key: JSON.stringify([...owner, id]), conversationId: id }
+})
 
 async function openWorld(): Promise<void> {
   if (!worldId.value) return
   await router.push(`/world/${worldId.value}`)
 }
 
-/** AI 会话挂上世界后：拉绑定状态与 @ 候选，失败静默 */
-watch(
-  [conversationId, isAi],
-  async () => {
-    if (!isAi.value) return
-    const bound = await world.loadSessionWorld(conversationId.value)
-    if (bound) await world.loadCandidates(bound)
-  },
-  { immediate: true },
-)
-
 /** AI 会话当前的对话模式：头部居中的胶囊选择器 */
 const chatMode = computed(() => ai.chatModeOf(conversationId.value))
 const isSceneMode = computed(() => isAi.value && ui.roleplayEnabled && chatMode.value === ChatMode.Roleplay)
 const ordinarySceneActions = computed(() =>
-  isSceneMode.value && (!ui.nenoWorldEnabled || world.sessionWorld[conversationId.value] === null),
+  isSceneMode.value && (!ui.nenoWorldEnabled || worldId.value === null),
 )
 const sceneNoteEnabled = computed(() => {
   const persona = ai.personaOf(conversationId.value)
@@ -1157,6 +1148,14 @@ onBeforeUnmount(() => {
           :conversation-id="conversationId"
           @jump="onSearchJump"
           @close="searchOpen = false"
+        />
+
+        <WorldChatSceneStrip
+          v-if="worldScene && !agentGuide"
+          :key="conversationId"
+          :scene="worldScene"
+          :can-address="!composerDisabled && !editing && !selectionMode"
+          @address="messageInput?.insertActorMention($event)"
         />
 
         <MessageList

@@ -1,5 +1,6 @@
 import {
   API_PREFIX,
+  type WorldChatScene,
   type WorldDefinition,
   type WorldInventoryItemView,
   type WorldMapView,
@@ -102,6 +103,8 @@ export const worldApi = {
   createFromDefinition: (definition: WorldDefinition) =>
     http.post<{ worldId: string; definition: WorldDefinition }>(p('/world/definition'), { definition }),
 
+  chatScene: (conversationId: string) =>
+    http.get<{ scene: WorldChatScene | null }>(p(`/ai/sessions/${conversationId}/world/scene`)),
   sessionWorld: (conversationId: string) =>
     http.get<{ world: WorldSummary | null; actorId: string | null }>(p(`/ai/sessions/${conversationId}/world`)),
   bindSession: (conversationId: string, worldId: string) =>

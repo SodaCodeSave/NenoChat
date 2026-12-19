@@ -47,7 +47,8 @@ describe('场景 @ 人物', () => {
     const source = lf(conversationSource)
     expect(source).toContain(':world-actors="worldActors"')
     expect(source).toContain('item.actorMentions?.length ? { actorMentions: item.actorMentions } : undefined')
-    expect(source).toContain('world.loadSessionWorld(conversationId.value)')
+    expect(source).toContain('useWorldChatScene(')
+    expect(source).toContain('messageInput?.insertActorMention($event)')
   })
 
   it('设置页提供接入与脱离城市的入口', () => {
