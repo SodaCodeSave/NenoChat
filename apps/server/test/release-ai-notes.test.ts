@@ -84,6 +84,18 @@ describe('SYSTEM_PROMPT', () => {
   it('重大更新只在确实存在时才输出', () => {
     expect(SYSTEM_PROMPT).toContain('只有确实存在值得强调的重要更新时才输出这一节')
   })
+
+  it('全局排除 CI、文档、依赖、测试、重构等非用户改动', () => {
+    for (const term of ['CI', '.gitignore', 'README', '依赖升级', '测试代码', '内部重构']) {
+      expect(SYSTEM_PROMPT).toContain(term)
+    }
+    expect(SYSTEM_PROMPT).toContain('一律不要写进任何一节')
+  })
+
+  it('同一功能的新增与后续优化合并成一条', () => {
+    expect(SYSTEM_PROMPT).toContain('合并成这一节里的一条')
+    expect(SYSTEM_PROMPT).toContain('不要在体验优化或问题修复里再重复这条功能')
+  })
 })
 
 describe('requestNotes', () => {
