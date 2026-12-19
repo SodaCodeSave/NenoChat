@@ -94,11 +94,11 @@ async function api<T>(method: 'GET' | 'POST' | 'PATCH', url: string, body?: unkn
   return response.json<T>()
 }
 
-async function sql(query: string, args: unknown[]): Promise<void> {
+async function sql(query: string, args: unknown[]) {
   const db = new Client({ connectionString: process.env.DATABASE_URL })
   await db.connect()
   try {
-    await db.query(query, args)
+    return (await db.query(query, args)).rows
   } finally {
     await db.end()
   }
