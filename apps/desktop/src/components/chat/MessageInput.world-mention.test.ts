@@ -37,7 +37,7 @@ describe('从聊天场景向 NPC 搭话', () => {
       field.value = '你好'
       field.dispatchEvent(new Event('input', { bubbles: true }))
       await nextTick()
-      host.querySelector('section button')!.click()
+      host.querySelector<HTMLButtonElement>('section button')!.click()
       await nextTick()
       host.querySelector<HTMLButtonElement>('button[aria-label="与周叔（居民）搭话"]')!.click()
       await nextTick()
