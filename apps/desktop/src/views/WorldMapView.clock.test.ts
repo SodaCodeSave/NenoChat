@@ -5,6 +5,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { ApiError } from '@/api/http'
 import type { WorldClockSnapshot } from '@/api/world'
+import { BRAND_AVATAR_SRC } from '@nenochat/shared'
 import WorldMapView from './WorldMapView.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -238,4 +239,35 @@ describe('World map clock entry', () => {
     expect(mocks.map.mock.calls.map(([id]) => id)).toEqual(['river', 'other'])
     expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('10:23')
   })
+})
+
+
+it('renders map avatars, initials for missing or failed images, and keeps location focus', async () => {
+  mocks.map.mockResolvedValue({ map: {
+    world: { id: 'river', name: 'river' }, clock: { hhmm: '10:23' }, businesses: [],
+    locations: [{ id: 'place', name: '咖啡店', x: 100, y: 100, w: 150, h: 150, kind: 'public' }],
+    actors: [
+      { id: 'self', name: '小明', locationId: 'place', kind: 'user', isSelf: true, avatarUrl: '/files/me.png' },
+      { id: 'ai', name: '阿青', locationId: 'place', kind: 'ai', isSelf: false, avatarUrl: '/files/ai.png' },
+      { id: 'npc', name: '店员', locationId: 'place', kind: 'npc', isSelf: false },
+      { id: 'brand', name: 'Neno', locationId: 'place', kind: 'ai', isSelf: false, avatarUrl: BRAND_AVATAR_SRC },
+    ],
+  } })
+  await mount()
+  const actors = host.querySelectorAll('.map-dot')
+  expect(actors).toHaveLength(4)
+  expect(actors[0]!.querySelector('img')?.getAttribute('src')).toContain('/files/me.png')
+  expect(actors[0]!.querySelector('circle')).not.toBeNull()
+  expect(actors[1]!.querySelector('img')?.getAttribute('src')).toContain('/files/ai.png')
+  expect(actors[2]!.textContent).toContain('店')
+  expect(actors[3]!.querySelector('.avatar-brand')).not.toBeNull()
+  actors[1]!.querySelector('img')!.dispatchEvent(new Event('error'))
+  await nextTick()
+  expect(actors[1]!.querySelector('img')).toBeNull()
+  expect(actors[1]!.textContent).toContain('阿')
+  expect(actors[1]!.textContent).toContain('阿青')
+  expect(actors[0]!.getAttribute('style')).not.toBe(actors[1]!.getAttribute('style'))
+  host.querySelector<SVGElement>('.map-location')!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await nextTick()
+  expect(host.textContent).toContain('回到全景')
 })

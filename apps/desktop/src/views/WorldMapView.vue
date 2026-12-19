@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
+import Avatar from '@/components/ui/Avatar.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
 import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import { useWorldStore } from '@/stores/world'
@@ -44,6 +45,7 @@ const dots = computed(() => {
   const out: Array<{
     id: string
     name: string
+    avatarUrl?: string | null
     x: number
     y: number
     self: boolean
@@ -54,14 +56,16 @@ const dots = computed(() => {
   for (const [locationId, actors] of groups) {
     const center = locationId === 'nowhere' ? null : centerOf(locationId)
     if (!center) continue
-    const step = 26
-    const startX = center.x - ((actors.length - 1) * step) / 2
+    const location = map.value!.locations.find((row) => row.id === locationId)!
+    const step = 48
+    const columns = Math.max(1, Math.min(actors.length, Math.floor(Math.min(location.w, 960) / step)))
     actors.forEach((actor, index) => {
       out.push({
         id: actor.id,
         name: actor.name,
-        x: startX + index * step,
-        y: center.y,
+        avatarUrl: actor.avatarUrl,
+        x: Math.max(24, Math.min(976, center.x + (index % columns - (Math.min(columns, actors.length - Math.floor(index / columns) * columns) - 1) / 2) * step)),
+        y: center.y + Math.floor(index / columns) * 64,
         self: actor.isSelf,
         kind: actor.kind,
         fresh: !seenDots.has(actor.id),
@@ -284,15 +288,13 @@ watch(worldId, async () => {
                   animationDelay: dot.fresh ? `${dot.delay}ms` : undefined,
                 }"
               >
-                <circle
-                  :cx="0"
-                  :cy="0"
-                  :r="dot.self ? 9 : 7"
-                  :class="dot.self ? 'fill-accent' : dot.kind === 'npc' ? 'fill-text' : 'fill-muted'"
-                />
+                <circle v-if="dot.self" r="21" fill="var(--accent)" />
+                <foreignObject x="-18" y="-18" width="36" height="36">
+                  <Avatar :name="dot.name" :src="dot.avatarUrl" :seed="dot.id" :size="36" />
+                </foreignObject>
                 <text
                   :x="0"
-                  :y="26"
+                  :y="34"
                   text-anchor="middle"
                   class="fill-text text-[12px]"
                   :style="dot.self ? 'font-weight:600' : ''"

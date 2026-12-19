@@ -73,6 +73,8 @@ export interface WorldActorView {
   worldId: string
   kind: 'user' | 'ai' | 'npc'
   name: string
+  /** 旧服务端可能不提供头像 */
+  avatarUrl?: string | null
   /** npc 的职务 / ai 的角色定位 / user 的「你」 */
   role: string
   locationId: string | null

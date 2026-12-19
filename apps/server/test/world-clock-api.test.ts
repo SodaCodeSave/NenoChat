@@ -291,3 +291,20 @@ it('消息在写入时定格绑定世界时间，跳时与调速可区分且客�
     await api('PATCH', '/settings', { nenoWorldEnabled: true })
   }
 })
+
+it('地图仅向世界所有者返回用户及所属角色头像', async () => {
+  await newWorld()
+  const [world] = await sql('SELECT owner_id FROM worlds WHERE id = $1', [worldId])
+  await sql('UPDATE users SET avatar_url = $1 WHERE id = $2', ['/files/user.png', world.owner_id])
+  await sql(`INSERT INTO ai_personas (id, owner_id, name, system_prompt, avatar_url, created_at, updated_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $6)`, ['map-avatar-persona', world.owner_id, '角色', '', '/files/persona.png', Date.now()])
+  await sql(`INSERT INTO world_actors (id, world_id, owner_id, kind, name, persona_id, created_at, updated_at)
+    VALUES ($1, $2, $3, 'ai', '角色', $4, $5, $5)`, ['map-avatar-actor', worldId, world.owner_id, 'map-avatar-persona', Date.now()])
+  const response = await api('GET', `/world/${worldId}`)
+  expect(response.status).toBe(200)
+  expect(response.body.map.actors.find((actor: any) => actor.id === actorId).avatarUrl).toBe('/files/user.png')
+  expect(response.body.map.actors.find((actor: any) => actor.id === 'map-avatar-actor').avatarUrl).toBe('/files/persona.png')
+  expect(response.body.map.actors.filter((actor: any) => actor.kind === 'npc').every((actor: any) => actor.avatarUrl === null)).toBe(true)
+  expect((await api('GET', `/world/${worldId}`, undefined, outsiderToken)).status).toBe(404)
+  expect((await api('GET', `/world/${worldId}`, undefined, '')).status).toBe(401)
+})

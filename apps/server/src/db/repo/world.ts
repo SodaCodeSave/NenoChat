@@ -363,6 +363,17 @@ export function listActors(db: Executor, worldId: string): Promise<ActorRow[]> {
   return all<ActorRow>(db, 'SELECT * FROM world_actors WHERE world_id = ? ORDER BY created_at ASC', [worldId])
 }
 
+/** 地图头像和人物同批读取，关联限制在世界所有者范围内。 */
+export function listMapActors(db: Executor, worldId: string, ownerId: string): Promise<Array<ActorRow & { avatar_url: string | null }>> {
+  return all(db, `SELECT a.*, CASE WHEN a.kind = 'user' THEN u.avatar_url
+                  WHEN a.kind = 'ai' THEN p.avatar_url ELSE NULL END AS avatar_url
+    FROM world_actors a
+    JOIN worlds w ON w.id = a.world_id AND w.owner_id = ?
+    LEFT JOIN users u ON a.kind = 'user' AND u.id = a.user_id AND u.id = w.owner_id
+    LEFT JOIN ai_personas p ON a.kind = 'ai' AND p.id = a.persona_id AND p.owner_id = w.owner_id
+    WHERE a.world_id = ? AND a.owner_id = w.owner_id ORDER BY a.created_at ASC`, [ownerId, worldId])
+}
+
 export function findActor(db: Executor, actorId: string): Promise<ActorRow | undefined> {
   return one<ActorRow>(db, 'SELECT * FROM world_actors WHERE id = ?', [actorId])
 }
