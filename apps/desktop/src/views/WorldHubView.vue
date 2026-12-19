@@ -8,6 +8,7 @@ import Button from '@/components/ui/form/Button.vue'
 import BetaTag from '@/components/world/BetaTag.vue'
 import WorldDeleteDialog from '@/components/world/WorldDeleteDialog.vue'
 import WorldIntroDialog from '@/components/world/WorldIntroDialog.vue'
+import WorldUpcomingPlan from '@/components/world/WorldUpcomingPlan.vue'
 import { useLongPress } from '@/composables/use-long-press'
 import { NENO_WORLD_NAME } from '@/components/world/branding'
 import { copyToClipboard } from '@/api/error-display'
@@ -32,6 +33,8 @@ const error = ref('')
 const templateName = ref<Record<string, string>>({})
 
 const worlds = computed(() => world.worlds)
+const recentWorld = computed(() => worlds.value.find((row) => row.id === world.selectedWorldId)
+  ?? [...worlds.value].sort((a, b) => b.createdAt - a.createdAt)[0] ?? null)
 
 function dayOf(ts: number): string {
   return new Date(ts).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -190,6 +193,8 @@ onBeforeUnmount(() => {
       <div class="mx-auto flex max-w-[960px] flex-col gap-2">
         <p v-if="error" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-danger"><ErrorText :error="error" /></p>
         <p v-else-if="notice" class="rounded-lg bg-surface-2 px-3 py-2 text-[12px] text-success">{{ notice }}</p>
+
+        <WorldUpcomingPlan v-if="recentWorld" :world-id="recentWorld.id" :world-name="recentWorld.name" />
 
         <div v-if="loading && worlds.length === 0" class="py-8 text-center text-[12px] text-muted">
           正在读取世界…

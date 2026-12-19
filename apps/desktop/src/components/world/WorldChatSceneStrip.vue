@@ -3,8 +3,8 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import type { WorldChatScene, WorldChatScenePerson, WorldClockSnapshot } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 
-const props = defineProps<{ scene: WorldChatScene & { clock?: WorldClockSnapshot }; canAddress: boolean }>()
-const emit = defineEmits<{ address: [person: WorldChatScenePerson] }>()
+const props = defineProps<{ scene: WorldChatScene & { clock?: WorldClockSnapshot }; canAddress: boolean; canEndScene?: boolean }>()
+const emit = defineEmits<{ address: [person: WorldChatScenePerson]; 'end-scene': [] }>()
 
 const expanded = ref(false)
 const virtualClock = computed(() => props.scene.clock?.mode === 'virtual' ? props.scene.clock : null)
@@ -78,6 +78,7 @@ function address(person: WorldChatScenePerson): void {
           <Icon name="chevronDown" :size="12" class="shrink-0" :class="{ 'rotate-180': expanded }" />
         </span>
       </button>
+      <button v-if="canEndScene" type="button" class="pointer-events-auto min-h-12 px-3 text-xs text-muted hover:text-text sm:min-h-8" @click="emit('end-scene')">结束场景</button>
     </div>
     <div v-if="expanded" class="pointer-events-auto scroll-area mx-auto mb-1 max-h-[min(28dvh,10rem)] w-fit min-w-0 max-w-full space-y-2 overflow-auto rounded-xl bg-raised px-3 py-2 text-[12px] shadow-[var(--shadow-soft)] sm:max-w-md">
       <p v-if="!present.length" class="text-muted">暂无在场人物</p>

@@ -77,6 +77,21 @@ describe('世界聊天里的虚拟时间', () => {
 })
 
 describe('聊天里的在场名单和 @ 选择', () => {
+  it('只在允许收尾时显示操作，并交给父组件处理', async () => {
+    const ended = vi.fn()
+    const allowed = shallowRef(false)
+    const host = document.createElement('div')
+    const app = createApp({ render: () => h(WorldChatSceneStrip, { scene: town, canAddress: true, canEndScene: allowed.value, onEndScene: ended }) })
+    app.mount(host)
+    try {
+      expect(host.textContent).not.toContain('结束场景')
+      allowed.value = true
+      await nextTick()
+      const button = [...host.querySelectorAll('button')].find((item) => item.textContent?.includes('结束场景'))!
+      button.click()
+      expect(ended).toHaveBeenCalledOnce()
+    } finally { app.unmount() }
+  })
   it('折叠仍显示地点，展开后在场 NPC 可点，离场标出真实位置', async () => {
     const scene: WorldChatScene = { worldId: 'w', locationName: '咖啡馆', people: [first, second, companion, away] }
     let selected: WorldChatScenePerson | undefined

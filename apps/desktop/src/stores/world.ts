@@ -15,6 +15,7 @@ import {
  */
 export const useWorldStore = defineStore('world', () => {
   const worlds = ref<WorldSummary[]>([])
+  const selectedWorldId = ref<string | null>(null)
   const maps = ref<Record<string, WorldMapView>>({})
   const inventory = ref<Record<string, WorldInventoryItemView[]>>({})
   const transactions = ref<Record<string, WorldTransactionView[]>>({})
@@ -70,6 +71,7 @@ export const useWorldStore = defineStore('world', () => {
       const result = await worldApi.remove(worldId)
       if (!result.ok) return null
       worlds.value = worlds.value.filter((row) => row.id !== worldId)
+      if (selectedWorldId.value === worldId) selectedWorldId.value = null
       delete maps.value[worldId]
       delete inventory.value[worldId]
       delete transactions.value[worldId]
@@ -88,6 +90,7 @@ export const useWorldStore = defineStore('world', () => {
   }
 
   async function loadMap(worldId: string): Promise<WorldMapView | null> {
+    selectedWorldId.value = worldId
     loading.value = true
     try {
       const result = await worldApi.map(worldId)
@@ -209,6 +212,7 @@ export const useWorldStore = defineStore('world', () => {
 
   return {
     worlds,
+    selectedWorldId,
     templates,
     loadTemplates,
     maps,

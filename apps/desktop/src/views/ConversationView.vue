@@ -123,6 +123,12 @@ async function changeChatMode(mode: ChatMode): Promise<void> {
   }
 }
 
+async function endWorldScene(): Promise<void> {
+  if (!isSceneMode.value || !worldId.value) return
+  if (!window.confirm('结束当前场景，切回日常对话？')) return
+  await changeChatMode(ChatMode.Daily)
+}
+
 /** 助手会话还没配好模型时，输入框退化成配置表单，不再当聊天用 */
 const agentGuide = computed(
   () => agent.isAgentConversation(conversationId.value) && !agent.configured,
@@ -1191,7 +1197,9 @@ onBeforeUnmount(() => {
               :key="conversationId"
               :scene="worldScene"
               :can-address="!composerDisabled && !editing && !selectionMode"
+              :can-end-scene="isSceneMode && !!worldId"
               @address="messageInput?.insertActorMention($event)"
+              @end-scene="endWorldScene"
             />
           </template>
           <template #reply-failure>
