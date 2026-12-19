@@ -86,6 +86,19 @@ describe('独立首次使用页', () => {
     expect(root.textContent).not.toContain('not-a-real-key')
     expect(mock.createProvider).not.toHaveBeenCalled()
     expect(mock.saveSettings).not.toHaveBeenCalled()
+    expect(root.querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('not-a-real-key')
+  })
+
+  it('保存默认模型失败后只重试保存，避免重复创建服务商', async () => {
+    mock.saveSettings.mockRejectedValueOnce(new Error('保存失败'))
+    await submitWithKey()
+    await vi.waitFor(() => expect(root.querySelector('[role=alert]')).toBeTruthy())
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(root.textContent).toContain('开始第一段对话'))
+    expect(mock.testProvider).toHaveBeenCalledOnce()
+    expect(mock.createProvider).toHaveBeenCalledOnce()
+    expect(mock.saveSettings).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(localStorage)).not.toContain('not-a-real-key')
   })
 
   it('在测试模型页点击换服务商会回到服务商选择页', async () => {

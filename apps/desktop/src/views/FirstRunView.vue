@@ -34,6 +34,9 @@ const secret = ref('')
 const step = ref<1 | 2 | 3>(1)
 const busy = ref(false)
 const error = ref('')
+// Retry only the failed operation. This state, including the credential, lives
+// only as long as this view and is invalidated when any input changes.
+let checkpoint: { fingerprint: string; tested: boolean; providerId?: string } | undefined
 const target = computed(() => {
   const preset = presets.find(({ id }) => id === presetId.value)
   if (preset) return { name: preset.name, baseUrl: preset.baseUrl, model: preset.model, keyless: !!preset.keyless }
@@ -49,6 +52,7 @@ const target = computed(() => {
 })
 
 function selectProvider(id: string): void {
+  checkpoint = undefined
   secret.value = ''
   error.value = ''
   presetId.value = id
@@ -60,19 +64,29 @@ async function connect(): Promise<void> {
   if (!provider || busy.value || !isCurrent() || step.value !== 2) return
   const apiKey = provider.keyless ? '' : secret.value.trim()
   if (!provider.keyless && !apiKey) return
-  secret.value = ''
+  const fingerprint = JSON.stringify([provider.name, provider.baseUrl, provider.model, apiKey])
+  if (checkpoint?.fingerprint !== fingerprint) checkpoint = { fingerprint, tested: false }
+  const progress = checkpoint
   busy.value = true
   error.value = ''
   try {
-    const probe = await aiApi.testProvider({ baseUrl: provider.baseUrl, apiKey, model: provider.model })
+    if (!progress.tested) {
+      const probe = await aiApi.testProvider({ baseUrl: provider.baseUrl, apiKey, model: provider.model })
+      if (!isCurrent()) return
+      if (!probe.ok) throw new Error('连接测试未通过')
+      progress.tested = true
+    }
+    if (!progress.providerId) {
+      const { provider: saved } = await aiApi.createProvider({
+        baseUrl: provider.baseUrl, name: provider.name, model: provider.model, apiKey,
+      })
+      if (!isCurrent()) return
+      progress.providerId = saved.id
+    }
+    await ai.saveSettings({ defaultModelProviderId: progress.providerId, defaultModel: provider.model })
     if (!isCurrent()) return
-    if (!probe.ok) throw new Error('连接测试未通过')
-    const { provider: saved } = await aiApi.createProvider({
-      baseUrl: provider.baseUrl, name: provider.name, model: provider.model, apiKey,
-    })
-    if (!isCurrent()) return
-    await ai.saveSettings({ defaultModelProviderId: saved.id, defaultModel: provider.model })
-    if (!isCurrent()) return
+    secret.value = ''
+    checkpoint = undefined
     step.value = 3
     void ai.load(true).catch(() => undefined)
   } catch (e) {
@@ -116,6 +130,7 @@ async function startChat(): Promise<void> {
 onBeforeUnmount(() => {
   mounted = false
   secret.value = ''
+  checkpoint = undefined
 })
 </script>
 
