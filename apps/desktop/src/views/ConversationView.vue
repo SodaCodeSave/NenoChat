@@ -766,9 +766,10 @@ async function loadConversation(): Promise<void> {
 
   const list = messages.messagesOf(id)
   const last = list[list.length - 1]
-  if (last) await conversations.markRead(id, last.seq)
-  // 已读之后通知栏里这条会话的提醒就是过期的，顺手清掉
-  notifications.dismiss(id)
+  if (!focusId && last && conversationId.value === id) {
+    await conversations.markRead(id, last.seq)
+    notifications.dismiss(id)
+  }
 }
 
 /** 记住当前会话：整页卸载时 watch 不会再触发，靠它补清 typing 状态 */

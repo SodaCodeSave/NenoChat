@@ -631,11 +631,14 @@ watch(
 )
 
 /** 跳到某条消息并短暂高亮；目标不在已加载范围时返回 false */
+let completedHighlight: string | null = null
+
 function focusMessage(id: string): boolean {
   const el = scroller.value
   const index = rows.value.findIndex((row) => row.kind === 'message' && row.message.id === id)
   if (!el || index === -1) return false
 
+  if (props.highlightId === id) completedHighlight = id
   // 跳转是用户主动发起的，贴底曲线必须让位，否则下一帧就被它拽回去
   cancelEasing()
   stickBottom.value = false
@@ -699,7 +702,7 @@ function onScroll(): void {
     emit('load-older')
   }
 
-  if (stickBottom.value) {
+  if (stickBottom.value && (!props.highlightId || completedHighlight === props.highlightId)) {
     newBelow.value = 0
     const last = props.messages[props.messages.length - 1]
     if (last && last.seq !== lastVisibleSeq) {
@@ -799,7 +802,10 @@ watch(
 watch(
   () => [props.highlightId, rows.value.length] as const,
   async ([id]) => {
-    if (!id) return
+    if (!id) {
+      completedHighlight = null
+      return
+    }
     await nextTick()
     focusMessage(id)
   },

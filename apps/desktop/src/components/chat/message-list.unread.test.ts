@@ -20,6 +20,12 @@ describe('未读分隔线', () => {
     expect(markReadAt).toBeGreaterThan(snapshotAt)
   })
 
+  it('历史定位完成前不把列表末条当作已读', () => {
+    expect(viewSource).toContain('if (!focusId && last && conversationId.value === id)')
+    expect(listSource).toContain('!props.highlightId || completedHighlight === props.highlightId')
+    expect(listSource).toContain('if (props.highlightId === id) completedHighlight = id')
+  })
+
   it('没有未读时不画线', () => {
     expect(viewSource).toContain(':unread-after-seq="unreadAfterSeq"')
   })
