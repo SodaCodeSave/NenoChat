@@ -31,6 +31,7 @@ const servers = useServersStore()
 const mountedServerId = servers.currentId
 const mountedUserId = auth.user?.id ?? null
 const recapSnapshot = ref<WorldMapView | null>(null)
+const mobileDetailsOpen = ref(false)
 
 const worldId = computed(() => String(route.params.worldId ?? ''))
 const map = computed<WorldMapView | null>(() => world.mapOf(worldId.value))
@@ -95,6 +96,7 @@ const dots = computed(() => {
 /** 选中的地点：镜头推近看它，再点一次或点空白处退回全景 */
 const selectedActorId = ref<string | null>(null)
 const selectedActor = computed(() => map.value?.actors.find((row) => row.id === selectedActorId.value) ?? null)
+watch(selectedActorId, (id) => { if (id) mobileDetailsOpen.value = true })
 const selectedId = ref<string | null>(null)
 const selectedLocation = computed(
   () => map.value?.locations.find((row) => row.id === selectedId.value) ?? null,
@@ -284,7 +286,7 @@ watch(worldId, async () => {
 
     <!-- 单页布局：左边地图一屏看全，右边信息栏自己滚动 -->
     <div v-else class="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <section class="flex min-h-0 shrink-0 basis-[30vh] flex-col lg:flex-1 lg:basis-auto">
+      <section class="flex min-h-0 shrink-0 basis-[45vh] flex-col lg:flex-1 lg:basis-auto">
         <div class="min-h-0 flex-1 p-2">
           <div class="relative mx-auto h-full w-full max-w-[900px] rounded-xl bg-surface-2 p-0.5">
             <!-- 地图：地点方块 + 人物圆点，一律只读；点地点推近镜头看它 -->
@@ -389,8 +391,19 @@ watch(worldId, async () => {
         </div>
       </section>
 
+      <button
+        type="button"
+        class="min-h-12 shrink-0 border-t border-line px-4 text-left text-sm text-text lg:hidden"
+        :aria-expanded="mobileDetailsOpen"
+        aria-controls="world-details"
+        @click="mobileDetailsOpen = !mobileDetailsOpen"
+      >
+        {{ mobileDetailsOpen ? '收起城市详情' : '查看城市详情' }}
+      </button>
       <aside
-        class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[560px]"
+        id="world-details"
+        class="min-h-0 flex-1 flex-col border-t border-line lg:flex lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[560px]"
+        :class="mobileDetailsOpen ? 'flex' : 'hidden'"
       >
         <!-- 状态块固定在滚动区外：滚动信息流时「我在哪、我有多少钱」始终可见 -->
         <div class="shrink-0">

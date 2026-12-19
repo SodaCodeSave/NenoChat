@@ -110,6 +110,17 @@ afterEach(async () => {
 })
 
 describe('World map clock entry', () => {
+  it('offers an accessible mobile disclosure for city details', async () => {
+    await mount()
+    const toggle = button('查看城市详情', host)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.getAttribute('aria-controls')).toBe('world-details')
+    expect(host.querySelector('#world-details')?.classList.contains('hidden')).toBe(true)
+    toggle.click()
+    await nextTick()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(host.querySelector('#world-details')?.classList.contains('hidden')).toBe(false)
+  })
   it('switches mode and rate, previews tomorrow and actually jumps and refreshes map', async () => {
     await mount()
     const dialog = await open()
