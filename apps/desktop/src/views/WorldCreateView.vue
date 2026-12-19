@@ -7,6 +7,9 @@ import Icon from '@/components/ui/Icon.vue'
 import Textarea from '@/components/ui/form/Textarea.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import WorldMapEditor from '@/components/world/WorldMapEditor.vue'
+import SaveWorldTemplate from '@/components/world/SaveWorldTemplate.vue'
+import { listSavedTemplates } from '@/components/world/saved-templates'
+import { useAuthStore } from '@/stores/auth'
 import { definitionIssues, normalizeDefinition } from '@/components/world/definition-draft'
 import { ApiError } from '@/api/http'
 import { worldApi } from '@/api/world'
@@ -19,6 +22,19 @@ import { useWorldStore } from '@/stores/world'
  */
 const router = useRouter()
 const world = useWorldStore()
+const auth = useAuthStore()
+const templateRevision = ref(0)
+const templates = computed(() => {
+  void templateRevision.value
+  if (!auth.draftOwner) return []
+  try { return listSavedTemplates(auth.draftOwner) } catch { return [] }
+})
+function chooseTemplate(index: number): void {
+  const template = templates.value[index]
+  if (!template || (draft.value && !window.confirm('选择模板会替换当前草稿，确定继续吗？'))) return
+  draft.value = JSON.parse(JSON.stringify(template.definition)) as WorldDefinition
+  warnings.value = []
+}
 
 const prompt = ref('')
 const name = ref('')
@@ -118,6 +134,14 @@ async function create(): Promise<void> {
           <ErrorText :error="error" />
         </p>
 
+        <section v-if="templates.length" class="rounded-xl bg-surface-2 px-3.5 py-3">
+          <p class="text-[13px] font-medium text-text-strong">本地模板</p>
+          <p class="mt-1 text-[11px] text-muted">选择后可继续编辑，确认建城才会创建新世界。</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button v-for="(template, index) in templates" :key="index" type="button" class="rounded-lg bg-surface-3 px-3 py-1 text-text" :disabled="generating || creating" @click="chooseTemplate(index)">{{ template.name }}</button>
+          </div>
+        </section>
+
         <!-- 描述 -->
         <section class="enter-rise rounded-xl bg-surface-2 px-3.5 py-3">
           <div class="flex items-baseline justify-between gap-2">
@@ -185,6 +209,7 @@ async function create(): Promise<void> {
             </ul>
           </section>
 
+          <SaveWorldTemplate :definition="draft" :disabled="creating || issues.length > 0" @saved="templateRevision++" />
           <WorldMapEditor v-model="draft" :disabled="creating" />
 
           <p class="px-1 pb-2 text-[11px] leading-relaxed text-muted">

@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import WorldMapEditor from '@/components/world/WorldMapEditor.vue'
+import SaveWorldTemplate from '@/components/world/SaveWorldTemplate.vue'
 import { definitionIssues, normalizeDefinition } from '@/components/world/definition-draft'
 import { ApiError } from '@/api/http'
 import { worldApi } from '@/api/world'
@@ -115,7 +116,10 @@ onMounted(load)
           <p class="text-[13px] text-text-strong">读不到这座城</p>
           <p class="mt-1 text-[12px] text-muted"><ErrorText :error="error" fallback="它可能已经被删掉了" /></p>
         </div>
-        <WorldMapEditor v-else v-model="definition" class="lg:flex-1" :disabled="saving" />
+        <template v-else>
+          <SaveWorldTemplate :definition="definition" :disabled="saving || issues.length > 0" />
+          <WorldMapEditor v-model="definition" class="lg:flex-1" :disabled="saving" />
+        </template>
       </div>
     </div>
   </div>
