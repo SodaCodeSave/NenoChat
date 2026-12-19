@@ -208,9 +208,12 @@ const segments = computed(() => visibleParts(props.message.content).flatMap(({ t
   action ? [{ text, kind: 'action' as const }] : linkAndMentionParts(text),
 ))
 
-/** 仅 AI 文本消息参与 Markdown 渲染，用户消息保持原样 */
+/** AI / World NPC text uses the same Markdown setting; user messages stay plain. */
 const useMarkdown = computed(
-  () => ui.aiMarkdown && props.message.senderType === SenderType.Ai && props.message.type === 'text',
+  () =>
+    ui.aiMarkdown &&
+    props.message.type === 'text' &&
+    (props.message.senderType === SenderType.Ai || props.message.senderType === SenderType.Actor),
 )
 
 /** 流式期间渲染的 Markdown 文本：按节拍合并增量，避免每个字都整段重排与重新高亮 */
@@ -742,7 +745,7 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
                 {{ liveConnectorLabel }}
               </div>
 
-              <!-- AI 消息且 Markdown 开启：正文按净化后的 HTML 渲染，流式期间实时成型 -->
+              <!-- AI / NPC 消息且 Markdown 开启：正文按净化后的 HTML 渲染，流式期间实时成型 -->
               <template v-if="useMarkdown">
                 <div
                   ref="markdownBody"
