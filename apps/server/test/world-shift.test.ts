@@ -416,6 +416,7 @@ describe('安排 AI 角色上班', () => {
     const ai = map.json.map.actors.find((row: any) => row.id === aiActorId)
     expect(ai.locationId).toBe(cafeLocationId)
     expect(ai.activityKind).toBe('working')
+    expect(ai.shiftEndsAt).toMatch(/^\d{2}:\d{2}$/)
 
     const session = await sql<{ id: string }>(
       `SELECT id FROM world_shift_sessions WHERE actor_id = $1 AND status = 'open'`,
