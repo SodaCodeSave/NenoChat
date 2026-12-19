@@ -137,7 +137,7 @@ export const worldApi = {
   definition: (worldId: string) => http.get<{ definition: WorldDefinition }>(p(`/world/${worldId}/definition`)),
   /** 保存整份定义；失败时 errors 是逐条原因，直接展示给用户 */
   saveDefinition: (worldId: string, definition: WorldDefinition) =>
-    http.put<{ ok: boolean; errors?: string[]; added?: number; removed?: number }>(
+    http.put<{ ok: boolean; definition?: WorldDefinition; errors?: string[]; added?: number; removed?: number }>(
       p(`/world/${worldId}/definition`),
       definition,
     ),

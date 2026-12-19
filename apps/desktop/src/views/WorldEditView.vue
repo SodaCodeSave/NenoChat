@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -12,6 +12,7 @@ import { definitionIssues, normalizeDefinition } from '@/components/world/defini
 import { ApiError } from '@/api/http'
 import { worldApi } from '@/api/world'
 import { useWorldStore } from '@/stores/world'
+import { useAuthStore } from '@/stores/auth'
 
 /**
  * 整份定义的编辑页。
@@ -21,6 +22,7 @@ import { useWorldStore } from '@/stores/world'
 const route = useRoute()
 const router = useRouter()
 const world = useWorldStore()
+const auth = useAuthStore()
 
 const worldId = computed(() => String(route.params.worldId ?? ''))
 const definition = ref<WorldDefinition | null>(null)
@@ -29,10 +31,21 @@ const loading = ref(true)
 const saving = ref(false)
 const error = ref<unknown>('')
 const savedAt = ref(0)
+const needsReload = ref(false)
+const draftKey = computed(() => auth.draftOwner ? `world-edit-draft:${JSON.stringify([auth.draftOwner, worldId.value])}` : '')
 
 const dirty = computed(() => !!definition.value && JSON.stringify(definition.value) !== snapshot.value)
 const issues = computed(() => (definition.value ? definitionIssues(definition.value) : []))
-const canSave = computed(() => dirty.value && !saving.value && issues.value.length === 0)
+const canSave = computed(() => dirty.value && !saving.value && !needsReload.value && issues.value.length === 0)
+
+watch(definition, (value) => {
+  if (!draftKey.value || !value || loading.value || saving.value) return
+  try {
+    if (dirty.value) localStorage.setItem(draftKey.value, JSON.stringify(value))
+    else localStorage.removeItem(draftKey.value)
+  } catch { /* storage may be unavailable */ }
+}, { deep: true })
+onBeforeRouteLeave(() => !dirty.value || window.confirm('有未保存的改动，确定离开吗？草稿会保存在本机。'))
 
 const statusText = computed(() => {
   if (error.value) return errorText(error.value)
@@ -51,6 +64,10 @@ async function load(): Promise<void> {
     const normalized = normalizeDefinition(loaded)
     definition.value = normalized
     snapshot.value = JSON.stringify(normalized)
+    try {
+      const stored = draftKey.value && localStorage.getItem(draftKey.value)
+      if (stored && window.confirm('发现本机未保存的编辑草稿，是否恢复？')) definition.value = normalizeDefinition(JSON.parse(stored))
+    } catch { /* ignore invalid or unavailable drafts */ }
   } catch (e) {
     error.value = e instanceof ApiError ? e : '读不到这份定义'
   } finally {
@@ -63,11 +80,25 @@ async function save(): Promise<void> {
   saving.value = true
   error.value = ''
   try {
-    await worldApi.saveDefinition(worldId.value, definition.value)
-    // 服务端会写回新增条目的 id：重新读一遍，第二次保存才不会重复新增
-    await load()
-    await world.loadWorlds(true)
+    const result = await worldApi.saveDefinition(worldId.value, definition.value)
+    // 新服务端直接返回已分配 ID 的定义；旧服务端需要重新读取。
+    if (result?.definition) {
+      definition.value = normalizeDefinition(result.definition)
+      snapshot.value = JSON.stringify(definition.value)
+    } else {
+      try {
+        const { definition: canonical } = await worldApi.definition(worldId.value)
+        definition.value = normalizeDefinition(canonical)
+        snapshot.value = JSON.stringify(definition.value)
+      } catch {
+        needsReload.value = true
+        error.value = '保存请求已成功，但无法读取已保存的定义。请重新进入编辑页后再修改，避免重复新增。'
+        return
+      }
+    }
     savedAt.value = Date.now()
+    try { if (draftKey.value) localStorage.removeItem(draftKey.value) } catch { /* unavailable */ }
+    try { await world.loadWorlds(true) } catch { /* 列表刷新失败不代表保存失败 */ }
   } catch (e) {
     if (e instanceof ApiError && Array.isArray(e.details) && e.details.length > 0) {
       error.value = e.details.map((row) => String(row)).join('；')

@@ -7,6 +7,8 @@ import type { WorldDefinition } from '@nenochat/shared'
 
 const definition = vi.fn()
 const saveDefinition = vi.fn()
+const owner = vi.hoisted(() => ({ value: null as readonly [string, string] | null }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ get draftOwner() { return owner.value } }) }))
 
 vi.mock('@/api/world', () => ({
   worldApi: {
@@ -81,6 +83,8 @@ async function mountWith(loaded: WorldDefinition): Promise<void> {
 beforeEach(() => {
   definition.mockReset()
   saveDefinition.mockReset()
+  owner.value = null
+  localStorage.clear()
 })
 
 afterEach(() => {
@@ -94,6 +98,17 @@ function saveButton(): HTMLButtonElement {
 }
 
 describe('编辑页', () => {
+  it('只恢复当前账号和世界的本机编辑草稿', async () => {
+    owner.value = ['server', 'user']
+    const draft = baseDefinition()
+    draft.name = '恢复的城'
+    localStorage.setItem(`world-edit-draft:${JSON.stringify([owner.value, 'w1'])}`, JSON.stringify(draft))
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await mountWith(baseDefinition())
+    expect([...host.querySelectorAll('input')].some((row) => row.value === '恢复的城')).toBe(true)
+    expect(saveButton().disabled).toBe(false)
+    vi.unstubAllGlobals()
+  })
   it('读到当前定义，先渲染出来，没有改动时不让保存', async () => {
     await mountWith(baseDefinition())
 
@@ -175,6 +190,36 @@ describe('编辑页', () => {
     await flush()
 
     expect(host.textContent).toContain('先把人挪走')
+  })
+
+  it('使用保存响应中的规范定义，不再依赖后续读取', async () => {
+    await mountWith(baseDefinition())
+    const input = [...host.querySelectorAll('input')].find((row) => row.value === '河岸小镇')!
+    input.value = '新城'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    const canonical = baseDefinition()
+    canonical.name = '新城'
+    saveDefinition.mockResolvedValue({ ok: true, definition: canonical })
+    saveButton().click()
+    await flush()
+    expect(definition).toHaveBeenCalledTimes(1)
+    expect(host.textContent).toContain('已保存')
+    expect(saveButton().disabled).toBe(true)
+  })
+
+  it('旧服务端保存成功但读取失败时阻止重复保存', async () => {
+    await mountWith(baseDefinition())
+    const input = [...host.querySelectorAll('input')].find((row) => row.value === '河岸小镇')!
+    input.value = '新城'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    saveDefinition.mockResolvedValue({ ok: true })
+    definition.mockRejectedValueOnce(new Error('offline'))
+    saveButton().click()
+    await flush()
+    expect(host.textContent).toContain('保存请求已成功')
+    expect(saveButton().disabled).toBe(true)
   })
 
   it('定义有问题时保存按钮直接禁用', async () => {

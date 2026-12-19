@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -67,6 +67,23 @@ const creating = ref(false)
 const error = ref<unknown>('')
 const draft = ref<WorldDefinition | null>(null)
 const warnings = ref<string[]>([])
+const draftKey = computed(() => auth.draftOwner ? `world-create-draft:${JSON.stringify(auth.draftOwner)}` : '')
+watch([draft, prompt, name], () => {
+  if (!draftKey.value) return
+  try { localStorage.setItem(draftKey.value, JSON.stringify({ draft: draft.value, prompt: prompt.value, name: name.value })) } catch { /* unavailable */ }
+}, { deep: true })
+onMounted(() => {
+  try {
+    const stored = draftKey.value && localStorage.getItem(draftKey.value)
+    if (stored && window.confirm('发现本机造城草稿，是否恢复？')) {
+      const value = JSON.parse(stored)
+      prompt.value = typeof value.prompt === 'string' ? value.prompt : ''
+      name.value = typeof value.name === 'string' ? value.name : ''
+      draft.value = value.draft ? normalizeDefinition(value.draft) : null
+    }
+  } catch { /* ignore invalid or unavailable drafts */ }
+})
+onBeforeRouteLeave(() => creating.value || !(draft.value || prompt.value.trim() || name.value.trim()) || window.confirm('草稿尚未建城，确定离开吗？草稿会保存在本机。'))
 
 const issues = computed(() => (draft.value ? definitionIssues(draft.value) : []))
 const canGenerate = computed(() => prompt.value.trim().length >= 4 && !generating.value)
@@ -86,6 +103,8 @@ function useExample(text: string): void {
 
 async function generate(): Promise<void> {
   if (!canGenerate.value) return
+  if (draft.value && !window.confirm('重新起草会替换当前草稿，确定继续吗？')) return
+  const original = JSON.stringify(draft.value)
   generating.value = true
   error.value = ''
   warnings.value = []
@@ -94,8 +113,12 @@ async function generate(): Promise<void> {
       prompt: prompt.value.trim(),
       ...(name.value.trim() ? { name: name.value.trim() } : {}),
     })
-    draft.value = normalizeDefinition(result.definition)
-    warnings.value = result.warnings ?? []
+    if (JSON.stringify(draft.value) === original) {
+      draft.value = normalizeDefinition(result.definition)
+      warnings.value = result.warnings ?? []
+    } else {
+      error.value = '草稿在生成期间发生了变化，已保留当前编辑内容。'
+    }
   } catch (e) {
     error.value = e instanceof ApiError ? e : '造城失败，换个描述再试'
   } finally {
@@ -109,6 +132,7 @@ async function create(): Promise<void> {
   error.value = ''
   try {
     const { worldId } = await worldApi.createFromDefinition(draft.value)
+    try { if (draftKey.value) localStorage.removeItem(draftKey.value) } catch { /* unavailable */ }
     await world.loadWorlds(true)
     await router.push(`/world/${worldId}`)
   } catch (e) {
