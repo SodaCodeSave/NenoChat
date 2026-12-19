@@ -3,6 +3,21 @@
  * 保证「地图上看到的」和「聊天里说得出来的」是同一份数据。
  */
 
+export interface WorldChatScenePerson {
+  actorId: string
+  name: string
+  role: string
+  locationName: string | null
+  present: boolean
+  canMention: boolean
+}
+
+export interface WorldChatScene {
+  worldId: string
+  locationName: string | null
+  people: WorldChatScenePerson[]
+}
+
 export interface WorldSummary {
   id: string
   ownerId: string

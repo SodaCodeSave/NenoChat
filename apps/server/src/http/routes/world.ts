@@ -21,6 +21,7 @@ import * as repo from '../../db/repo/world'
 import * as worldService from '../../services/world-service'
 import * as worldGenerator from '../../services/world-generator'
 import { err } from '../../util/errors'
+import { readWorldChatScene } from '../../services/world-chat-scene'
 
 /**
  * World 的读写接口。
@@ -333,6 +334,13 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     if (!conversation || conversation.ai_owner_user_id !== userId) throw err.notFound('会话不存在')
     await worldService.unbindConversationWorld(db, conversationId)
     return { ok: true }
+  })
+
+  app.get('/ai/sessions/:conversationId/world/scene', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const userId = await requireUserId(request)
+    const { conversationId } = request.params as { conversationId: string }
+    return { scene: await readWorldChatScene(db, conversationId, userId) }
   })
 
   /** 会话当前接入的 World（没有就是 null，客户端据此显示「接入城市」入口） */
