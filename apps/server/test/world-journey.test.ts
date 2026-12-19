@@ -47,7 +47,7 @@ function startMock(): Promise<number> {
       req.on('data', (chunk) => { raw += chunk })
       req.on('end', () => {
         const input = JSON.parse(raw) as { stream?: boolean; messages: LlmMessage[] }
-        const text = input.messages.filter((row) => row.role === 'user').at(-1)?.content ?? ''
+        const text = input.messages.filter((row) => row.role === 'user').at(-1)?.content?.split(/\r?\n\r?\n/u).at(-1)?.trim() ?? ''
         const npc = input.messages.some((row) => row.role === 'system' && row.content?.includes('你现在是'))
         const tool = input.messages.filter((row) => row.role === 'tool').at(-1)?.content ?? null
         calls.push({ text, npc, tool })
