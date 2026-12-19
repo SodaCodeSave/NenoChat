@@ -1,0 +1,124 @@
+import { testDatabaseUrl } from './helpers/pg'
+import { Client } from 'pg'
+import { mkdtempSync, rmSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, beforeAll, expect, it } from 'vitest'
+import type { FastifyInstance } from 'fastify'
+import type { WorldClockSnapshot } from '@nenochat/shared'
+
+const dataDir = mkdtempSync(path.join(os.tmpdir(), 'nenochat-clock-api-'))
+process.env.NODE_ENV = 'test'
+process.env.DATA_DIR = dataDir
+process.env.DATABASE_URL = testDatabaseUrl(import.meta.url)
+process.env.LOG_LEVEL = 'fatal'
+process.env.JWT_SECRET = 'test-jwt-secret-at-least-16-chars'
+process.env.SECRET_KEY = 'test-aes-secret-at-least-16-chars'
+
+let app: FastifyInstance
+let token = ''
+let outsiderToken = ''
+let worldId = ''
+let actorId = ''
+const clockPath = () => `/world/${worldId}/clock`
+
+async function api<T = any>(
+  method: 'GET' | 'POST' | 'PATCH',
+  url: string,
+  body?: unknown,
+  authToken = token,
+): Promise<{ status: number; body: T }> {
+  const result = await app.inject({
+    method,
+    url: `/api/v1${url}`,
+    headers: authToken ? { authorization: `Bearer ${authToken}` } : {},
+    ...(body === undefined ? {} : { payload: body as object }),
+  })
+  return { status: result.statusCode, body: result.json() as T }
+}
+
+async function sql<T = any>(query: string, params: unknown[] = []): Promise<T[]> {
+  const db = new Client({ connectionString: process.env.DATABASE_URL })
+  await db.connect()
+  try {
+    return (await db.query(query, params)).rows as T[]
+  } finally {
+    await db.end()
+  }
+}
+
+async function newWorld() {
+  const result = await api('POST', '/world', { name: '虚拟时间测试镇' })
+  expect(result.status).toBe(200)
+  worldId = result.body.worldId
+  actorId = result.body.actorId
+}
+
+async function clock() {
+  const response = await api<{ clock: WorldClockSnapshot }>('GET', clockPath())
+  expect(response.status).toBe(200)
+  return response.body.clock
+}
+
+async function jump(hhmm: string) {
+  const response = await api<{ clock: WorldClockSnapshot }>('POST', clockPath() + '/jump', { hhmm })
+  expect(response.status).toBe(200)
+  return response.body.clock
+}
+
+async function freezeAt(local: string) {
+  const response = await api('PATCH', clockPath(), { mode: 'virtual', rate: 0 })
+  expect(response.status).toBe(200)
+  // Seed only this test world's starting calendar, so tests never depend on the machine clock.
+  await sql('UPDATE worlds SET tz = $1, clock_anchor_virtual = $2 WHERE id = $3', [
+    'Asia/Shanghai', Date.parse(`${local}:00+08:00`), worldId,
+  ])
+}
+
+beforeAll(async () => {
+  const { buildApp } = await import('../src/app')
+  app = await buildApp()
+  await app.ready()
+  async function register(username: string) {
+    const response = await api('POST', '/auth/register', {
+      username, password: 'pass12345', displayName: username,
+      device: { id: `device-${username}`, name: 'clock-test', platform: 'win32', appVersion: '1.0.0' },
+    })
+    expect(response.status).toBeLessThan(300)
+    return response.body.tokens.accessToken as string
+  }
+  token = await register('clock_owner')
+  outsiderToken = await register('clock_outsider')
+  const settings = await api('PATCH', '/settings', {
+    worldRoutinesEnabled: false, worldNeedsEnabled: false, worldNpcCustomers: false,
+  })
+  expect(settings.status).toBe(200)
+})
+
+afterAll(async () => {
+  await app?.close()
+  const { closeDb } = await import('../src/db')
+  await closeDb()
+  if (dataDir.startsWith(path.join(os.tmpdir(), 'nenochat-clock-api-'))) {
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+it('个人计划按世界时钟定日，仅本人可确认和取消', async () => {
+  await newWorld()
+  await freezeAt('2026-06-01T23:30')
+  const base = `/world/${worldId}/appointments`
+  expect((await api('POST', base, { title: '散步', hhmm: '25:00' })).status).toBe(400)
+  const created = await api('POST', base, { title: '散步', hhmm: '01:00' })
+  expect(created.status).toBe(200)
+  expect(created.body).toMatchObject({ status: 'draft', tz: 'Asia/Shanghai', targetAt: Date.parse('2026-06-02T01:00:00+08:00') })
+  const id = created.body.id
+  expect((await api('GET', base, undefined, outsiderToken)).status).toBe(404)
+  expect((await api('POST', `${base}/${id}/confirm`, {}, outsiderToken)).status).toBe(404)
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ status: 'draft', due: false })
+  expect((await api('POST', `${base}/${id}/confirm`, {})).status).toBe(200)
+  await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-02T01:00:00+08:00'), worldId])
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ status: 'confirmed', due: true })
+  expect((await api('POST', `${base}/${id}/cancel`, {})).status).toBe(200)
+  expect((await api('GET', base)).body.appointments).toEqual([])
+})

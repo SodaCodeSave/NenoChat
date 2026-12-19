@@ -11,6 +11,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useServersStore } from '@/stores/servers'
 import WorldInventory from '@/components/world/WorldInventory.vue'
 import WorldClockControls from '@/components/world/WorldClockControls.vue'
+import WorldAppointments from '@/components/world/WorldAppointments.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
 
@@ -374,6 +375,7 @@ watch(worldId, async () => {
           <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
           <WorldHousing :map="map" @changed="refresh" />
           <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
+          <WorldAppointments :world-id="worldId" />
           <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
         </div>
       </aside>

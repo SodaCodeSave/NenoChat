@@ -68,7 +68,15 @@ export interface PurchaseOutcome {
   detail?: string
 }
 
+export interface WorldAppointment {
+  id: string; title: string; targetAt: number; tz: string
+  status: 'draft' | 'confirmed'; due: boolean
+}
+
 export const worldApi = {
+  appointments: (id: string) => http.get<{ appointments: WorldAppointment[] }>(p(`/world/${encodeURIComponent(id)}/appointments`)),
+  createAppointment: (id: string, body: { title: string; hhmm: string }) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/appointments`), body),
+  appointmentAction: (id: string, appointmentId: string, action: 'confirm' | 'cancel') => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}/${action}`), {}),
   receiptOptions: (worldId: string, messageId: string) => http.get<{ options: Array<{ name: string; location: string }> }>(p(`/world/${encodeURIComponent(worldId)}/action-receipts/${encodeURIComponent(messageId)}/options`)),
   templates: () => http.get<{ templates: Array<{ id: string; name: string; tz: string }> }>(p('/world/templates')),
   list: () => http.get<{ worlds: WorldSummary[] }>(p('/world')),

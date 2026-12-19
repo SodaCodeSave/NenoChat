@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { FastifyInstance } from 'fastify'
 import {
@@ -15,7 +16,11 @@ import {
   WorldQuerySchema,
   listWorldTemplates,
 } from '@nenochat/shared'
-import { getDb, one } from '../../db'
+import { all, getDb, one, run } from '../../db'
+import { withTx } from '../../db/tx'
+import type { WorldRow } from '../../db/repo/world'
+import { lockWorldClock, snapshotWorldClock } from '../../services/world-clock'
+import { nextWorldClockOccurrence } from '../../services/world-clock-math'
 import { parse } from '../plugins/validate'
 import { requireUserId } from '../plugins/auth'
 import { rateLimit } from '../plugins/rate-limit'
@@ -103,6 +108,43 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(JumpWorldClockSchema, request.body)
     return { clock: await updateOwnedClock(db, worldId, userId, input) }
   })
+
+  // 个人计划只反映用户自己的确认，不代表任何角色同意或会自动赴约。
+  app.get('/world/:worldId/appointments', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const clock = await readOwnedClock(db, worldId, ownerId)
+    const appointments = await all<{ id: string; title: string; target_at: number; tz: string; status: string }>(db,
+      "SELECT id, title, target_at, tz, status FROM world_appointments WHERE owner_id = ? AND world_id = ? AND status <> 'cancelled' ORDER BY target_at", [ownerId, worldId])
+    return { appointments: appointments.map((a) => ({ id: a.id, title: a.title, targetAt: a.target_at, tz: a.tz, status: a.status, due: a.target_at <= clock.worldNow })) }
+  })
+
+  app.post('/world/:worldId/appointments', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(z.object({ title: z.string().trim().min(1).max(120), hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }), request.body)
+    return withTx(db, async (tx) => {
+      await lockWorldClock(tx, worldId)
+      const world = await one<WorldRow>(tx, 'SELECT * FROM worlds WHERE id = ? AND owner_id = ?', [worldId, ownerId])
+      if (!world) throw err.notFound('世界不存在')
+      const clock = snapshotWorldClock(world)
+      const id = randomUUID()
+      const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm)
+      await run(tx, 'INSERT INTO world_appointments (id, owner_id, world_id, title, target_at, tz, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [id, ownerId, worldId, input.title, targetAt, clock.tz, 'draft', Date.now()])
+      return { id, targetAt, tz: clock.tz, status: 'draft' }
+    })
+  })
+
+  for (const action of ['confirm', 'cancel'] as const) {
+    app.post(`/world/:worldId/appointments/:appointmentId/${action}`, async (request) => {
+      const ownerId = await requireUserId(request)
+      const { worldId, appointmentId } = request.params as { worldId: string; appointmentId: string }
+      await readOwnedClock(db, worldId, ownerId)
+      const updated = await one(db, `UPDATE world_appointments SET status = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND status ${action === 'confirm' ? "= 'draft'" : "<> 'cancelled'"} RETURNING id`, [action === 'confirm' ? 'confirmed' : 'cancelled', appointmentId, ownerId, worldId])
+      if (!updated) throw err.notFound('计划不存在或状态已变更')
+      return { ok: true }
+    })
+  }
 
   app.get('/world/:worldId', async (request) => {
     const userId = await requireUserId(request)
