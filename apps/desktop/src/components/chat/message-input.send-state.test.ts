@@ -54,7 +54,7 @@ describe('输入框发送中 / 失败态', () => {
   })
 
   it('父组件把发送结果回传输入框，普通会话走可回滚发送', () => {
-    expect(conversationSource).toContain('messageInput.value?.failSend(content, reason, attachments)')
+    expect(conversationSource).toContain('messages.rememberComposerFailure(id, { ...item, reason })')
     expect(conversationSource).toContain('messageInput.value?.finishSend()')
     expect(conversationSource).toContain('composerSend: true')
   })
@@ -62,8 +62,8 @@ describe('输入框发送中 / 失败态', () => {
   it('可回滚发送失败时撤掉乐观行且不入 outbox', () => {
     expect(messagesSource).toContain('composerSend?: boolean')
     expect(messagesSource).toContain('if (options.composerSend) {')
-    expect(messagesSource).toContain('m.id !== optimistic.id && m.clientNonce !== nonce')
-    expect(messagesSource).toContain('await deleteByNonce(serverId.value, nonce)')
+    expect(messagesSource).toContain('m.id !== optimistic.id')
+    expect(messagesSource).toContain('if (!options.composerSend && hasLocalDb() && serverId.value)')
   })
 
   it('AI 消息发出后立刻解除输入框发送中状态', () => {
@@ -87,8 +87,10 @@ describe('输入框发送中 / 失败态', () => {
   it('用户消息已发出后生成失败只提示，不回填输入框', () => {
     // 回填会让用户以为没发出去而再发一遍，服务端就多回一轮
     expect(conversationSource).toContain('let sent = false')
-    expect(conversationSource).toContain('if (sent) showToast(reason)')
-    expect(conversationSource).toContain("else fail(e, '发送失败')")
+    expect(conversationSource).toContain('消息已发送，AI 回复未生成')
+    expect(conversationSource).toContain('submitComposerMessage(conversationId.value, item, false)')
+    expect(conversationSource).toContain('clientNonce: item.clientNonce')
+    expect(inputSource).toContain("writeDraft(props.conversationId, '')")
     expect(conversationSource).not.toContain("fail(e, 'AI 生成失败')")
   })
 })

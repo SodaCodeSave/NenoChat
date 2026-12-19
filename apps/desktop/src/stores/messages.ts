@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import {
   MessageType,
+  type AttachmentRef,
   ulid,
   type Message,
   type MessageMeta,
@@ -62,8 +63,20 @@ export interface SendOptions {
    * 不传则内部生成，保证每次发送都有唯一幂等键。
    */
   clientNonce?: string
-  /** 输入框发送：失败时撤掉乐观行交由输入框回填重试，不落 failed 行与 outbox */
+  /** 输入框发送：乐观行只保存在内存，确认后才写入本地镜像；失败不进入 outbox */
   composerSend?: boolean
+}
+
+export interface FailedComposerMessage {
+  clientNonce: string
+  content: string
+  reason: string
+  directType?: 'image' | 'file' | 'sticker'
+  stickerId?: string
+  replyTo: Message | null
+  mentions?: { userIds: string[]; mentionAll: boolean }
+  attachments?: AttachmentRef[]
+  actorMentions?: string[]
 }
 
 /**
@@ -79,6 +92,24 @@ export const useMessagesStore = defineStore('messages', () => {
    */
   const buckets = shallowRef<Record<string, ConversationMessages>>({})
   const sending = ref(false)
+  // Failed composer submissions are deliberately process-local: no draft, SQLite, or outbox.
+  const failedComposer = shallowRef<Record<string, FailedComposerMessage[]>>({})
+
+  function rememberComposerFailure(id: string, failure: FailedComposerMessage): void {
+    if (messagesOf(id).some((m) => m.clientNonce === failure.clientNonce && m.localStatus !== 'pending' && m.localStatus !== 'failed')) return
+    const list = failedComposer.value[id] ?? []
+    const previous = list.findIndex((item) => item.clientNonce === failure.clientNonce)
+    const next = [...list]
+    if (previous < 0) next.push(failure)
+    else next[previous] = failure
+    failedComposer.value = { ...failedComposer.value, [id]: next }
+  }
+
+  function dismissComposerFailure(id: string, nonce: string): void {
+    const list = failedComposer.value[id]
+    if (!list?.some((item) => item.clientNonce === nonce)) return
+    failedComposer.value = { ...failedComposer.value, [id]: list.filter((item) => item.clientNonce !== nonce) }
+  }
 
   const serverId = computed(() => useServersStore().currentId ?? '')
   const myId = computed(() => useAuthStore().user?.id ?? '')
@@ -231,7 +262,7 @@ export const useMessagesStore = defineStore('messages', () => {
       messages: sortAndTrim([...bucket.messages.filter((m) => m.clientNonce !== nonce), optimistic]),
     }))
 
-    if (hasLocalDb() && serverId.value) {
+    if (!options.composerSend && hasLocalDb() && serverId.value) {
       await deleteByNonce(serverId.value, nonce)
       await insertPending(serverId.value, optimistic)
     }
@@ -267,10 +298,9 @@ export const useMessagesStore = defineStore('messages', () => {
         patchBucket(conversationId, (bucket) => ({
           ...bucket,
           messages: bucket.messages.filter(
-            (m) => m.id !== optimistic.id && m.clientNonce !== nonce,
+            (m) => m.id !== optimistic.id,
           ),
         }))
-        if (hasLocalDb() && serverId.value) await deleteByNonce(serverId.value, nonce)
         throw e
       }
       const reason = e instanceof Error ? e.message : '发送失败'
@@ -339,6 +369,7 @@ export const useMessagesStore = defineStore('messages', () => {
 
   /** 服务端回执：剔除同 nonce 的临时行，再按 id 合并权威消息（不能直接 concat） */
   async function applyConfirmed(conversationId: string, nonce: string, message: Message): Promise<void> {
+    dismissComposerFailure(conversationId, nonce)
     patchBucket(conversationId, (bucket) => ({
       ...bucket,
       messages: merge(
@@ -354,6 +385,7 @@ export const useMessagesStore = defineStore('messages', () => {
 
   /** 收到其他端或本端广播的新消息 */
   async function applyCreated(message: Message): Promise<void> {
+    if (message.clientNonce) dismissComposerFailure(message.conversationId, message.clientNonce)
     patchBucket(message.conversationId, (bucket) => ({
       ...bucket,
       messages: merge(
@@ -450,12 +482,16 @@ export const useMessagesStore = defineStore('messages', () => {
   }
 
   function reset(): void {
+    failedComposer.value = {}
     buckets.value = {}
   }
 
   return {
     buckets,
     sending,
+    failedComposer,
+    rememberComposerFailure,
+    dismissComposerFailure,
     messagesOf,
     lastMessageOf,
     loadInitial,

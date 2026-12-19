@@ -7,7 +7,7 @@ import { resolveFileUrl } from '@/api/http'
 import { messageApi, conversationApi } from '@/api/endpoints'
 import { canEditMessage } from '@/composables/message-edit'
 import { useRoute, useRouter } from 'vue-router'
-import { ChatMode, SenderType, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
+import { ChatMode, SenderType, ulid, type AttachmentRef, type Message, type Sticker } from '@nenochat/shared'
 import ChatHeader from '@/components/chat/ChatHeader.vue'
 import { resolveGenerationPhase } from '@/components/chat/generation-phase'
 import MemberSidebar from '@/components/chat/MemberSidebar.vue'
@@ -43,7 +43,8 @@ import { useConversationsStore } from '@/stores/conversations'
 import { useDebugStore } from '@/stores/debug'
 import { useMembersStore } from '@/stores/members'
 import type { MemberWithUser } from '@/stores/members'
-import { useMessagesStore } from '@/stores/messages'
+import { useMessagesStore, type FailedComposerMessage } from '@/stores/messages'
+import { useServersStore } from '@/stores/servers'
 import { useSystemNotificationsStore } from '@/stores/system-notifications'
 import { useTypingStore } from '@/stores/typing'
 import { useUiStore } from '@/stores/ui'
@@ -61,6 +62,7 @@ const ai = useAiStore()
 const conversations = useConversationsStore()
 const members = useMembersStore()
 const messages = useMessagesStore()
+const serverStore = useServersStore()
 const debug = useDebugStore()
 const typing = useTypingStore()
 const notifications = useSystemNotificationsStore()
@@ -716,6 +718,7 @@ watch(
     // 离开旧会话时把输入状态与兜底定时器一并清掉
     if (prev && prev !== next) typing.clear(prev)
     activeConversationId = next
+    sendError.value = null
     replyTo.value = null
     editing.value = null
     unreadAfterSeq.value = null
@@ -744,8 +747,76 @@ function toggleMembers(): void {
   ui.toggleMembersPanel()
 }
 
-/** AI 一轮生成可能跑十几秒，期间的重复提交直接丢掉，避免同一条被发两次 */
+/** 失败的提交不进入聊天记录或草稿，只在本次客户端运行内显示。 */
 const turnBusy = ref(false)
+const retryingNonce = ref<string | null>(null)
+const failedSubmissions = computed(() => {
+  const confirmed = new Set(allMessages.value.filter((m) => m.localStatus !== 'pending').map((m) => m.clientNonce))
+  return (messages.failedComposer[conversationId.value] ?? []).filter((item) => !confirmed.has(item.clientNonce))
+})
+
+async function submitComposerMessage(id: string, item: FailedComposerMessage, fromInput: boolean): Promise<void> {
+  const account = auth.user?.id
+  const server = serverStore.currentId
+  const sameAccount = () => auth.user?.id === account && serverStore.currentId === server
+  const current = () => sameAccount() && conversationId.value === id
+  const finish = () => {
+    if (fromInput && current()) messageInput.value?.finishSend()
+  }
+  if (turnBusy.value) {
+    finish()
+    if (fromInput || item.directType) messages.rememberComposerFailure(id, { ...item, reason: '上一条消息还在处理' })
+    return
+  }
+  turnBusy.value = true
+  if (!fromInput) retryingNonce.value = item.clientNonce
+  let sent = false
+  const needsAiReply = !item.directType && conversations.byId.get(id)?.type === 'ai'
+  const onSent = () => {
+    sent = true
+    if (sameAccount()) messages.dismissComposerFailure(id, item.clientNonce)
+    finish()
+  }
+  if (current()) sendError.value = null
+  try {
+    if (needsAiReply) {
+      const extra = item.actorMentions?.length ? { actorMentions: item.actorMentions } : undefined
+      await ai.sendTurn(id, item.content, item.replyTo, item.attachments, extra, onSent, item.clientNonce)
+    } else {
+      typing.stopTyping(id)
+      await messages.send({
+        conversationId: id,
+        clientNonce: item.clientNonce,
+        content: item.content,
+        type: item.directType,
+        meta: {
+          ...(item.mentions ? { mentions: item.mentions.userIds, mentionAll: item.mentions.mentionAll } : {}),
+          ...(item.attachments?.length ? { attachments: item.attachments } : {}),
+          ...(item.stickerId ? { stickerId: item.stickerId } : {}),
+        },
+        replyToId: item.replyTo?.id ?? null,
+        composerSend: true,
+      })
+      onSent()
+    }
+  } catch (e) {
+    if (!sameAccount()) return
+    const reason = errorText(e, sent ? 'AI 生成失败' : '发送失败')
+    if (sent) {
+      if (current()) {
+        sendError.value = e ?? reason
+        showToast('消息已发送，AI 回复未生成')
+      }
+    } else {
+      messages.rememberComposerFailure(id, { ...item, reason })
+    }
+  } finally {
+    finish()
+    turnBusy.value = false
+    retryingNonce.value = null
+    if (sent && current()) void nextTick(() => messageList.value?.scrollToBottomOnSend())
+  }
+}
 
 /** /model 的候选模型：账号下各服务商启用的模型，同名模型按 供应商/模型名 区分 */
 const slashModelCandidates = computed(() => listModelCandidates(ai.providers, ai.modelsByProvider))
@@ -787,95 +858,39 @@ async function handleSend(
   actorMentions?: string[],
 ): Promise<void> {
   const id = conversationId.value
-  sendError.value = null
-  const fail = (e: unknown, fallback: string): void => {
-    const reason = errorText(e, fallback)
-    messageInput.value?.failSend(content, reason, attachments)
-  }
-  try {
-    if (editing.value) {
-      const target = editing.value
-      editing.value = null
-      await messages.edit(target.id, content)
-      messageInput.value?.finishSend()
-      return
-    }
-
-    // 引导期：输入框里的内容当密钥处理，绝不发送成消息
-    if (agentGuide.value) {
-      const ok = await agent.submitKey(content)
-      if (!ok) showToast(errorText(agent.error, '验证失败'))
-      messageInput.value?.finishSend()
-      return
-    }
-
-    if (isAi.value) {
-      if (turnBusy.value) {
-        messageInput.value?.finishSend()
-        return
+  if (editing.value || agentGuide.value) {
+    try {
+      if (editing.value) {
+        const target = editing.value
+        editing.value = null
+        await messages.edit(target.id, content)
+      } else if (!(await agent.submitKey(content))) {
+        showToast(errorText(agent.error, '验证失败'))
       }
-      const target = replyTo.value
-      replyTo.value = null
-      turnBusy.value = true
-      // 发送即恢复贴底并平滑滚到底，哪怕此刻正在翻历史
-      messageList.value?.scrollToBottomOnSend()
-      // 用户消息一旦落地，后面的失败只可能是生成这一环：
-      // 此时绝不能把正文回填到输入框，否则用户会以为没发出去而再发一遍，AI 就回两遍
-      let sent = false
-      try {
-        // @ 到的世界人物随消息 meta 一起落库，服务端据此让对应 NPC 先应答
-        const extraMeta = actorMentions && actorMentions.length > 0 ? { actorMentions } : undefined
-        await ai.sendTurn(id, content, target, attachments ?? [], extraMeta, () => {
-          sent = true
-          // 输入框的「发送中」只覆盖用户消息发出，不含 AI 生成
-          messageInput.value?.finishSend()
-        })
-        messageInput.value?.finishSend()
-      } catch (e) {
-        const reason = errorText(e, 'AI 生成失败')
-        // 存原始异常，让 ErrorText 只解释一次；存 reason 会把解释拼两遍
-        sendError.value = e ?? reason
-        if (sent) showToast(reason)
-        else fail(e, '发送失败')
-      } finally {
-        turnBusy.value = false
-      }
-      return
+    } catch (e) {
+      showToast(errorText(e, '操作失败'))
+    } finally {
+      if (conversationId.value === id) messageInput.value?.finishSend()
     }
-
-    typing.stopTyping(id)
-    await messages.send({
-      conversationId: id,
-      content,
-      meta:
-        mentions && (mentions.mentionAll || mentions.userIds.length > 0)
-          ? { mentions: mentions.userIds, mentionAll: mentions.mentionAll }
-          : undefined,
-      replyToId: replyTo.value?.id ?? null,
-      composerSend: true,
-    })
-    replyTo.value = null
-    messageInput.value?.finishSend()
-    void nextTick(() => messageList.value?.scrollToBottomOnSend())
-  } catch (e) {
-    fail(e, '发送失败')
+    return
   }
+  const item = { clientNonce: ulid(), content, reason: '', replyTo: replyTo.value, mentions, attachments, actorMentions }
+  replyTo.value = null
+  await submitComposerMessage(id, item, true)
+}
+
+function retrySubmission(item: FailedComposerMessage): void {
+  if (turnBusy.value || aiGenerating.value || composerDisabled.value) return
+  void submitComposerMessage(conversationId.value, item, false)
 }
 
 async function handleAttachment(payload: {
   attachment: AttachmentRef
   type: 'image' | 'file'
 }): Promise<void> {
-  const id = conversationId.value
-  await messages.send({
-    conversationId: id,
-    content: '',
-    type: payload.type,
-    meta: { attachments: [payload.attachment] },
-    replyToId: replyTo.value?.id ?? null,
-  })
+  const item = { clientNonce: ulid(), content: '', reason: '', directType: payload.type, attachments: [payload.attachment], replyTo: replyTo.value }
   replyTo.value = null
-  void nextTick(() => messageList.value?.scrollToBottomOnSend())
+  await submitComposerMessage(conversationId.value, item, false)
 }
 
 async function handleSticker(sticker: Sticker): Promise<void> {
@@ -889,15 +904,9 @@ async function handleSticker(sticker: Sticker): Promise<void> {
     size: 0,
     url: sticker.url,
   }
-  await messages.send({
-    conversationId: id,
-    content: '',
-    type: 'sticker',
-    meta: { stickerId: sticker.id, attachments: [attachment] },
-    replyToId: replyTo.value?.id ?? null,
-  })
+  const item: FailedComposerMessage = { clientNonce: ulid(), content: '', reason: '', directType: 'sticker', attachments: [attachment], stickerId: sticker.id, replyTo: replyTo.value }
   replyTo.value = null
-  void nextTick(() => messageList.value?.scrollToBottomOnSend())
+  await submitComposerMessage(id, item, false)
 }
 
 function handleContext(payload: { id: string; x: number; y: number }): void {
@@ -1107,6 +1116,20 @@ onBeforeUnmount(() => {
           @toggle-select="toggleSelect"
           @branch="switchBranch"
         />
+
+        <div v-if="failedSubmissions.length" class="max-h-40 shrink-0 space-y-1.5 overflow-y-auto border-t border-line px-4 py-2" aria-live="polite">
+          <div v-for="item in failedSubmissions" :key="item.clientNonce" class="ml-auto max-w-[min(90%,32rem)] rounded-xl border border-danger/30 bg-danger/5 px-3 py-2">
+            <p v-if="item.content" class="line-clamp-3 whitespace-pre-wrap break-words text-sm text-text">{{ item.content }}</p>
+            <p v-if="item.attachments?.length" class="text-xs text-muted">{{ item.attachments.length }} 个附件</p>
+            <p class="mt-1 text-xs text-danger">发送失败 · <ErrorText :error="item.reason" /></p>
+            <div class="mt-1 flex items-center justify-end gap-3">
+              <button type="button" class="px-1 py-1.5 text-xs text-muted" :disabled="retryingNonce === item.clientNonce" @click="messages.dismissComposerFailure(conversationId, item.clientNonce)">移除</button>
+              <button type="button" class="px-1 py-1.5 text-xs font-medium text-accent disabled:opacity-50" :disabled="turnBusy || aiGenerating || composerDisabled" @click="retrySubmission(item)">
+                {{ retryingNonce === item.clientNonce ? '发送中…' : '重试发送' }}
+              </button>
+            </div>
+          </div>
+        </div>
 
         <p v-if="aiError" class="composer-bar-in border-t border-line bg-danger/10 px-4 py-2 text-[12px] text-danger">
           <ErrorText :error="aiError" />

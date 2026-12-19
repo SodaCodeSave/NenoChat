@@ -381,6 +381,12 @@ function dispatchSend(): void {
     attachments,
     actorMentions.length > 0 ? actorMentions : undefined,
   )
+  // 正文已提交给会话，立刻清除已保存草稿，不能在重启时恢复未发送的尝试。
+  if (!props.editing && !props.plain) {
+    lastDraft = ''
+    window.clearTimeout(draftTimer)
+    writeDraft(props.conversationId, '')
+  }
   text.value = ''
   if (props.aiMode) pendingAttachments.value = []
   closeMention()

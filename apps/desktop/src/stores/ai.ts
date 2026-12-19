@@ -888,10 +888,11 @@ export const useAiStore = defineStore('ai', () => {
     attachments: AttachmentRef[] = [],
     extraMeta?: MessageMeta,
     onSent?: (message: Message) => void,
+    clientNonce?: string,
   ): Promise<void> {
     const now = Date.now()
     const last = recentTurns.get(conversationId)
-    if (last && last.content === content.trim() && now - last.at < 700) return
+    if (!clientNonce && last && last.content === content.trim() && now - last.at < 700) return
     recentTurns.set(conversationId, { content: content.trim(), at: now })
 
     // 用户已经开口，上一轮的候选就该收起来
@@ -906,7 +907,7 @@ export const useAiStore = defineStore('ai', () => {
     if (!persona.isAssistant) await ensureSchedule(persona.id).catch(() => null)
 
     const images = attachments.filter((a) => a.kind === 'image')
-    const nonce = ulid()
+    const nonce = clientNonce ?? ulid()
     // clientNonce 必须与下面 generation 用的完全一致：
     // 服务端按 (sender, nonce) 做幂等，两个不同的值会插出第二条同样的用户消息
     const sent = await messages.send({

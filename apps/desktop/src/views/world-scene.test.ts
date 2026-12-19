@@ -46,7 +46,7 @@ describe('场景 @ 人物', () => {
   it('会话视图把候选喂给输入框，并把 @ 结果写进消息 meta', () => {
     const source = lf(conversationSource)
     expect(source).toContain(':world-actors="worldActors"')
-    expect(source).toContain('actorMentions && actorMentions.length > 0 ? { actorMentions } : undefined')
+    expect(source).toContain('item.actorMentions?.length ? { actorMentions: item.actorMentions } : undefined')
     expect(source).toContain('world.loadSessionWorld(conversationId.value)')
   })
 

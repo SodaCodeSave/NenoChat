@@ -114,7 +114,10 @@ describe('发送超时先回查再判失败', () => {
       store.send({ conversationId: 'c1', content: '在吗', clientNonce: 'nonce-miss', composerSend: true }),
     ).rejects.toThrow('请求超时')
     expect(store.messagesOf('c1')).toHaveLength(0)
-    expect(mocks.deleteByNonce).toHaveBeenCalled()
+    expect(mocks.insertPending).not.toHaveBeenCalled()
+    expect(mocks.deleteByNonce).not.toHaveBeenCalled()
+    expect(mocks.enqueue).not.toHaveBeenCalled()
+    expect(mocks.markFailed).not.toHaveBeenCalled()
   })
 
   it('业务错误不浪费一次回查，直接判失败', async () => {
@@ -138,5 +141,37 @@ describe('发送超时先回查再判失败', () => {
       store.send({ conversationId: 'c1', content: '在吗', clientNonce: 'nonce-offline' }),
     ).rejects.toThrow('连接已断开')
     expect(mocks.enqueue).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('输入框失败消息只存在客户端内存', () => {
+  const item = { clientNonce: 'nonce-retry', content: '在吗', reason: '断网', replyTo: null }
+
+  it('重试沿用原 nonce，确认后清掉失败条目，不新增第二行', async () => {
+    const store = useMessagesStore()
+    const options = { conversationId: 'c1', clientNonce: item.clientNonce, content: item.content, composerSend: true }
+    mocks.request.mockRejectedValueOnce(new Error('请求超时')).mockResolvedValueOnce({ message: confirmedMessage(item.clientNonce) })
+    await expect(store.send(options)).rejects.toThrow('请求超时')
+    store.rememberComposerFailure('c1', item)
+    store.rememberComposerFailure('c1', { ...item, reason: '仍未送达' })
+    expect(store.failedComposer.c1).toHaveLength(1)
+    expect(store.failedComposer.c2).toBeUndefined()
+    await store.send(options)
+    expect(mocks.request.mock.calls.map((call) => call[1].clientNonce)).toEqual(['nonce-retry', 'nonce-retry'])
+    expect(store.failedComposer.c1).toHaveLength(0)
+    expect(store.messagesOf('c1')).toHaveLength(1)
+  })
+
+  it('新客户端不恢复失败卡片，晚到的成功回执也会移除当前卡片', async () => {
+    const store = useMessagesStore()
+    store.rememberComposerFailure('c1', item)
+    expect(useMessagesStore(createPinia()).failedComposer).toEqual({})
+    await store.applyCreated(confirmedMessage(item.clientNonce))
+    expect(store.failedComposer.c1).toEqual([])
+    store.rememberComposerFailure('c1', item)
+    expect(store.failedComposer.c1).toEqual([])
+    store.rememberComposerFailure('c2', item)
+    store.reset()
+    expect(store.failedComposer).toEqual({})
   })
 })
