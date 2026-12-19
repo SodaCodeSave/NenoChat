@@ -281,4 +281,13 @@ it('消息在写入时定格绑定世界时间，跳时与调速可区分且客�
   await api('PATCH', clockPath(), { mode: 'real' })
   const real = await api('POST', '/messages', { conversationId, clientNonce: 'clock-test-3', type: 'text', content: '现实' })
   expect(real.body.message.meta?.worldTime).toBeUndefined()
+  await api('PATCH', clockPath(), { mode: 'virtual' })
+  await api('PATCH', '/settings', { nenoWorldEnabled: false })
+  try {
+    const disabled = await api('POST', '/messages', { conversationId, clientNonce: 'clock-test-disabled', type: 'text', content: '功能已关闭' })
+    expect(disabled.status).toBe(200)
+    expect(disabled.body.message.meta?.worldTime).toBeUndefined()
+  } finally {
+    await api('PATCH', '/settings', { nenoWorldEnabled: true })
+  }
 })

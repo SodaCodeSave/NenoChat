@@ -10,8 +10,7 @@ import {
 import type { Executor } from '../db'
 import { withTx } from '../db/tx'
 import { one, run } from '../db'
-import { lockWorldClock, snapshotWorldClock } from './world-clock'
-import type { WorldRow } from '../db/repo/world'
+import { snapshotWorldClock, type WorldClockSource } from './world-clock'
 import * as messagesRepo from '../db/repo/messages'
 import * as aiRepo from '../db/repo/ai'
 import type { MessageRow } from '../db/repo/messages'
@@ -88,25 +87,31 @@ function extractMentionIds(meta: MessageMeta | null): string[] {
 async function stampWorldTime(db: Executor, conversationId: string, ts: number, meta: MessageMeta | null): Promise<MessageMeta | null> {
   const clean = { ...(meta ?? {}) }
   delete clean.worldTime
-  const binding = await one<{ id: string }>(db, `SELECT w.id FROM ai_sessions s
+  // One consistent read is enough. The conversation sequence already serializes its writers.
+  // Do not lock the clock while holding that sequence: background scheduling locks it first.
+  const world = await one<WorldClockSource & { id: string; clock_jump_version: number; previous_meta: string | null }>(db, `
+    SELECT w.id, w.tz, w.clock_mode, w.clock_rate, w.clock_anchor_real, w.clock_anchor_virtual,
+           w.clock_jump_version, previous.meta AS previous_meta
+    FROM ai_sessions s
     JOIN conversations c ON c.id = s.conversation_id
     JOIN worlds w ON w.id = s.world_id AND w.owner_id = c.ai_owner_user_id
-    WHERE s.conversation_id = ?`, [conversationId])
-  if (binding) {
-    await lockWorldClock(db, binding.id)
-    const world = await one<WorldRow>(db, 'SELECT * FROM worlds WHERE id = ?', [binding.id])
-    if (world?.clock_mode === 'virtual') {
-      const clock = snapshotWorldClock(world, Math.max(ts, now()))
-      const previous = await one<{ meta: string | null }>(db,
-        'SELECT meta FROM messages WHERE conversation_id = ? ORDER BY seq DESC LIMIT 1', [conversationId])
-      let prior: MessageMeta['worldTime']
-      try { prior = previous?.meta ? (JSON.parse(previous.meta) as MessageMeta).worldTime : undefined } catch { /* old invalid metadata */ }
-      const boundary = prior?.worldId === world.id
-        ? prior.jump !== world.clock_jump_version ? 'jump' : prior.dayKey !== clock.dayKey ? 'day' : undefined
-        : undefined
-      clean.worldTime = { worldId: world.id, timestamp: clock.worldNow, tz: clock.tz,
-        dayKey: clock.dayKey, hhmm: clock.hhmm, jump: world.clock_jump_version, ...(boundary ? { boundary } : {}) }
-    }
+    LEFT JOIN user_settings u ON u.user_id = w.owner_id
+    LEFT JOIN LATERAL (
+      SELECT m.meta FROM messages m
+      WHERE m.conversation_id = c.id AND m.deleted_at IS NULL
+      ORDER BY m.seq DESC LIMIT 1
+    ) previous ON TRUE
+    WHERE s.conversation_id = ? AND w.clock_mode = 'virtual' AND COALESCE(u.neno_world_enabled, 1) <> 0
+  `, [conversationId])
+  if (world) {
+    const clock = snapshotWorldClock(world, Math.max(ts, now()))
+    let prior: MessageMeta['worldTime']
+    try { prior = world.previous_meta ? (JSON.parse(world.previous_meta) as MessageMeta).worldTime : undefined } catch { /* old invalid metadata */ }
+    const boundary = prior?.worldId === world.id
+      ? prior.jump !== world.clock_jump_version ? 'jump' : prior.dayKey !== clock.dayKey ? 'day' : undefined
+      : undefined
+    clean.worldTime = { worldId: world.id, timestamp: clock.worldNow, tz: clock.tz,
+      dayKey: clock.dayKey, hhmm: clock.hhmm, jump: world.clock_jump_version, ...(boundary ? { boundary } : {}) }
   }
   return Object.keys(clean).length ? clean : null
 }
