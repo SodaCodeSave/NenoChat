@@ -38,7 +38,7 @@ const flush = async () => { await new Promise(resolve => setTimeout(resolve, 0))
 const button = (name: string) => [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === name)!
 const input = (element: HTMLInputElement, value: string) => { element.value = value; element.dispatchEvent(new Event('input')); element.dispatchEvent(new Event('change')) }
 
-afterEach(() => { app?.unmount(); app = undefined; host.innerHTML = ''; localStorage.clear(); create.mockReset(); save.mockReset(); state.owner = ['server-a', 'user-a'] })
+afterEach(() => { app?.unmount(); app = undefined; host.innerHTML = ''; localStorage.clear(); create.mockReset(); save.mockReset(); state.owner = ['server-a', 'user-a']; vi.unstubAllGlobals() })
 
 describe('本地世界模板', () => {
   it('编辑后保存、选择、修改预览并明确建城，隔离账号和服务器', async () => {
@@ -61,6 +61,11 @@ describe('本地世界模板', () => {
     expect(stored[0]!.definition.businesses[0]!.products[0]).toMatchObject({ price: 19, stock: null })
     expect(WorldDefinitionSchema.safeParse(stored[0]!.definition).success).toBe(true)
     expect(stored[0]!.definition.businesses[0]!.jobs[0]!.staffKey).toBe('staff-1')
+    const confirmLeave = vi.fn().mockReturnValueOnce(false).mockReturnValue(true)
+    vi.stubGlobal('confirm', confirmLeave)
+    await router.push('/world/new'); await flush()
+    expect(router.currentRoute.value.path).toBe('/world/old/edit')
+    expect(confirmLeave).toHaveBeenCalledOnce()
     await router.push('/world/new'); await flush()
     state.owner = ['server-a', 'user-b']; await nextTick()
     expect(host.textContent).not.toContain('我的小镇')
@@ -86,6 +91,5 @@ describe('本地世界模板', () => {
     expect(router.currentRoute.value.path).toBe('/world/created')
     removeSavedTemplate(['server-a', 'user-a'], '新名字')
     expect(listSavedTemplates(['server-a', 'user-a'])).toEqual([])
-    vi.unstubAllGlobals()
   })
 })
