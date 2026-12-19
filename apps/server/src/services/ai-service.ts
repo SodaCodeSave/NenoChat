@@ -19,6 +19,7 @@ import {
   prepareStickerOptions,
   PLATFORM_RULES_ROLEPLAY,
   WORLD_TIME_RULES,
+  WORLD_TOOL_RULES,
   STICKER_EMOTIONS,
   stickerEmotionOfKeywords,
   stickerValidEmotions,
@@ -111,6 +112,7 @@ import * as voiceService from './voice-service'
 import * as voiceProviderService from './voice-provider-service'
 import * as worldService from './world-service'
 import { buildWorldToolset, type WorldToolset } from './world-tools'
+import { createWorldActionJournal, moveOutcome, purchaseOutcome, type WorldActionJournal } from './world-action-outcome'
 import {
   emitAiConnectorStatus,
   emitAiToolStatus,
@@ -2400,6 +2402,7 @@ async function runGenerationOnServer(
   // 用户提「河岸咖啡」时她连这个名字都没见过，只能现编。
   let worldAtlas: string | null = null
   let worldToolset: WorldToolset | null = null
+  let worldActions: WorldActionJournal | null = null
   // 本轮 NPC 是否已经回过话：回了就不再让主角色重复回答同一句
   let sceneReplied = false
   let sceneProducedEvent = false
@@ -2423,6 +2426,14 @@ async function runGenerationOnServer(
         name: userName,
       })
 
+      worldActions = createWorldActionJournal(async (outcome) => {
+        await appendSystemMessage(db, {
+          conversationId: input.conversationId,
+          senderType: 'system',
+          type: 'system',
+          content: `*${outcome.text}*`,
+        })
+      })
       const mentioned = actorMentionsOf(userRow?.meta)
 
       /*
@@ -2441,18 +2452,7 @@ async function runGenerationOnServer(
             text: input.content,
           })
           .catch(() => null)
-        if (moved && moved.movedNames.length > 0) {
-          await appendSystemMessage(db, {
-            conversationId: input.conversationId,
-            senderType: 'system',
-            // 场景切换是旁白，不是谁的发言：跟扮演规则一致，用星号裹起来居中显示
-            type: 'system',
-            content:
-              moved.movedNames.length > 1
-                ? `*你们一起到了${moved.locationName}*`
-                : `*你到了${moved.locationName}*`,
-          }).catch(() => null)
-        }
+        if (moved) await worldActions.record(moveOutcome(moved))
       }
 
       /*
@@ -2472,17 +2472,8 @@ async function runGenerationOnServer(
           })
           .catch(() => null)
         if (bought) {
-          const r = bought.result
-          const content = r.ok
-            ? `*你${r.businessName ? `在${r.businessName}` : ''}买下${r.productName}×${r.quantity}，付了 ${r.total} ${bought.currency}，余额 ${r.balanceAfter}${r.replayed ? '（这笔之前已结算）' : ''}*`
-            : `*这次没买成：${r.detail ?? r.reason ?? '交易没有完成'}*`
-          await appendSystemMessage(db, {
-            conversationId: input.conversationId,
-            senderType: 'system',
-            type: 'system',
-            content,
-          }).catch(() => null)
-          if (r.ok) sceneProducedEvent = true
+          const outcome = await worldActions.record(purchaseOutcome(bought.result, bought.currency, bought.productId))
+          if (outcome.status === 'confirmed') sceneProducedEvent = true
         }
       }
 
@@ -2503,6 +2494,7 @@ async function runGenerationOnServer(
           model: requestedModel,
           apiKeys,
           generationKey: `${input.conversationId}:${input.clientNonce}`,
+          actionJournal: worldActions,
         })
         sceneReplied = scene.replied > 0
         sceneProducedEvent = scene.producedEvent || sceneProducedEvent
@@ -2526,6 +2518,7 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         userActorId,
         companionCanLead: true,
+        actionJournal: worldActions,
         generationKey: `${input.conversationId}:${input.clientNonce}`,
         onToolStatus: (tool, phase) => {
           void emitAiToolStatus(db, { conversationId: input.conversationId, tool, phase }).catch(() => {})
@@ -2769,6 +2762,7 @@ async function runGenerationOnServer(
     connectorContext: connector.context,
     connectorFetchContext: connector.fetchContext,
     worldContext: worldContext?.text ?? null,
+    worldActionOutcomes: worldContext ? worldActions?.prompt() : null,
     worldAtlas,
     worldClockLabel: worldContext?.clockLabel ?? null,
     currentScene: roleplaySession && !input.systemNote && !(nenoWorldOn && worldId && worldActorId)
@@ -2904,6 +2898,7 @@ async function runGenerationOnServer(
     if (
       !worldId || !worldActorId || !originId || !userActorId || !worldToolset || signal.aborted ||
       /(?:不想|不要|不肯|暂时不|先不)回家/.test(input.content) ||
+      worldActions?.hasRejected('move') ||
       worldToolset.actions().some((action) => action.name === 'move_to_location')
     ) return
     const moved = await worldService.applyCompletedHomeReturn(db, {
@@ -2915,14 +2910,7 @@ async function runGenerationOnServer(
       text: reply,
       signal,
     }).catch(() => null)
-    if (moved?.movedNames.length === 2) {
-      await appendSystemMessage(db, {
-        conversationId: input.conversationId,
-        senderType: 'system',
-        type: 'system',
-        content: `*你们一起到了${moved.locationName}*`,
-      }).catch(() => null)
-    }
+    if (moved?.movedNames.length === 2) await worldActions?.record(moveOutcome(moved))
   }
 
   // 流式开关与自动分段任一开启就走流式上游：
@@ -4588,8 +4576,8 @@ function buildNpcSystemPrompt(input: {
     ? [
         `你在${input.npc.locationName || '店里'}看店，柜台这摊事由你负责。`,
         '- 对方问价、问有什么、问还剩多少：先看【世界状态】里的「店里的价目」，那里就是真实售价与余量；没写到的再用 get_business_info 查。两者都没有，就说你不清楚，不要报价。',
-        '- 对方说要买、来一份、拿一瓶：调用 purchase_product 成交；只有它返回成功，你才能说「收你多少」「给你装上」这类话。',
-        '- 对方说已经付了、转账了、扫码了：同样要调用一次 purchase_product 记账，别只口头确认；返回成功才算收到钱。',
+        '- 对方说要买、来一份、拿一瓶：调用 purchase_product 成交；已有本轮确认结果时不用重下单；只有明确成交，你才能说「收你多少」「给你装上」这类话。',
+        '- 对方说已经付了、转账了、扫码了：先看本轮结果，尚未成交才调用 purchase_product，不能只口头确认。',
         '- 钱不够、卖完了、没货、这会儿没营业：照实说，不要抹零、不要赊账、不要替对方垫。',
         '- 报价时直接说价目里的数字，不要自己加减、不要编「会员价」「老顾客便宜点」这类折扣。',
       ].join('\n')
@@ -4606,6 +4594,7 @@ function buildNpcSystemPrompt(input: {
     `对方是${input.userName}，和你聊天的人。`,
     '你只知道自己在场时看到、听到的事；别处发生的事你不知道，也不要编造。',
     WORLD_TIME_RULES,
+    WORLD_TOOL_RULES,
     shopRules,
     input.atlasText,
     input.worldText,
@@ -4643,6 +4632,7 @@ async function runSceneParticipants(input: {
   model: string
   apiKeys: ApiKeyCandidate[]
   generationKey: string
+  actionJournal: WorldActionJournal
 }): Promise<SceneParticipantResult> {
   const result: SceneParticipantResult = { replied: 0, producedEvent: false, spoken: [] }
   const recent = await loadRecentMessages(input.db, input.conversationId, 7, input.ownerId)
@@ -4651,19 +4641,18 @@ async function runSceneParticipants(input: {
     ? recent.filter((row) => row.id !== input.excludeMessageId)
     : recent
 
-  const nearby = await worldService.listMentionCandidates(input.db, {
-    ownerId: input.ownerId,
-    worldId: input.worldId,
-    actorId: input.userActorId,
-  })
-  const presentIds = new Set(nearby.filter((row) => row.present).map((row) => row.actorId))
   const missing: string[] = []
 
   for (const actorId of input.mentionActorIds) {
     const npc = await worldService.loadNpcContext(input.db, input.worldId, actorId)
     if (!npc) continue
-    // 不在同一个地点就听不到：不能因为被 @ 就凭空出现在对话里
-    if (!presentIds.has(actorId)) {
+    // 前一个 NPC 工具可能已移动用户：每个人接话前都按真实站位重判。
+    const nearby = await worldService.listMentionCandidates(input.db, {
+      ownerId: input.ownerId,
+      worldId: input.worldId,
+      actorId: input.userActorId,
+    })
+    if (!nearby.some((row) => row.actorId === actorId && row.present)) {
       missing.push(npc.name)
       continue
     }
@@ -4683,6 +4672,7 @@ async function runSceneParticipants(input: {
       // 和主角色、和购买兜底共用同一个前缀：这一轮同一件商品只会成交一次，
       // 店员再调一次 purchase_product 读到的是「已经买过」，不会二次扣款
       generationKey: input.generationKey,
+      actionJournal: input.actionJournal,
     })
 
     const messages: ChatMessage[] = [
@@ -4719,6 +4709,8 @@ async function runSceneParticipants(input: {
       }),
       { role: 'user', content: input.content },
     ]
+    const outcomeBlock = input.actionJournal.prompt()
+    if (outcomeBlock) messages.push({ role: 'system', content: outcomeBlock })
 
     let reply = ''
     try {
@@ -4766,14 +4758,13 @@ async function runSceneParticipants(input: {
     result.replied += 1
   }
 
-  // 被点到但不在场的人留一句系统提示，用户才知道为什么没人应
+  // 不在场同样是服务端确认的拒绝，主角色和用户读到同一结果。
   if (missing.length > 0) {
-    await appendSystemMessage(input.db, {
-      conversationId: input.conversationId,
-      senderType: 'system',
-      // 也是旁白：不能落成 type='text'，否则会挂着一个「未知用户」的气泡
-      type: 'system',
-      content: `*${missing.join('、')}不在这里，听不到你说话*`,
+    await input.actionJournal.record({
+      kind: 'presence',
+      status: 'rejected',
+      key: JSON.stringify(missing),
+      text: `${missing.join('、')}不在这里，听不到你说话`,
     })
   }
 

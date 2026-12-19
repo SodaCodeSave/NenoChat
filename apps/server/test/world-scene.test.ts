@@ -101,12 +101,6 @@ function startUpstream(): Promise<void> {
       // 按用户这句话决定要不要动服务端：点单买东西、说要来上班
       const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === 'user')
       const userText = typeof lastUser?.content === 'string' ? lastUser.content : ''
-      const toolToCall = userText.includes('拿铁')
-        ? 'purchase_product'
-        : userText.includes('咖啡师') || userText.includes('工作')
-          ? 'apply_for_job'
-          : null
-      const wantsToolCall = isNpc && !hasToolResult && toolToCall !== null
       const homeReply = /散步测试([甲乙丙丁戊己庚])/.exec(userText)?.[1]
       const homeText = ({
         甲: '*我牵着你的手，把你带回了家。*',
@@ -117,95 +111,52 @@ function startUpstream(): Promise<void> {
         己: '*我一个人回到公寓了。*',
         庚: '昨天我们一起回到了家。',
       } as Record<string, string>)[homeReply ?? '']
-      const primaryText = homeText ?? '嗯，我在忙，等我一下。'
-      // 主角色这边：用户说要去某个地方就得真的调用移动
-      const wantsMove = !isNpc && !hasToolResult && (userText.includes('去河岸咖啡') || homeReply === '戊')
+      const field = !hasToolResult
+        ? isNpc && userText.includes('拿铁')
+          // 同一笔单即使模型把名称缩短、数量报错，也不能再扣一次。
+          ? { name: 'purchase_product', args: { productName: '铁', quantity: 2 } }
+          : isNpc && (userText.includes('咖啡师') || userText.includes('工作'))
+            ? { name: 'apply_for_job', args: { jobTitle: '咖啡师' } }
+            : !isNpc && (userText.includes('去河岸咖啡') || homeReply === '戊')
+              ? { name: 'move_to_location', args: { locationName: '河岸咖啡' } }
+              : userText.includes('工时检查')
+                ? { name: 'start_work_shift', args: {} }
+                : null
+        : null
+      const toolText = (body.messages ?? []).find((message) => message.role === 'tool')?.content
+      const reply = typeof toolText === 'string' && toolText.startsWith('失败：')
+        ? toolText.slice('失败：'.length)
+        : isNpc
+          ? '给你，拿铁一杯。'
+          : homeText ?? '嗯，我在忙，等我一下。'
+      const toolCall = {
+        id: 'call-1',
+        type: 'function',
+        function: field ? { name: field.name, arguments: JSON.stringify(field.args) } : undefined,
+      }
 
       if (body.stream) {
-        // 流式也要能回工具调用：主角色的移动请求走的就是这条分支
-        if (wantsToolCall || wantsMove) {
-          const callName = wantsMove ? 'move_to_location' : (toolToCall ?? 'purchase_product')
-          const callArgs = wantsMove
-            ? { locationName: '河岸咖啡' }
-            : toolToCall === 'apply_for_job'
-              ? { jobTitle: '咖啡师' }
-              : { productName: '拿铁', quantity: 1 }
-          sse(res, [
-            {
-              id: 'chatcmpl-stream',
-              choices: [
-                {
-                  index: 0,
-                  delta: {
-                    tool_calls: [
-                      {
-                        index: 0,
-                        id: 'call-1',
-                        type: 'function',
-                        function: { name: callName, arguments: JSON.stringify(callArgs) },
-                      },
-                    ],
-                  },
-                },
-              ],
-              usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-            },
-          ])
-          return
-        }
-
-        const text = isNpc ? '给你，拿铁一杯。' : primaryText
-        sse(res, [
-          {
-            id: 'chatcmpl-stream',
-            choices: [{ index: 0, delta: { content: text } }],
-            usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
-          },
-        ])
+        sse(res, [{
+          id: 'chatcmpl-stream',
+          choices: [{
+            index: 0,
+            delta: field ? { tool_calls: [{ index: 0, ...toolCall }] } : { content: reply },
+          }],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        }])
         return
       }
 
-      const payload = wantsToolCall || wantsMove
-        ? {
-            id: 'chatcmpl-tool',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: null,
-                  tool_calls: [
-                    {
-                      id: 'call-1',
-                      type: 'function',
-                      function: {
-                        name: wantsMove ? 'move_to_location' : (toolToCall ?? 'purchase_product'),
-                        arguments: wantsMove
-                          ? JSON.stringify({ locationName: '河岸咖啡' })
-                          : toolToCall === 'apply_for_job'
-                            ? JSON.stringify({ jobTitle: '咖啡师' })
-                            : JSON.stringify({ productName: '拿铁', quantity: 1 }),
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-            usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
-          }
-        : {
-            id: 'chatcmpl-text',
-            choices: [
-              {
-                index: 0,
-                message: {
-                  role: 'assistant',
-                  content: isNpc ? '好的，一杯拿铁，20 金币。' : primaryText,
-                },
-              },
-            ],
-            usage: { prompt_tokens: 12, completion_tokens: 6, total_tokens: 18 },
-          }
+      const payload = {
+        id: field ? 'chatcmpl-tool' : 'chatcmpl-text',
+        choices: [{
+          index: 0,
+          message: field
+            ? { role: 'assistant', content: null, tool_calls: [toolCall] }
+            : { role: 'assistant', content: reply },
+        }],
+        usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
+      }
 
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(payload))
@@ -339,6 +290,9 @@ describe('@ 店员点单', () => {
     expect(actorMessages.length).toBeGreaterThan(0)
     expect(actorMessages[actorMessages.length - 1].meta.actor.name).toBe('林夏')
     expect(actorMessages[actorMessages.length - 1].meta.actor.role).toBe('咖啡师')
+    expect(messages.json.messages.filter((message) =>
+      message.senderType === 'system' && message.content.includes('买下拿铁')).map((message) => message.content),
+    ).toEqual([expect.stringContaining('买下拿铁×1，付了 22')])
 
     // 钱真的扣了，库存真的动了，流水真的有一条
     const after = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
@@ -363,6 +317,10 @@ describe('@ 店员点单', () => {
     expect(npcCall?.system).not.toContain('镇上的住客')
     // NPC 也要拿到世界时间规则，不能套用「剧情时间以对话为准」
     expect(npcCall?.system).toContain('【世界状态】和【此刻】给出的为准')
+    expect(npcCall?.system).toContain('- 已确认：你在河岸咖啡买下拿铁×1')
+    expect(upstreamCalls.find((call) => call.isNpc && call.messages.some((message) => message.role === 'tool'))
+      ?.messages.find((message) => message.role === 'tool')?.content).toContain('买下拿铁×1')
+
     // 本轮用户消息在 NPC 上下文里只出现一次（历史已排除当前消息）
     const npcUserText = (npcCall?.messages ?? [])
       .filter((message) => message.role === 'user')
@@ -376,6 +334,54 @@ describe('@ 店员点单', () => {
         (message) => message.role === 'user' && message.content?.includes('（林夏：'),
       ),
     ).toBe(true)
+  })
+
+  it('店没开时只落一条权威拒绝，NPC 拿到同一个结果，不扣款', async () => {
+    const snapshot = await api('GET', `/world/${worldId}`, { token })
+    const business = snapshot.json.map.businesses.find((row: any) => row.key === 'riverside_cafe')
+    const [hour, minute] = String(snapshot.json.map.clock.hhmm).split(':').map(Number)
+    const open = ((hour ?? 0) * 60 + (minute ?? 0) + 600) % 1440
+    const db = new Client({ connectionString: process.env.DATABASE_URL })
+    await db.connect()
+    try {
+      await db.query('UPDATE world_businesses SET open_minute = $1, close_minute = $2 WHERE id = $3',
+        [open, (open + 20) % 1440, business.id])
+      const content = '@林夏 我买一杯拿铁'
+      const clientNonce = 'scene-closed-shop-action'
+      upstreamCalls.length = 0
+      const sent = await api('POST', '/messages', { token, body: {
+        conversationId, clientNonce, type: 'text', content, meta: { actorMentions: [baristaActorId] },
+      } })
+      expect(sent.status).toBeLessThan(300)
+      expect((await api('POST', '/ai/generations', {
+        token, body: { conversationId, clientNonce, content },
+      })).status).toBe(200)
+      const history = await api('GET', `/conversations/${conversationId}/messages?limit=50`, { token })
+      expect(history.json.messages.filter((row: any) =>
+        row.senderType === 'system' && row.content.includes('现在没营业'))).toHaveLength(1)
+      expect(upstreamCalls.find((call) => call.isNpc)?.system).toContain('- 未完成：这次没买成')
+      expect(upstreamCalls.find((call) => call.isNpc && call.messages.some((message) => message.role === 'tool'))
+        ?.messages.find((message) => message.role === 'tool')?.content).toContain('现在没营业，没有扣款')
+      const after = await api('GET', `/world/${worldId}`, { token })
+      expect(after.json.map.wallet.balance).toBe(snapshot.json.map.wallet.balance)
+    } finally {
+      await db.end()
+      await setBusinessOpen(business.id)
+    }
+  })
+
+  it('未排班时会给出真实未打卡结果，不编造开始计薪', async () => {
+    const content = '帮我看一下工时检查'
+    const clientNonce = 'scene-unassigned-shift-action'
+    upstreamCalls.length = 0
+    const sent = await api('POST', '/messages', { token, body: { conversationId, clientNonce, type: 'text', content } })
+    expect(sent.status).toBeLessThan(300)
+    expect((await api('POST', '/ai/generations', { token, body: { conversationId, clientNonce, content } })).status).toBe(200)
+    const history = await api('GET', `/conversations/${conversationId}/messages?limit=50`, { token })
+    expect(history.json.messages.filter((row: any) =>
+      row.senderType === 'system' && row.content === '*没有打卡上班：现在没有可开始的班次，没有开始计薪*')).toHaveLength(1)
+    expect(upstreamCalls.find((call) => call.messages.some((message) => message.role === 'tool'))
+      ?.messages.find((message) => message.role === 'tool')?.content).toContain('失败：没有打卡上班')
   })
 
   it('没有交易时主角色不重复接话，只留店员那一句', async () => {

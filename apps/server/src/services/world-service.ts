@@ -1415,6 +1415,8 @@ export async function purchaseProduct(
     idempotencyKey: string
     /** 谁在执行这次交易（NPC 店员代客下单时是店员的 actorId） */
     handledByActorId?: string | null
+    /** 场景购买只在买家实际站在店里时成交；直接使用 API 的其它购买方式不受影响。 */
+    requiredLocationId?: string
   },
 ): Promise<PurchaseResult> {
   const world = await repo.findWorld(db, input.worldId)
@@ -1444,6 +1446,17 @@ export async function purchaseProduct(
         productName: product?.name,
         businessName: business?.name,
       } satisfies PurchaseResult
+    }
+
+    if (input.requiredLocationId) {
+      const [current] = await all<repo.ActorRow>(
+        tx,
+        'SELECT * FROM world_actors WHERE id = ? AND world_id = ? FOR UPDATE',
+        [buyer.id, world.id],
+      )
+      if (current?.location_id !== input.requiredLocationId) {
+        return { ok: false, reason: 'not_found', detail: '你已经离开这家店' } satisfies PurchaseResult
+      }
     }
 
     // 商品 id 优先：它自带所属店铺，不依赖买家站在哪
@@ -1663,7 +1676,7 @@ export async function applyPurchaseIntent(
     /** 店员（被 @ 的 NPC）；只用于记账归属 */
     handledByActorId?: string | null
   },
-): Promise<{ result: PurchaseResult; currency: string } | null> {
+): Promise<{ result: PurchaseResult; currency: string; productId: string } | null> {
   const world = await repo.findWorld(db, input.worldId)
   if (!world) return null
 
@@ -1671,8 +1684,12 @@ export async function applyPurchaseIntent(
   if (!buyer || buyer.world_id !== world.id) return null
   if (!buyer.location_id) return null
 
-  const business = await repo.findBusinessAtLocation(db, world.id, buyer.location_id)
-  if (!business) return null
+  const businesses = await repo.listBusinesses(db, world.id)
+  const here = businesses.filter((row) => row.location_id === buyer.location_id)
+  // 同一地点有几家商店、或这句话提到另一家店时，不能让兜底买错店。
+  if (here.length !== 1) return null
+  const business = here[0]!
+  if (businesses.some((row) => row.id !== business.id && input.text.includes(row.name))) return null
 
   const products = await repo.listProducts(db, business.id)
   const intent = detectPurchaseIntent(
@@ -1699,8 +1716,9 @@ export async function applyPurchaseIntent(
       businessId: business.id,
     }),
     handledByActorId: input.handledByActorId ?? null,
+    requiredLocationId: business.location_id,
   })
-  return { result, currency: world.currency }
+  return { result, currency: world.currency, productId: intent.product.id }
 }
 
 /* ------------------------------ 查询视图 ------------------------------ */
@@ -2618,9 +2636,9 @@ export async function reconcileActorShifts(
 export async function endShift(
   db: DB,
   input: { worldId: string; actorId: string },
-): Promise<{ minutes: number; wage: number }> {
+): Promise<{ minutes: number; wage: number; ended: boolean }> {
   const world = await repo.findWorld(db, input.worldId)
-  if (!world) return { minutes: 0, wage: 0 }
+  if (!world) return { minutes: 0, wage: 0, ended: false }
 
   return withTx(db, async (tx) => {
     const unsettled = (await repo.listUnsettledSessions(tx, world.id)).filter(
@@ -2637,7 +2655,7 @@ export async function endShift(
         minutes += updated?.minutes ?? 0
       }
     }
-    return { minutes, wage }
+    return { minutes, wage, ended: unsettled.length > 0 }
   })
 }
 

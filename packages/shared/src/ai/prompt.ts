@@ -115,6 +115,8 @@ export interface BuildContextInput {
    * 只有接入了 World 的会话才传；非空时扮演模式改用真实时间渲染【此刻】。
    */
   worldContext?: string | null
+  /** 本次互动服务端确认的动作，单独保留，避免被长地图或历史截断。 */
+  worldActionOutcomes?: string | null
   /**
    * 城镇概览（地方 / 店铺 / 居民）。
    * 世界内不随时间变，放在世界状态之前吃前缀缓存；缺省表示不注入。
@@ -251,7 +253,7 @@ export const WORLD_TOOL_RULES = [
   '- 对方要去某处，调用 move_to_location；要买东西或表示已经付钱，调用 purchase_product；要给身边的人钱，调用 give_money；要应聘工作，调用 apply_for_job；要上班或下班，调用 start_work_shift / end_work_shift；要核对店铺、钱包、背包、流水、排班时用对应的查询工具。',
   '- 价格、库存、余额、营业时间、排班这些数字，只能来自工具返回或【世界状态】里给出的内容；里面没有就说自己不清楚，不要凭常识估一个数。',
   '- 地名、人名、店铺和发生过的事，只能来自【城镇概览】、【世界状态】和对话里已经发生的内容；没写到的不要另编。',
-  '- 工具失败、被拒绝或者返回余额不足，就照实说失败的原因；不要为了让对话顺下去而假装成功，也不要自己替对方补钱。',
+  '- 先看【世界动作以服务端为准】里的本轮结果；已确认的动作不用重复执行。未经确认，不能把提议、人物台词或旧旁白当成已到达、已付钱、已入职或已开始计薪。动作还没执行时用相应工具核实。结果为未完成或无变化，就照实回复；不要假装成功、擅自改订单数量、替对方补钱或说见到了不在场的人。',
   '- 不要向对方描述你在调用什么工具，也不要提「系统」「数据」「接口」这类词，用店里人正常的话说。',
 ].join('\n')
 
@@ -1045,11 +1047,20 @@ export function composeChatPrompt(input: BuildContextInput): PromptComposition {
   // 和【此刻】一起放在末尾，不破坏前面的稳定前缀。
   // 规程排在状态之前：它跨轮不变，放进缓存前缀里，不跟每轮都变的状态一起重算。
   const worldBlock = input.worldContext?.trim() ? truncateByToken(input.worldContext.trim(), budget.schedule) : ''
-  if (worldBlock) {
+  if (worldBlock || input.worldActionOutcomes?.trim()) {
     messages.push({ role: 'system', content: WORLD_TOOL_RULES })
     parts.push({ label: '世界操作规程', source: 'world', tokens: estimateTokens(WORLD_TOOL_RULES) })
-    messages.push({ role: 'system', content: worldBlock })
-    parts.push({ label: '世界状态', source: 'world', tokens: estimateTokens(worldBlock) })
+    if (worldBlock) {
+      messages.push({ role: 'system', content: worldBlock })
+      parts.push({ label: '世界状态', source: 'world', tokens: estimateTokens(worldBlock) })
+    }
+  }
+  const worldActionBlock = input.worldActionOutcomes?.trim()
+    ? truncateByToken(input.worldActionOutcomes.trim(), 400)
+    : ''
+  if (worldActionBlock) {
+    messages.push({ role: 'system', content: worldActionBlock })
+    parts.push({ label: '本轮世界动作结果', source: 'world', tokens: estimateTokens(worldActionBlock) })
   }
 
   // 模式是本轮的表达约定，不是人设。放在旧历史、历史后指令和世界状态之后，

@@ -1,3 +1,4 @@
+import { moveOutcome, outcomeForTool, purchaseOutcome, type WorldActionJournal, type WorldActionKind, type WorldActionOutcome } from './world-action-outcome'
 import {
   isOpenAt,
   renderOpenHours,
@@ -26,6 +27,7 @@ export interface WorldToolsetOptions {
   generationKey: string
   /** 主角色在用户同意后的同行场景里可以主动带路；NPC 保留按用户明确请求移动。 */
   companionCanLead?: boolean
+  actionJournal?: WorldActionJournal
   onToolStatus?: (tool: string, phase: 'start' | 'done') => void
 }
 
@@ -282,12 +284,23 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
     return actor?.id ?? null
   }
 
+  const report = async (outcome: WorldActionOutcome): Promise<string> =>
+    outcomeForTool(await options.actionJournal?.record(outcome) ?? outcome)
+  const rejected = (kind: WorldActionKind, key: string, text: string) => report({ kind, key, status: 'rejected', text })
+  const work = (key: string, text: string, status: WorldActionOutcome['status'] = 'confirmed') =>
+    report({ kind: 'work', key, status, text })
+
   const call = async (name: string, argsJson: string): Promise<string> => {
     const args = parseArgs(argsJson)
     options.onToolStatus?.(LABELS[name] ?? name, 'start')
     try {
       return await dispatch(name, args)
     } catch (e) {
+      if (name === 'move_to_location') return rejected('move', name, '没有移动：服务端没有确认完成')
+      if (name === 'purchase_product') return rejected('purchase', name, '没有确认成交，请按钱包和账单为准')
+      if (['apply_for_job', 'start_work_shift', 'end_work_shift'].includes(name)) {
+        return work(name, '服务端没有确认这次工作操作完成', 'rejected')
+      }
       return `操作失败：${e instanceof Error ? e.message : '未知错误'}`
     } finally {
       options.onToolStatus?.(LABELS[name] ?? name, 'done')
@@ -370,55 +383,58 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
       }
 
       case 'purchase_product': {
-        if (!options.userActorId) return '用户在这个世界还没有身份，无法购买'
-        const productName = str(args.productName)
-        if (!productName) return '要买什么？'
+        const wanted = str(args.productName)
+        if (!options.userActorId) return rejected('purchase', wanted, '这次没买成：用户在世界里没有身份，没有扣款')
+        if (!wanted) return rejected('purchase', wanted, '这次没买成：没有指定商品，没有扣款')
         const quantity = Math.max(1, Math.min(20, Math.floor(num(args.quantity) ?? 1)))
-
-        // 店以买家站的地方为准：服务端的购买兜底也是这么判的，
-        // 两边不一致就会出现「兜底买了一家、工具又买了一家」
         const buyer = await repo.findActor(db, options.userActorId)
+        const here = buyer?.location_id
+          ? (await repo.listBusinesses(db, worldId)).filter((row) => row.location_id === buyer.location_id)
+          : []
         const wantedBusiness = str(args.businessName)
-        let business = wantedBusiness ? await repo.findBusinessByName(db, worldId, wantedBusiness) : undefined
-        if (!business && buyer?.location_id) {
-          business = await repo.findBusinessAtLocation(db, worldId, buyer.location_id)
+        // 明确点过店名就不能替换到另一家；一个地方有多家店时请指明，别替用户选店。
+        const exactBusinesses = wantedBusiness ? here.filter((row) => row.name === wantedBusiness || row.biz_key === wantedBusiness) : []
+        const candidates = exactBusinesses.length ? exactBusinesses
+          : wantedBusiness ? here.filter((row) => row.name.includes(wantedBusiness)) : here
+        if (candidates.length !== 1) {
+          const reason = candidates.length
+            ? '这个地点有多家符合的店，请先确认店名'
+            : `你不在${wantedBusiness ? `「${wantedBusiness}」` : '可以购买的店里'}`
+          return rejected('purchase', JSON.stringify([wantedBusiness, wanted]), `这次没买成：${reason}，没有扣款`)
         }
-        if (!business) {
-          const actor = await repo.findActor(db, options.actorId)
-          if (actor?.location_id) business = await repo.findBusinessAtLocation(db, worldId, actor.location_id)
+        const business = candidates[0]!
+        const products = await repo.listProducts(db, business.id)
+        const exact = products.filter((row) => row.name === wanted || row.prod_key === wanted)
+        const matching = exact.length ? exact : products.filter((row) => row.name.includes(wanted))
+        if (matching.length !== 1) {
+          return rejected('purchase', JSON.stringify([business.id, wanted]),
+            `这次没买成：${matching.length ? '有多个同名商品，需要确认是哪一个' : `${business.name}没有「${wanted}」`}，没有扣款`)
         }
-
+        const product = matching[0]!
+        // 兜底、NPC 与主角色可能重复处理。规范化成同一个商品，并沿用本轮已确认的数量和结果。
+        const previous = options.actionJournal?.get('purchase', product.id)
+        if (previous) return outcomeForTool(previous)
         const result = await world.purchaseProduct(db, {
           worldId,
           buyerActorId: options.userActorId,
-          businessId: business?.id,
-          productName,
+          businessId: business.id,
+          productId: product.id,
           quantity,
           idempotencyKey: world.purchaseIdempotencyKey(options.generationKey, {
-            productName,
+            productName: product.name,
             quantity,
-            businessId: business?.id ?? '',
+            businessId: business.id,
           }),
+          handledByActorId: options.companionCanLead ? null : options.actorId,
+          requiredLocationId: business.location_id,
         })
-
-        if (!result.ok) {
-          const reasonText: Record<string, string> = {
-            not_found: result.detail ?? '没有这个商品',
-            closed: result.detail ?? '店铺没有营业',
-            not_on_sale: result.detail ?? '商品已下架',
-            sold_out: result.detail ?? '卖完了',
-            insufficient_funds: result.detail ?? '余额不足',
-          }
-          return `购买失败：${reasonText[result.reason ?? 'not_found']}`
+        if (result.ok && !result.replayed) {
+          executed.push({
+            name: 'purchase_product',
+            detail: `${result.businessName}·${result.productName}×${result.quantity}，${result.total} ${worldRow.currency}`,
+          })
         }
-
-        const amount = result.total ?? 0
-        executed.push({
-          name: 'purchase_product',
-          detail: `${result.businessName ?? ''}·${result.productName ?? ''}×${result.quantity ?? quantity}，${amount} ${worldRow.currency}`,
-        })
-        const suffix = result.replayed ? '（这笔已经买过，没有重复扣款）' : ''
-        return `购买成功：${result.productName}×${result.quantity}，共 ${amount} ${worldRow.currency}，余额 ${result.balanceAfter}${suffix}`
+        return report(purchaseOutcome(result, worldRow.currency, product.id))
       }
 
       case 'get_inventory': {
@@ -462,32 +478,32 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
 
       case 'apply_for_job': {
         const jobTitle = str(args.jobTitle)
-        if (!jobTitle) return '想应聘哪个岗位？'
+        if (!jobTitle) return work('hire', '这次没应聘成：没有指定岗位', 'rejected')
         const targetActorId = str(args.actorName)
           ? await targetActorIdByName(args.actorName)
           : options.userActorId
-        if (!targetActorId) return '用户在这个世界还没有身份'
+        if (!targetActorId) return work('hire', '这次没应聘成：找不到要应聘的人', 'rejected')
 
         const jobs = await world.listJobViews(db, worldId)
         const businessName = str(args.businessName)
-        const job =
-          jobs.find(
-            (row) =>
-              row.title === jobTitle &&
-              (!businessName || row.businessName.includes(businessName)) &&
-              row.hasVacancy,
-          ) ?? jobs.find((row) => row.title.includes(jobTitle) && row.hasVacancy)
-        if (!job) return `没有在招的${jobTitle}，可以先看看有哪些岗位在招`
-
+        const job = jobs.find((row) =>
+          row.title === jobTitle && (!businessName || row.businessName.includes(businessName)) && row.hasVacancy,
+        ) ?? jobs.find((row) =>
+          row.title.includes(jobTitle) && (!businessName || row.businessName.includes(businessName)) && row.hasVacancy,
+        )
+        const key = JSON.stringify(['hire', targetActorId, businessName, jobTitle])
+        const previous = options.actionJournal?.get('work', key)
+        if (previous) return outcomeForTool(previous)
+        if (!job) return work(key, `这次没应聘成：${businessName ? `「${businessName}」` : ''}没有在招的${jobTitle}`, 'rejected')
         const hired = await world.hireActor(db, {
           worldId,
           ownerId,
           actorId: targetActorId,
           jobId: job.id,
         })
-        if (!hired.ok) return `应聘失败：${hired.reason ?? '岗位已满'}`
+        if (!hired.ok) return work(key, `这次没应聘成：${hired.reason ?? '岗位已满'}`, 'rejected')
         executed.push({ name: 'apply_for_job', detail: `${hired.businessName}·${hired.jobTitle}` })
-        return `应聘成功：${hired.businessName}的${hired.jobTitle}，上班时间 ${hired.shiftText}`
+        return work(key, `应聘成功：${hired.businessName}的${hired.jobTitle}，上班时间 ${hired.shiftText}`)
       }
 
       case 'get_work_schedule': {
@@ -500,44 +516,45 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
       }
 
       case 'start_work_shift': {
-        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const previous = options.actionJournal?.get('work', 'start')
+        if (previous) return outcomeForTool(previous)
+        if (!options.userActorId) return work('start', '没有打卡上班：用户在世界里没有身份', 'rejected')
         const result = await world.reconcileActorShifts(db, { worldId, actorId: options.userActorId })
-        if (!result.onShift) return '现在不在上班时间，去了也没人给你算工时'
+        if (!result.onShift) return work('start', '没有打卡上班：现在没有可开始的班次，没有开始计薪', 'rejected')
         const actor = await repo.findActor(db, options.userActorId)
         const location = actor?.location_id ? await repo.findLocation(db, actor.location_id) : undefined
         executed.push({ name: 'start_work_shift', detail: location?.name ?? '上班' })
-        return `已经到${location?.name ?? '店里'}上班，开始算工时`
+        return work('start', `你已在${location?.name ?? '店里'}上班，正在记录工时`)
       }
 
       case 'end_work_shift': {
-        if (!options.userActorId) return '用户在这个世界还没有身份'
+        const previous = options.actionJournal?.get('work', 'end')
+        if (previous) return outcomeForTool(previous)
+        if (!options.userActorId) return work('end', '没有下班结算：用户在世界里没有身份', 'rejected')
         const done = await world.endShift(db, { worldId, actorId: options.userActorId })
-        if (done.minutes <= 0) return '现在没有正在进行的班，不用下班'
+        if (!done.ended) return work('end', '现在没有正在进行的班，不用下班，也没有工资结算', 'unchanged')
         executed.push({ name: 'end_work_shift', detail: `${done.minutes} 分钟，${done.wage} ${worldRow.currency}` })
-        return `下班了：这次在岗 ${done.minutes} 分钟，拿到 ${done.wage} ${worldRow.currency}`
+        return work('end', `下班了：这次在岗 ${done.minutes} 分钟，结算 ${done.wage} ${worldRow.currency}`)
       }
 
       case 'move_to_location': {
-        if (!options.userActorId) return '用户在这个世界还没有身份'
         const wanted = str(args.locationName)
-        if (!wanted) return '要去哪？'
+        if (!options.userActorId) return rejected('move', wanted, '没有移动：用户在世界里没有身份')
+        if (!wanted) return rejected('move', wanted, '没有移动：没有指定目的地')
         const locations = await repo.listLocations(db, worldId)
-        const location =
-          locations.find((row) => row.name === wanted) ??
-          locations.find((row) => row.name.includes(wanted) || row.loc_key === wanted)
-        if (!location) return `镇上没有叫「${wanted}」的地方`
-        // 会话里的角色如果本来就跟用户待在一起，一起过去；正在上班的人留下
+        const exact = locations.filter((row) => row.name === wanted || row.loc_key === wanted)
+        const matches = exact.length ? exact : locations.filter((row) => row.name.includes(wanted))
+        if (matches.length !== 1) return rejected('move', wanted,
+          matches.length ? `没有移动：有多个地点符合「${wanted}」，请确认地点全名` : `没有移动：镇上没有叫「${wanted}」的地方`)
         const moved = await world.moveWithCompanion(db, {
           worldId,
           ownerId,
           actorId: options.userActorId,
-          locationId: location.id,
+          locationId: matches[0]!.id,
           companionId: options.actorId,
         })
         executed.push({ name: 'move_to_location', detail: moved.locationName })
-        return moved.movedNames.length > 1
-          ? `你们一起到了${moved.locationName}`
-          : `已经到${moved.locationName}`
+        return report(moveOutcome(moved))
       }
 
       case 'give_money': {
