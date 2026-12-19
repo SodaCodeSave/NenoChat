@@ -256,6 +256,17 @@ export async function cachedObjectUrl(rawUrl: string): Promise<string | null> {
     await deleteEntry(key)
     return null
   }
+  // 并发读取可能在等待 IndexedDB 期间已经为同一条目创建了 URL。
+  // 复用它，避免覆盖 Map 中的旧 URL 后再也无法撤销。
+  const concurrent = objectUrls.get(key)
+  if (concurrent) {
+    objectUrls.delete(key)
+    objectUrls.set(key, concurrent)
+    touch(key)
+    return concurrent
+  }
+  // 清理缓存可能在读取进行时删除了条目，不能重新创建孤儿 URL。
+  if (!metaIndex.has(key)) return null
   const url = URL.createObjectURL(blob)
   rememberObjectUrl(key, url)
   touch(key)
