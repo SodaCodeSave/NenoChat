@@ -137,6 +137,8 @@ export interface ServerEventPayloads {
   'ai.done': {
     generationId: string
     conversationId: string
+    clientNonce?: string
+    cancelled?: boolean
     messageIds: string[]
     usage?: { promptTokens?: number; completionTokens?: number }
     model?: string
@@ -144,6 +146,8 @@ export interface ServerEventPayloads {
   'ai.error': {
     generationId: string
     conversationId: string
+    clientNonce?: string
+    messageIds?: string[]
     code: string
     message: string
     /** 上游 AI 服务的真实 HTTP 状态码，供前端给出针对性解释 */

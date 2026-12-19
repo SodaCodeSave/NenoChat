@@ -4,6 +4,8 @@ import type { AiPersona, AiProvider, Message } from '@nenochat/shared'
 
 const api = vi.hoisted(() => ({
   startGeneration: vi.fn(),
+  retryGeneration: vi.fn(),
+  cancelGeneration: vi.fn(),
   findGeneration: vi.fn(),
   ensureSchedule: vi.fn(),
   replySuggestions: vi.fn(),
@@ -170,5 +172,50 @@ describe('退到后台后的流式恢复', () => {
     await Promise.resolve()
     expect(store.isGenerating('c1')).toBe(true)
     store.applyServerDone({ ...c1, generationId: 'g2' }, true)
+  })
+})
+
+
+describe('已发消息的 AI 回复控制', () => {
+  async function start() {
+    api.startGeneration.mockResolvedValue({ generation: { generationId: 'g1' } })
+    const store = prepareStore()
+    await store.sendTurn('c1', '在吗')
+    return { store, firstNonce: api.startGeneration.mock.calls[0]![0].clientNonce as string }
+  }
+
+  it('终态错误绑定原消息；重试只发生成请求，并隔离旧轮次迟到的错误', async () => {
+    const { store, firstNonce } = await start()
+    const failure = { conversationId: 'c1', generationId: 'g1', clientNonce: firstNonce, message: '上游不可用' }
+    store.applyServerError(failure)
+    expect(store.failedReplies.c1?.userMessageId).toBe('m1')
+    api.retryGeneration.mockResolvedValue({ generation: { generationId: 'g2' } })
+    await store.retryFailedReply('c1', 'wrong-id')
+    expect(api.retryGeneration).not.toHaveBeenCalled()
+    await store.retryFailedReply('c1', 'm1')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.startGeneration).toHaveBeenCalledTimes(1)
+    expect(api.retryGeneration).toHaveBeenCalledTimes(1)
+    expect(api.retryGeneration.mock.calls[0]![0]).toMatchObject({ retryUserMessageId: 'm1', content: '' })
+    expect(api.retryGeneration.mock.calls[0]![0].clientNonce).not.toBe(firstNonce)
+    store.applyServerError(failure)
+    expect(store.isGenerating('c1')).toBe(true)
+    expect(store.failedReplies.c1).toBeUndefined()
+  })
+
+  it('停止提交正确的 nonce 后等服务端终态，取消不是失败或建议新回复', async () => {
+    const { store, firstNonce } = await start()
+    api.cancelGeneration.mockResolvedValue({ ok: true })
+    await store.stopServerTurn('c1')
+    await store.stopServerTurn('c1')
+    expect(api.cancelGeneration).toHaveBeenCalledTimes(1)
+    expect(api.cancelGeneration).toHaveBeenCalledWith('c1', firstNonce)
+    expect(store.stopPending.c1).toBe(true)
+    expect(store.isGenerating('c1')).toBe(true)
+    store.applyServerDone({ conversationId: 'c1', generationId: 'g1', clientNonce: firstNonce, cancelled: true })
+    expect(store.isGenerating('c1')).toBe(false)
+    expect(store.stopPending.c1).toBeUndefined()
+    expect(store.failedReplies.c1).toBeUndefined()
+    expect(api.replySuggestions).not.toHaveBeenCalled()
   })
 })

@@ -320,6 +320,9 @@ export const useAiStore = defineStore('ai', () => {
     schedulePending.clear()
     recentTurns.clear()
     lastError.value = null
+    lastErrorConversationId.value = null
+    failedReplies.value = {}
+    stopPending.value = {}
     for (const timer of serverWatchdogs.values()) clearTimeout(timer)
     serverWatchdogs.clear()
     activeServerTurns.clear()
@@ -491,8 +494,11 @@ export const useAiStore = defineStore('ai', () => {
     clientNonce: string,
     mode: GenerationMode = 'reply',
     regenerateMessageId?: string,
+    userMessageId?: string,
+    retry = false,
   ): Promise<void> {
-    const turn = { clientNonce }
+    const turn: ServerTurn = { clientNonce, userMessageId }
+    delete failedReplies.value[conversationId]
     activeServerTurns.set(conversationId, turn)
     generating.value[conversationId] = true
     armServerWatchdog(conversationId)
@@ -500,15 +506,13 @@ export const useAiStore = defineStore('ai', () => {
       const existing = await requestGeneration(conversationId, provider, content, clientNonce, {
         mode,
         regenerateMessageId,
-      })
+        retryUserMessageId: retry ? userMessageId : undefined,
+      }, turn)
       // 回查到的这一轮早就跑完了：本端的 ai.done 是在断线期间错过的，
       // 直接按终态收尾，否则「生成中」要挂到看门狗超时才散
       if (activeServerTurns.get(conversationId) !== turn) return
       if (existing && existing.status !== 'streaming') {
-        applyServerDone(
-          { generationId: existing.id, conversationId },
-          existing.status !== 'done',
-        )
+        settleReconciledTurn(conversationId, turn, existing)
       } else if (!existing) {
         // HTTP 已返回但可能错过 WS 终态；幂等重发可先于原请求结束，回查后再收尾。
         await reconcileServerTurn(conversationId, turn)
@@ -520,6 +524,9 @@ export const useAiStore = defineStore('ai', () => {
       delete streaming.value[conversationId]
       disarmServerWatchdog(conversationId)
       generating.value[conversationId] = false
+      if (turn.userMessageId && !turn.stopAccepted) {
+        failedReplies.value[conversationId] = { userMessageId: turn.userMessageId, error: e }
+      }
       throw e
     }
   }
@@ -531,7 +538,7 @@ export const useAiStore = defineStore('ai', () => {
   async function findGeneration(
     conversationId: string,
     clientNonce: string,
-  ): Promise<{ id: string; status: string } | null> {
+  ): Promise<GenerationLookup | null> {
     try {
       const result = await aiApi.findGeneration(conversationId, clientNonce)
       return result.generation ?? null
@@ -551,8 +558,9 @@ export const useAiStore = defineStore('ai', () => {
     provider: AiProvider,
     content: string,
     clientNonce: string,
-    extra: { mode: GenerationMode; regenerateMessageId?: string },
-  ): Promise<{ id: string; status: string } | null> {
+    extra: { mode: GenerationMode; regenerateMessageId?: string; retryUserMessageId?: string },
+    turn: ServerTurn,
+  ): Promise<GenerationLookup | null> {
     const body = {
       conversationId,
       content,
@@ -564,14 +572,19 @@ export const useAiStore = defineStore('ai', () => {
       mode: extra.mode,
       ...(extra.regenerateMessageId ? { regenerateMessageId: extra.regenerateMessageId } : {}),
     }
+    const retryUserMessageId = extra.retryUserMessageId
+    const start = (): ReturnType<typeof aiApi.startGeneration> => retryUserMessageId
+      ? aiApi.retryGeneration({ ...body, retryUserMessageId })
+      : aiApi.startGeneration(body)
     try {
-      await aiApi.startGeneration(body)
+      await start()
       return null
     } catch (e) {
       const existing = await findGeneration(conversationId, clientNonce)
       if (existing) return existing
+      if (turn.stopAccepted || activeServerTurns.get(conversationId) !== turn) throw e
       try {
-        await aiApi.startGeneration(body)
+        await start()
         return null
       } catch (retryError) {
         const found = await findGeneration(conversationId, clientNonce)
@@ -585,15 +598,62 @@ export const useAiStore = defineStore('ai', () => {
 
   interface ServerTurn {
     clientNonce: string
+    userMessageId?: string
+    stopAccepted?: boolean
+  }
+  interface GenerationLookup {
+    id: string
+    status: string
+    messageIds?: string[]
   }
 
   const activeServerTurns = new Map<string, ServerTurn>()
   const finishedServerTurns = new Map<string, string>()
+  const failedReplies = ref<Record<string, { userMessageId: string; error: unknown }>>({})
+  const stopPending = ref<Record<string, boolean>>({})
+  const lastErrorConversationId = ref<string | null>(null)
+
+  function canStopServerTurn(conversationId: string): boolean {
+    return isGenerating(conversationId) && activeServerTurns.has(conversationId)
+  }
+
+  async function stopServerTurn(conversationId: string): Promise<void> {
+    const turn = activeServerTurns.get(conversationId)
+    if (!turn || stopPending.value[conversationId]) return
+    stopPending.value[conversationId] = true
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (activeServerTurns.get(conversationId) !== turn) return
+        const result = await aiApi.cancelGeneration(conversationId, turn.clientNonce)
+        if (result.ok) {
+          turn.stopAccepted = true
+          return   // 服务端落下已显示的文字并发终态后，再退出等待
+        }
+        await reconcileServerTurn(conversationId, turn)
+        if (activeServerTurns.get(conversationId) !== turn) return
+        if (attempt < 3) await new Promise<void>((resolve) => setTimeout(resolve, 125))
+      }
+      throw new Error('未能停止生成，请稍后重试')
+    } catch (e) {
+      if (activeServerTurns.get(conversationId) === turn) throw e
+    } finally {
+      if (activeServerTurns.get(conversationId) === turn && !turn.stopAccepted) delete stopPending.value[conversationId]
+    }
+  }
+
+  function settleReconciledTurn(conversationId: string, turn: ServerTurn, found: GenerationLookup): void {
+    const payload = { generationId: found.id, conversationId, clientNonce: turn.clientNonce }
+    if (found.status === 'error') {
+      applyServerError({ ...payload, message: 'AI 回复失败', messageIds: found.messageIds })
+    } else {
+      applyServerDone({ ...payload, cancelled: found.status === 'cancelled' }, found.status !== 'done')
+    }
+  }
 
   async function reconcileServerTurn(conversationId: string, turn: ServerTurn): Promise<void> {
     const found = await findGeneration(conversationId, turn.clientNonce)
     if (!found || found.status === 'streaming' || activeServerTurns.get(conversationId) !== turn) return
-    applyServerDone({ generationId: found.id, conversationId }, found.status !== 'done')
+    settleReconciledTurn(conversationId, turn, found)
   }
 
   /** 增量不参与补同步：旧的半截文字可能已落成正式消息，不要留到重连后。 */
@@ -618,6 +678,7 @@ export const useAiStore = defineStore('ai', () => {
       setTimeout(() => {
         serverWatchdogs.delete(conversationId)
         activeServerTurns.delete(conversationId)
+        delete stopPending.value[conversationId]
         dropServerDelta(conversationId)
         generating.value[conversationId] = false
         delete streaming.value[conversationId]
@@ -751,37 +812,53 @@ export const useAiStore = defineStore('ai', () => {
     target.held = target.held.slice(1)
   }
 
-  function applyServerDone(payload: { generationId: string; conversationId: string }, failed = false): void {
-    const target = streaming.value[payload.conversationId]
-    if (target && target.generationId !== payload.generationId) return
-    if (finishedServerTurns.get(payload.conversationId) === payload.generationId) return
-    finishedServerTurns.set(payload.conversationId, payload.generationId)
-    activeServerTurns.delete(payload.conversationId)
-    disarmServerWatchdog(payload.conversationId)
-    // 收尾前先把攒着的增量合帧写完，保证尾字不丢
-    flushServerDelta(payload.conversationId)
-    delete streaming.value[payload.conversationId]
-    generating.value[payload.conversationId] = false
-    setConnectorLive(payload.conversationId, null)
-    setToolLive(payload.conversationId, null)
-    // 一轮回复结束才值得给用户出选项；失败的轮次没有语境可接
-    if (!failed) void generateSuggestions(payload.conversationId)
+  function applyServerDone(payload: {
+    generationId: string
+    conversationId: string
+    clientNonce?: string
+    cancelled?: boolean
+  }, failed = false): boolean {
+    const { conversationId, generationId } = payload
+    const turn = activeServerTurns.get(conversationId)
+    if (turn && payload.clientNonce && payload.clientNonce !== turn.clientNonce) return false
+    const target = streaming.value[conversationId]
+    if (target && target.generationId !== generationId && (!payload.clientNonce || payload.clientNonce !== turn?.clientNonce)) return false
+    if (finishedServerTurns.get(conversationId) === generationId) return false
+    finishedServerTurns.set(conversationId, generationId)
+    activeServerTurns.delete(conversationId)
+    delete stopPending.value[conversationId]
+    disarmServerWatchdog(conversationId)
+    flushServerDelta(conversationId)
+    delete streaming.value[conversationId]
+    generating.value[conversationId] = false
+    setConnectorLive(conversationId, null)
+    setToolLive(conversationId, null)
+    if (!failed && !payload.cancelled) void generateSuggestions(conversationId)
+    return true
   }
 
   function applyServerError(payload: {
     generationId: string
     conversationId: string
     message: string
+    clientNonce?: string
+    messageIds?: string[]
     code?: string
     upstreamStatus?: number
     details?: string
   }): void {
-    applyServerDone(payload, true)
-    lastError.value = {
+    const turn = activeServerTurns.get(payload.conversationId)
+    if (!applyServerDone(payload, true)) return
+    const error = {
       code: payload.code ?? ApiErrorCode.UPSTREAM_AI_ERROR,
       message: payload.message,
       upstreamStatus: payload.upstreamStatus,
       details: payload.details,
+    }
+    lastError.value = error
+    lastErrorConversationId.value = payload.conversationId
+    if (turn?.userMessageId && !payload.messageIds?.length) {
+      failedReplies.value[payload.conversationId] = { userMessageId: turn.userMessageId, error }
     }
   }
 
@@ -922,7 +999,7 @@ export const useAiStore = defineStore('ai', () => {
     })
     onSent?.(sent)
 
-    await generateOnServer(conversationId, persona, provider, content, nonce)
+    await generateOnServer(conversationId, persona, provider, content, nonce, 'reply', undefined, sent.id)
   }
 
   /**
@@ -945,7 +1022,7 @@ export const useAiStore = defineStore('ai', () => {
     if (!persona.isAssistant) await ensureSchedule(persona.id).catch(() => null)
 
     const nonce = ulid()
-    await messages.send({
+    const sent = await messages.send({
       conversationId,
       content: '',
       clientNonce: nonce,
@@ -954,7 +1031,17 @@ export const useAiStore = defineStore('ai', () => {
       replyToId: replyTo?.id ?? null,
     })
 
-    await generateOnServer(conversationId, persona, provider, '', nonce)
+    await generateOnServer(conversationId, persona, provider, '', nonce, 'reply', undefined, sent.id)
+  }
+
+  async function retryFailedReply(conversationId: string, userMessageId: string): Promise<void> {
+    const failed = failedReplies.value[conversationId]
+    if (!failed || failed.userMessageId !== userMessageId || isGenerating(conversationId)) return
+    const { persona, provider } = await generationTarget(conversationId)
+    if (failedReplies.value[conversationId] !== failed || isGenerating(conversationId)) return
+    lastError.value = null
+    clearSuggestions(conversationId)
+    await generateOnServer(conversationId, persona, provider, '', ulid(), 'reply', undefined, userMessageId, true)
   }
 
   return {
@@ -973,6 +1060,12 @@ export const useAiStore = defineStore('ai', () => {
     suggestions,
     suggestionLoading,
     lastError,
+    lastErrorConversationId,
+    failedReplies,
+    retryFailedReply,
+    stopPending,
+    canStopServerTurn,
+    stopServerTurn,
     modelsByProvider,
     loadingModels,
     loadModels,

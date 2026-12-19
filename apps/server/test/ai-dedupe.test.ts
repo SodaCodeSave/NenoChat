@@ -19,6 +19,11 @@ let upstream: Server
 let upstreamPort = 0
 let token = ''
 let conversationId = ''
+let forcedFailure = false
+let streamReady = false
+let holdStream = false
+let upstreamAborted = false
+
 
 /** 收集上游收到的 prompt，用来断言当前输入只出现一次 */
 const capturedPrompts: Array<Array<{ role: string; content: string }>> = []
@@ -56,8 +61,20 @@ beforeAll(async () => {
     })
     req.on('end', () => {
       try {
-        const body = JSON.parse(raw) as { messages: Array<{ role: string; content: string }> }
+        const body = JSON.parse(raw) as { messages: Array<{ role: string; content: string }>; stream?: boolean }
         capturedPrompts.push(body.messages)
+        const latest = body.messages.slice().reverse().find((message) => message.role === 'user')?.content
+        if (forcedFailure && latest === '只重试 AI，不重发原文') {
+          res.writeHead(500, { 'content-type': 'application/json' }).end('{"error":"mock failed"}')
+          return
+        }
+        if (holdStream && body.stream && latest?.includes('停止实测')) {
+          res.on('close', () => { upstreamAborted = !res.writableEnded })
+          res.writeHead(200, { 'content-type': 'text/event-stream' })
+          res.write('data: {"choices":[{"delta":{"content":"已经生成的半句话"}}]}\n\n')
+          streamReady = true
+          return
+        }
       } catch {
         /* 上游报文体不合法时忽略 */
       }
@@ -99,14 +116,14 @@ beforeAll(async () => {
     keyLocation: 'server',
   })
 
-  await api('POST', '/ai/personas', {
+  const made = await api<{ persona: { id: string } }>('POST', '/ai/personas', {
     name: '小禾',
     systemPrompt: '你是朋友。',
     providerId: provider.json.provider.id,
   })
 
-  const list = await api<{ conversations: Array<{ id: string; type: string }> }>('GET', '/conversations')
-  conversationId = list.json.conversations.find((item) => item.type === 'ai')!.id
+  const list = await api<{ conversations: Array<{ id: string; type: string; aiPersonaId?: string }> }>('GET', '/conversations')
+  conversationId = list.json.conversations.find((item) => item.type === 'ai' && item.aiPersonaId === made.json.persona.id)!.id
 })
 
 afterAll(async () => {
@@ -231,5 +248,93 @@ describe('同一轮生成不会被跑第二遍', () => {
     )
     expect(missing.status).toBe(200)
     expect(missing.json.generation).toBeNull()
+  })
+})
+
+
+describe('单独重试或停止 AI 回复', () => {
+  it('重试只沿用原消息；成功后拒绝另一设备重试同一条或更早的输入', async () => {
+    const content = '只重试 AI，不重发原文'
+    const clientNonce = 'reply-retry-original'
+    const original = await api<{ message: { id: string } }>('POST', '/messages', {
+      conversationId, clientNonce, type: 'text', content,
+    })
+    expect(original.status).toBe(200)
+    forcedFailure = true
+    try {
+      const failed = await api('POST', '/ai/generations', { conversationId, clientNonce, content })
+      expect(failed.status).toBeGreaterThanOrEqual(400)
+    } finally {
+      forcedFailure = false
+    }
+    const retry = {
+      conversationId, clientNonce: 'reply-retry-new-generation', content: '',
+      retryUserMessageId: original.json.message.id,
+    }
+    const result = await api('POST', '/ai/generations/retry', retry)
+    expect(result.status).toBe(200)
+    expect((await api('POST', '/ai/generations/retry', retry)).status).toBe(200)
+    expect((await api('POST', '/ai/generations/retry', {
+      ...retry, clientNonce: 'reply-retry-second-device',
+    })).status).toBe(400)
+    const page = await api<{ messages: Array<{ senderType: string; content: string }> }>(
+      'GET', `/conversations/${conversationId}/messages?limit=100`,
+    )
+    expect(page.json.messages.filter((m) => m.senderType === 'user' && m.content === content)).toHaveLength(1)
+    expect(capturedPrompts.at(-1)?.filter((m) => m.role === 'user' && m.content === content)).toHaveLength(1)
+    await api('POST', '/messages', {
+      conversationId, clientNonce: 'reply-newer-message', type: 'text', content: '另一条更新消息',
+    })
+    expect((await api('POST', '/ai/generations/retry', {
+      ...retry, clientNonce: 'reply-retry-obsolete',
+    })).status).toBe(400)
+  })
+
+  it('确认会话所有权、实际中止上游请求，半截回复成为一条正式消息', async () => {
+    const content = '停止实测'
+    const clientNonce = 'reply-actually-cancel'
+    const cancel = () => api<{ ok: boolean }>('POST', '/ai/generations/cancel', { conversationId, clientNonce })
+    const ownerToken = token
+    token = ''
+    const outsider = await api<{ tokens: { accessToken: string } }>('POST', '/auth/register', {
+      username: 'outsider_ai_cancel', password: 'pass12345',
+      displayName: '其他人', device: device('dev-outsider-cancel'),
+    })
+    token = ownerToken
+    await api('POST', '/messages', { conversationId, clientNonce, type: 'text', content })
+    let earlyResult: unknown
+    expect((await api('PATCH', '/ai/settings', { streamEnabled: true })).status).toBe(200)
+    holdStream = true
+    const generation = api('POST', '/ai/generations', { conversationId, clientNonce, content })
+      .then((result) => {
+        if (!streamReady) earlyResult = result
+        return result
+      })
+    try {
+      await expect.poll(() => (streamReady ? true : earlyResult), { timeout: 4_000 }).toBe(true)
+      token = outsider.json.tokens.accessToken
+      try {
+        expect((await cancel()).status).toBe(403)
+      } finally {
+        token = ownerToken
+      }
+      // 留给流式缓冲一个发送周期；上游仍保持打开，没有 [DONE]。
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect((await cancel()).json.ok).toBe(true)
+      expect((await generation).status).toBe(200)
+      await expect.poll(() => upstreamAborted).toBe(true)
+      const result = await api<{ generation: { status: string; messageIds: string[] } }>(
+        'GET', `/ai/generations/lookup?conversationId=${conversationId}&clientNonce=${clientNonce}`,
+      )
+      expect(result.json.generation.status).toBe('cancelled')
+      expect(result.json.generation.messageIds).toHaveLength(1)
+      const page = await api<{ messages: Array<{ content: string }> }>(
+        'GET', `/conversations/${conversationId}/messages?limit=100`,
+      )
+      expect(page.json.messages.filter((m) => m.content === '已经生成的半句话')).toHaveLength(1)
+    } finally {
+      await cancel()
+      await generation
+    }
   })
 })

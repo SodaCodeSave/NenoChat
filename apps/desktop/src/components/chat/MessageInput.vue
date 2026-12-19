@@ -31,6 +31,8 @@ const props = defineProps<{
   replyTo?: Message | null
   editing?: Message | null
   disabled?: boolean
+  canStopGeneration?: boolean
+  stoppingGeneration?: boolean
   placeholder?: string
   /** AI 会话模式：附件先缓冲在输入框，随正文一起发送；仅支持图片 */
   aiMode?: boolean
@@ -59,6 +61,7 @@ const emit = defineEmits<{
     actorMentions?: string[],
   ): void
   (e: 'typing'): void
+  (e: 'stop-generation'): void
   (e: 'command', payload: SlashCommandPayload): void
   (e: 'cancel-reply'): void
   (e: 'cancel-edit'): void
@@ -100,6 +103,7 @@ const canSend = computed(
   () =>
     (text.value.trim().length > 0 || pendingAttachments.value.length > 0) &&
     !props.disabled &&
+    (!props.canStopGeneration || Boolean(props.editing)) &&
     !sending.value &&
     !sendError.value &&
     !asrTranscribing.value,
@@ -437,7 +441,7 @@ function finishSend(): void {
 }
 
 function retrySend(): void {
-  if (!sendError.value || sending.value || props.disabled) return
+  if (!sendError.value || sending.value || props.disabled || props.canStopGeneration) return
   beginSend()
   dispatchSend()
 }
@@ -625,8 +629,9 @@ const asrReady = computed(() => voice.asrReady)
 const asrError = ref<string | null>(null)
 
 /** 胶囊发送键当前该显示哪个状态；一件都没命中就不占位 */
-const capsuleAction = computed<'sending' | 'error' | 'recording' | 'send' | 'mic' | null>(() => {
+const capsuleAction = computed<'sending' | 'stop' | 'error' | 'recording' | 'send' | 'mic' | null>(() => {
   if (sending.value) return 'sending'
+  if (props.canStopGeneration && !props.editing) return 'stop'
   if (sendError.value) return 'error'
   if (recorderState.value === 'recording' || asrTranscribing.value) return 'recording'
   if (canSend.value) return 'send'
@@ -1058,6 +1063,17 @@ onBeforeUnmount(() => {
                 <Icon name="refresh" :size="14" class="animate-spin" />
               </button>
               <button
+                v-else-if="canStopGeneration && !editing"
+                type="button"
+                class="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-accent-text disabled:opacity-60"
+                :aria-label="stoppingGeneration ? '正在停止生成' : '停止生成'"
+                :title="stoppingGeneration ? '正在停止生成' : '停止生成'"
+                :disabled="stoppingGeneration"
+                @click="emit('stop-generation')"
+              >
+                <span class="size-2.5 rounded-sm bg-current" aria-hidden="true" />
+              </button>
+              <button
                 v-else-if="sendError"
                 type="button"
                 class="send-tap grid h-7 w-7 shrink-0 place-items-center rounded-full bg-danger text-white transition-opacity hover:opacity-90"
@@ -1133,6 +1149,17 @@ onBeforeUnmount(() => {
         >
           <Icon name="refresh" :size="14" class="animate-spin" />
           发送中
+        </button>
+        <button
+          v-else-if="canStopGeneration && !editing"
+          type="button"
+          class="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1 text-[13px] font-medium text-accent-text disabled:opacity-60"
+          :class="ui.isMobile ? 'ml-auto h-9 px-3' : 'ml-1'"
+          :disabled="stoppingGeneration"
+          @click="emit('stop-generation')"
+        >
+          <span class="size-2.5 rounded-sm bg-current" aria-hidden="true" />
+          {{ stoppingGeneration ? '正在停止…' : '停止生成' }}
         </button>
         <button
           v-else-if="sendError"

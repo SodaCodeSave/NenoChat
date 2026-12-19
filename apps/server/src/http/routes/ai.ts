@@ -438,6 +438,37 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
     },
   )
 
+  // 使用独立入口：新版客户端连旧服务端时返回 404，不会把重试当作发送新消息。
+  app.post(
+    '/ai/generations/retry',
+    { preHandler: rateLimit({ max: 20, windowMs: 60_000 }) },
+    async (request) => {
+      const userId = await requireUserId(request)
+      const input = parse(StartGenerationSchema, request.body)
+      if (!input.retryUserMessageId) throw err.validation('缺少要重试的用户消息')
+      const generation = await aiService.generateOnServer(db, {
+        conversationId: input.conversationId,
+        userId,
+        content: '',
+        clientNonce: input.clientNonce,
+        providerId: input.providerId,
+        tzOffset: input.tzOffset,
+        retryUserMessageId: input.retryUserMessageId,
+      })
+      return { generation }
+    },
+  )
+
+  /** 按会话和客户端请求标识停止生成，不能停止他人的会话。 */
+  app.post('/ai/generations/cancel', async (request) => {
+    const userId = await requireUserId(request)
+    const input = parse(GenerationLookupSchema, request.body)
+    const conv = await conversationsRepo.findById(db, input.conversationId)
+    if (!conv || conv.type !== 'ai') throw err.notFound('AI 会话不存在')
+    if (conv.ai_owner_user_id !== userId) throw err.forbidden('无权访问该 AI 会话')
+    return { ok: aiService.cancelServerGeneration(userId, input.conversationId, input.clientNonce) }
+  })
+
   /** 服务端识图分析一张表情包的情绪标签 */
   app.post(
     '/ai/stickers/analyze',

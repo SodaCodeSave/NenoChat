@@ -290,6 +290,14 @@ export const aiApi = {
     mode?: 'reply' | 'regenerate' | 'continue'
     regenerateMessageId?: string
   }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations'), body),
+  retryGeneration: (body: {
+    conversationId: string
+    content: string
+    clientNonce: string
+    providerId: string
+    tzOffset?: number
+    retryUserMessageId: string
+  }) => http.post<{ generation: { generationId: string; segments: number } }>(p('/ai/generations/retry'), body),
   /** 回查这一轮生成是否已经在服务端开跑：请求回执丢了时靠它判断 */
   findGeneration: (conversationId: string, clientNonce: string) =>
     http.get<{ generation: { id: string; status: string; messageIds: string[] } | null }>(
@@ -297,7 +305,8 @@ export const aiApi = {
         `/ai/generations/lookup?conversationId=${encodeURIComponent(conversationId)}&clientNonce=${encodeURIComponent(clientNonce)}`,
       ),
     ),
-  cancelGeneration: (id: string) => http.post<{ ok: boolean }>(p(`/ai/generations/${id}/cancel`)),
+  cancelGeneration: (conversationId: string, clientNonce: string) =>
+    http.post<{ ok: boolean }>(p('/ai/generations/cancel'), { conversationId, clientNonce }),
 
   /** 快捷回复候选：exclude 是本轮已经丢弃的候选，服务端补足时避开 */
   replySuggestions: (body: { conversationId: string; exclude?: string[] }) =>

@@ -1993,6 +1993,7 @@ export interface ServerGenerationInput {
   mode?: 'reply' | 'regenerate' | 'continue'
   /** 重生成要替换的那条 AI 回复 */
   regenerateMessageId?: string
+  retryUserMessageId?: string
 }
 
 export interface ServerGenerationResult {
@@ -2084,22 +2085,81 @@ async function replaceReplyForRegeneration(
  * 分段切好一段就落库一条，客户端靠 message.created 实时看到每一段；
  * 两个开关都关时保持旧行为，拿到完整回复后延迟逐条落库。
  */
+const runningGenerationRequests = new Map<
+  string,
+  { controller: AbortController; result: Promise<ServerGenerationResult> }
+>()
+
+function generationRequestKey(userId: string, conversationId: string, clientNonce: string): string {
+  return JSON.stringify([userId, conversationId, clientNonce])
+}
+
+export function cancelServerGeneration(
+  userId: string,
+  conversationId: string,
+  clientNonce: string,
+): boolean {
+  const entry = runningGenerationRequests.get(generationRequestKey(userId, conversationId, clientNonce))
+  if (!entry) return false
+  entry.controller.abort()
+  return true
+}
+
 export function generateOnServer(
   db: DB,
   input: ServerGenerationInput,
 ): Promise<ServerGenerationResult> {
-  // 同一会话串行生成：请求先排队，前一轮跑完（成败都算）才轮到下一轮
-  return enqueueGeneration(input.conversationId, async () => {
-    const result = await runGenerationOnServer(db, input)
-    // 重生成出来的分段挂到旧回复的槽位上，分支切换才有得挑；
-    // 生成 id 只有任务内部才知道，只能事后补这一笔
+  const key = generationRequestKey(input.userId, input.conversationId, input.clientNonce)
+  const existing = runningGenerationRequests.get(key)
+  if (existing) return existing.result
+  const controller = new AbortController()
+  const result = enqueueGeneration(input.conversationId, async () => {
+    const value = await runGenerationOnServer(db, input, controller.signal)
     if (input.mode === 'regenerate' && input.regenerateMessageId) {
       const target = await messagesRepo.findById(db, input.regenerateMessageId)
       if (target?.branch_key) {
-        await messagesRepo.attachBranch(db, result.generationId, target.branch_key).catch(() => undefined)
+        await messagesRepo.attachBranch(db, value.generationId, target.branch_key).catch(() => undefined)
       }
     }
-    return result
+    return value
+  }).finally(() => runningGenerationRequests.delete(key))
+  runningGenerationRequests.set(key, { controller, result })
+  return result
+}
+
+async function userMessageForReplyRetry(db: DB, input: ServerGenerationInput): Promise<messagesRepo.MessageRow> {
+  const row = input.retryUserMessageId
+    ? await messagesRepo.findVisibleById(db, input.retryUserMessageId, input.userId)
+    : undefined
+  if (!row || row.deleted_at !== null || row.conversation_id !== input.conversationId ||
+      row.sender_type !== SenderType.User || row.sender_id !== input.userId) {
+    throw err.notFound('要重试的用户消息不存在')
+  }
+  // 不允许重放历史、重复回答或把已存下的半截回复再生成一遍。
+  const next = await one<{ id: string }>(
+    db,
+    `SELECT id FROM messages WHERE conversation_id = ? AND seq > ? AND deleted_at IS NULL
+       AND sender_type IN (?, ?)
+       AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = messages.id AND d.user_id = ?)
+       LIMIT 1`,
+    [input.conversationId, row.seq, SenderType.User, SenderType.Ai, input.userId],
+  )
+  if (next) throw err.validation('只能重试尚未收到回复的最后一条消息')
+  return row
+}
+
+function waitForDelivery(delay: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason)
+    const stop = (): void => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', stop)
+      resolve()
+    }, delay)
+    signal.addEventListener('abort', stop, { once: true })
   })
 }
 
@@ -2135,30 +2195,33 @@ async function nameNewConversation(
 async function runGenerationOnServer(
   db: DB,
   input: ServerGenerationInput,
+  signal: AbortSignal,
 ): Promise<ServerGenerationResult> {
   let conversation = await ownedConversation(db, input.userId, input.conversationId)
   // 占位标题的新对话在第一句话发出后换成这句本身，列表里才分得清谁是谁
   conversation = await nameNewConversation(db, input.userId, conversation, input.content)
 
-  // 重生成 / 接着写都不新增用户消息：前者沿用被替换回复之前那句，后者正文本身就是指令
-  const regenerating = input.mode === 'regenerate'
-  const continuing = input.mode === 'continue'
-  let regeneratedContent: string | null = null
-  if (regenerating) {
-    const replaced = await replaceReplyForRegeneration(db, input)
-    regeneratedContent = replaced.content
-  }
-  const skipUserMessage = regenerating || continuing
-  // 本轮真正交给模型的用户输入：重生成用库里那句原文，别用客户端可能传空的 content
-  const userText = regeneratedContent ?? input.content
-
-  // 生成幂等：客户端超时重发、断线重放或浏览器重试都可能把同一轮请求再送一次，
-  // 同一 nonce 只跑一轮，否则用户会收到两份一模一样的回复。
-  // 带 systemNote 的回传不走这里：它没有对应的用户消息，也没有可复用的 nonce。
+  // 幂等检查要在替换旧回复或验证重试目标之前：同一请求的重发不会重复改历史。
   if (!input.systemNote) {
     const previous = await aiRepo.findGenerationByNonce(db, input.conversationId, input.clientNonce)
     if (previous) return { generationId: previous.id, segments: previous.messageIds.length }
   }
+
+  const regenerating = input.mode === 'regenerate'
+  const continuing = input.mode === 'continue'
+  const retrying = Boolean(input.retryUserMessageId)
+  if (retrying && (regenerating || continuing || input.systemNote)) {
+    throw err.validation('无法在此生成模式重试用户消息')
+  }
+  const retrySource = retrying ? await userMessageForReplyRetry(db, input) : null
+  const clientNonce = input.systemNote ? undefined : input.clientNonce
+  let regeneratedContent: string | null = null
+  if (regenerating && !signal.aborted) {
+    const replaced = await replaceReplyForRegeneration(db, input)
+    regeneratedContent = replaced.content
+  }
+  const skipUserMessage = regenerating || continuing || retrying
+  const userText = retrySource?.content ?? regeneratedContent ?? input.content
 
   // 用户关掉扮演后一律按日常规则跑：会话行上的 chat_mode 保留原值不动，
   // 重新打开开关就能原样回到那段扮演。
@@ -2254,10 +2317,10 @@ async function runGenerationOnServer(
 
   // 先落用户消息，保证即使上游失败用户输入也不丢；
   // 回传工具结果时没有用户输入，跳过落库，模型仍能在本轮看到结果文本
-  const userMessageId =
-    input.systemNote || skipUserMessage
+  const userMessageId = retrySource?.id ??
+    (input.systemNote || skipUserMessage || signal.aborted
       ? null
-      : await appendUserMessage(db, input.conversationId, input.userId, input.content, input.clientNonce)
+      : await appendUserMessage(db, input.conversationId, input.userId, input.content, input.clientNonce))
 
   // 用户是在引用某条历史消息后发问时，把被引原文一并交给模型
   const userRow = userMessageId ? await messagesRepo.findById(db, userMessageId) : undefined
@@ -2291,7 +2354,7 @@ async function runGenerationOnServer(
   /** 生成结束后把「这里刚聊过什么」落成世界事件；没接世界时为空 */
   let recordTalk: (() => Promise<void>) | null = null
 
-  if (nenoWorldOn && worldId && worldActorId && !input.systemNote && !skipUserMessage) {
+  if (nenoWorldOn && worldId && worldActorId && !signal.aborted && !input.systemNote && !skipUserMessage) {
     try {
       const ownerRow = await one<{ display_name: string }>(
         db,
@@ -2751,14 +2814,30 @@ async function runGenerationOnServer(
   const generationId = await aiRepo.createGeneration(db, {
     conversationId: input.conversationId,
     userId: input.userId,
-    userMessageId: null,
+    userMessageId,
     providerId: provider.id,
     personaId: persona.id,
     runLocation: 'server',
     model,
-    clientNonce: input.systemNote ? null : input.clientNonce,
+    clientNonce: clientNonce ?? null,
     memoryItemIds,
   })
+
+  const terminal = { generationId, conversationId: input.conversationId, clientNonce }
+  const finishCancelled = async (messageIds: string[]): Promise<void> => {
+    await aiRepo.finishGeneration(db, generationId, { status: 'cancelled', messageIds })
+    await emitAiDone(db, { ...terminal, cancelled: true, messageIds, model })
+  }
+  const finishFailed = async (error: unknown, messageIds: string[]): Promise<void> => {
+    const message = error instanceof Error ? error.message : '上游失败'
+    const normalized = normalizeError(error)
+    await aiRepo.finishGeneration(db, generationId, { status: 'error', error: message, messageIds })
+    await emitAiError(db, {
+      ...terminal, messageIds, code: 'UPSTREAM_AI_ERROR', message,
+      upstreamStatus: normalized.upstreamStatus,
+      details: typeof normalized.details === 'string' ? normalized.details : undefined,
+    })
+  }
 
   // 流式开关与自动分段任一开启就走流式上游：
   // 前者为了逐字打字气泡，后者为了「切好一段就立刻发出一段」
@@ -2767,6 +2846,7 @@ async function runGenerationOnServer(
     try {
       result = await runToolLoop({
         db,
+        signal,
         apiKeys,
         baseUrl: provider.base_url,
         model,
@@ -2788,10 +2868,11 @@ async function runGenerationOnServer(
         },
       })
     } catch (e) {
-      await aiRepo.finishGeneration(db, generationId, {
-        status: 'error',
-        error: e instanceof Error ? e.message : '上游失败',
-      })
+      if (signal.aborted) {
+        await finishCancelled([])
+        return { generationId, segments: 0 }
+      }
+      await finishFailed(e, [])
       throw e
     }
     const reply = result.content
@@ -2802,109 +2883,56 @@ async function runGenerationOnServer(
       ...segments.map((content) => ({ kind: 'text' as const, content })),
       ...pendingVoices.splice(0).map((content) => ({ kind: 'voice' as const, content })),
     ]
-    if (deliveries.length === 0) {
-      await aiRepo.finishGeneration(db, generationId, { status: 'done', messageIds: [] })
-      await emitAiDone(db, { generationId, conversationId: input.conversationId, messageIds: [], model })
-      return { generationId, segments: 0 }
-    }
-
-    // 逐条延迟投递，模拟真人打字节奏；第一条立即发出
-    let delay = 0
     const deliveredIds: string[] = []
-    let settled = false
-    deliveries.forEach((item, index) => {
-      delay += index === 0 ? 0 : segmentDelay(item.content)
-      setTimeout(() => {
-        void (async () => {
-          try {
-            const message =
-              item.kind === 'voice'
-                ? ((await voiceService.appendVoiceMessage(db, {
-                    conversationId: input.conversationId,
-                    ownerId: input.userId,
-                    text: item.content,
-                    generationId,
-                    memoryGenerationId: generationId,
-                    index,
-                    personaId: persona.id,
-                    model,
-                    totalSegments: deliveries.length,
-                    connector: connectorActions(),
-                  })) ??
-                  (await appendAiSegment(db, input.conversationId, {
-                    generationId,
-                    memoryGenerationId: generationId,
-                    index,
-                    content: item.content,
-                    model,
-                    totalSegments: deliveries.length,
-                    personaId: persona.id,
-                    connector: connectorActions(),
-                  })))
-                : await appendAiSegment(db, input.conversationId, {
-                    generationId,
-                    memoryGenerationId: generationId,
-                    index,
-                    content: item.content,
-                    model,
-                    totalSegments: deliveries.length,
-                    personaId: persona.id,
-                    connector: connectorActions(),
-                  })
-            deliveredIds.push(message.id)
-            // 每送出一段就把进度落库：终态还没到，进程挂了也不丢已送达的分段
-            await aiRepo.trackGenerationMessages(db, generationId, deliveredIds)
-            if (deliveredIds.length === deliveries.length) {
-              await aiRepo.finishGeneration(db, generationId, {
-                status: 'done',
-                messageIds: deliveredIds,
-                promptTokens: result.usage?.promptTokens ?? null,
-                completionTokens: result.usage?.completionTokens ?? null,
-              })
-              // 全部段落都落库了才收「生成中」状态，正文仍靠 message.created 逐条下发
-              await emitAiDone(db, {
-                generationId,
-                conversationId: input.conversationId,
-                messageIds: deliveredIds,
-                model,
-              })
-              // 全部段落落库后异步压缩记忆；失败不影响这轮回复
-              void compactMemoryAfterGeneration(db, {
-                conversationId: input.conversationId,
-                userId: input.userId,
-                persona,
-                provider,
-                userName: owner?.display_name ?? '用户',
-              })
-              void recordTalk?.().catch(() => undefined)
-            }
-          } catch (e) {
-            // 单段落库失败：生成标记失败但保留已送达的分段 id，不让错误覆盖前面的消息
-            if (!settled) {
-              settled = true
-              const message = e instanceof Error ? e.message : '落库失败'
-              const normalized = normalizeError(e)
-              await aiRepo.finishGeneration(db, generationId, {
-                status: 'error',
-                error: message,
-                messageIds: deliveredIds,
-              })
-              await emitAiError(db, {
-                generationId,
-                conversationId: input.conversationId,
-                code: 'UPSTREAM_AI_ERROR',
-                message,
-                upstreamStatus: normalized.upstreamStatus,
-                details:
-                  typeof normalized.details === 'string' ? normalized.details : undefined,
-              })
-            }
-          }
-        })()
-      }, delay)
-    })
-
-    return { generationId, segments: segments.length }
+    try {
+      for (const [index, item] of deliveries.entries()) {
+        if (index > 0) await waitForDelivery(segmentDelay(item.content), signal)
+        signal.throwIfAborted()
+        const options = {
+          generationId,
+          memoryGenerationId: generationId,
+          index,
+          personaId: persona.id,
+          model,
+          totalSegments: deliveries.length,
+          connector: connectorActions(),
+        }
+        const voice = item.kind === 'voice'
+          ? await voiceService.appendVoiceMessage(db, {
+              ...options, conversationId: input.conversationId, ownerId: input.userId, text: item.content,
+            })
+          : null
+        if (!voice) signal.throwIfAborted()
+        const message = voice ?? await appendAiSegment(db, input.conversationId, {
+          ...options, content: item.content,
+        })
+        deliveredIds.push(message.id)
+        await aiRepo.trackGenerationMessages(db, generationId, deliveredIds)
+      }
+      signal.throwIfAborted()
+      await aiRepo.finishGeneration(db, generationId, {
+        status: 'done',
+        messageIds: deliveredIds,
+        promptTokens: result.usage?.promptTokens ?? null,
+        completionTokens: result.usage?.completionTokens ?? null,
+      })
+      await emitAiDone(db, { ...terminal, messageIds: deliveredIds, model })
+      if (deliveredIds.length > 0) {
+        void compactMemoryAfterGeneration(db, {
+          conversationId: input.conversationId, userId: input.userId, persona, provider,
+          userName: owner?.display_name ?? '用户',
+        })
+        void recordTalk?.().catch(() => undefined)
+      }
+    } catch (e) {
+      if (signal.aborted) {
+        await finishCancelled(deliveredIds)
+      } else {
+        await finishFailed(e, deliveredIds)
+        throw e
+      }
+    }
+    return { generationId, segments: deliveredIds.length }
   }
 
   /* ----------------------- 流式模式：边生成边下发 ----------------------- */
@@ -2956,6 +2984,7 @@ async function runGenerationOnServer(
         connector: connectorActions(),
       })
       messageIds.push(message.id)
+      await aiRepo.trackGenerationMessages(db, generationId, messageIds)
     }
   }
 
@@ -2994,6 +3023,7 @@ async function runGenerationOnServer(
   try {
     const { usage } = await runToolLoop({
       db,
+      signal,
       apiKeys,
       baseUrl: provider.base_url,
       model,
@@ -3005,6 +3035,7 @@ async function runGenerationOnServer(
       onToolStatus,
       onToolCall,
       onDelta: (delta) => {
+        if (signal.aborted) return
         pending += delta
         // 扮演模式统一成单星号动作：模型偶发写成 **动作** 时先归一化，
         // 否则流式切点会落在双星号中间，落库后斜体标记只剩半截
@@ -3033,9 +3064,12 @@ async function runGenerationOnServer(
     await appendChain
     if (appendError !== null) throw appendError
 
+    signal.throwIfAborted()
+
     // send_voice 登记的语音排在所有文字分段之后；合成失败降级为文字
     const voices = pendingVoices.splice(0)
     for (let i = 0; i < voices.length; i++) {
+      signal.throwIfAborted()
       const index = segIndex + i
       const voiceMessage = await voiceService.appendVoiceMessage(db, {
         conversationId: input.conversationId,
@@ -3064,13 +3098,14 @@ async function runGenerationOnServer(
       messageIds.push(fallback.id)
     }
 
+    signal.throwIfAborted()
     await aiRepo.finishGeneration(db, generationId, {
       status: 'done',
       messageIds,
       promptTokens: usage?.promptTokens ?? null,
       completionTokens: usage?.completionTokens ?? null,
     })
-    await emitAiDone(db, { generationId, conversationId: input.conversationId, messageIds, model })
+    await emitAiDone(db, { ...terminal, messageIds, model })
     // 全部段落落库后异步压缩记忆；失败不影响这轮回复
     void compactMemoryAfterGeneration(db, {
       conversationId: input.conversationId,
@@ -3081,23 +3116,21 @@ async function runGenerationOnServer(
     })
     void recordTalk?.().catch(() => undefined)
   } catch (e) {
-    const message = e instanceof Error ? e.message : '上游失败'
-    const normalized = normalizeError(e)
-    await aiRepo.finishGeneration(db, generationId, { status: 'error', error: message })
-    await emitAiError(db, {
-      generationId,
-      conversationId: input.conversationId,
-      code: 'UPSTREAM_AI_ERROR',
-      message,
-      upstreamStatus: normalized.upstreamStatus,
-      details: typeof normalized.details === 'string' ? normalized.details : undefined,
-    })
-    throw e
+    if (signal.aborted) {
+      // 留下用户已经看到的这一截文字；其余未生成、未投递内容不再补发。
+      if (settings.streamEnabled) cutPending(true)
+      await appendChain
+      await finishCancelled(messageIds)
+    } else {
+      await appendChain
+      await finishFailed(e, messageIds)
+      throw e
+    }
   } finally {
     if (deltaTimer !== null) clearTimeout(deltaTimer)
   }
 
-  return { generationId, segments: Math.max(messageIds.length, 1) }
+  return { generationId, segments: signal.aborted ? messageIds.length : Math.max(messageIds.length, 1) }
 }
 
 async function appendUserMessage(
@@ -3573,8 +3606,8 @@ export async function callUpstream(input: {
   messages: ChatMessage[]
   /** 传入后走 function calling，上游可能回 tool_calls 而不是最终回复 */
   tools?: ChatToolDef[]
-  record?: UpstreamRecordContext
   signal?: AbortSignal
+  record?: UpstreamRecordContext
 }): Promise<UpstreamResult> {
   const base = input.baseUrl.trimEnd().replace(/\/$/, '')
   const url = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`
@@ -3583,6 +3616,7 @@ export async function callUpstream(input: {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 120000)
   try {
+    input.signal?.throwIfAborted()
     await assertAiUpstreamUrl(url)
     const response = await fetch(url, {
       method: 'POST',
@@ -3682,6 +3716,7 @@ export async function callUpstreamStream(input: {
   /** 传入后走 function calling，上游可能回 tool_calls 而不是最终回复 */
   tools?: ChatToolDef[]
   onDelta: (delta: string) => void
+  signal?: AbortSignal
   record?: UpstreamRecordContext
 }): Promise<UpstreamResult> {
   const base = input.baseUrl.trimEnd().replace(/\/$/, '')
@@ -3697,6 +3732,7 @@ export async function callUpstreamStream(input: {
   }
 
   try {
+    input.signal?.throwIfAborted()
     await assertAiUpstreamUrl(url)
     armIdleTimeout()
     const response = await fetch(url, {
@@ -3719,7 +3755,7 @@ export async function callUpstreamStream(input: {
         stream_options: { include_usage: true },
         ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
       }),
-      signal: controller.signal,
+      signal: input.signal ? AbortSignal.any([controller.signal, input.signal]) : controller.signal,
     })
 
     if (!response.ok) {
@@ -3851,6 +3887,7 @@ export interface ToolLoopInput {
   onToolCall?: (tool: string, argsJson: string, status: 'done' | 'error', detail?: string | null) => void
   /** 流式模式：每轮增量走这里；不传则整轮非流式 */
   onDelta?: (delta: string) => void
+  signal?: AbortSignal
   record?: UpstreamRecordContext
 }
 
@@ -3900,9 +3937,11 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
       messages,
       ...(withTools && tools ? { tools } : {}),
       record: input.record,
+      signal: input.signal,
     }
     let lastError: unknown = null
     for (const candidate of input.apiKeys) {
+      input.signal?.throwIfAborted()
       try {
         const result =
           onDelta !== undefined
@@ -3912,7 +3951,7 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
         return result
       } catch (e) {
         lastError = e
-        if (emitted || !shouldRotateApiKey(e)) throw e
+        if (input.signal?.aborted || emitted || !shouldRotateApiKey(e)) throw e
       }
     }
     throw lastError
@@ -3940,7 +3979,7 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
     try {
       result = await callOnce(messages, !toolsDropped)
     } catch (e) {
-      if (toolsDropped || round > 0) throw e
+      if (input.signal?.aborted || toolsDropped || round > 0) throw e
       toolsDropped = true
       result = await callOnce(messages, false)
     }
@@ -3956,6 +3995,7 @@ export async function runToolLoop(input: ToolLoopInput): Promise<UpstreamResult>
       tool_calls: result.toolCalls,
     })
     for (const call of result.toolCalls) {
+      input.signal?.throwIfAborted()
       input.onToolStatus?.(call.function.name, 'start')
       let output: string
       try {

@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest'
 const source = readFileSync(new URL('./ConversationView.vue', import.meta.url), 'utf8')
 
 describe('聊天错误展示', () => {
-  it('错误栏合并发送失败与流式生成错误', () => {
-    expect(source).toContain('const aiError = computed(() => sendError.value ?? ai.lastError)')
+  it('有对应气泡的失败只显示在原处，否则显示会话内错误栏', () => {
+    expect(source).toContain('const aiError = computed(() => failedReply.value')
+    expect(source).toContain('ai.lastErrorConversationId === conversationId.value')
     expect(source).toContain('<ErrorText :error="aiError" />')
+    expect(source).toContain('<ErrorText v-if="failedReply" :error="failedReply.error"')
   })
 
   it('发送失败保留原始异常，避免解释重复拼接', () => {

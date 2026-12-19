@@ -169,6 +169,8 @@ export async function emitAiDone(
     generationId: AiGenerationId
     conversationId: AiConversationId
     messageIds: string[]
+    clientNonce?: string
+    cancelled?: boolean
     model?: string
   },
 ): Promise<void> {
@@ -182,6 +184,8 @@ export async function emitAiError(
     conversationId: AiConversationId
     code: string
     message: string
+    clientNonce?: string
+    messageIds?: string[]
     upstreamStatus?: number
     details?: string
   },

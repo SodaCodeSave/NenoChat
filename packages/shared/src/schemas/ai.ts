@@ -302,6 +302,8 @@ export const StartGenerationSchema = z.object({
   mode: z.enum(['reply', 'regenerate', 'continue']).default('reply'),
   /** 重生成要替换的那条 AI 回复 id；mode 为 regenerate 时必填 */
   regenerateMessageId: z.string().min(1).optional(),
+  /** 仅重试回复：沿用已确认的用户消息，不再次发送 */
+  retryUserMessageId: z.string().min(1).optional(),
 })
 
 /** 按幂等键回查生成记录：客户端用它确认「回执丢了」还是「没开工」 */

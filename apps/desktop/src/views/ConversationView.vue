@@ -163,7 +163,47 @@ const membersPanelActive = computed(() =>
 )
 /** 发送失败只在这一轮有效；流式生成失败由 ai store 推送，两者都展示在同一条错误栏 */
 const sendError = ref<unknown>(null)
-const aiError = computed(() => sendError.value ?? ai.lastError)
+const failedReply = computed(() => {
+  const failed = ai.failedReplies[conversationId.value]
+  if (!failed || !isAi.value) return null
+  const rows = allMessages.value
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const message = rows[i]!
+    if (message.deletedAt || message.localStatus === 'pending') continue
+    if (message.senderType === 'user' || message.senderType === 'ai') {
+      return message.id === failed.userMessageId ? failed : null
+    }
+  }
+  return null
+})
+const aiError = computed(() => failedReply.value
+  ? null
+  : sendError.value ?? (ai.lastErrorConversationId === conversationId.value ? ai.lastError : null))
+const retryingReply = ref(false)
+
+async function handleRetryReply(): Promise<void> {
+  const failed = failedReply.value
+  const id = conversationId.value
+  if (!failed || retryingReply.value || turnBusy.value || auth.isOffline || ai.isGenerating(id)) return
+  retryingReply.value = true
+  sendError.value = null
+  try {
+    await ai.retryFailedReply(id, failed.userMessageId)
+  } catch (e) {
+    if (conversationId.value === id) showToast(errorText(e, '重试 AI 回复失败'))
+  } finally {
+    retryingReply.value = false
+  }
+}
+
+async function handleStopGeneration(): Promise<void> {
+  const id = conversationId.value
+  try {
+    await ai.stopServerTurn(id)
+  } catch (e) {
+    if (conversationId.value === id) showToast(errorText(e, '停止生成失败'))
+  }
+}
 
 const messageList = ref<{
   scrollToBottom: (smooth?: boolean) => void
@@ -1123,6 +1163,9 @@ onBeforeUnmount(() => {
           :can-edit-message="mayEditMessage"
           :last-reply-id="lastReplyId"
           :branch-info="branchInfo"
+          :failed-reply-id="failedReply?.userMessageId"
+          :reply-retry-disabled="retryingReply || turnBusy || auth.isOffline || aiGenerating"
+          @retry-reply="handleRetryReply"
           @load-older="loadOlder"
           @load-around="handleLoadAround"
           @visible-last="handleVisibleLast"
@@ -1134,7 +1177,11 @@ onBeforeUnmount(() => {
           @preview="openPreview"
           @toggle-select="toggleSelect"
           @branch="switchBranch"
-        />
+        >
+          <template #reply-failure>
+            <ErrorText v-if="failedReply" :error="failedReply.error" fallback="AI 回复失败" />
+          </template>
+        </MessageList>
 
         <div v-if="failedSubmissions.length" class="max-h-40 shrink-0 space-y-1.5 overflow-y-auto border-t border-line px-4 py-2" aria-live="polite">
           <div v-for="item in failedSubmissions" :key="item.clientNonce" class="ml-auto max-w-[min(90%,32rem)] rounded-xl border border-danger/30 bg-danger/5 px-3 py-2">
@@ -1172,6 +1219,9 @@ onBeforeUnmount(() => {
           :disabled="composerDisabled"
           :plain="agentGuide"
           :ai-mode="isAi && !agentGuide"
+          :can-stop-generation="ai.canStopServerTurn(conversationId)"
+          :stopping-generation="ai.stopPending[conversationId]"
+          @stop-generation="handleStopGeneration"
           :mention-all-enabled="isGroup"
           :world-actors="worldActors"
           :model-candidates="slashModelCandidates"

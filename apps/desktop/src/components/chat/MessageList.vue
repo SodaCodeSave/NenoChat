@@ -44,11 +44,14 @@ const props = defineProps<{
   canEditMessage?: (message: Message) => boolean
   /** 本会话最后一条 AI 回复的 id：分支切换器挂在它下面 */
   lastReplyId?: string | null
+  failedReplyId?: string
+  replyRetryDisabled?: boolean
   /** 候选回复数量与当前位置；不足两条时为 null */
   branchInfo?: { ids: string[]; index: number } | null
 }>()
 
 const emit = defineEmits<{
+  (e: 'retry-reply'): void
   (e: 'load-older'): void
   (e: 'reply', id: string): void
   (e: 'recall', id: string): void
@@ -1026,6 +1029,22 @@ defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
           @preview="onPreview"
           @toggle-select="onToggleSelect"
         />
+
+        <div
+          v-if="!selectMode && row.kind === 'message' && row.message.id === failedReplyId"
+          class="mx-4 mt-1 flex items-baseline justify-end gap-2 text-[12px] text-danger"
+          role="status"
+        >
+          <slot name="reply-failure">AI 回复失败</slot>
+          <button
+            type="button"
+            class="shrink-0 rounded px-1.5 py-1 font-medium text-accent hover:underline disabled:opacity-60"
+            :disabled="replyRetryDisabled"
+            @click="emit('retry-reply')"
+          >
+            重试 AI 回复
+          </button>
+        </div>
 
         <!-- 重生成留下了多条候选：N/M 就显示在这条回复下面 -->
         <div
