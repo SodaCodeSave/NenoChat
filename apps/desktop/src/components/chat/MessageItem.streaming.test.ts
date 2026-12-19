@@ -15,7 +15,7 @@ interface Harness {
   flush: () => Promise<void>
 }
 
-function mountStreaming(content: string, markdown = true): Harness {
+function mountStreaming(content: string, markdown = true, sceneActions = false, senderType = SenderType.Ai): Harness {
   const pinia = createPinia()
   if (!markdown) useUiStore(pinia).setAiMarkdown(false)
 
@@ -23,7 +23,7 @@ function mountStreaming(content: string, markdown = true): Harness {
     id: 'm1',
     conversationId: 'c1',
     senderId: 'ai',
-    senderType: SenderType.Ai,
+    senderType,
     type: 'text',
     content,
     seq: 1,
@@ -39,6 +39,7 @@ function mountStreaming(content: string, markdown = true): Harness {
         isOwn: false,
         showHeader: true,
         streaming: true,
+        sceneActions,
       }),
   })
   app.use(pinia)
@@ -51,6 +52,10 @@ function mountStreaming(content: string, markdown = true): Harness {
       await nextTick()
     },
   }
+}
+
+function actions(): string {
+  return Array.from(host.querySelectorAll('.scene-action'), (node) => node.textContent).join('')
 }
 
 function chars(): string[] {
@@ -114,5 +119,46 @@ describe('流式正文逐字浮现', () => {
     message.content = 'ab'
     await flush()
     expect(chars()).toEqual(['b'])
+  })
+})
+
+describe('场景模式的动作展示', () => {
+  it.each([false, true])('Markdown=%s 只在成对动作后应用样式，保持原文', async (markdown) => {
+    const { message, flush } = mountStreaming('你好，*挥', markdown, true)
+    await flush()
+    expect(actions()).toBe('')
+    expect(host.querySelector('.msg-text')?.textContent).toBe('你好，*挥')
+
+    message.content = '你好，*挥挥手* 今天很开心'
+    await waitMarkdownFrame()
+    await flush()
+    expect(actions()).toBe('挥挥手')
+    expect(host.querySelector('.msg-text')?.textContent).toBe('你好，挥挥手 今天很开心')
+    expect(message.content).toBe('你好，*挥挥手* 今天很开心')
+
+    message.content += '。'
+    await waitMarkdownFrame()
+    await flush()
+    expect(actions()).toBe('挥挥手')
+    expect(host.querySelector('.msg-text')?.textContent).toBe('你好，挥挥手 今天很开心。')
+  })
+
+  it.each([false, true])('Markdown=%s 保留代码、转义和非动作语法', async (markdown) => {
+    const { flush } = mountStreaming('2 * 3 **强调** ***强调*** `*代码*` \\*原样\\* _斜体_ *微笑*', markdown, true)
+    await flush()
+    expect(actions()).toBe('微笑')
+    expect(host.querySelector('.msg-text')?.textContent).toContain('*代码*')
+    expect(host.querySelector('.msg-text')?.textContent).toContain('2 * 3')
+  })
+
+  it('普通聊天与用户消息不会应用场景动作样式', async () => {
+    const daily = mountStreaming('*微笑*', true)
+    await daily.flush()
+    expect(actions()).toBe('')
+    app?.unmount()
+    const own = mountStreaming('*挥手*', false, true, SenderType.User)
+    await own.flush()
+    expect(actions()).toBe('')
+    expect(host.querySelector('.msg-text')?.textContent).toBe('*挥手*')
   })
 })

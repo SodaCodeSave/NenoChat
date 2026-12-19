@@ -11,6 +11,16 @@ const md = new MarkdownIt({
 })
 
 /** 正文链接统一新窗口打开，并切断 opener 与 referrer */
+md.renderer.rules.em_open = (tokens, idx, options, env, self) => {
+  const token = tokens[idx]!
+  let first = idx + 1
+  while (tokens[first]?.type === 'text' && !tokens[first]?.content) first++
+  if (env?.sceneActions && token.markup === '*' && tokens[first]?.type !== 'strong_open') {
+    token.attrJoin('class', 'scene-action')
+  }
+  return self.renderToken(tokens, idx, options)
+}
+
 md.renderer.rules.link_open = (tokens, idx, options, _env, self) => {
   tokens[idx].attrSet('target', '_blank')
   tokens[idx].attrSet('rel', 'noopener noreferrer')
@@ -54,8 +64,8 @@ md.renderer.rules.fence = (tokens, idx) => {
 }
 
 /** 把 Markdown 正文渲染成净化后的 HTML */
-export function renderMarkdown(content: string): string {
-  const html = md.render(content)
+export function renderMarkdown(content: string, sceneActions = false): string {
+  const html = md.render(content, { sceneActions })
   // 浏览器里 DOMPurify 已绑定 window；无 DOM 的测试环境降级为直出
   return typeof DOMPurify.sanitize === 'function' ? DOMPurify.sanitize(html) : html
 }

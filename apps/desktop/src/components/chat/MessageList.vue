@@ -25,6 +25,7 @@ import GridReveal from './GridReveal.vue'
 const props = defineProps<{
   messages: Message[]
   conversationId: string
+  sceneActions?: boolean
   loading?: boolean
   hasMoreOlder?: boolean
   /** 正在流式生成的 generationId，用于显示光标 */
@@ -993,6 +994,7 @@ defineExpose({ scrollToBottom, scrollToBottomOnSend, jumpTo, fadeBranch })
         <MessageItem
           v-else
           :message="row.message"
+          :scene-actions="sceneActions"
           :sender-name="senderName(row.message)"
           :sender-avatar="senderAvatar(row.message)"
           :sender-seed="senderSeed(row.message)"

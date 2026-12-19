@@ -23,6 +23,7 @@ import { formatMessageTime } from '@/composables/conversation'
 import { useLongPress } from '@/composables/use-long-press'
 import { useVoicePlayer } from '@/composables/use-voice-player'
 import { renderMarkdown, codeOfCopyButton } from '@/composables/markdown'
+import { sceneActionRanges } from '@/composables/scene-actions'
 import { charDelays, graphemes, revealAppendedText, takeAppended } from '@/composables/stream-reveal'
 import { useUiStore } from '@/stores/ui'
 import { copyToClipboard } from '@/api/error-display'
@@ -40,6 +41,7 @@ const props = defineProps<{
   mentionMe?: boolean
   pending?: boolean
   failed?: boolean
+  sceneActions?: boolean
   streaming?: boolean
   /** 是否为该次 AI 生成的第一条：连接器提示只在这里显示一次 */
   aiGroupStart?: boolean
@@ -162,10 +164,33 @@ const contentAlign = computed(() => {
   return ownSide.value ? 'flex flex-col items-end' : 'flex flex-col items-start'
 })
 
+const sceneActionEnabled = computed(() =>
+  !!props.sceneActions && !props.thinking && props.message.senderType === SenderType.Ai && props.message.type === 'text',
+)
+const actionRanges = computed(() => sceneActionEnabled.value ? sceneActionRanges(props.message.content) : [])
+
+/** Partition visible slices using raw offsets; copying/editing still reads message.content. */
+function visibleParts(text: string, start = 0, ranges = actionRanges.value) {
+  const result: { text: string; action: boolean; offset: number }[] = []
+  const end = start + text.length
+  let cursor = start
+  function push(from: number, to: number, action: boolean) {
+    if (to > from) result.push({ text: text.slice(from - start, to - start), action, offset: from })
+  }
+  for (const range of ranges) {
+    if (range.end <= start) continue
+    if (range.start >= end) break
+    push(cursor, range.start, false)
+    push(Math.max(cursor, range.start + 1), Math.min(end, range.end - 1), true)
+    cursor = Math.min(end, range.end)
+  }
+  push(cursor, end, false)
+  return result
+}
+
 /** 把正文按 @提及 与链接切开，其余原样保留 */
-const segments = computed(() => {
-  const text = props.message.content
-  const parts: Array<{ text: string; kind: 'text' | 'mention' | 'link' }> = []
+function linkAndMentionParts(text: string) {
+  const parts: Array<{ text: string; kind: 'text' | 'mention' | 'link' | 'action' }> = []
   const pattern = /(@[^\s@]+|https?:\/\/[^\s]+)/g
   let lastIndex = 0
   for (const match of text.matchAll(pattern)) {
@@ -177,7 +202,11 @@ const segments = computed(() => {
   }
   if (lastIndex < text.length) parts.push({ text: text.slice(lastIndex), kind: 'text' })
   return parts
-})
+}
+
+const segments = computed(() => visibleParts(props.message.content).flatMap(({ text, action }) =>
+  action ? [{ text, kind: 'action' as const }] : linkAndMentionParts(text),
+))
 
 /** 仅 AI 文本消息参与 Markdown 渲染，用户消息保持原样 */
 const useMarkdown = computed(
@@ -189,7 +218,7 @@ const markdownContent = ref(props.message.content)
 
 /** 流式期间也实时渲染当前累积文本，让 Markdown 结构边出边成型 */
 const renderedMarkdown = computed(() =>
-  useMarkdown.value ? renderMarkdown(markdownContent.value) : '',
+  useMarkdown.value ? renderMarkdown(markdownContent.value, sceneActionEnabled.value) : '',
 )
 
 /**
@@ -328,6 +357,22 @@ const streamPieces = computed<StreamPiece[]>(() => {
     offset += unit.length
   }
   return pieces
+})
+
+const displayedStreamPieces = computed(() => {
+  const ranges = actionRanges.value
+  let offset = 0
+  return streamPieces.value.flatMap((piece) => {
+    const start = offset
+    offset += piece.text.length
+    if (!ranges.length) return [{ ...piece, action: false }]
+    return visibleParts(piece.text, start, ranges).map(({ text, action, offset: rawOffset }, index) => ({
+      ...piece,
+      text,
+      action,
+      key: index === 0 ? piece.key : `${piece.key}:${rawOffset}`,
+    }))
+  })
 })
 
 /** 正文里的链接：每条都渲染卡片，失败时卡片组件自身降级为不显示 */
@@ -720,10 +765,10 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
               >
                 <!-- 出字中：逐字从虚到实，结构文本（链接、提及）等出完再解析 -->
                 <template v-if="charStream">
-                  <template v-for="piece in streamPieces" :key="piece.key">
+                  <template v-for="piece in displayedStreamPieces" :key="piece.key">
                     <span
-                      v-if="piece.delay"
-                      class="stream-char"
+                      v-if="piece.delay || piece.action"
+                      :class="{ 'stream-char': piece.delay, 'scene-action': piece.action }"
                       :style="{ animationDelay: piece.delay }"
                       >{{ piece.text }}</span
                     >
@@ -753,7 +798,7 @@ onBeforeUnmount(() => window.clearTimeout(markdownTimer))
                       :class="ownSide ? 'bg-accent-text/25 text-accent-text' : 'bg-accent-soft text-accent'"
                       >{{ segment.text }}</span
                     >
-                    <span v-else>{{ segment.text }}</span>
+                    <span v-else :class="{ 'scene-action': segment.kind === 'action' }">{{ segment.text }}</span>
                   </template>
                 </template>
               </p>

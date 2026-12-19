@@ -1290,6 +1290,11 @@ a {
  * 所以拉丁单词被拆成逐字 span 之后也不会从中间断行。
  * 空白字不包 span，换行交给容器的 white-space。
  */
+.scene-action {
+  color: color-mix(in srgb, currentColor 72%, transparent);
+  font-style: italic;
+}
+
 .stream-char {
   animation: neno-char-in var(--dur-char-in) var(--ease-char-in) both;
 }

@@ -106,6 +106,10 @@ watch(
 
 /** AI 会话当前的对话模式：头部居中的胶囊选择器 */
 const chatMode = computed(() => ai.chatModeOf(conversationId.value))
+const ordinarySceneActions = computed(() =>
+  isAi.value && ui.roleplayEnabled && chatMode.value === ChatMode.Roleplay &&
+  world.sessionWorld[conversationId.value] === null,
+)
 
 async function changeChatMode(mode: ChatMode): Promise<void> {
   if (!isAi.value || mode === chatMode.value) return
@@ -1151,6 +1155,7 @@ onBeforeUnmount(() => {
         <MessageList
           ref="messageList"
           :messages="allMessages"
+          :scene-actions="ordinarySceneActions"
           :conversation-id="conversationId"
           :loading="messagesLoading"
           :has-more-older="hasMoreOlder"
