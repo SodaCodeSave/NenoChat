@@ -1,0 +1,220 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createApp, nextTick, type App } from 'vue'
+import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { ApiError } from '@/api/http'
+import type { WorldClockSnapshot } from '@/api/world'
+import WorldMapView from './WorldMapView.vue'
+
+const mocks = vi.hoisted(() => ({
+  clock: vi.fn(),
+  updateClock: vi.fn(),
+  jumpClock: vi.fn(),
+  map: vi.fn(),
+}))
+vi.mock('@/api/world', () => ({
+  worldApi: {
+    ...mocks,
+    inventory: async () => ({ items: [] }),
+    transactions: async () => ({ transactions: [] }),
+    jobs: async () => ({ jobs: [] }),
+    schedule: async () => ({ schedule: [], sessions: [] }),
+  },
+}))
+vi.mock('@/components/world/WorldSidePanel.vue', () => ({ default: { template: '<div />' } }))
+
+const now = Date.UTC(2026, 11, 19, 10, 23)
+const real: WorldClockSnapshot = {
+  mode: 'real', rate: 1, tz: 'UTC', worldNow: now, serverNow: now, dayKey: '2026-12-19', hhmm: '10:23',
+}
+const virtual = { ...real, mode: 'virtual' } as const satisfies WorldClockSnapshot
+
+let app: App | undefined
+let host: HTMLDivElement
+let router: Router
+
+async function flush() {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await nextTick()
+}
+
+async function mount() {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/world/:worldId', component: WorldMapView }],
+  })
+  await router.push('/world/river')
+  await router.isReady()
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  app = createApp({ template: '<RouterView />' }).use(createPinia()).use(router)
+  app.mount(host)
+  await flush()
+}
+
+function button(label: string, root: ParentNode = document.body): HTMLButtonElement {
+  const found = Array.from(root.querySelectorAll('button')).find((element) =>
+    element.getAttribute('aria-label') === label || element.textContent?.trim() === label)
+  if (!found) throw new Error('Button not found: ' + label)
+  return found
+}
+
+async function open() {
+  button('世界时间设置', host).click()
+  await flush()
+  const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')
+  if (!dialog) throw new Error('Clock dialog did not open')
+  return dialog
+}
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  mocks.map.mockImplementation(async (id: string) => ({
+    map: {
+      world: { id, name: id },
+      clock: { hhmm: '10:23', label: '10:23' },
+      actors: [],
+      locations: [],
+      businesses: [],
+    },
+  }))
+  mocks.clock.mockResolvedValue({ clock: real })
+})
+afterEach(async () => {
+  app?.unmount()
+  app = undefined
+  host?.remove()
+  await nextTick()
+})
+
+describe('World map clock entry', () => {
+  it('switches mode and rate, previews tomorrow and actually jumps and refreshes map', async () => {
+    await mount()
+    const dialog = await open()
+    expect(dialog.textContent).toContain('世界时间')
+    expect(dialog.textContent).toContain('10:23')
+    expect(button('现实时间', dialog).getAttribute('aria-pressed')).toBe('true')
+    expect(dialog.querySelector('input[type=time]')).toBeNull()
+
+    mocks.updateClock.mockResolvedValueOnce({ clock: virtual })
+    button('虚拟时间', dialog).click()
+    await flush()
+    expect(mocks.updateClock).toHaveBeenNthCalledWith(1, 'river', { mode: 'virtual' })
+    expect(button('虚拟时间', dialog).getAttribute('aria-pressed')).toBe('true')
+
+    mocks.updateClock.mockResolvedValueOnce({ clock: { ...virtual, rate: 0 } })
+    const select = dialog.querySelector<HTMLSelectElement>('select')!
+    select.value = '0'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+    expect(mocks.updateClock).toHaveBeenNthCalledWith(2, 'river', { rate: 0 })
+    expect(select.value).toBe('0')
+
+    const input = dialog.querySelector<HTMLInputElement>('input[type=time]')!
+    input.value = '10:23'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(button('跳到此时', dialog).disabled).toBe(true)
+
+    button('清晨', dialog).click()
+    await nextTick()
+    expect(dialog.textContent).toContain('明天 06:00')
+    const jumped = { ...virtual, rate: 0, worldNow: Date.UTC(2026, 11, 20, 6), dayKey: '2026-12-20', hhmm: '06:00' }
+    mocks.jumpClock.mockResolvedValue({ clock: jumped })
+    button('跳到此时', dialog).click()
+    await flush()
+    expect(mocks.jumpClock).toHaveBeenCalledWith('river', { hhmm: '06:00' })
+    expect(dialog.textContent).toContain('已前进到 06:00')
+    expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('06:00')
+    expect(mocks.map).toHaveBeenCalledTimes(4)
+  })
+
+  it('shows an explicit old-server reason while keeping the actual map time', async () => {
+    mocks.clock.mockRejectedValue(new ApiError('NOT_FOUND', 'not found', 404))
+    await mount()
+    const dialog = await open()
+    expect(dialog.textContent).toContain('请更新服务端')
+    expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('10:23')
+    expect(dialog.querySelector('input[type=time]')).toBeNull()
+    expect(mocks.map).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the last confirmed rate after a write fails', async () => {
+    mocks.clock.mockResolvedValue({ clock: { ...virtual, rate: 4 } })
+    mocks.updateClock.mockRejectedValue(new Error('offline'))
+    await mount()
+    const dialog = await open()
+    const select = dialog.querySelector<HTMLSelectElement>('select')!
+    select.value = '8'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+    expect(select.value).toBe('4')
+    expect(dialog.querySelector('[role=alert]')?.textContent).toContain('未确认时间是否已更改')
+    expect(select.disabled).toBe(true)
+    button('重新读取', dialog).click()
+    await flush()
+    expect(select.disabled).toBe(false)
+    expect(mocks.map).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes the map when reading after a timeout confirms a jump already occurred', async () => {
+    mocks.clock.mockResolvedValue({ clock: { ...virtual, rate: 0 } })
+    mocks.jumpClock.mockRejectedValue(new Error('timeout after commit'))
+    await mount()
+    const dialog = await open()
+    button('中午', dialog).click()
+    await nextTick()
+    button('跳到此时', dialog).click()
+    await flush()
+    expect(button('跳到此时', dialog).disabled).toBe(true)
+    mocks.clock.mockResolvedValue({
+      clock: { ...virtual, rate: 0, worldNow: Date.UTC(2026, 11, 19, 12), hhmm: '12:00' },
+    })
+    button('重新读取', dialog).click()
+    await flush()
+    expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('12:00')
+    expect(mocks.jumpClock).toHaveBeenCalledTimes(1)
+    expect(mocks.map).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses world timezone and displays the time actually returned if daylight saving skips the picked minute', async () => {
+    const beforeGap = Date.UTC(2027, 2, 14, 6, 30)
+    const snapshot = { ...virtual, tz: 'America/New_York', rate: 0, worldNow: beforeGap, hhmm: '01:30' }
+    mocks.clock.mockResolvedValue({ clock: snapshot })
+    await mount()
+    const dialog = await open()
+    expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('01:30')
+    const input = dialog.querySelector<HTMLInputElement>('input[type=time]')!
+    input.value = '02:30'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(dialog.textContent).toContain('今天 02:30')
+    mocks.jumpClock.mockResolvedValue({
+      clock: { ...snapshot, worldNow: Date.UTC(2027, 2, 14, 7), hhmm: '03:00' },
+    })
+    button('跳到此时', dialog).click()
+    await flush()
+    expect(mocks.jumpClock).toHaveBeenCalledWith('river', { hhmm: '02:30' })
+    expect(dialog.textContent).toContain('已前进到 03:00')
+    expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('03:00')
+  })
+
+  it('does not apply a write result from a world the user has left', async () => {
+    mocks.clock.mockImplementation(async (id: string) => ({ clock: id === 'river' ? virtual : real }))
+    let resolve!: (result: { clock: WorldClockSnapshot }) => void
+    mocks.jumpClock.mockImplementation(() => new Promise((done) => { resolve = done }))
+    await mount()
+    const dialog = await open()
+    button('中午', dialog).click()
+    await nextTick()
+    button('跳到此时', dialog).click()
+    await router.push('/world/other')
+    await flush()
+    resolve({ clock: { ...virtual, hhmm: '12:00', worldNow: Date.UTC(2026, 11, 19, 12) } })
+    await flush()
+    expect(document.body.querySelector('[role=dialog]')).toBeNull()
+    expect(mocks.map.mock.calls.map(([id]) => id)).toEqual(['river', 'other'])
+    expect(host.querySelector('[data-world-clock-time]')?.textContent).toBe('10:23')
+  })
+})

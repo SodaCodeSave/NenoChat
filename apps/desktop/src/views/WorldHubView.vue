@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
         </div>
 
         <p v-if="worlds.length > 0" class="px-1 text-[11px] leading-relaxed text-muted">
-          世界在没人看着的时候也在运转：NPC 按作息上班、店铺照常营业、时间与现实 1:1。
+          角色按世界时间作息，店铺照常营业。默认与现实同步，可在地图上调整时间。
         </p>
       </div>
     </div>

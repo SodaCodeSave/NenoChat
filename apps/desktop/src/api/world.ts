@@ -11,6 +11,16 @@ import { http } from './http'
 
 const p = (path: string): string => `${API_PREFIX}${path}`
 
+export interface WorldClockSnapshot {
+  mode: 'real' | 'virtual'
+  rate: number
+  serverNow: number
+  worldNow: number
+  tz: string
+  dayKey: string
+  hhmm: string
+}
+
 export interface WorldMentionCandidate {
   actorId: string
   name: string
@@ -66,6 +76,12 @@ export const worldApi = {
   remove: (worldId: string) =>
     http.delete<{ ok: boolean; unboundSessions: number }>(p(`/world/${worldId}`)),
   map: (worldId: string) => http.get<{ map: WorldMapView }>(p(`/world/${worldId}`)),
+  clock: (worldId: string) =>
+    http.get<{ clock: WorldClockSnapshot }>(p(`/world/${worldId}/clock`)),
+  updateClock: (worldId: string, body: { mode?: WorldClockSnapshot['mode']; rate?: number }) =>
+    http.patch<{ clock: WorldClockSnapshot }>(p(`/world/${worldId}/clock`), body),
+  jumpClock: (worldId: string, body: { hhmm: string }) =>
+    http.post<{ clock: WorldClockSnapshot }>(p(`/world/${worldId}/clock/jump`), body),
   mentions: (worldId: string, keyword?: string) =>
     http.get<{ candidates: WorldMentionCandidate[] }>(p(`/world/${worldId}/mentions`), {
       query: keyword ? { keyword } : undefined,

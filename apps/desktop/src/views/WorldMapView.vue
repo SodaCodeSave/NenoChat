@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { WorldMapView } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
+import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
 
@@ -19,6 +20,7 @@ const worldId = computed(() => String(route.params.worldId ?? ''))
 const map = computed<WorldMapView | null>(() => world.mapOf(worldId.value))
 const loading = ref(false)
 const refreshing = ref(false)
+let refreshAgain = false
 
 /** 地点 → 中心坐标：人物圆点按所在地点摆在其中心 */
 function centerOf(locationId: string | null): { x: number; y: number } | null {
@@ -98,22 +100,31 @@ const openCount = computed(() => businesses.value.filter((row) => row.open).leng
 const working = computed(() => selfActor.value?.activityKind === 'working')
 
 async function load(): Promise<void> {
-  await world.loadMap(worldId.value)
+  const id = worldId.value
+  const snapshot = await world.loadMap(id)
+  if (id !== worldId.value) return
   await Promise.all([
-    world.loadInventory(worldId.value),
-    world.loadTransactions(worldId.value),
-    world.loadJobs(worldId.value),
-    world.loadSchedule(worldId.value, map.value?.selfActorId ?? undefined),
+    world.loadInventory(id),
+    world.loadTransactions(id),
+    world.loadJobs(id),
+    world.loadSchedule(id, snapshot?.selfActorId ?? undefined),
   ])
 }
 
 async function refresh(): Promise<void> {
-  if (refreshing.value) return
+  if (refreshing.value) {
+    refreshAgain = true
+    return
+  }
   refreshing.value = true
   try {
     await load()
   } finally {
     refreshing.value = false
+    if (refreshAgain) {
+      refreshAgain = false
+      void refresh()
+    }
   }
 }
 
@@ -163,9 +174,10 @@ watch(worldId, async () => {
           {{ map?.world.name ?? '城市' }}
         </h1>
         <p v-if="map" class="truncate text-[11px] text-muted">
-          {{ map.clock.label }} · {{ openCount }} 家营业中
+          {{ openCount }} 家营业中
         </p>
       </div>
+      <WorldClockControls v-if="map" :key="worldId" :world-id="worldId" :fallback-time="map.clock.hhmm" @changed="refresh" />
       <button
         type="button"
         class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"

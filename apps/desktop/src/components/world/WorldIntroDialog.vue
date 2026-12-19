@@ -23,7 +23,7 @@ const POINTS = [
   {
     icon: 'clock' as const,
     title: '时间和现实同步',
-    body: '店铺几点开门、谁在上班，都按你所在时区的真实时间算，不加速也不跳。',
+    body: '店铺营业和角色作息按世界时间走。默认同步现实，也可以在地图上切到虚拟时间。',
   },
   {
     icon: 'wallet' as const,
