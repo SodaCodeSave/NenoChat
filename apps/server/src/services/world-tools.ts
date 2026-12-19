@@ -5,8 +5,11 @@ import {
   worldClock,
   type ChatToolDef,
 } from '@nenochat/shared'
+import { createHash } from 'node:crypto'
 import { one, type DB } from '../db'
-import { snapshotWorldClock } from './world-clock'
+import { withTx } from '../db/tx'
+import { lockWorldClock, snapshotWorldClock } from './world-clock'
+import { nextWorldClockOccurrence } from './world-clock-math'
 import * as repo from '../db/repo/world'
 import * as world from './world-service'
 
@@ -29,6 +32,7 @@ export interface WorldToolsetOptions {
   /** 主角色在用户同意后的同行场景里可以主动带路；NPC 保留按用户明确请求移动。 */
   companionCanLead?: boolean
   allowAppointmentResponse?: boolean
+  allowAppointmentDraft?: boolean
   actionJournal?: WorldActionJournal
   onToolStatus?: (tool: string, phase: 'start' | 'done') => void
 }
@@ -42,6 +46,7 @@ export interface WorldToolset {
 }
 
 const LABELS: Record<string, string> = {
+  draft_appointment: '起草约见',
   respond_to_appointment: '回应邀约',
   search_available_jobs: '看招聘',
   apply_for_job: '应聘',
@@ -76,6 +81,19 @@ function parseArgs(argsJson: string): Record<string, unknown> {
   } catch {
     return {}
   }
+}
+
+const APPOINTMENT_DRAFT_TOOL: ChatToolDef = {
+  type: 'function',
+  function: {
+    name: 'draft_appointment',
+    description: '只有用户在这条消息中明确提议与你见面并给出具体世界钟点时调用；仅在地图个人计划中创建待用户确认草稿，不代表任何一方同意。',
+    parameters: {
+      type: 'object',
+      properties: { title: { type: 'string' }, hhmm: { type: 'string', description: '24 小时世界时间 HH:mm；若用户没有给出明确时间，请先询问' } },
+      required: ['title', 'hhmm'],
+    },
+  },
 }
 
 const APPOINTMENT_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_appointment', description: '可选：对用户已确认发给你的待回应邀约接受或拒绝。仅工具成功才表示状态已更新。', parameters: { type: 'object', properties: { appointmentId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['appointmentId', 'response'] } } }
@@ -317,6 +335,26 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
     if (!worldRow) return '这个世界不存在了'
 
     switch (name) {
+      case 'draft_appointment': {
+        const title = str(args.title).trim()
+        const hhmm = str(args.hhmm)
+        if (!options.allowAppointmentDraft || !title || title.length > 120 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) {
+          return '缺少明确的约见内容或世界时间，未起草约见'
+        }
+        const id = 'chat-plan-' + createHash('sha256')
+          .update(JSON.stringify([ownerId, worldId, options.actorId, options.generationKey])).digest('hex')
+        return withTx(db, async (tx) => {
+          await lockWorldClock(tx, worldId)
+          const lockedWorld = await repo.findWorld(tx, worldId)
+          const actor = await repo.findActor(tx, options.actorId)
+          if (lockedWorld?.owner_id !== ownerId || actor?.owner_id !== ownerId || actor.world_id !== worldId || actor.kind !== 'ai') return '无法为此角色起草约见'
+          const clock = snapshotWorldClock(lockedWorld)
+          const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, hhmm)
+          await one(tx, "INSERT INTO world_appointments (id, owner_id, world_id, title, target_at, tz, status, created_at, invited_actor_id, response) VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, 'pending') ON CONFLICT (id) DO NOTHING RETURNING id",
+            [id, ownerId, worldId, title, targetAt, clock.tz, Date.now(), actor.id])
+          return '约见草稿已记录，请在世界地图的「个人计划」确认；角色还没有接受'
+        })
+      }
       case 'respond_to_appointment': {
         const response = str(args.response)
         if (!options.allowAppointmentResponse || !['accepted', 'declined'].includes(response)) return '无法回应此邀约'
@@ -329,6 +367,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
           worldId,
           actorId: options.actorId,
           budgetTokens: 1200,
+          includeAppointmentInvites: options.allowAppointmentResponse,
         })
         return context.text
       }
@@ -594,7 +633,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
 
   return {
     tools: options.companionCanLead
-      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
+      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL] : []), ...(options.allowAppointmentDraft ? [APPOINTMENT_DRAFT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
         ? {
           ...tool,
           function: {

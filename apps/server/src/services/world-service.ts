@@ -1850,6 +1850,7 @@ export async function buildWorldContext(
     budgetTokens: number
     /** 预览等只读场景传 false：不触发排班对齐与打卡/工资结算写入 */
     reconcile?: boolean
+    includeAppointmentInvites?: boolean
   },
 ): Promise<WorldContextBundle> {
   let world = await getWorld(db, input.ownerId, input.worldId)
@@ -2027,10 +2028,10 @@ export async function buildWorldContext(
         : undefined,
   })
 
-  const invitations = actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
-    ? await all<{ id: string; title: string; target_at: number; tz: string }>(db, "SELECT id, title, target_at, tz FROM world_appointments WHERE owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? ORDER BY target_at", [input.ownerId, input.worldId, actor.id, snapshotWorldClock(world).worldNow])
+  const invitations = input.includeAppointmentInvites && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; title: string; target_at: number; tz: string }>(db, "SELECT id, title, target_at, tz FROM world_appointments WHERE owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? ORDER BY target_at LIMIT 5", [input.ownerId, input.worldId, actor.id, snapshotWorldClock(world).worldNow])
     : []
-  const invitationText = invitations.length ? `\n【待回应邀约】可选使用 respond_to_appointment 接受或拒绝，未调用工具不代表已回应：\n${invitations.map((a) => `- ID: ${a.id}，${a.title}，${new Date(a.target_at).toISOString()}（${a.tz}）`).join('\n')}` : ''
+  const invitationText = invitations.length ? `\n【待回应邀约】可选使用 respond_to_appointment 接受或拒绝，未调用工具不代表已回应：\n${invitations.map((a) => `- ID: ${a.id}，${a.title}，${new Intl.DateTimeFormat('zh-CN', { timeZone: a.tz, dateStyle: 'short', timeStyle: 'short' }).format(a.target_at)}（${a.tz}）`).join('\n')}` : ''
   return {
     text: text + invitationText,
     clockLabel: clock.label,

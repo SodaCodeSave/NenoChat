@@ -2533,6 +2533,7 @@ async function runGenerationOnServer(
         worldId,
         actorId: worldActorId,
         budgetTokens: 700,
+        includeAppointmentInvites: !input.systemNote && !input.sceneNote && !input.mode,
       })
       worldAtlas = await worldService
         .buildWorldAtlas(db, { ownerId: input.userId, worldId })
@@ -2545,7 +2546,8 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         userActorId,
         companionCanLead: true,
-        allowAppointmentResponse: true,
+        allowAppointmentResponse: !input.systemNote && !input.sceneNote && !input.mode,
+        allowAppointmentDraft: !input.systemNote && !input.sceneNote && !input.mode && !retrying,
         actionJournal: worldActions,
         generationKey: `${input.conversationId}:${input.clientNonce}`,
         onToolStatus: (tool, phase) => {

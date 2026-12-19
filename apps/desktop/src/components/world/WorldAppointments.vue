@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { worldApi, type WorldAppointment } from '@/api/world'
 const props = defineProps<{ worldId: string; actors: Array<{ id: string; name: string }> }>()
 const items = ref<WorldAppointment[]>([])
@@ -8,23 +8,48 @@ const hhmm = ref('')
 const invitedActorId = ref('')
 const error = ref('')
 const busy = ref(false)
+const dueCount = computed(() => items.value.filter((item) => item.due).length)
+let poll: ReturnType<typeof setInterval> | undefined
+let latestRequest = 0
 async function load() {
   const id = props.worldId
-  try { const result = await worldApi.appointments(id); if (id === props.worldId) items.value = result.appointments }
-  catch { if (id === props.worldId) error.value = '无法读取个人计划' }
+  const request = ++latestRequest
+  try {
+    const result = await worldApi.appointments(id)
+    if (id === props.worldId && request === latestRequest) items.value = result.appointments
+  } catch {
+    if (id === props.worldId && request === latestRequest) error.value = '无法读取个人计划'
+  }
 }
 async function act(fn: () => Promise<unknown>) {
+  if (busy.value) return
   busy.value = true; error.value = ''
   try { await fn(); await load() } catch { error.value = '操作失败，请重试' } finally { busy.value = false }
 }
 async function create() {
   await act(async () => { await worldApi.createAppointment(props.worldId, { title: title.value, hhmm: hhmm.value, invitedActorId: invitedActorId.value || undefined }); title.value = ''; hhmm.value = '' })
 }
-watch(() => props.worldId, () => { items.value = []; void load() }, { immediate: true })
+watch(() => props.worldId, () => {
+  items.value = []; error.value = ''; invitedActorId.value = ''; title.value = ''; hhmm.value = ''
+  void load()
+}, { immediate: true })
+onMounted(() => {
+  poll = setInterval(() => {
+    if (!busy.value && document.visibilityState !== 'hidden' && items.value.some((item) => item.status === 'confirmed' && !item.due)) {
+      void load()
+    }
+  }, 15_000)
+})
+onUnmounted(() => {
+  latestRequest += 1
+  if (poll !== undefined) clearInterval(poll)
+})
 </script>
 <template>
   <details class="mb-3 rounded-lg bg-surface-2 p-3 text-sm" @toggle="load">
-    <summary class="cursor-pointer font-semibold">个人计划</summary>
+    <summary class="cursor-pointer font-semibold">
+      个人计划 <span v-if="dueCount" role="status" class="ml-1 text-xs text-accent">{{ dueCount }} 项已到时间</span>
+    </summary>
     <p class="mt-2 text-xs text-muted">可选择邀请角色；确认后角色可在聊天中回应，不会自动移动。</p>
     <form class="mt-2 flex flex-wrap gap-2" @submit.prevent="create">
       <input v-model="title" required maxlength="120" aria-label="计划内容" placeholder="计划内容" class="min-w-0 flex-1 rounded bg-surface p-2" />
