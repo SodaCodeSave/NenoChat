@@ -30,7 +30,7 @@ const time = computed(() => {
 <template>
   <RouterLink v-if="plan" :to="`/world/${encodeURIComponent(worldId)}`" class="block rounded-xl bg-surface-2 px-3 py-3 text-left hover:bg-surface-3">
     <span class="block text-xs text-muted">{{ worldName }} · 近期计划</span>
-    <span class="mt-1 block text-sm font-medium text-text-strong">{{ plan.title }}</span>
+    <span class="mt-1 block text-[13px] font-medium text-text-strong">{{ plan.title }}</span>
     <span class="mt-1 block text-xs text-muted">{{ time }} · 查看地图和计划 →</span>
   </RouterLink>
 </template>

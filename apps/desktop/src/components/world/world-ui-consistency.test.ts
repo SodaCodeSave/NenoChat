@@ -52,7 +52,9 @@ describe('NenoWorld 界面与设计规范一致', () => {
 
   it('地图页信息栏走连续信息流，不再逐块套卡片', () => {
     const map = readFileSync(new URL('WorldMapView.vue', viewsDir), 'utf8')
-    expect(map).toContain('basis-[30vh]')
+    expect(map).toContain('basis-[45vh]')
+    expect(map).toContain('aria-controls="world-details"')
+    expect(map.indexOf('<WorldContextActions :map="map"')).toBeLessThan(map.indexOf('<div id="world-details"'))
     expect(map).toContain('columns-1 xl:columns-2')
     expect(map).not.toContain('basis-[42vh]')
     for (const name of [
