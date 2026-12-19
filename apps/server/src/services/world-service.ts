@@ -48,6 +48,7 @@ import {
   type WorldWalletView,
 } from '@nenochat/shared'
 import { createHash } from 'node:crypto'
+import { snapshotWorldClock } from './world-clock'
 import type { DB } from '../db'
 import { all, one, run } from '../db'
 import { withTx } from '../db/tx'
@@ -2026,8 +2027,12 @@ export async function buildWorldContext(
         : undefined,
   })
 
+  const invitations = actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; title: string; target_at: number; tz: string }>(db, "SELECT id, title, target_at, tz FROM world_appointments WHERE owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? ORDER BY target_at", [input.ownerId, input.worldId, actor.id, snapshotWorldClock(world).worldNow])
+    : []
+  const invitationText = invitations.length ? `\n【待回应邀约】可选使用 respond_to_appointment 接受或拒绝，未调用工具不代表已回应：\n${invitations.map((a) => `- ID: ${a.id}，${a.title}，${new Date(a.target_at).toISOString()}（${a.tz}）`).join('\n')}` : ''
   return {
-    text,
+    text: text + invitationText,
     clockLabel: clock.label,
     self: {
       actorId: actor.id,

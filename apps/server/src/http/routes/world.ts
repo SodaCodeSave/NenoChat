@@ -114,23 +114,24 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const ownerId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
     const clock = await readOwnedClock(db, worldId, ownerId)
-    const appointments = await all<{ id: string; title: string; target_at: number; tz: string; status: string }>(db,
-      "SELECT id, title, target_at, tz, status FROM world_appointments WHERE owner_id = ? AND world_id = ? AND status <> 'cancelled' ORDER BY target_at", [ownerId, worldId])
-    return { appointments: appointments.map((a) => ({ id: a.id, title: a.title, targetAt: a.target_at, tz: a.tz, status: a.status, due: a.target_at <= clock.worldNow })) }
+    const appointments = await all<{ id: string; title: string; target_at: number; tz: string; status: string; invited_actor_id: string | null; response: string | null }>(db,
+      "SELECT id, title, target_at, tz, status, invited_actor_id, response FROM world_appointments WHERE owner_id = ? AND world_id = ? AND status <> 'cancelled' ORDER BY target_at", [ownerId, worldId])
+    return { appointments: appointments.map((a) => ({ id: a.id, title: a.title, targetAt: a.target_at, tz: a.tz, status: a.status, invitedActorId: a.invited_actor_id, response: a.response, due: a.status === 'confirmed' && (a.response === null || a.response === 'accepted') && a.target_at <= clock.worldNow })) }
   })
 
   app.post('/world/:worldId/appointments', async (request) => {
     const ownerId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
-    const input = parse(z.object({ title: z.string().trim().min(1).max(120), hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }), request.body)
+    const input = parse(z.object({ title: z.string().trim().min(1).max(120), hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), invitedActorId: z.string().optional() }), request.body)
     return withTx(db, async (tx) => {
       await lockWorldClock(tx, worldId)
       const world = await one<WorldRow>(tx, 'SELECT * FROM worlds WHERE id = ? AND owner_id = ?', [worldId, ownerId])
       if (!world) throw err.notFound('世界不存在')
       const clock = snapshotWorldClock(world)
+      if (input.invitedActorId && !await one(tx, "SELECT id FROM world_actors WHERE id = ? AND owner_id = ? AND world_id = ? AND kind = 'ai'", [input.invitedActorId, ownerId, worldId])) throw err.notFound('角色不存在')
       const id = randomUUID()
       const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm)
-      await run(tx, 'INSERT INTO world_appointments (id, owner_id, world_id, title, target_at, tz, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [id, ownerId, worldId, input.title, targetAt, clock.tz, 'draft', Date.now()])
+      await run(tx, 'INSERT INTO world_appointments (id, owner_id, world_id, title, target_at, tz, status, created_at, invited_actor_id, response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, ownerId, worldId, input.title, targetAt, clock.tz, 'draft', Date.now(), input.invitedActorId ?? null, input.invitedActorId ? 'pending' : null])
       return { id, targetAt, tz: clock.tz, status: 'draft' }
     })
   })

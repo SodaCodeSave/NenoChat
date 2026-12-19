@@ -2545,6 +2545,7 @@ async function runGenerationOnServer(
         actorId: worldActorId,
         userActorId,
         companionCanLead: true,
+        allowAppointmentResponse: true,
         actionJournal: worldActions,
         generationKey: `${input.conversationId}:${input.clientNonce}`,
         onToolStatus: (tool, phase) => {

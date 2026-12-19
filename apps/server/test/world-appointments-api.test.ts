@@ -122,3 +122,37 @@ it('个人计划按世界时钟定日，仅本人可确认和取消', async () =
   expect((await api('POST', `${base}/${id}/cancel`, {})).status).toBe(200)
   expect((await api('GET', base)).body.appointments).toEqual([])
 })
+
+
+it('邀约只允许对应角色在用户回合回应，只有接受后才到期', async () => {
+  await newWorld()
+  await freezeAt('2026-06-01T10:00')
+  const base = `/world/${worldId}/appointments`
+  const [{ owner_id: ownerId }] = await sql('SELECT owner_id FROM worlds WHERE id = $1', [worldId])
+  for (const id of ['invite-ai-a', 'invite-ai-b']) {
+    await sql("INSERT INTO world_actors (id, world_id, owner_id, kind, name, created_at, updated_at) VALUES ($1, $2, $3, 'ai', $1, 0, 0)", [id, worldId, ownerId])
+  }
+  const created = await api('POST', base, { title: '见面', hhmm: '11:00', invitedActorId: 'invite-ai-a' })
+  expect(created.status).toBe(200)
+  const id = created.body.id
+  const { getDb } = await import('../src/db')
+  const { buildWorldToolset } = await import('../src/services/world-tools')
+  const { buildWorldContext } = await import('../src/services/world-service')
+  const tool = (actor: string, allow: boolean) => buildWorldToolset({ db: getDb(), ownerId, worldId, actorId: actor, userActorId: actorId, generationKey: 'test', allowAppointmentResponse: allow })
+  const respond = (actor: string, allow = true) => tool(actor, allow).call('respond_to_appointment', JSON.stringify({ appointmentId: id, response: 'accepted' }))
+  expect(await respond('invite-ai-a')).toContain('无法')
+  expect((await api('POST', `${base}/${id}/confirm`, {})).status).toBe(200)
+  expect((await buildWorldContext(getDb(), { ownerId, worldId, actorId: 'invite-ai-a', budgetTokens: 700, reconcile: false })).text).toContain(id)
+  expect((await buildWorldContext(getDb(), { ownerId, worldId, actorId: 'invite-ai-b', budgetTokens: 700, reconcile: false })).text).not.toContain(id)
+  expect(await respond('invite-ai-b')).toContain('无法')
+  expect(await respond('invite-ai-a', false)).toContain('无法')
+  await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-01T11:00:00+08:00'), worldId])
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ response: 'pending', due: false })
+  expect(await respond('invite-ai-a')).toContain('无法')
+  await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-01T10:00:00+08:00'), worldId])
+  expect(await respond('invite-ai-a')).toContain('已接受')
+  await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-01T11:00:00+08:00'), worldId])
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ response: 'accepted', due: true })
+  await sql('UPDATE world_appointments SET response = $1 WHERE id = $2', ['declined', id])
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ response: 'declined', due: false })
+})

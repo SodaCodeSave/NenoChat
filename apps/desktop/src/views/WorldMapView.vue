@@ -375,7 +375,7 @@ watch(worldId, async () => {
           <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
           <WorldHousing :map="map" @changed="refresh" />
           <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
-          <WorldAppointments :world-id="worldId" />
+          <WorldAppointments :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
           <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
         </div>
       </aside>

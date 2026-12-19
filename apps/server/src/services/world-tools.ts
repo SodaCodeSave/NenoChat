@@ -5,7 +5,8 @@ import {
   worldClock,
   type ChatToolDef,
 } from '@nenochat/shared'
-import type { DB } from '../db'
+import { one, type DB } from '../db'
+import { snapshotWorldClock } from './world-clock'
 import * as repo from '../db/repo/world'
 import * as world from './world-service'
 
@@ -27,6 +28,7 @@ export interface WorldToolsetOptions {
   generationKey: string
   /** 主角色在用户同意后的同行场景里可以主动带路；NPC 保留按用户明确请求移动。 */
   companionCanLead?: boolean
+  allowAppointmentResponse?: boolean
   actionJournal?: WorldActionJournal
   onToolStatus?: (tool: string, phase: 'start' | 'done') => void
 }
@@ -40,6 +42,7 @@ export interface WorldToolset {
 }
 
 const LABELS: Record<string, string> = {
+  respond_to_appointment: '回应邀约',
   search_available_jobs: '看招聘',
   apply_for_job: '应聘',
   get_work_schedule: '看排班',
@@ -74,6 +77,8 @@ function parseArgs(argsJson: string): Record<string, unknown> {
     return {}
   }
 }
+
+const APPOINTMENT_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_appointment', description: '可选：对用户已确认发给你的待回应邀约接受或拒绝。仅工具成功才表示状态已更新。', parameters: { type: 'object', properties: { appointmentId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['appointmentId', 'response'] } } }
 
 const TOOL_DEFS: ChatToolDef[] = [
   {
@@ -312,6 +317,12 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
     if (!worldRow) return '这个世界不存在了'
 
     switch (name) {
+      case 'respond_to_appointment': {
+        const response = str(args.response)
+        if (!options.allowAppointmentResponse || !['accepted', 'declined'].includes(response)) return '无法回应此邀约'
+        const updated = await one(db, `UPDATE world_appointments SET response = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND invited_actor_id = ? AND status = 'confirmed' AND response = 'pending' AND target_at > ? AND EXISTS (SELECT 1 FROM world_actors WHERE id = ? AND world_id = ? AND owner_id = ? AND kind = 'ai') RETURNING id`, [response, str(args.appointmentId), ownerId, worldId, options.actorId, snapshotWorldClock(worldRow).worldNow, options.actorId, worldId, ownerId])
+        return updated ? (response === 'accepted' ? '已接受邀约' : '已拒绝邀约') : '无法回应此邀约'
+      }
       case 'get_world_status': {
         const context = await world.buildWorldContext(db, {
           ownerId,
@@ -583,7 +594,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
 
   return {
     tools: options.companionCanLead
-      ? TOOL_DEFS.map((tool) => tool.function.name === 'move_to_location'
+      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
         ? {
           ...tool,
           function: {
