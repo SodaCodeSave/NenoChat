@@ -37,4 +37,3 @@ it('输入变化立即移除旧结果，迟到的失败和完成不能影响新�
   resolveNew(response('新结果')); await flush()
   expect(document.body.textContent).toContain('新结果')
 })
-

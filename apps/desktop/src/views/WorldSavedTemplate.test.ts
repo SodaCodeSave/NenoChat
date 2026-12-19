@@ -89,4 +89,3 @@ describe('本地世界模板', () => {
     vi.unstubAllGlobals()
   })
 })
-
