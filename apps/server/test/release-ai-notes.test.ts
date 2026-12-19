@@ -96,6 +96,18 @@ describe('SYSTEM_PROMPT', () => {
     expect(SYSTEM_PROMPT).toContain('合并成这一节里的一条')
     expect(SYSTEM_PROMPT).toContain('不要在体验优化或问题修复里再重复这条功能')
   })
+
+  it('同一处同类改动合并，不同处仍分开写', () => {
+    expect(SYSTEM_PROMPT).toContain('多个提交优化同一处的，合并成一条')
+    expect(SYSTEM_PROMPT).toContain('不同功能或不同地方的仍分开写')
+    expect(SYSTEM_PROMPT).toContain('多个提交修复同一处问题的，合并成一条')
+  })
+
+  it('简洁但不牺牲具体度', () => {
+    expect(SYSTEM_PROMPT).toContain('尽量简洁')
+    expect(SYSTEM_PROMPT).toContain('合并后的条目仍要写清楚改了什么')
+    expect(SYSTEM_PROMPT).toContain('逐条写清楚优化了哪里的体验')
+  })
 })
 
 describe('requestNotes', () => {
