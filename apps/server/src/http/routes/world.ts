@@ -159,6 +159,34 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     return { clock: await updateOwnedClock(db, worldId, userId, input) }
   })
 
+  app.get('/world/:worldId/agreements', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    await worldService.getWorld(db, ownerId, worldId)
+    const agreements = await all(db, 'SELECT id, actor_id AS "actorId", kind, text, response, created_at AS "createdAt", updated_at AS "updatedAt" FROM world_relationship_agreements WHERE owner_id = ? AND world_id = ? ORDER BY created_at DESC LIMIT 100', [ownerId, worldId])
+    return { agreements }
+  })
+
+  app.post('/world/:worldId/agreements', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(z.object({ actorId: z.string().min(1), kind: z.enum(['ritual', 'preference']), text: z.string().trim().min(1).max(120) }).strict(), request.body)
+    await worldService.getWorld(db, ownerId, worldId)
+    const id = randomUUID(), now = Date.now()
+    const created = await one(db, `INSERT INTO world_relationship_agreements (id, owner_id, world_id, actor_id, kind, text, response, created_at, updated_at) SELECT ?, ?, ?, a.id, ?, ?, 'pending', ?, ? FROM world_actors a WHERE a.id = ? AND a.world_id = ? AND a.owner_id = ? AND a.kind = 'ai' RETURNING id`, [id, ownerId, worldId, input.kind, input.text, now, now, input.actorId, worldId, ownerId])
+    if (!created) throw err.notFound('角色不存在')
+    return { id }
+  })
+
+  app.post('/world/:worldId/agreements/:agreementId/revoke', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, agreementId } = request.params as { worldId: string; agreementId: string }
+    await worldService.getWorld(db, ownerId, worldId)
+    const updated = await one(db, "UPDATE world_relationship_agreements SET response = 'revoked', updated_at = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND response <> 'revoked' RETURNING id", [Date.now(), agreementId, ownerId, worldId])
+    if (!updated) throw err.notFound('约定不存在')
+    return { ok: true }
+  })
+
   // 个人计划只反映用户自己的确认，不代表任何角色同意或会自动赴约。
   app.get('/world/:worldId/appointments', async (request) => {
     const ownerId = await requireUserId(request)

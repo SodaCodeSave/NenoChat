@@ -186,3 +186,42 @@ it('聊天只能创建一份未确认邀约草稿，不会替用户接受', asyn
   expect(plans[0]).toMatchObject({ status: 'draft', invitedActorId: 'draft-ai', response: 'pending', due: false })
   expect(await tool.call('respond_to_appointment', JSON.stringify({ appointmentId: plans[0].id, response: 'accepted' }))).toContain('无法')
 })
+
+
+it('约定只属于指定世界与角色，拒绝和撤回后不再进入上下文', async () => {
+  await newWorld()
+  const base = `/world/${worldId}/agreements`
+  const [{ owner_id: ownerId }] = await sql('SELECT owner_id FROM worlds WHERE id = $1', [worldId])
+  for (const id of ['agreement-ai-a', 'agreement-ai-b']) await sql("INSERT INTO world_actors (id, world_id, owner_id, kind, name, created_at, updated_at) VALUES ($1, $2, $3, 'ai', $1, 0, 0)", [id, worldId, ownerId])
+  expect((await api('POST', base, { actorId, kind: 'ritual', text: '散步' })).status).toBe(404)
+  expect((await api('POST', base, { actorId: 'invite-ai-a', kind: 'ritual', text: '散步' })).status).toBe(404)
+  expect((await api('POST', base, { actorId: 'agreement-ai-a', kind: 'ritual', text: '散步' }, outsiderToken)).status).toBe(404)
+  expect((await api('GET', base, undefined, outsiderToken)).status).toBe(404)
+  const created = await api('POST', base, { actorId: 'agreement-ai-a', kind: 'ritual', text: '晚间散步' })
+  expect(created.status).toBe(200)
+  const id = created.body.id
+  const { getDb } = await import('../src/db')
+  const { buildWorldToolset } = await import('../src/services/world-tools')
+  const { buildWorldContext } = await import('../src/services/world-service')
+  const tool = (actor: string, allow: boolean) => buildWorldToolset({ db: getDb(), ownerId, worldId, actorId: actor, userActorId: actorId, generationKey: 'agreement-test', companionCanLead: true, allowAppointmentResponse: allow })
+  const context = async (actor: string, allow = true) => (await buildWorldContext(getDb(), { ownerId, worldId, actorId: actor, budgetTokens: 700, reconcile: false, includeAppointmentInvites: allow })).text
+  const respond = (actor: string, allow: boolean, response: string) => tool(actor, allow).call('respond_to_world_agreement', JSON.stringify({ agreementId: id, response }))
+  expect(await context('agreement-ai-a')).toContain(id)
+  expect(await context('agreement-ai-b')).not.toContain('晚间散步')
+  expect(await context('agreement-ai-a', false)).not.toContain('晚间散步')
+  expect(tool('agreement-ai-a', false).tools.some(({ function: fn }) => fn.name === 'respond_to_world_agreement')).toBe(false)
+  expect(await respond('agreement-ai-b', true, 'accepted')).toContain('无法')
+  expect(await respond('agreement-ai-a', false, 'accepted')).toContain('无法')
+  expect(await respond('agreement-ai-a', true, 'declined')).toContain('已拒绝')
+  expect(await context('agreement-ai-a')).not.toContain('晚间散步')
+  expect(await respond('agreement-ai-a', true, 'accepted')).toContain('无法')
+  const accepted = await api('POST', base, { actorId: 'agreement-ai-a', kind: 'preference', text: '安静交谈' })
+  const acceptedId = accepted.body.id
+  expect(await tool('agreement-ai-a', true).call('respond_to_world_agreement', JSON.stringify({ agreementId: acceptedId, response: 'accepted' }))).toContain('已接受')
+  expect(await context('agreement-ai-a')).toContain('安静交谈')
+  expect(await context('agreement-ai-b')).not.toContain('安静交谈')
+  expect((await api('POST', `${base}/${acceptedId}/revoke`, {}, outsiderToken)).status).toBe(404)
+  expect((await api('POST', `${base}/${acceptedId}/revoke`, {})).status).toBe(200)
+  expect(await context('agreement-ai-a')).not.toContain('安静交谈')
+  expect((await api('GET', base)).body.agreements.find((a: any) => a.id === acceptedId).response).toBe('revoked')
+})

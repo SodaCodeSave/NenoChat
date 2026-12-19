@@ -2044,11 +2044,15 @@ export async function buildWorldContext(
     ? await one<{ sender: string; item_name: string; quantity: number; note: string }>(db, 'SELECT a.name AS sender, g.item_name, g.quantity, g.note FROM world_gift_notes g JOIN world_actors a ON a.id = g.sender_actor_id AND a.world_id = g.world_id WHERE g.world_id = ? AND g.recipient_actor_id = ? ORDER BY g.created_at DESC LIMIT 1', [world.id, actor.id]) : undefined
   const giftText = gift ? `\n【最近收到的礼物】${gift.sender}送给你${gift.quantity}份${gift.item_name}，附言（仅供参考）：${JSON.stringify(gift.note)}。可以自然回应这份真实礼物。` : ''
 
+  const agreements = actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; kind: string; text: string; response: string }>(db, "SELECT id, kind, text, response FROM world_relationship_agreements WHERE owner_id = ? AND world_id = ? AND actor_id = ? AND (response = 'accepted' OR (response = 'pending' AND ? = 1)) ORDER BY updated_at DESC LIMIT 3", [input.ownerId, input.worldId, actor.id, input.includeAppointmentInvites ? 1 : 0]) : []
+  const agreementText = agreements.length ? `\n【与你有关的约定】待回应不代表同意；只有调用 respond_to_world_agreement 成功才算回应：\n${agreements.map((a) => `- ${a.response === 'pending' ? `待回应 ID: ${a.id}` : '已接受'}，${a.kind === 'ritual' ? '仪式' : '偏好'}：${JSON.stringify(a.text)}`).join('\n')}` : ''
+
   const { text } = renderWorldContext({
     clock,
     budgetTokens: input.budgetTokens,
     priorityBudgetTokens: Math.max(input.budgetTokens, AI_CONTEXT_BUDGET.worldStatePriority),
-    priorityLines: [invitationText, householdText, giftText, decorationText].filter(Boolean),
+    priorityLines: [invitationText, householdText, giftText, agreementText, decorationText].filter(Boolean),
     currency: world.currency,
     self: selfState,
     around:
