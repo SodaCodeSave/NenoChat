@@ -87,7 +87,7 @@ describe('保存定义', () => {
     const next = clone()
     next.name = '雾凇镇'
     next.locations = next.locations.map((row) =>
-      row.name === '公寓' ? { ...row, x: 700, y: 620 } : row,
+      row.name === '公寓' ? { ...row, x: 530, y: 620 } : row,
     )
     next.businesses = next.businesses.map((row) =>
       row.name === '河岸咖啡'
@@ -104,7 +104,7 @@ describe('保存定义', () => {
 
     const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
     expect(map.json.map.world.name).toBe('雾凇镇')
-    expect(map.json.map.locations.find((row: any) => row.name === '公寓').x).toBe(700)
+    expect(map.json.map.locations.find((row: any) => row.name === '公寓').x).toBe(530)
     expect(
       map.json.map.businesses
         .find((row: any) => row.name === '河岸咖啡')
@@ -174,9 +174,9 @@ describe('保存定义', () => {
       kind: 'business',
       description: '门脸很窄，里面很深',
       x: 40,
-      y: 640,
-      w: 260,
-      h: 160,
+      y: 10,
+      w: 200,
+      h: 90,
     })
     next.businesses.push({
       key: 'bookstore',

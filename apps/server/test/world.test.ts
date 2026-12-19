@@ -114,14 +114,18 @@ describe('World 创世', () => {
 
     expect(view.world.name).toBe('测试小镇')
     expect(view.world.tz).toBe('Asia/Shanghai')
-    expect(view.locations.map((row: any) => row.key).sort()).toEqual(['cafe', 'home', 'store', 'street'])
-    expect(view.businesses).toHaveLength(2)
+    expect(view.locations.map((row: any) => row.key).sort()).toEqual(['bakery', 'cafe', 'diner', 'flower_shop', 'home', 'store', 'street'])
+    expect(view.businesses).toHaveLength(5)
 
     const cafe = view.businesses.find((row: any) => row.key === 'riverside_cafe')
-    expect(cafe.products.map((row: any) => row.name)).toEqual(['美式咖啡', '拿铁', '起司蛋糕'])
+    expect(cafe.products.map((row: any) => row.name).sort()).toEqual(['美式咖啡', '拿铁', '起司蛋糕', '卡布奇诺', '红茶', '黄油曲奇'].sort())
     expect(cafe.products.find((row: any) => row.key === 'cafe_latte').price).toBe(22)
 
-    expect(view.actors.map((row: any) => row.kind).sort()).toEqual(['npc', 'npc', 'user'])
+    expect(view.actors.map((row: any) => row.kind).sort()).toEqual(['npc', 'npc', 'npc', 'npc', 'npc', 'user'])
+    for (const [key, product] of [['town_bakery', 'bakery_croissant'], ['town_diner', 'diner_rice'], ['town_flower_shop', 'flower_bouquet']]) {
+      const shop = view.businesses.find((row: any) => row.key === key)
+      expect(shop.products.some((row: any) => row.key === product && row.price > 0)).toBe(true)
+    }
     expect(view.selfActorId).toBe(selfActorId)
     expect(view.wallet.balance).toBe(300)
   })

@@ -51,7 +51,7 @@ export interface WorldTemplateJob {
 export interface WorldTemplateBusiness {
   key: string
   name: string
-  kind: 'cafe' | 'convenience'
+  kind: 'cafe' | 'convenience' | 'restaurant' | 'shop'
   locationKey: string
   description: string
   /** 当天分钟数，close < open 表示跨夜 */
@@ -110,6 +110,9 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
       w: 280,
       h: 240,
     },
+    { key: 'bakery', name: '麦香面包坊', kind: 'business', description: '清晨飘出烤面包香的小店', x: 40, y: 640, w: 200, h: 180 },
+    { key: 'diner', name: '街角食堂', kind: 'business', description: '供应热饭和汤的街坊食堂', x: 270, y: 640, w: 200, h: 180 },
+    { key: 'flower_shop', name: '四季花店', kind: 'business', description: '窗边摆满鲜花和绿植的小店', x: 750, y: 640, w: 200, h: 180 },
     {
       key: 'home',
       name: '公寓',
@@ -144,6 +147,9 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
         { key: 'cafe_americano', name: '美式咖啡', kind: 'drink', price: 18, stock: null },
         { key: 'cafe_latte', name: '拿铁', kind: 'drink', price: 22, stock: 40 },
         { key: 'cafe_cake', name: '起司蛋糕', kind: 'food', price: 30, stock: 12 },
+        { key: 'cafe_cappuccino', name: '卡布奇诺', kind: 'drink', price: 24, stock: 35 },
+        { key: 'cafe_tea', name: '红茶', kind: 'drink', price: 16, stock: null },
+        { key: 'cafe_cookie', name: '黄油曲奇', kind: 'food', price: 10, stock: 24 },
       ],
       jobs: [
         {
@@ -192,6 +198,9 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
         { key: 'store_water', name: '矿泉水', kind: 'goods', price: 6, stock: null },
         { key: 'store_bread', name: '面包', kind: 'food', price: 12, stock: 30 },
         { key: 'store_snack', name: '零食', kind: 'food', price: 15, stock: 25 },
+        { key: 'store_milk', name: '牛奶', kind: 'drink', price: 8, stock: 30 },
+        { key: 'store_rice_ball', name: '饭团', kind: 'food', price: 14, stock: 20 },
+        { key: 'store_tissue', name: '纸巾', kind: 'goods', price: 8, stock: 40 },
       ],
       jobs: [
         {
@@ -216,6 +225,42 @@ export const RIVERSIDE_TEMPLATE: WorldTemplate = {
           openings: 1,
         },
       ],
+    },
+    {
+      key: 'town_bakery', name: '麦香面包坊', kind: 'shop', locationKey: 'bakery',
+      description: '每天现烤面包，傍晚卖完就收摊', openMinute: 7 * 60, closeMinute: 19 * 60, rent: 150,
+      staff: [{ key: 'bakery_baker', name: '阿麦', title: '面包师', speechStyle: '热情直爽，常向客人介绍刚出炉的面包', bio: '喜欢研究面团和时令馅料，每天清晨开始烘焙。' }],
+      products: [
+        { key: 'bakery_croissant', name: '可颂', kind: 'food', price: 12, stock: 24 },
+        { key: 'bakery_toast', name: '吐司', kind: 'food', price: 16, stock: 18 },
+        { key: 'bakery_red_bean', name: '红豆面包', kind: 'food', price: 10, stock: 20 },
+        { key: 'bakery_scone', name: '司康', kind: 'food', price: 14, stock: 16 },
+      ],
+      jobs: [{ key: 'bakery_baker', title: '面包师', description: '烘焙面包并照看店铺', hourlyWage: 10, weekdays: [1, 2, 3, 4, 5, 6], startMinute: 7 * 60, endMinute: 19 * 60, openings: 1, staffKey: 'bakery_baker' }],
+    },
+    {
+      key: 'town_diner', name: '街角食堂', kind: 'restaurant', locationKey: 'diner',
+      description: '提供家常饭菜和热汤', openMinute: 10 * 60, closeMinute: 21 * 60, rent: 180,
+      staff: [{ key: 'diner_cook', name: '陈姨', title: '厨师', speechStyle: '亲切利落，爱问客人吃得饱不饱', bio: '擅长做家常菜，忙时也会记得熟客的口味。' }],
+      products: [
+        { key: 'diner_rice', name: '番茄鸡蛋饭', kind: 'food', price: 22, stock: 30 },
+        { key: 'diner_noodles', name: '青菜面', kind: 'food', price: 18, stock: 30 },
+        { key: 'diner_soup', name: '菌菇汤', kind: 'food', price: 12, stock: 20 },
+        { key: 'diner_soy_milk', name: '豆浆', kind: 'drink', price: 6, stock: 25 },
+      ],
+      jobs: [{ key: 'diner_cook', title: '厨师', description: '准备饭菜并照看食堂', hourlyWage: 11, weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 10 * 60, endMinute: 21 * 60, openings: 1, staffKey: 'diner_cook' }],
+    },
+    {
+      key: 'town_flower_shop', name: '四季花店', kind: 'shop', locationKey: 'flower_shop',
+      description: '卖鲜花、绿植和简单的包装用品', openMinute: 9 * 60, closeMinute: 19 * 60, rent: 120,
+      staff: [{ key: 'flower_florist', name: '小满', title: '花艺师', speechStyle: '温和细心，介绍花草时会多说几句', bio: '照料店里的花草，也会帮客人挑选花束。' }],
+      products: [
+        { key: 'flower_bouquet', name: '时令花束', kind: 'goods', price: 35, stock: 12 },
+        { key: 'flower_rose', name: '玫瑰', kind: 'goods', price: 12, stock: 20 },
+        { key: 'flower_plant', name: '小盆绿植', kind: 'goods', price: 28, stock: 10 },
+        { key: 'flower_card', name: '祝福卡片', kind: 'goods', price: 5, stock: 30 },
+      ],
+      jobs: [{ key: 'flower_florist', title: '花艺师', description: '照料花草并整理花束', hourlyWage: 9, weekdays: [0, 1, 2, 3, 4, 5, 6], startMinute: 9 * 60, endMinute: 19 * 60, openings: 1, staffKey: 'flower_florist' }],
     },
   ],
 }
