@@ -367,8 +367,10 @@ export const useSyncStore = defineStore('sync', () => {
       onStatus: (next) => {
         const wasLive = isLive.value
         status.value = next
+        if (next === 'connecting') useAiStore().discardServerStreamText()
         // 断线重连并追平后，重放离线期间落 outbox 的发送消息
         if (next === 'live' && !wasLive) {
+          useAiStore().reconcileServerTurns()
           void useMessagesStore().flushOutbox()
         }
       },
@@ -389,7 +391,11 @@ export const useSyncStore = defineStore('sync', () => {
    * 状态可能还停在 live（关闭事件被系统吞掉），所以以实际连接为准判断。
    */
   function resume(): void {
-    if (!registered || wsClient.isOnline()) return
+    if (!registered) return
+    if (wsClient.isOnline()) {
+      useAiStore().reconcileServerTurns()
+      return
+    }
     void connect().catch((e) => {
       console.warn('[sync] 回到前台后重连失败', e)
     })

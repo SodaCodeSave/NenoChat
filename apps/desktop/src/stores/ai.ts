@@ -71,7 +71,7 @@ export const useAiStore = defineStore('ai', () => {
   const loaded = ref(false)
   /** loaded 标记属于哪个服务器；切服后旧标记作废，必须重新拉取 */
   const loadedServerId = ref<string | null>(null)
-  const streaming = ref<Record<string, { generationId: string; text: string }>>({})
+  const streaming = ref<Record<string, { generationId: string; text: string; index?: number }>>({})
   const generating = ref<Record<string, boolean>>({})
   /** 生成中正在执行的连接器动作（B 站 / 抓网页 / 搜索 / 天气），用于占位气泡的实时提示 */
   const connectorLive = ref<Record<string, ConnectorActionMeta['kind'] | null>>({})
@@ -308,6 +308,8 @@ export const useAiStore = defineStore('ai', () => {
     lastError.value = null
     for (const timer of serverWatchdogs.values()) clearTimeout(timer)
     serverWatchdogs.clear()
+    activeServerTurns.clear()
+    finishedServerTurns.clear()
     for (const frame of pendingDeltaFrames.values()) cancelFrame(frame)
     pendingDeltaFrames.clear()
     pendingDeltas.clear()
@@ -461,6 +463,8 @@ export const useAiStore = defineStore('ai', () => {
     mode: GenerationMode = 'reply',
     regenerateMessageId?: string,
   ): Promise<void> {
+    const turn = { clientNonce }
+    activeServerTurns.set(conversationId, turn)
     generating.value[conversationId] = true
     armServerWatchdog(conversationId)
     try {
@@ -470,13 +474,21 @@ export const useAiStore = defineStore('ai', () => {
       })
       // 回查到的这一轮早就跑完了：本端的 ai.done 是在断线期间错过的，
       // 直接按终态收尾，否则「生成中」要挂到看门狗超时才散
+      if (activeServerTurns.get(conversationId) !== turn) return
       if (existing && existing.status !== 'streaming') {
         applyServerDone(
           { generationId: existing.id, conversationId },
-          existing.status === 'error',
+          existing.status !== 'done',
         )
+      } else if (!existing) {
+        // HTTP 已返回但可能错过 WS 终态；幂等重发可先于原请求结束，回查后再收尾。
+        await reconcileServerTurn(conversationId, turn)
       }
     } catch (e) {
+      if (activeServerTurns.get(conversationId) !== turn) return
+      activeServerTurns.delete(conversationId)
+      dropServerDelta(conversationId)
+      delete streaming.value[conversationId]
       disarmServerWatchdog(conversationId)
       generating.value[conversationId] = false
       throw e
@@ -542,6 +554,31 @@ export const useAiStore = defineStore('ai', () => {
 
   /* ------------------- 服务端流式回复：WS 事件驱动 ------------------- */
 
+  interface ServerTurn {
+    clientNonce: string
+  }
+
+  const activeServerTurns = new Map<string, ServerTurn>()
+  const finishedServerTurns = new Map<string, string>()
+
+  async function reconcileServerTurn(conversationId: string, turn: ServerTurn): Promise<void> {
+    const found = await findGeneration(conversationId, turn.clientNonce)
+    if (!found || found.status === 'streaming' || activeServerTurns.get(conversationId) !== turn) return
+    applyServerDone({ generationId: found.id, conversationId }, found.status !== 'done')
+  }
+
+  /** 增量不参与补同步：旧的半截文字可能已落成正式消息，不要留到重连后。 */
+  function discardServerStreamText(): void {
+    for (const [id, stream] of Object.entries(streaming.value)) {
+      dropServerDelta(id)
+      stream.text = ''
+    }
+  }
+
+  function reconcileServerTurns(): void {
+    for (const [id, turn] of activeServerTurns) void reconcileServerTurn(id, turn)
+  }
+
   /** 服务端异常没发 ai.done 时的兜底，避免「生成中」状态卡死 */
   const serverWatchdogs = new Map<string, ReturnType<typeof setTimeout>>()
 
@@ -551,6 +588,8 @@ export const useAiStore = defineStore('ai', () => {
       conversationId,
       setTimeout(() => {
         serverWatchdogs.delete(conversationId)
+        activeServerTurns.delete(conversationId)
+        dropServerDelta(conversationId)
         generating.value[conversationId] = false
         delete streaming.value[conversationId]
       }, 180000),
@@ -603,10 +642,12 @@ export const useAiStore = defineStore('ai', () => {
     index: number
     delta: string
   }): void {
+    if (finishedServerTurns.get(payload.conversationId) === payload.generationId) return
     const target = streaming.value[payload.conversationId]
-    if (!target || target.generationId !== payload.generationId) {
+    if (target?.generationId === payload.generationId && payload.index < (target.index ?? 0)) return
+    if (!target || target.generationId !== payload.generationId || target.index !== payload.index) {
       dropServerDelta(payload.conversationId)
-      streaming.value[payload.conversationId] = { generationId: payload.generationId, text: payload.delta }
+      streaming.value[payload.conversationId] = { generationId: payload.generationId, index: payload.index, text: payload.delta }
       return
     }
     pendingDeltas.set(
@@ -631,15 +672,22 @@ export const useAiStore = defineStore('ai', () => {
     text: string
   }): void {
     const target = streaming.value[payload.conversationId]
-    if (target && target.generationId === payload.generationId) {
-      dropServerDelta(payload.conversationId)
-      target.text = ''
+    if (finishedServerTurns.get(payload.conversationId) === payload.generationId) return
+    if (target && (target.generationId !== payload.generationId || payload.index < (target.index ?? 0))) return
+    dropServerDelta(payload.conversationId)
+    streaming.value[payload.conversationId] = {
+      generationId: payload.generationId,
+      index: payload.index + 1,
+      text: '',
     }
   }
 
   function applyServerDone(payload: { generationId: string; conversationId: string }, failed = false): void {
     const target = streaming.value[payload.conversationId]
     if (target && target.generationId !== payload.generationId) return
+    if (finishedServerTurns.get(payload.conversationId) === payload.generationId) return
+    finishedServerTurns.set(payload.conversationId, payload.generationId)
+    activeServerTurns.delete(payload.conversationId)
     disarmServerWatchdog(payload.conversationId)
     // 收尾前先把攒着的增量合帧写完，保证尾字不丢
     flushServerDelta(payload.conversationId)
@@ -864,6 +912,8 @@ export const useAiStore = defineStore('ai', () => {
     regenerate,
     continueTurn,
     markServerTurn,
+    discardServerStreamText,
+    reconcileServerTurns,
     applyServerDelta,
     applyServerSegment,
     applyServerDone,

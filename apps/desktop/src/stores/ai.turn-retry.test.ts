@@ -114,3 +114,61 @@ describe('生成请求失败时的回查与重发', () => {
     expect(store.isGenerating('c1')).toBe(false)
   })
 })
+
+describe('退到后台后的流式恢复', () => {
+  const c1 = { generationId: 'g1', conversationId: 'c1' }
+
+  async function begin() {
+    api.startGeneration.mockRejectedValue(new Error('fetch failed'))
+    api.findGeneration.mockResolvedValueOnce({ generation: { id: 'g1', status: 'streaming' } })
+    const store = prepareStore()
+    await store.sendTurn('c1', '在吗')
+    return store
+  }
+
+  it('清掉可能已经落库的旧尾巴与待渲染增量，回查终态后停止生成', async () => {
+    const store = await begin()
+    store.applyServerDelta({ ...c1, index: 0, delta: '旧内容' })
+    store.applyServerDelta({ ...c1, index: 0, delta: '尚未合帧' })
+    store.discardServerStreamText()
+    expect(store.streamTextOf('c1')).toBe('')
+    expect(store.isGenerating('c1')).toBe(true)
+
+    api.findGeneration.mockResolvedValueOnce({ generation: { id: 'g1', status: 'done' } })
+    store.reconcileServerTurns()
+    await vi.waitFor(() => expect(store.isGenerating('c1')).toBe(false))
+    store.applyServerDelta({ ...c1, index: 0, delta: '迟到的旧内容' })
+    expect(store.streamTextOf('c1')).toBe('')
+    expect(api.startGeneration).toHaveBeenCalledTimes(1)
+  })
+
+  it('仍在生成时允许新段继续显示，忽略已落库段的迟到事件', async () => {
+    const store = await begin()
+    store.applyServerDelta({ ...c1, index: 0, delta: '第一段' })
+    store.discardServerStreamText()
+    api.findGeneration.mockResolvedValueOnce({ generation: { id: 'g1', status: 'streaming' } })
+    store.reconcileServerTurns()
+    store.applyServerDelta({ ...c1, index: 1, delta: '第二段' })
+    store.applyServerSegment({ ...c1, index: 0, text: '第一段' })
+    store.applyServerDelta({ ...c1, index: 0, delta: '第一段' })
+
+    expect(store.streamTextOf('c1')).toBe('第二段')
+    expect(store.isGenerating('c1')).toBe(true)
+    store.applyServerDone(c1, true)
+  })
+
+  it('迟到的回查不会结束下一轮生成', async () => {
+    const store = await begin()
+    let complete!: (value: { generation: { id: string; status: string } }) => void
+    api.findGeneration.mockReturnValueOnce(new Promise((resolve) => { complete = resolve }))
+    store.reconcileServerTurns()
+    store.applyServerDone(c1, true)
+    api.findGeneration.mockResolvedValueOnce({ generation: { id: 'g2', status: 'streaming' } })
+    await store.sendTurn('c1', '再聊聊')
+    complete({ generation: { id: 'g1', status: 'done' } })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(store.isGenerating('c1')).toBe(true)
+    store.applyServerDone({ ...c1, generationId: 'g2' }, true)
+  })
+})
