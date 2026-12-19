@@ -118,7 +118,7 @@ function jumpCurrent(): void {
 }
 
 function onEnter(event: KeyboardEvent): void {
-  if (event.isComposing) return
+  if (event.isComposing || event.keyCode === 229) return
   event.preventDefault()
   if (!canStep.value) return
   if (event.shiftKey) {

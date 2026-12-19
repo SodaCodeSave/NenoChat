@@ -94,3 +94,16 @@ describe('会话历史查找', () => {
     expect(host.textContent).toContain('还没有图片或文件')
   })
 })
+
+it('输入法确认键不会跳转搜索结果', async () => {
+  vi.useFakeTimers()
+  const jump = vi.fn()
+  query.mockResolvedValue({ messages: [{ message: { id: 'one', seq: 1, content: '测试', createdAt: 1 } }] })
+  app = createApp({ render: () => h(ConversationSearchPanel, { open: true, conversationId: 'one', onJump: jump }) })
+  app.mount(host)
+  const input = host.querySelector('input')!
+  input.value = '测试'; input.dispatchEvent(new Event('input'))
+  await vi.advanceTimersByTimeAsync(230)
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, cancelable: true }))
+  expect(jump).not.toHaveBeenCalled()
+})

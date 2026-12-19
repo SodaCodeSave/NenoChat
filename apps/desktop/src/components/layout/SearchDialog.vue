@@ -52,31 +52,34 @@ const hasResult = computed(
 )
 
 let debounceTimer = 0
-watch(keyword, () => {
+let requestEpoch = 0
+watch([keyword, () => ui.commandOpen], () => {
+  const epoch = ++requestEpoch
   activeIndex.value = 0
   window.clearTimeout(debounceTimer)
   const q = keyword.value.trim()
-  if (q.length === 0) {
-    result.value = null
-    return
-  }
+  result.value = null
+  error.value = null
+  loading.value = false
+  if (q.length === 0 || !ui.commandOpen) return
+  loading.value = true
   debounceTimer = window.setTimeout(() => {
-    void run(q)
+    void run(q, epoch)
   }, 220)
-})
+}, { flush: 'sync' })
 
-async function run(q: string): Promise<void> {
+async function run(q: string, epoch: number): Promise<void> {
   loading.value = true
   error.value = null
   try {
     const response = await searchApi.query(q)
     // 输入已经变了就丢弃这次结果，避免旧结果盖掉新结果
-    if (keyword.value.trim() !== q) return
+    if (epoch !== requestEpoch) return
     result.value = response
   } catch (e) {
-    error.value = e instanceof Error ? e : '搜索失败'
+    if (epoch === requestEpoch) error.value = e instanceof Error ? e : '搜索失败'
   } finally {
-    loading.value = false
+    if (epoch === requestEpoch) loading.value = false
   }
 }
 
@@ -110,7 +113,7 @@ function move(delta: number): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (!ui.commandOpen) return
+  if (!ui.commandOpen || event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
     event.preventDefault()
     close()
@@ -180,6 +183,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  requestEpoch++
   window.removeEventListener('keydown', onKeydown)
   window.clearTimeout(debounceTimer)
 })
