@@ -83,12 +83,17 @@ const allMessages = computed(() =>
     .filter((message) => message.localStatus !== 'failed' && !message.replacedAt),
 )
 
-const { scene: worldScene, worldId, worldActors } = useWorldChatScene(() => {
+const { scene: worldScene, worldId, worldActors, refresh: refreshWorldScene } = useWorldChatScene(() => {
   const owner = auth.draftOwner
   const id = conversationId.value
   if (!id || !isAi.value || !ui.nenoWorldEnabled || !auth.isAuthenticated || !owner) return null
   return { key: JSON.stringify([...owner, id]), conversationId: id }
 })
+
+watch(() => JSON.stringify([auth.draftOwner, conversationId.value, auth.isAuthenticated]), (scope) => {
+  if (!auth.isAuthenticated || !auth.draftOwner || !conversationId.value) return
+  void ai.refreshChatModes(() => scope === JSON.stringify([auth.draftOwner, conversationId.value, auth.isAuthenticated]))
+}, { immediate: true })
 
 async function openWorld(): Promise<void> {
   if (!worldId.value) return
@@ -111,6 +116,7 @@ async function changeChatMode(mode: ChatMode): Promise<void> {
   if (!isAi.value || mode === chatMode.value) return
   try {
     await ai.setChatMode(conversationId.value, mode)
+    await refreshWorldScene()
     showToast(mode === ChatMode.Roleplay ? '已进入场景扮演' : '已切回日常对话')
   } catch (e) {
     showToast(errorText(e, '切换失败'))

@@ -179,6 +179,42 @@ afterAll(async () => {
   }
 })
 
+it('进入场景只让用户拜访角色，同地会话分离且重复请求不再移动', async () => {
+  const initial = await map()
+  const self = initial.actors.find((a) => a.isSelf)!
+  const home = initial.locations.find((l) => l.kind === 'home')!
+  const destination = initial.locations.find((l) => l.id !== home.id)!
+  const provider = (await sql('SELECT provider_id FROM ai_sessions WHERE conversation_id = $1', [conversationId]))[0].provider_id
+  const { persona } = await api<{ persona: { id: string } }>('POST', '/ai/personas', { name: '留在原地', systemPrompt: '朋友' })
+  const { conversation } = await api<{ conversation: { id: string } }>('POST', '/ai/conversations', { personaId: persona.id, providerId: provider })
+  await api('POST', `/ai/sessions/${conversation.id}/world`, { worldId })
+  await api('PATCH', `/ai/conversations/${conversation.id}/mode`, { chatMode: 'roleplay' })
+  const other = (await sql('SELECT actor_id FROM ai_sessions WHERE conversation_id = $1', [conversation.id]))[0].actor_id
+  await api('PATCH', `/ai/conversations/${conversationId}/mode`, { chatMode: 'daily' })
+  const denied = await app!.inject({ method: 'PATCH', url: `/api/v1/ai/conversations/${conversationId}/mode`, payload: { chatMode: 'roleplay' } })
+  expect(denied.statusCode).toBe(401)
+  await sql('UPDATE world_actors SET location_id = $1 WHERE id = ANY($2::text[])', [home.id, [self.id, other, companionId]])
+  const samePlaceEvents = Number((await sql("SELECT count(*) AS n FROM world_events WHERE world_id = $1 AND kind = 'move'", [worldId]))[0].n)
+  await api('PATCH', `/ai/conversations/${conversationId}/mode`, { chatMode: 'roleplay' })
+  expect(Number((await sql("SELECT count(*) AS n FROM world_events WHERE world_id = $1 AND kind = 'move'", [worldId]))[0].n)).toBe(samePlaceEvents)
+  expect((await api<{ sessions: Array<{ conversationId: string; chatMode: string }> }>('GET', '/ai/sessions')).sessions.find((s) => s.conversationId === conversation.id)?.chatMode).toBe('roleplay')
+  await api('PATCH', `/ai/conversations/${conversationId}/mode`, { chatMode: 'daily' })
+  await sql('UPDATE world_actors SET location_id = $1 WHERE id = ANY($2::text[])', [home.id, [self.id, other]])
+  await sql('UPDATE world_actors SET location_id = $1 WHERE id = $2', [destination.id, companionId])
+  const beforeCalls = calls.length
+  const beforeEvents = Number((await sql("SELECT count(*) AS n FROM world_events WHERE world_id = $1 AND kind = 'move'", [worldId]))[0].n)
+  const results = await Promise.all([1, 2].map(() => api<{ sessions: Array<{ conversationId: string; chatMode: string }> }>('PATCH', `/ai/conversations/${conversationId}/mode`, { chatMode: 'roleplay' })))
+  expect(results[0].sessions.find((s) => s.conversationId === conversation.id)?.chatMode).toBe('daily')
+  const actors = await sql('SELECT id, location_id FROM world_actors WHERE id = ANY($1::text[])', [[self.id, other, companionId]])
+  expect(actors.find((a) => a.id === self.id).location_id).toBe(destination.id)
+  expect(actors.find((a) => a.id === other).location_id).toBe(home.id)
+  expect(actors.find((a) => a.id === companionId).location_id).toBe(destination.id)
+  expect(Number((await sql("SELECT count(*) AS n FROM world_events WHERE world_id = $1 AND kind = 'move'", [worldId]))[0].n)).toBe(beforeEvents + 1)
+  expect(calls.length).toBe(beforeCalls)
+  // Restore the original journey fixture.
+  await sql('UPDATE world_actors SET location_id = $1 WHERE id = ANY($2::text[])', [home.id, [self.id, companionId]])
+})
+
 it('同一会话连走散步、到店点单、打烊拒绝和 AI 送回家，所在地点、在场人和账都一致', async () => {
   const initial = await map()
   const home = initial.locations.find((row) => row.kind === 'home')!

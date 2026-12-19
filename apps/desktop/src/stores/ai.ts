@@ -99,6 +99,7 @@ export const useAiStore = defineStore('ai', () => {
   const suggestionLoading = ref<Record<string, boolean>>({})
   /** 各 AI 会话的对话模式；服务端是唯一真相，这里只做界面镜像 */
   const sessionModes = ref<Record<string, ChatMode>>({})
+  let modeRevision = 0
   /** 最近一轮生成的错误，保留结构化字段供前端解释上游状态码 */
   const lastError = ref<unknown>(null)
   /** 各服务商的模型列表缓存；刷新后由设置页重新拉取 */
@@ -258,14 +259,25 @@ export const useAiStore = defineStore('ai', () => {
    * 切换会话模式：先本地生效再请求，失败回滚。
    * 模式决定下一轮怎么拼提示词，界面上先说切好了、服务端却失败，是最坏的情况。
    */
+  async function refreshChatModes(isCurrent: () => boolean): Promise<void> {
+    const revision = modeRevision
+    try {
+      const result = await aiApi.sessions()
+      if (isCurrent() && revision === modeRevision) sessionModes.value = Object.fromEntries(result.sessions.map((item) => [item.conversationId, item.chatMode]))
+    } catch { /* Keep the current modes when offline or on an older server. */ }
+  }
+
   async function setChatMode(conversationId: string, mode: ChatMode): Promise<void> {
     const previous = chatModeOf(conversationId)
     if (previous === mode) return
+    const revision = ++modeRevision
+    const owner = JSON.stringify(auth.draftOwner)
     sessionModes.value = { ...sessionModes.value, [conversationId]: mode }
     try {
-      await aiApi.setChatMode(conversationId, mode)
+      const result = await aiApi.setChatMode(conversationId, mode)
+      if (result.sessions && revision === modeRevision && owner === JSON.stringify(auth.draftOwner)) sessionModes.value = Object.fromEntries(result.sessions.map((item) => [item.conversationId, item.chatMode]))
     } catch (error) {
-      sessionModes.value = { ...sessionModes.value, [conversationId]: previous }
+      if (revision === modeRevision && owner === JSON.stringify(auth.draftOwner)) sessionModes.value = { ...sessionModes.value, [conversationId]: previous }
       throw error instanceof Error ? error : new Error('切换对话模式失败')
     }
   }
@@ -1144,6 +1156,7 @@ export const useAiStore = defineStore('ai', () => {
     sessionModes,
     chatModeOf,
     setChatMode,
+    refreshChatModes,
     schedules,
     cachedSchedule,
     ensureSchedule,

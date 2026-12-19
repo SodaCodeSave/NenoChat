@@ -1658,23 +1658,47 @@ export async function setConversationChatMode(
   conversationId: string,
   chatMode: ChatMode,
 ): Promise<ChatMode> {
-  await ownedConversation(db, userId, conversationId)
-
-  const session = await aiRepo.findSession(db, conversationId)
-  // 会话行只在「建会话时还没配服务商」这条老路径上缺失，这里补不出来（缺 provider_id）
-  if (!session) throw err.validation('这个会话还没初始化，先发一条消息再切换模式')
-
-  if (chatMode === ChatMode.Roleplay) {
-    // 扮演被关掉时不允许把会话切回去：开关是唯一真相，绕过它等于整条规则失守
-    if (!(await isRoleplayEnabled(db, userId))) {
-      throw err.forbidden('角色扮演模式已关闭')
+  return withTx(db, async (tx) => {
+    await ownedConversation(tx, userId, conversationId)
+    const initial = await aiRepo.findSession(tx, conversationId)
+    if (!initial) throw err.validation('这个会话还没初始化，先发一条消息再切换模式')
+    // Serialize visits in the same world before locking individual sessions.
+    if (initial.world_id) await one(tx, 'SELECT id FROM worlds WHERE id = ? AND owner_id = ? FOR UPDATE', [initial.world_id, userId])
+    await one(tx, 'SELECT conversation_id FROM ai_sessions WHERE conversation_id = ? FOR UPDATE', [conversationId])
+    const session = await aiRepo.findSession(tx, conversationId)
+    if (!session) throw err.validation('这个会话还没初始化，先发一条消息再切换模式')
+    if (chatMode === ChatMode.Roleplay) {
+      if (!(await isRoleplayEnabled(tx, userId))) throw err.forbidden('角色扮演模式已关闭')
+      const persona = await aiRepo.findPersona(tx, session.persona_id)
+      if (persona?.is_assistant === 1) throw err.forbidden('通用助手不支持扮演模式')
     }
-    const persona = await aiRepo.findPersona(db, session.persona_id)
-    if (persona?.is_assistant === 1) throw err.forbidden('通用助手不支持扮演模式')
-  }
-
-  await aiRepo.setSessionChatMode(db, conversationId, chatMode)
-  return chatMode
+    if (chatMode === ChatMode.Roleplay && session.chat_mode === ChatMode.Daily && session.world_id && session.actor_id && session.world_id === initial.world_id) {
+      const visit = await one<{ player_id: string; old_location: string | null; destination: string }>(tx, `
+        SELECT player.id AS player_id, player.location_id AS old_location, target.location_id AS destination
+        FROM worlds w
+        LEFT JOIN user_settings settings ON settings.user_id = w.owner_id
+        JOIN world_actors player ON player.world_id = w.id AND player.owner_id = w.owner_id AND player.user_id = w.owner_id AND player.kind = 'user'
+        JOIN world_actors target ON target.id = ? AND target.world_id = w.id AND target.owner_id = w.owner_id AND target.kind = 'ai' AND target.persona_id = ?
+        JOIN world_locations destination ON destination.id = target.location_id AND destination.world_id = w.id
+        WHERE w.id = ? AND w.owner_id = ? AND COALESCE(settings.neno_world_enabled, 1) <> 0
+        FOR UPDATE OF player, target
+      `, [session.actor_id, session.persona_id, session.world_id, userId])
+      if (visit && visit.old_location !== visit.destination) {
+        if (visit.old_location) {
+          await run(tx, `UPDATE ai_sessions SET chat_mode = 'daily', updated_at = ?
+            WHERE conversation_id IN (
+              SELECT s.conversation_id FROM ai_sessions s
+              JOIN conversations c ON c.id = s.conversation_id AND c.type = 'ai' AND c.ai_owner_user_id = ?
+              JOIN world_actors a ON a.id = s.actor_id AND a.world_id = s.world_id AND a.owner_id = ? AND a.kind = 'ai' AND a.persona_id = s.persona_id
+              WHERE s.world_id = ? AND s.conversation_id <> ? AND s.actor_id <> ? AND s.chat_mode = 'roleplay' AND a.location_id = ?
+            )`, [Date.now(), userId, userId, session.world_id, conversationId, session.actor_id, visit.old_location])
+        }
+        await worldService.moveWithCompanion(tx, { worldId: session.world_id, ownerId: userId, actorId: visit.player_id, locationId: visit.destination })
+      }
+    }
+    await aiRepo.setSessionChatMode(tx, conversationId, chatMode)
+    return chatMode
+  })
 }
 
 async function editableSceneSession(db: DB, userId: string, conversationId: string) {

@@ -74,6 +74,17 @@ describe('会话对话模式', () => {
     expect(api.setChatMode).toHaveBeenCalledWith('c1', ChatMode.Roleplay)
   })
 
+  it('切换成功后同步被分开的会话模式', async () => {
+    api.sessions.mockResolvedValue({ sessions: [{ conversationId: 'c2', chatMode: ChatMode.Roleplay }] })
+    api.setChatMode.mockResolvedValue({ conversationId: 'c1', chatMode: ChatMode.Roleplay, sessions: [
+      { conversationId: 'c1', chatMode: ChatMode.Roleplay }, { conversationId: 'c2', chatMode: ChatMode.Daily },
+    ] })
+    const store = useAiStore()
+    await store.refreshChatModes(() => true)
+    await store.setChatMode('c1', ChatMode.Roleplay)
+    expect(store.chatModeOf('c2')).toBe(ChatMode.Daily)
+  })
+
   it('请求失败时回滚，不留下一个假的「已切换」', async () => {
     api.setChatMode.mockRejectedValue(new Error('网络错误'))
     const store = useAiStore()

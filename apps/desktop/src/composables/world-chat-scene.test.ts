@@ -63,6 +63,15 @@ describe('聊天场景快照', () => {
     expect(state.scene.value?.locationName).toBe('家')
   })
 
+  it('切换模式后主动刷新可见的场景', async () => {
+    api.chatScene.mockResolvedValueOnce({ scene: mockScene('家', 'old') })
+      .mockResolvedValueOnce({ scene: mockScene('咖啡馆', 'new') })
+    const state = scope.run(() => useWorldChatScene(() => ({ key: 'key', conversationId: 'chat' })))!
+    await vi.advanceTimersByTimeAsync(0)
+    await state.refresh()
+    expect(state.scene.value?.locationName).toBe('咖啡馆')
+  })
+
   it('切换服务器或账号时清空场景，忽略迟到的快照', async () => {
     const owner = ref('a')
     let resolveOld!: (result: { scene: ReturnType<typeof mockScene> }) => void

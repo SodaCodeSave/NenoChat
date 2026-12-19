@@ -368,7 +368,7 @@ export async function aiRoutes(app: FastifyInstance): Promise<void> {
       request.params.id,
       input.chatMode,
     )
-    return { conversationId: request.params.id, chatMode }
+    return { conversationId: request.params.id, chatMode, sessions: await aiService.listChatModes(db, userId) }
   })
 
   app.get<{ Params: { id: string } }>('/ai/conversations/:id/current-scene', async (request) => {

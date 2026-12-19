@@ -261,7 +261,7 @@ export const aiApi = {
       { currentScene },
     ),
   setChatMode: (conversationId: string, chatMode: ChatMode) =>
-    http.patch<{ conversationId: string; chatMode: ChatMode }>(
+    http.patch<{ conversationId: string; chatMode: ChatMode; sessions?: Array<{ conversationId: string; chatMode: ChatMode }> }>(
       p(`/ai/conversations/${conversationId}/mode`),
       { chatMode },
     ),

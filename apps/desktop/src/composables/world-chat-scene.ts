@@ -133,5 +133,5 @@ export function useWorldChatScene(
     document.removeEventListener('visibilitychange', wake)
   })
 
-  return { scene, worldId, worldActors }
+  return { scene, worldId, worldActors, refresh }
 }
