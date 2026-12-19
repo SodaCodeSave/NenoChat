@@ -107,7 +107,7 @@ const behaviorRows = [
       >
         <button
           type="button"
-          class="flex items-center gap-1 rounded-lg bg-surface-3 px-2.5 py-1.5 text-[12px] text-text transition-colors hover:bg-surface-3/70 disabled:opacity-50"
+          class="press flex items-center gap-1 rounded-lg bg-surface-3 px-2.5 py-1.5 text-[12px] text-text transition-colors hover:bg-raised disabled:opacity-40"
           :disabled="!ui.nenoWorldEnabled"
           @click="ui.resetNenoWorldIntro()"
         >
@@ -117,7 +117,7 @@ const behaviorRows = [
       </SettingRow>
 
       <p class="mt-3 px-1 text-[11px] leading-relaxed text-muted">
-        NenoWorld 还在 Beta：设定、交易与排班都在打磨，出问题可以直接关掉，不影响正常聊天。
+        NenoWorld 还是 Beta，关掉不影响正常聊天，数据会保留。
       </p>
     </SettingsCard>
   </div>

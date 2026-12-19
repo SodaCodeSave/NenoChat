@@ -91,7 +91,7 @@ function tileClass(location: WorldDefinitionLocation): Array<string | false> {
       ? 'border-danger'
       : isSelected
         ? 'border-accent'
-        : 'border-line hover:border-accent/60',
+        : 'border-line hover:bg-raised',
     isSelected ? 'bg-accent-soft/70' : 'bg-surface',
     location.kind === 'business' ? 'text-text-strong' : 'text-muted',
   ]
@@ -220,15 +220,15 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
 </script>
 
 <template>
-  <div class="grid min-h-0 gap-3 lg:grid-cols-[minmax(0,1fr)_336px] lg:grid-rows-[minmax(0,1fr)]">
+  <div class="grid min-h-0 gap-2 lg:grid-cols-[minmax(0,1fr)_336px] lg:grid-rows-[minmax(0,1fr)]">
     <!-- 左：平面图 -->
     <section class="animate-rise-in flex min-h-0 flex-col gap-2">
       <div class="flex flex-wrap items-center gap-2">
-        <p class="text-[12px] font-medium text-text-strong">城市平面</p>
+        <p class="text-[13px] font-medium text-text-strong">城市平面</p>
         <p class="min-w-0 flex-1 truncate text-[11px] text-muted">拖动方块摆位置，右下角拉大小，点一下编辑</p>
         <button
           type="button"
-          class="flex shrink-0 items-center gap-1 rounded-md bg-surface-3 px-2 py-1 text-[11.5px] text-text transition-colors hover:bg-surface-2 disabled:opacity-40"
+          class="press flex shrink-0 items-center gap-1 rounded-md bg-surface-3 px-2 py-1 text-[12px] text-text transition-colors hover:bg-raised disabled:opacity-40"
           :disabled="disabled || definition.locations.length < 2"
           title="按网格重排，把压在一起的方块分开"
           @click="arrange"
@@ -238,20 +238,20 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         </button>
         <button
           type="button"
-          class="flex shrink-0 items-center gap-1 rounded-md bg-surface-3 px-2 py-1 text-[11.5px] text-text transition-colors hover:bg-surface-2 disabled:opacity-40"
+          class="press flex shrink-0 items-center gap-1 rounded-md bg-surface-3 px-2 py-1 text-[12px] text-text transition-colors hover:bg-raised disabled:opacity-40"
           :disabled="disabled || definition.locations.length >= 12"
           @click="addLocation"
         >
           <Icon name="plus" :size="12" />
           自定义地点
         </button>
-        <button type="button" class="shrink-0 rounded-md bg-surface-3 px-2 py-1 text-[11.5px] text-text hover:bg-surface-2 disabled:opacity-40" :disabled="disabled || definition.locations.length >= 12" :aria-expanded="showPresets" @click="showPresets = !showPresets">地点预设</button>
+        <button type="button" class="press shrink-0 rounded-md bg-surface-3 px-2 py-1 text-[12px] text-text hover:bg-raised disabled:opacity-40" :disabled="disabled || definition.locations.length >= 12" :aria-expanded="showPresets" @click="showPresets = !showPresets">地点预设</button>
       </div>
 
       <div v-if="showPresets" class="rounded-xl bg-surface-2 p-3">
         <p class="text-[11px] text-muted">选择地点预设；店铺可在添加后另行开设。</p>
         <div class="mt-2 flex flex-wrap gap-2">
-          <button v-for="preset in LOCATION_PRESETS" :key="preset.key" type="button" class="rounded-md bg-surface px-2 py-1 text-[11.5px] text-text hover:bg-surface-3" :disabled="disabled" @click="addPreset(preset)">{{ preset.name }}</button>
+          <button v-for="preset in LOCATION_PRESETS" :key="preset.key" type="button" class="press rounded-md bg-raised px-2 py-1 text-[12px] text-text hover:bg-surface-3" :disabled="disabled" @click="addPreset(preset)">{{ preset.name }}</button>
         </div>
       </div>
       <div
@@ -279,7 +279,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           :style="{ ...boxStyle(location), '--i': index }"
           @pointerdown="startDrag($event, location, 'move')"
         >
-          <span class="w-full truncate text-[11.5px] font-medium">{{ location.name || location.key }}</span>
+          <span class="w-full truncate text-[12px] font-medium">{{ location.name || location.key }}</span>
           <span class="w-full truncate text-[10px] text-muted">{{ KIND_LABEL[location.kind] }}</span>
           <span
             v-if="definition.businesses.some((row) => row.locationKey === location.key)"
@@ -311,10 +311,10 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
     </section>
 
     <!-- 右：选中那栋楼的资料 -->
-    <aside class="scroll-area flex min-h-0 min-w-0 flex-col gap-3 overflow-x-hidden lg:overflow-y-auto">
+    <aside class="scroll-area flex min-h-0 min-w-0 flex-col gap-2 overflow-x-hidden lg:overflow-y-auto">
       <!-- 城本身 -->
-      <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
-        <p class="text-[12px] font-medium text-text-strong">这座城</p>
+      <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
+        <p class="text-[13px] font-medium text-text-strong">这座城</p>
         <div class="mt-2 grid grid-cols-2 gap-2">
           <Field label="名字" class="col-span-2">
             <TextInput v-model="definition.name" size="sm" :disabled="disabled" />
@@ -331,17 +331,17 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         </div>
       </section>
 
-      <p v-if="!selected" class="rounded-xl bg-surface-2 px-3 py-6 text-center text-[11.5px] leading-relaxed text-muted">
+      <p v-if="!selected" class="rounded-xl bg-surface-2 px-3 py-6 text-center text-[12px] leading-relaxed text-muted">
         点左边任意一个方块<br />就能改它的名字、类型和里面的店
       </p>
 
       <template v-else>
-        <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
+        <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
           <div class="flex items-baseline justify-between gap-2">
-            <p class="text-[12px] font-medium text-text-strong">地点</p>
+            <p class="text-[13px] font-medium text-text-strong">地点</p>
             <button
               type="button"
-              class="rounded-md p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+              class="press rounded-md p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
               :disabled="disabled || definition.locations.length <= 2"
               title="删除这个地点"
               @click="removeSelected"
@@ -349,7 +349,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
               <Icon name="trash" :size="13" />
             </button>
           </div>
-          <div class="mt-2 flex flex-col gap-2">
+          <div class="mt-1.5 flex flex-col gap-1.5">
             <Field label="名字">
               <TextInput v-model="selected.name" size="sm" :disabled="disabled" />
             </Field>
@@ -372,13 +372,13 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         </section>
 
         <!-- 这栋楼上有没有店 -->
-        <section v-if="!selectedShop" class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
-          <p class="text-[12px] font-medium text-text-strong">这里没有店</p>
+        <section v-if="!selectedShop" class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
+          <p class="text-[13px] font-medium text-text-strong">这里没有店</p>
           <template v-if="selected.kind === 'business'">
             <p class="mt-1 text-[11px] leading-relaxed text-muted">开店后可以定商品价、店员和招聘岗位</p>
             <button
               type="button"
-              class="mt-2 flex w-full items-center justify-center gap-1 rounded-lg bg-surface-3 px-2 py-1.5 text-[11.5px] text-text transition-colors hover:bg-accent hover:text-accent-text disabled:opacity-40"
+              class="press mt-2 flex w-full items-center justify-center gap-1 rounded-lg bg-surface-3 px-2 py-1.5 text-[12px] text-text transition-colors hover:bg-accent hover:text-accent-text disabled:opacity-40"
               :disabled="disabled || definition.businesses.length >= 8"
               @click="openShop"
             >
@@ -392,12 +392,12 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
         </section>
 
         <template v-else>
-          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
-              <p class="text-[12px] font-medium text-text-strong">店铺</p>
+              <p class="text-[13px] font-medium text-text-strong">店铺</p>
               <button
                 type="button"
-                class="rounded-md p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
+                class="press rounded-md p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger disabled:opacity-40"
                 :disabled="disabled || definition.businesses.length <= 1"
                 title="删掉这家店"
                 @click="closeShop"
@@ -405,7 +405,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                 <Icon name="trash" :size="13" />
               </button>
             </div>
-            <div class="mt-2 flex flex-col gap-2">
+            <div class="mt-1.5 flex flex-col gap-1.5">
               <Field label="店名">
                 <TextInput v-model="selectedShop.name" size="sm" :disabled="disabled" />
               </Field>
@@ -437,12 +437,12 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           </section>
 
           <!-- 商品 -->
-          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
             <div class="flex items-baseline justify-between">
-              <p class="text-[12px] font-medium text-text-strong">商品</p>
+              <p class="text-[13px] font-medium text-text-strong">商品</p>
               <button
                 type="button"
-                class="text-[11px] text-accent disabled:opacity-40"
+                class="press text-[12px] text-accent disabled:opacity-40"
                 :disabled="disabled || selectedShop.products.length >= 12"
                 @click="selectedShop.products.push(newProduct(selectedShop.products))"
               >
@@ -450,7 +450,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
               </button>
             </div>
             <div class="mt-2 flex flex-col gap-1.5">
-              <div v-for="product in selectedShop.products" :key="product.id ?? product.key" class="rounded-lg bg-surface px-2 py-1.5">
+              <div v-for="product in selectedShop.products" :key="product.id ?? product.key" class="rounded-lg bg-raised px-2 py-1.5">
                 <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
                   <TextInput v-model="product.name" size="sm" :disabled="disabled" />
                   <button
@@ -468,8 +468,8 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                   <NumberInput class="min-w-0 flex-1 basis-20" v-model="product.price" :min="1" :max="999" size="sm" :disabled="disabled" suffix="价" />
                   <button
                     type="button"
-                    class="shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] transition-colors"
-                    :class="product.stock === null ? 'bg-accent-soft text-accent-text' : 'text-muted hover:bg-surface-3'"
+                    class="press shrink-0 rounded-md px-1.5 py-0.5 text-[10px] transition-colors"
+                    :class="product.stock === null ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface-3'"
                     :disabled="disabled"
                     @click="product.stock = product.stock === null ? 20 : null"
                   >
@@ -482,12 +482,12 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           </section>
 
           <!-- 店员 -->
-          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
             <div class="flex items-baseline justify-between">
-              <p class="text-[12px] font-medium text-text-strong">店员</p>
+              <p class="text-[13px] font-medium text-text-strong">店员</p>
               <button
                 type="button"
-                class="text-[11px] text-accent disabled:opacity-40"
+                class="press text-[12px] text-accent disabled:opacity-40"
                 :disabled="disabled || selectedShop.staff.length >= 6"
                 @click="selectedShop.staff.push(newStaff(selectedShop.staff))"
               >
@@ -495,7 +495,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
               </button>
             </div>
             <div class="mt-2 flex flex-col gap-1.5">
-              <div v-for="staff in selectedShop.staff" :key="staff.id ?? staff.key" class="rounded-lg bg-surface px-2 py-1.5">
+              <div v-for="staff in selectedShop.staff" :key="staff.id ?? staff.key" class="rounded-lg bg-raised px-2 py-1.5">
                 <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5">
                   <TextInput v-model="staff.name" size="sm" placeholder="名字" :disabled="disabled" />
                   <TextInput v-model="staff.title" size="sm" placeholder="身份" :disabled="disabled" />
@@ -519,12 +519,12 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           </section>
 
           <!-- 岗位 -->
-          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
+          <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2">
             <div class="flex items-baseline justify-between">
-              <p class="text-[12px] font-medium text-text-strong">招聘岗位</p>
+              <p class="text-[13px] font-medium text-text-strong">招聘岗位</p>
               <button
                 type="button"
-                class="text-[11px] text-accent disabled:opacity-40"
+                class="press text-[12px] text-accent disabled:opacity-40"
                 :disabled="disabled || selectedShop.jobs.length >= 6"
                 @click="selectedShop.jobs.push(newJob(selectedShop.jobs))"
               >
@@ -532,7 +532,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
               </button>
             </div>
             <div class="mt-2 flex flex-col gap-1.5">
-              <div v-for="job in selectedShop.jobs" :key="job.id ?? job.key" class="rounded-lg bg-surface px-2 py-1.5">
+              <div v-for="job in selectedShop.jobs" :key="job.id ?? job.key" class="rounded-lg bg-raised px-2 py-1.5">
                 <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,6rem)_auto] items-center gap-1.5">
                   <TextInput v-model="job.title" size="sm" placeholder="岗位名" :disabled="disabled" />
                   <NumberInput class="min-w-0" v-model="job.hourlyWage" :min="1" :max="999" size="sm" suffix="时薪" :disabled="disabled" />
@@ -573,7 +573,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                     v-for="(label, day) in WEEKDAYS"
                     :key="day"
                     type="button"
-                    class="h-5 w-5 rounded text-[10.5px] transition-colors"
+                    class="press h-5 w-5 rounded text-[10px] transition-colors"
                     :class="job.weekdays.includes(day) ? 'bg-accent text-accent-text' : 'bg-surface-3 text-muted hover:text-text'"
                     :disabled="disabled"
                     @click="toggleWeekday(job, day)"

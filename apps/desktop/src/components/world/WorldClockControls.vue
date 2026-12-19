@@ -5,6 +5,8 @@ import { worldApi, type WorldClockSnapshot } from '@/api/world'
 import Icon from '@/components/ui/Icon.vue'
 import Button from '@/components/ui/form/Button.vue'
 import Dialog from '@/components/ui/form/Dialog.vue'
+import Select from '@/components/ui/form/Select.vue'
+import TextInput from '@/components/ui/form/TextInput.vue'
 
 const props = defineProps<{ worldId: string; fallbackTime: string }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -16,6 +18,7 @@ const presets = [
   { time: '18:00', label: '傍晚' },
   { time: '00:00', label: '午夜' },
 ] as const
+const rateOptions = rates.map((rate) => ({ value: rate, label: rate === 0 ? '暂停' : rate + '×' }))
 
 const open = ref(false)
 const clock = ref<WorldClockSnapshot | null>(null)
@@ -25,6 +28,8 @@ const error = ref('')
 const unconfirmed = ref(false)
 const controlsDisabled = computed(() => !!pending.value || unconfirmed.value)
 const target = ref('')
+const rateDraft = ref(1)
+watch(clock, (next) => { if (next) rateDraft.value = next.rate })
 const receipt = ref('')
 const tick = ref(0)
 let scope = 0
@@ -222,13 +227,12 @@ function chooseMode(mode: WorldClockSnapshot['mode']): void {
   if (clock.value?.mode === mode) return
   void write('mode', (id) => worldApi.updateClock(id, { mode }))
 }
-function chooseRate(e: Event): void {
-  const el = e.target as HTMLSelectElement
-  const rate = Number(el.value)
-  // 表单始终显示已确认的倍率；失败不把选择伪装成已经生效。
-  el.value = String(clock.value?.rate ?? 1)
+function chooseRate(value: string | number | null): void {
+  const rate = Number(value)
+  // 受控选择框始终显示已确认的倍率；失败不把选择伪装成已经生效。
   if (clock.value?.mode !== 'virtual' || clock.value.rate === rate ||
       !rates.some((allowed) => allowed === rate)) return
+  rateDraft.value = clock.value.rate
   void write('rate', (id) => worldApi.updateClock(id, { rate }))
 }
 function jump(): void {
@@ -263,44 +267,54 @@ function jump(): void {
     <div v-else-if="readState === 'loading'" class="text-[13px] text-muted" role="status">
       正在读取世界时间…
     </div>
-    <div v-else-if="clock" class="max-h-[56dvh] space-y-4 overflow-y-auto">
+    <div v-else-if="clock" class="max-h-[56dvh] space-y-3 overflow-y-auto">
       <div class="flex items-baseline gap-3">
-        <span class="text-[26px] font-semibold tabular-nums text-text-strong">{{ hhmm }}</span>
+        <span class="text-[28px] font-semibold tabular-nums text-text-strong">{{ hhmm }}</span>
         <span class="min-w-0 text-[12px] text-muted">
           {{ worldDay }} <span class="break-words">{{ clock.tz }}</span>
         </span>
       </div>
       <fieldset :disabled="controlsDisabled" class="grid grid-cols-2 gap-2">
         <legend class="mb-2 text-[13px] font-medium text-text-strong">时间模式</legend>
-        <Button :variant="clock.mode === 'real' ? 'secondary' : 'ghost'"
+        <Button icon="clock" :variant="clock.mode === 'real' ? 'secondary' : 'ghost'"
           :aria-pressed="clock.mode === 'real'" :loading="pending === 'mode' && clock.mode !== 'real'"
           @click="chooseMode('real')">现实时间</Button>
-        <Button :variant="clock.mode === 'virtual' ? 'secondary' : 'ghost'"
+        <Button icon="sparkles" :variant="clock.mode === 'virtual' ? 'secondary' : 'ghost'"
           :aria-pressed="clock.mode === 'virtual'" :loading="pending === 'mode' && clock.mode !== 'virtual'"
           @click="chooseMode('virtual')">虚拟时间</Button>
       </fieldset>
       <p v-if="clock.mode === 'real'" class="text-[12px] text-muted">按世界时区同步现实时间。切到虚拟时间后可以调速和跳时。</p>
       <template v-else>
         <div class="flex items-center justify-between gap-3">
-          <label for="neno-world-clock-rate" class="text-[13px] font-medium text-text-strong">流速</label>
-          <select id="neno-world-clock-rate" class="min-h-9 rounded-lg bg-surface-2 px-2 text-[13px] text-text
-            focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-55"
-            :value="clock.rate" :disabled="controlsDisabled" @change="chooseRate">
-            <option v-for="rate in rates" :key="rate" :value="rate">{{ rate === 0 ? '暂停' : rate + '×' }}</option>
-          </select>
+          <span class="text-[13px] font-medium text-text-strong">流速</span>
+          <Select
+            id="neno-world-clock-rate"
+            aria-label="流速"
+            v-model="rateDraft"
+            :options="rateOptions"
+            size="sm"
+            :disabled="controlsDisabled"
+            @update:model-value="chooseRate"
+          />
         </div>
-        <fieldset :disabled="controlsDisabled" class="space-y-2 border-t border-border pt-3">
+        <fieldset :disabled="controlsDisabled" class="space-y-2 border-t border-line pt-2">
           <legend class="text-[13px] font-medium text-text-strong">跳到指定时间</legend>
-          <div class="grid grid-cols-4 gap-1.5">
-            <Button v-for="preset in presets" :key="preset.time" size="sm"
+          <div class="grid grid-cols-4 gap-1">
+            <Button v-for="preset in presets" :key="preset.time" icon="clock" size="sm"
               :variant="target === preset.time ? 'secondary' : 'ghost'"
               :aria-pressed="target === preset.time" :title="preset.time"
               @click="(target = preset.time, receipt = '')">{{ preset.label }}</Button>
           </div>
-          <input id="neno-world-clock-target" v-model="target" type="time" step="60" aria-label="目标时间"
-            class="w-full min-h-9 rounded-lg bg-surface-2 px-2 text-[13px] tabular-nums text-text
-              focus-visible:ring-2 focus-visible:ring-accent/30"
-            @input="receipt = ''" @keydown.enter.prevent="jump" />
+          <TextInput
+            id="neno-world-clock-target"
+            v-model="target"
+            type="time"
+            step="60"
+            aria-label="目标时间"
+            class="w-full"
+            @input="receipt = ''"
+            @keydown.enter.prevent="jump"
+          />
           <p class="text-[12px] text-muted" aria-live="polite">{{ receipt || preview }}</p>
         </fieldset>
       </template>
@@ -308,9 +322,9 @@ function jump(): void {
 
     <p v-if="error" role="alert" class="mt-2 text-[13px] text-danger">{{ error }}</p>
     <template #footer>
-      <Button v-if="readState === 'error' || unconfirmed" @click="load">重新读取</Button>
-      <Button variant="ghost" :disabled="!!pending" @click="open = false">关闭</Button>
-      <Button v-if="clock?.mode === 'virtual'" variant="primary" :disabled="!canJump || controlsDisabled"
+      <Button v-if="readState === 'error' || unconfirmed" icon="refresh" @click="load">重新读取</Button>
+      <Button icon="close" variant="ghost" :disabled="!!pending" @click="open = false">关闭</Button>
+      <Button v-if="clock?.mode === 'virtual'" icon="check" variant="primary" :disabled="!canJump || controlsDisabled"
         :loading="pending === 'jump'" @click="jump">跳到此时</Button>
     </template>
   </Dialog>

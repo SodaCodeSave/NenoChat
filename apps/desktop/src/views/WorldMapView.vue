@@ -212,17 +212,17 @@ watch(worldId, async () => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="flex h-14 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
+    <header class="flex h-12 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
       <button
         type="button"
-        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
+        class="press rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
         title="返回"
         @click="router.back()"
       >
         <Icon name="arrowLeft" :size="20" />
       </button>
       <div class="min-w-0 flex-1">
-        <h1 class="truncate text-[14px] font-semibold text-text-strong">
+        <h1 class="truncate text-[16px] font-semibold text-text-strong">
           {{ map?.world.name ?? '城市' }}
         </h1>
         <p v-if="map" class="truncate text-[11px] text-muted">
@@ -232,7 +232,7 @@ watch(worldId, async () => {
       <WorldClockControls v-if="map" :key="worldId" :world-id="worldId" :fallback-time="map.clock.hhmm" @changed="refresh" />
       <button
         type="button"
-        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
+        class="press rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
         title="编辑这座城"
         @click="router.push(`/world/${worldId}/edit`)"
       >
@@ -240,7 +240,7 @@ watch(worldId, async () => {
       </button>
       <button
         type="button"
-        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 disabled:opacity-50"
+        class="press rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2 disabled:opacity-40"
         title="重新读取城市状态"
         :disabled="refreshing"
         @click="refresh"
@@ -257,7 +257,7 @@ watch(worldId, async () => {
       <span>这个世界不存在或已被删除</span>
       <button
         type="button"
-        class="rounded-lg bg-surface-2 px-3 py-1.5 text-[12px] text-text transition-colors hover:bg-surface-3"
+        class="press rounded-lg bg-surface-2 px-3 py-1.5 text-[12px] text-text transition-colors hover:bg-surface-3"
         @click="router.push('/world')"
       >
         回到世界列表
@@ -266,9 +266,9 @@ watch(worldId, async () => {
 
     <!-- 单页布局：左边地图一屏看全，右边信息栏自己滚动 -->
     <div v-else class="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <section class="flex min-h-0 shrink-0 basis-[42vh] flex-col lg:flex-1 lg:basis-auto">
-        <div class="min-h-0 flex-1 p-3">
-          <div class="relative mx-auto h-full w-full max-w-[900px] rounded-xl bg-surface-2 p-1">
+      <section class="flex min-h-0 shrink-0 basis-[30vh] flex-col lg:flex-1 lg:basis-auto">
+        <div class="min-h-0 flex-1 p-2">
+          <div class="relative mx-auto h-full w-full max-w-[900px] rounded-xl bg-surface-2 p-0.5">
             <!-- 地图：地点方块 + 人物圆点，一律只读；点地点推近镜头看它 -->
             <svg
               viewBox="0 0 1000 860"
@@ -304,8 +304,7 @@ watch(worldId, async () => {
                 <text
                   :x="location.x + 12"
                   :y="location.y + 24"
-                  class="fill-text text-[15px]"
-                  style="font-weight: 600"
+                  class="fill-text text-[15px] font-semibold"
                 >
                   {{ location.name }}
                 </text>
@@ -363,7 +362,7 @@ watch(worldId, async () => {
             <button
               v-if="selectedId"
               type="button"
-              class="absolute top-3 right-3 rounded-lg bg-surface px-2.5 py-1 text-[12px] text-text shadow-[var(--shadow-soft)] transition-colors hover:bg-surface-2"
+              class="press absolute top-3 right-3 rounded-lg bg-raised px-2.5 py-1 text-[12px] text-text shadow-[var(--shadow-soft)] transition-colors hover:bg-surface-2"
               @click="selectedId = null"
             >
               回到全景
@@ -373,53 +372,57 @@ watch(worldId, async () => {
       </section>
 
       <aside
-        class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l"
+        class="flex min-h-0 flex-1 flex-col border-t border-line lg:w-[340px] lg:flex-none lg:border-t-0 lg:border-l xl:w-[560px]"
       >
-        <section v-if="selectedActor" class="shrink-0 border-b border-line px-3 py-3" aria-label="人物信息">
-          <div class="flex items-center justify-between gap-2">
-            <h2 class="text-[13px] font-medium text-text-strong">{{ selectedActor.name }}</h2>
-            <button type="button" class="min-h-11 min-w-11 text-[12px] text-muted" aria-label="关闭人物信息" @click="selectedActorId = null">关闭</button>
-          </div>
-          <p class="text-[12px] text-text">地点：{{ selectedActor.locationName ?? '未知' }}</p>
-          <p v-if="selectedActor.shiftEndsAt" class="mt-1 text-[12px] text-muted">预计 {{ selectedActor.shiftEndsAt }} 下班（世界时间）</p>
-          <p v-if="selectedActor.activity" class="mt-1 text-[12px] text-muted">活动：{{ selectedActor.activity }}</p>
-          <button v-if="actorDestination" type="button" class="mt-2 rounded bg-surface-2 px-3 py-2 text-[12px]" @click="previewVisit">去找 TA</button>
-        </section>
-        <section v-if="pendingVisitLocation" class="shrink-0 border-b border-line px-3 py-2.5" aria-label="确认前往">
-          <p class="text-[12px] text-text">前往 {{ pendingVisitLocation.name }}？</p>
-          <div class="mt-1 flex flex-wrap gap-2">
-            <button type="button" class="min-h-11 rounded bg-accent-soft px-3 text-xs" :disabled="visitBusy" @click="confirmVisit">确认出发</button>
-            <button type="button" class="min-h-11 rounded px-3 text-xs text-muted" :disabled="visitBusy" @click="pendingVisit = null">取消</button>
-          </div>
-          <p v-if="visitError" role="alert" class="text-xs">{{ visitError }}</p>
-        </section>
-        <!-- 自己的状态固定在栏顶：滚动信息时不丢掉「我在哪、我有多少钱」 -->
-        <div v-if="selfActor" class="shrink-0 border-b border-line px-3 py-2.5">
-          <div class="flex items-baseline justify-between gap-2">
-            <p class="flex items-center gap-1.5 text-[13px] font-medium text-text-strong">
-              你
-              <span v-if="working" class="rounded bg-selected px-1 text-[10px] font-normal text-accent">
-                当班中
-              </span>
+        <!-- 状态块固定在滚动区外：滚动信息流时「我在哪、我有多少钱」始终可见 -->
+        <div class="shrink-0">
+          <section v-if="selectedActor" class="world-info-block" aria-label="人物信息">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-[13px] font-medium text-text-strong">{{ selectedActor.name }}</h2>
+              <button type="button" class="min-h-11 min-w-11 text-[12px] text-muted" aria-label="关闭人物信息" @click="selectedActorId = null">关闭</button>
+            </div>
+            <p class="text-[12px] text-text">地点：{{ selectedActor.locationName ?? '未知' }}</p>
+            <p v-if="selectedActor.shiftEndsAt" class="mt-0.5 text-[12px] text-muted">预计 {{ selectedActor.shiftEndsAt }} 下班（世界时间）</p>
+            <p v-if="selectedActor.activity" class="mt-0.5 text-[12px] text-muted">活动：{{ selectedActor.activity }}</p>
+            <button v-if="actorDestination" type="button" class="press mt-1.5 rounded-lg bg-surface-3 px-3 py-1.5 text-[12px] text-text" @click="previewVisit">去找 TA</button>
+          </section>
+          <section v-if="pendingVisitLocation" class="world-info-block" aria-label="确认前往">
+            <p class="text-[12px] text-text">前往 {{ pendingVisitLocation.name }}？</p>
+            <div class="mt-1 flex flex-wrap gap-2">
+              <button type="button" class="press min-h-11 rounded-lg bg-accent-soft px-3 py-1.5 text-[12px] text-accent" :disabled="visitBusy" @click="confirmVisit">确认出发</button>
+              <button type="button" class="press min-h-11 rounded-lg px-3 py-1.5 text-[12px] text-muted" :disabled="visitBusy" @click="pendingVisit = null">取消</button>
+            </div>
+            <p v-if="visitError" role="alert" class="text-xs">{{ visitError }}</p>
+          </section>
+          <div v-if="selfActor" class="world-info-block">
+            <div class="flex items-baseline justify-between gap-2">
+              <p class="flex items-center gap-1.5 text-[13px] font-medium text-text-strong">
+                你
+                <span v-if="working" class="rounded bg-selected px-1 text-[10px] font-normal text-accent">
+                  当班中
+                </span>
+              </p>
+              <p class="truncate text-[11px] text-muted">{{ selfActor.locationName ?? '不在任何地点' }}</p>
+            </div>
+            <p class="mt-0.5 text-[12px] leading-relaxed text-muted">
+              {{ selfActor.activity || '没什么特别的事' }}
             </p>
-            <p class="truncate text-[11px] text-muted">{{ selfActor.locationName ?? '不在任何地点' }}</p>
-          </div>
-          <p class="mt-1 text-[12px] leading-relaxed text-muted">
-            {{ selfActor.activity || '没什么特别的事' }}
-          </p>
-          <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-text">
-            <span v-if="map.wallet">余额 {{ map.wallet.balance }} {{ map.world.currency }}</span>
-            <span v-if="map.wallet">今天收入 {{ map.wallet.todayIncome }}</span>
-            <span v-if="selfActor.jobTitle">{{ selfActor.jobBusinessName }}·{{ selfActor.jobTitle }}</span>
+            <div class="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-text">
+              <span v-if="map.wallet">余额 {{ map.wallet.balance }} {{ map.world.currency }}</span>
+              <span v-if="map.wallet">今天收入 {{ map.wallet.todayIncome }}</span>
+              <span v-if="selfActor.jobTitle">{{ selfActor.jobBusinessName }}·{{ selfActor.jobTitle }}</span>
+            </div>
           </div>
         </div>
 
-        <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
-          <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
-          <WorldHousing :map="map" @changed="refresh" />
-          <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
-          <WorldAppointments :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
-          <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
+        <div class="scroll-area min-h-0 flex-1 overflow-y-auto">
+          <div class="columns-1 xl:columns-2 xl:gap-3 [&>*]:break-inside-avoid">
+            <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
+            <WorldHousing :map="map" @changed="refresh" />
+            <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
+            <WorldAppointments :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
+            <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
+          </div>
         </div>
       </aside>
     </div>

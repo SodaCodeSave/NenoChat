@@ -64,6 +64,22 @@ function button(label: string, root: ParentNode = document.body): HTMLButtonElem
   return found
 }
 
+async function chooseSelect(root: ParentNode, label: string, optionLabel: string): Promise<HTMLElement> {
+  const trigger = [...root.querySelectorAll('[role="combobox"]')]
+    .find((element) => element.getAttribute('aria-label') === label) as HTMLElement | undefined
+  if (!trigger) throw new Error('Select not found: ' + label)
+  trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+  await nextTick()
+  const option = [...document.body.querySelectorAll('[role="option"]')]
+    .find((element) => element.textContent?.trim() === optionLabel)
+  if (!option) throw new Error('Option not found: ' + optionLabel)
+  option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+  option.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }))
+  await nextTick()
+  await nextTick()
+  return trigger
+}
+
 async function open() {
   button('世界时间设置', host).click()
   await flush()
@@ -109,12 +125,10 @@ describe('World map clock entry', () => {
     expect(button('虚拟时间', dialog).getAttribute('aria-pressed')).toBe('true')
 
     mocks.updateClock.mockResolvedValueOnce({ clock: { ...virtual, rate: 0 } })
-    const select = dialog.querySelector<HTMLSelectElement>('select')!
-    select.value = '0'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    const select = await chooseSelect(dialog, '流速', '暂停')
     await flush()
     expect(mocks.updateClock).toHaveBeenNthCalledWith(2, 'river', { rate: 0 })
-    expect(select.value).toBe('0')
+    expect(select.textContent).toContain('暂停')
 
     const input = dialog.querySelector<HTMLInputElement>('input[type=time]')!
     input.value = '10:23'
@@ -168,16 +182,14 @@ describe('World map clock entry', () => {
     mocks.updateClock.mockRejectedValue(new Error('offline'))
     await mount()
     const dialog = await open()
-    const select = dialog.querySelector<HTMLSelectElement>('select')!
-    select.value = '8'
-    select.dispatchEvent(new Event('change', { bubbles: true }))
+    const select = await chooseSelect(dialog, '流速', '8×')
     await flush()
-    expect(select.value).toBe('4')
+    expect(select.textContent).toContain('4×')
     expect(dialog.querySelector('[role=alert]')?.textContent).toContain('未确认时间是否已更改')
-    expect(select.disabled).toBe(true)
+    expect(select.hasAttribute('disabled')).toBe(true)
     button('重新读取', dialog).click()
     await flush()
-    expect(select.disabled).toBe(false)
+    expect(select.hasAttribute('disabled')).toBe(false)
     expect(mocks.map).toHaveBeenCalledTimes(1)
   })
 
@@ -285,14 +297,10 @@ it('地图人物住房入口可编辑并提交月租', async () => {
   expect(host.textContent).toContain('住所：未分配')
   button('编辑小林的住房', host).click()
   await nextTick()
-  const home = host.querySelector<HTMLSelectElement>('select[aria-label="住所"]')!
-  home.value = 'home'; home.dispatchEvent(new Event('change'))
-  await nextTick()
-  const tenure = host.querySelector<HTMLSelectElement>('select[aria-label="居住方式"]')!
-  tenure.value = 'rented'; tenure.dispatchEvent(new Event('change'))
-  await nextTick()
+  await chooseSelect(host, '住所', '公寓')
+  await chooseSelect(host, '居住方式', '租住')
   const rent = host.querySelector<HTMLInputElement>('input[aria-label="月租"]')!
-  rent.value = '80'; rent.dispatchEvent(new Event('input'))
+  rent.value = '80'; rent.dispatchEvent(new Event('input')); rent.dispatchEvent(new Event('change'))
   await nextTick()
   host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
   await flush()

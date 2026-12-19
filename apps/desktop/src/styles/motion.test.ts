@@ -257,7 +257,7 @@ describe('列表重排与设置切换', () => {
 
 describe('World 地图动效', () => {
   it('人物圆点用 transform 平移并带入场 pop', () => {
-    expect(worldMap).toContain('class="map-dot pointer-events-none"')
+    expect(worldMap).toContain('class="map-dot cursor-pointer"')
     expect(worldMap).toContain("'map-dot-in': dot.fresh")
     expect(worldMap).toContain('translate(${dot.x}px, ${dot.y}px)')
     expect(styles).toMatch(/\.map-dot\s*\{[^}]*transition: transform 260ms var\(--ease-page\)/)

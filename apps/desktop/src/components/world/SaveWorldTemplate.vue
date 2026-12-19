@@ -3,6 +3,8 @@ import { ref } from 'vue'
 import type { WorldDefinition } from '@nenochat/shared'
 import { useAuthStore } from '@/stores/auth'
 import { saveWorldTemplate } from './saved-templates'
+import TextInput from '@/components/ui/form/TextInput.vue'
+import Button from '@/components/ui/form/Button.vue'
 
 const props = defineProps<{ definition: WorldDefinition; disabled?: boolean }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -22,12 +24,12 @@ function save(): void {
 }
 </script>
 <template>
-  <section class="rounded-xl bg-surface-2 px-3.5 py-3">
+  <section class="rounded-xl bg-surface-2 px-3 py-2">
     <p class="text-[13px] font-medium text-text-strong">保存为本地模板</p>
     <p class="mt-1 text-[11px] text-muted">保存当前草稿，供此设备上的当前账号和服务器使用；不包含聊天、余额或现有库存，商品会重新上架。</p>
     <div class="mt-2 flex flex-wrap gap-2">
-      <input v-model="name" aria-label="模板名称" maxlength="40" placeholder="模板名称" class="rounded-lg bg-surface px-2 py-1 text-text" />
-      <button type="button" class="rounded-lg bg-surface-3 px-3 py-1 text-text disabled:opacity-40" :disabled="disabled || !name.trim() || !auth.draftOwner" @click="save">保存模板</button>
+      <TextInput v-model="name" aria-label="模板名称" :maxlength="40" size="sm" placeholder="模板名称" class="w-36" />
+      <Button icon="check" size="sm" :disabled="disabled || !name.trim() || !auth.draftOwner" @click="save">保存模板</Button>
     </div>
     <p v-if="message" role="status" class="mt-1 text-[11px] text-muted">{{ message }}</p>
   </section>

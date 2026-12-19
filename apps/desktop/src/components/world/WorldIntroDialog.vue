@@ -47,21 +47,21 @@ const POINTS = [
   <Dialog
     v-model:open="open"
     :title="`欢迎来到 ${NENO_WORLD_NAME}`"
-    description="聊天仍然是主界面；城市是它旁边的一个观察层，用来让角色有真实的生活。"
+    description="城市是聊天旁的观察层，角色在这里有真实的生活。"
     width="lg"
   >
     <div class="mb-3">
       <BetaTag />
     </div>
 
-    <ul class="flex flex-col gap-2.5">
-      <li v-for="point in POINTS" :key="point.title" class="flex gap-2.5 rounded-lg bg-surface-2 px-3 py-2.5">
+    <ul class="flex flex-col gap-2">
+      <li v-for="point in POINTS" :key="point.title" class="flex gap-2.5 rounded-lg bg-surface-2 px-3 py-2">
         <span class="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-md bg-accent-soft text-accent">
           <Icon :name="point.icon" :size="13" />
         </span>
         <div class="min-w-0">
-          <p class="text-[12.5px] font-medium text-text-strong">{{ point.title }}</p>
-          <p class="mt-0.5 text-[11.5px] leading-relaxed text-muted">{{ point.body }}</p>
+          <p class="text-[13px] font-medium text-text-strong">{{ point.title }}</p>
+          <p class="mt-0.5 text-[12px] leading-relaxed text-muted">{{ point.body }}</p>
         </div>
       </li>
     </ul>
@@ -71,8 +71,8 @@ const POINTS = [
     </p>
 
     <template #footer>
-        <Button icon="close" variant="ghost" size="sm" @click="dismiss">以后再说</Button>
-        <Button icon="check" size="sm" @click="dismiss">知道了</Button>
+      <Button icon="close" variant="ghost" size="sm" @click="dismiss">以后再说</Button>
+      <Button icon="check" size="sm" @click="dismiss">知道了</Button>
     </template>
   </Dialog>
 </template>

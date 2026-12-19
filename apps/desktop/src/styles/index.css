@@ -622,6 +622,15 @@ a {
 }
 
 /* 消息列表需要精细控制滚动位置，避免浏览器锚定干扰 */
+/* NenoWorld 信息栏：连续信息流用细分割线分隔，不再逐块套独立卡片 */
+.world-info-block {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.world-info-block:last-child {
+  border-bottom: 0;
+}
+
 .scroll-area {
   overflow-y: auto;
   overflow-anchor: none;

@@ -105,7 +105,7 @@ describe('流式出字', () => {
 
   it('逐字成块，已经稳定下来的字不重播', () => {
     expect(messageItem).toContain('const streamPieces = computed<StreamPiece[]>')
-    expect(messageItem).toContain(':style="{ animationDelay: piece.delay }"')
+    expect(messageItem).toContain(':style="piece.delay ? { animationDelay: piece.delay } : undefined"')
     // 稳定段整体渲染，不逐字拆，也就不会重播
     expect(messageItem).toContain("pieces.push({ key: 'settled', text: content.slice(0, settled), delay: null })")
     // 逐字段按字在原文里的偏移做 key，新增的字必然重新挂载

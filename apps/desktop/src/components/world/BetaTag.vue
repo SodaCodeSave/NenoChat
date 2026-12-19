@@ -8,7 +8,7 @@ withDefaults(defineProps<{ label?: string }>(), { label: 'Beta' })
 
 <template>
   <span
-    class="inline-flex shrink-0 items-center rounded-full bg-accent-soft px-1.5 py-[1px] text-[9.5px] font-semibold tracking-wide text-accent uppercase"
+    class="inline-flex shrink-0 items-center rounded-full bg-accent-soft px-1.5 py-[1px] text-[10px] font-semibold tracking-wide text-accent uppercase"
   >
     {{ label }}
   </span>

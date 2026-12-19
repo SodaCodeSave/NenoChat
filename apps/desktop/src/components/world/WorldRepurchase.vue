@@ -47,16 +47,16 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
-  <div class="mt-2 rounded-lg bg-surface px-2 py-1 text-xs">
+  <div class="mt-1.5 rounded-lg bg-raised px-2 py-0.5 text-[12px]">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <span>上次买过：{{ product?.name ?? '已下架商品' }}</span>
-      <button v-if="!draft && !blocked" type="button" class="min-h-11 px-2 text-accent" :disabled="busy" @click="review">再买一次</button>
+      <button v-if="!draft && !blocked" type="button" class="press min-h-11 px-2 text-accent" :disabled="busy" @click="review">再买一次</button>
       <span v-else-if="blocked" class="text-muted">{{ blocked }}</span>
     </div>
     <div v-if="draft" class="flex flex-wrap items-center gap-2" aria-label="确认复购">
       <span>1 件 · {{ draft.price }} {{ currency }}</span>
-      <button type="button" class="min-h-11 rounded bg-accent-soft px-2 text-text" :disabled="busy || !!blocked" @click="confirm">确认购买</button>
-      <button type="button" class="min-h-11 px-2 text-muted" :disabled="busy" @click="draft = null">取消</button>
+      <button type="button" class="press min-h-11 rounded-lg bg-accent-soft px-2 text-accent" :disabled="busy || !!blocked" @click="confirm">确认购买</button>
+      <button type="button" class="press min-h-11 px-2 text-muted" :disabled="busy" @click="draft = null">取消</button>
     </div>
     <p v-if="feedback" role="status" class="text-muted">{{ feedback }}</p>
   </div>

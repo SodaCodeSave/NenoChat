@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import Dialog from '@/components/ui/form/Dialog.vue'
 import Button from '@/components/ui/form/Button.vue'
+import TextInput from '@/components/ui/form/TextInput.vue'
 
 /** 删除世界的手输确认：名字对上才开放删除按钮 */
 const props = withDefaults(defineProps<{ worldName: string; loading?: boolean }>(), { loading: false })
@@ -28,13 +29,12 @@ watch(open, (value) => {
       <span class="text-[12px] text-text">
         请输入世界名 <strong class="font-semibold text-text-strong">{{ worldName }}</strong> 以确认
       </span>
-      <input
+      <TextInput
         v-model="typed"
-        type="text"
         :placeholder="worldName"
         autocomplete="off"
         spellcheck="false"
-        class="field-shell mt-2 w-full rounded-lg px-2.5 py-2 text-[13px] text-text outline-none placeholder:text-muted/60"
+        class="mt-2 w-full"
       />
     </label>
     <template #footer>

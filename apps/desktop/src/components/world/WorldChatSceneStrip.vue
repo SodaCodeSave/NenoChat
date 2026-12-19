@@ -67,7 +67,7 @@ function address(person: WorldChatScenePerson): void {
         :aria-expanded="expanded"
         @click="expanded = !expanded"
       >
-        <span class="inline-flex min-w-0 items-center gap-2 rounded-full bg-raised/80 px-3 py-1 backdrop-blur-sm text-xs leading-4 text-muted transition-colors group-hover:bg-surface-2 group-hover:text-text group-active:bg-surface-2">
+        <span class="inline-flex min-w-0 items-center gap-2 rounded-full bg-raised px-3 py-1 text-[12px] leading-4 text-muted transition-colors group-hover:bg-surface-2 group-hover:text-text group-active:bg-surface-2">
           <Icon name="globe" :size="12" class="shrink-0" />
           <span class="min-w-0 truncate text-text" :title="scene.locationName ?? undefined">{{ scene.locationName ?? '地点未知' }}</span>
           <span v-if="worldTime" class="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap border-l-[0.5px] border-line pl-2" data-world-virtual-time>
@@ -79,14 +79,14 @@ function address(person: WorldChatScenePerson): void {
         </span>
       </button>
     </div>
-    <div v-if="expanded" class="pointer-events-auto scroll-area mx-auto mb-1 max-h-[min(28dvh,10rem)] w-fit min-w-0 max-w-full space-y-2 overflow-auto rounded-xl border-[0.5px] border-line bg-surface px-3 py-2 text-xs sm:max-w-md">
+    <div v-if="expanded" class="pointer-events-auto scroll-area mx-auto mb-1 max-h-[min(28dvh,10rem)] w-fit min-w-0 max-w-full space-y-2 overflow-auto rounded-xl bg-raised px-3 py-2 text-[12px] shadow-[var(--shadow-soft)] sm:max-w-md">
       <p v-if="!present.length" class="text-muted">暂无在场人物</p>
       <ul v-if="present.length" class="flex flex-wrap gap-2" aria-label="在场人物">
         <li v-for="person in present" :key="person.actorId" class="max-w-full">
           <button
             v-if="person.canMention"
             type="button"
-            class="min-h-12 max-w-full truncate rounded-md border-[0.5px] border-line px-2 text-text hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50 sm:min-h-8"
+            class="min-h-12 max-w-full truncate rounded-md bg-raised px-2 text-text hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-[var(--field-ring)] disabled:opacity-40 sm:min-h-8"
             :disabled="!canAddress"
             :aria-label="`与${addressLabel(person)}搭话`"
             :title="person.role"

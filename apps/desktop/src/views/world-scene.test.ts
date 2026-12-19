@@ -79,10 +79,11 @@ describe('场景 @ 人物', () => {
     // 桌面端横排，整页不再长条滚动
     expect(source).toContain('lg:flex-row')
     expect(source).toContain('lg:w-[340px]')
-    expect(source).toContain('scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-2.5')
-    expect(source).not.toContain("class=\"scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-3\"")
+    expect(source).toContain('xl:w-[560px]')
+    expect(source).toContain('columns-1 xl:columns-2')
+    expect(source).toContain('scroll-area min-h-0 flex-1 overflow-y-auto')
     // 移动端上下分区，地图固定高度
-    expect(source).toContain('basis-[42vh]')
+    expect(source).toContain('basis-[30vh]')
   })
 
   it('世界有独立的侧边栏页面：列表页 + 导航入口', () => {

@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
+import Button from '@/components/ui/form/Button.vue'
 import Textarea from '@/components/ui/form/Textarea.vue'
 import TextInput from '@/components/ui/form/TextInput.vue'
 import WorldMapEditor from '@/components/world/WorldMapEditor.vue'
@@ -101,55 +102,48 @@ async function create(): Promise<void> {
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="flex h-14 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
+    <header class="flex h-12 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
       <button
         type="button"
-        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
+        class="press rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
         title="返回"
         @click="router.push('/world')"
       >
         <Icon name="arrowLeft" :size="20" />
       </button>
       <div class="min-w-0 flex-1">
-        <h1 class="truncate text-[14px] font-semibold text-text-strong">造一座城</h1>
+        <h1 class="truncate text-[16px] font-semibold text-text-strong">造一座城</h1>
         <p class="truncate text-[11px] text-muted">
           {{ draft ? '草稿可以改，确认后才真的建出来' : '说清是什么地方、有哪几家店，剩下的交给它' }}
         </p>
       </div>
-      <button
-        v-if="draft"
-        type="button"
-        class="press flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
-        :disabled="!canCreate"
-        @click="create"
-      >
-        <Icon name="check" :size="14" />
+      <Button v-if="draft" icon="check" size="sm" variant="primary" :disabled="!canCreate" @click="create">
         {{ creating ? '建城中…' : '就这座，建城' }}
-      </button>
+      </Button>
     </header>
 
-    <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4">
-      <div class="mx-auto flex max-w-[1180px] flex-col gap-3">
+    <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-3">
+      <div class="mx-auto flex max-w-[1180px] flex-col gap-2">
         <p v-if="error" class="animate-shake rounded-lg bg-danger/10 px-3 py-2 text-[12px] leading-relaxed text-danger">
           <ErrorText :error="error" />
         </p>
 
-        <section v-if="templates.length" class="rounded-xl bg-surface-2 px-3.5 py-3">
+        <section v-if="templates.length" class="rounded-xl bg-surface-2 px-3 py-2">
           <p class="text-[13px] font-medium text-text-strong">本地模板</p>
           <p class="mt-1 text-[11px] text-muted">选择后可继续编辑，确认建城才会创建新世界。</p>
           <div class="mt-2 flex flex-wrap gap-2">
-            <button v-for="(template, index) in templates" :key="index" type="button" class="rounded-lg bg-surface-3 px-3 py-1 text-text" :disabled="generating || creating" @click="chooseTemplate(index)">{{ template.name }}</button>
+            <button v-for="(template, index) in templates" :key="index" type="button" class="press rounded-lg bg-surface-3 px-3 py-1 text-[12px] text-text" :disabled="generating || creating" @click="chooseTemplate(index)">{{ template.name }}</button>
           </div>
         </section>
 
         <!-- 描述 -->
-        <section class="enter-rise rounded-xl bg-surface-2 px-3.5 py-3">
+        <section class="enter-rise rounded-xl bg-surface-2 px-3 py-2">
           <div class="flex items-baseline justify-between gap-2">
             <p class="text-[13px] font-medium text-text-strong">这座城是什么样</p>
             <button
               v-if="draft"
               type="button"
-              class="text-[11.5px] text-accent transition-opacity hover:opacity-80 disabled:opacity-40"
+              class="press text-[12px] text-accent transition-opacity hover:opacity-80 disabled:opacity-40"
               :disabled="generating"
               @click="generate"
             >
@@ -159,7 +153,7 @@ async function create(): Promise<void> {
           <Textarea
             v-model="prompt"
             class="mt-2"
-            :rows="4"
+            :rows="3"
             placeholder="例如：海边的小港城，一家咖啡馆和一条栈桥街，住着几个慢吞吞的人"
             :disabled="generating"
           />
@@ -171,15 +165,9 @@ async function create(): Promise<void> {
               placeholder="城市名（可留空让它起）"
               :disabled="generating"
             />
-            <button
-              type="button"
-              class="press flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
-              :disabled="!canGenerate"
-              @click="generate"
-            >
-              <Icon name="sparkles" :size="14" />
+            <Button icon="sparkles" size="sm" variant="primary" :disabled="!canGenerate" @click="generate">
               {{ generating ? '正在起草…' : draft ? '重新起草' : '让 AI 起草' }}
-            </button>
+            </Button>
           </div>
           <div v-if="!draft" class="mt-2 flex flex-wrap gap-1.5">
             <button
@@ -194,7 +182,7 @@ async function create(): Promise<void> {
           </div>
         </section>
 
-        <p v-if="generating" class="animate-pulse py-8 text-center text-[12px] text-muted">
+        <p v-if="generating" class="animate-fade-in py-6 text-center text-[12px] text-muted">
           正在读你的描述、排地点、定物价… 大概十几秒
         </p>
 
@@ -203,7 +191,7 @@ async function create(): Promise<void> {
           <section v-if="warnings.length > 0" class="animate-rise-in rounded-xl bg-surface-2 px-3.5 py-2.5">
             <p class="text-[12px] font-medium text-text-strong">起草时的调整</p>
             <ul class="mt-1 flex flex-col gap-0.5">
-              <li v-for="warning in warnings" :key="warning" class="text-[11.5px] leading-relaxed text-muted">
+              <li v-for="warning in warnings" :key="warning" class="text-[12px] leading-relaxed text-muted">
                 · {{ warning }}
               </li>
             </ul>
@@ -212,16 +200,13 @@ async function create(): Promise<void> {
           <SaveWorldTemplate :definition="draft" :disabled="creating || issues.length > 0" @saved="templateRevision++" />
           <WorldMapEditor v-model="draft" :disabled="creating" />
 
-          <p class="px-1 pb-2 text-[11px] leading-relaxed text-muted">
-            建好以后可以在城市页右上角进编辑，随时改价格、营业时间、店员和岗位。
-          </p>
         </template>
 
-        <div v-else class="enter-rise rounded-xl bg-surface-2 px-4 py-8 text-center">
+        <div v-else class="enter-rise rounded-xl bg-surface-2 px-3 py-6 text-center">
           <Icon name="globe" :size="26" class="text-muted" />
-          <p class="mt-2 text-[12.5px] text-text-strong">还没有草稿</p>
-          <p class="mt-1 text-[11.5px] leading-relaxed text-muted">
-            一句话就够。它会给地点、店铺、商品定价、店员和招聘岗位，你审一遍再决定建不建。
+          <p class="mt-2 text-[13px] text-text-strong">还没有草稿</p>
+          <p class="mt-1 text-[12px] leading-relaxed text-muted">
+            一句话就够，生成后可以先审再建。
           </p>
         </div>
       </div>

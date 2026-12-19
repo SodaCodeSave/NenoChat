@@ -13,8 +13,15 @@ it('要求选择同地点对象并确认后才发送赠送请求', async () => {
   const button = (name: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === name)!
   button('赠送').click(); await nextTick()
   expect(action).not.toHaveBeenCalled()
-  expect(host.textContent).toContain('小林'); expect(host.textContent).not.toContain('远方')
-  const select = host.querySelector('select')!; select.value = 'near'; select.dispatchEvent(new Event('change')); await nextTick()
+  expect(host.textContent).toContain('选择同地点的人')
+  const trigger = [...host.querySelectorAll('[role="combobox"]')]
+    .find((element) => element.getAttribute('aria-label') === '赠送对象') as HTMLElement
+  trigger.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })); await nextTick()
+  const option = [...document.body.querySelectorAll('[role="option"]')]
+    .find((element) => element.textContent?.trim() === '小林')!
+  option.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+  option.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }))
+  await nextTick(); await nextTick()
   action.mockResolvedValue({ summary: '赠送成功' })
   button('确认').click(); await nextTick(); await nextTick()
   expect(action).toHaveBeenCalledOnce()

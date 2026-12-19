@@ -42,9 +42,9 @@ watch(() => [props.map, props.serverId, props.userId] as const, ([map, serverId,
 </script>
 
 <template>
-  <section v-if="lines.length" class="mb-3 rounded-xl bg-surface-2 px-3 py-2.5" aria-label="离开期间发生了什么">
+  <section v-if="lines.length" class="world-info-block" aria-label="离开期间发生了什么">
     <h2 class="text-[12px] font-medium text-text-strong">离开期间发生了什么</h2>
-    <ul class="mt-1.5 space-y-1">
+    <ul class="mt-1 space-y-0.5">
       <li v-for="line in lines" :key="line.id" class="text-[12px] leading-relaxed text-muted">
         <details v-if="line.location">
           <summary class="cursor-pointer">{{ line.text }}</summary>

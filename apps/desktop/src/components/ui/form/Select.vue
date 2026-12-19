@@ -13,7 +13,7 @@ import {
   SelectValue,
   SelectViewport,
 } from 'reka-ui'
-import { computed } from 'vue'
+import { computed, useAttrs } from 'vue'
 import Avatar from '../Avatar.vue'
 import Icon from '../Icon.vue'
 import SvgIcon from '../SvgIcon.vue'
@@ -50,7 +50,10 @@ const props = withDefaults(
   },
 )
 
+defineOptions({ inheritAttrs: false })
+
 const model = defineModel<string | number | null>({ default: null })
+const attrs = useAttrs()
 
 /*
  * 自己算选中项的文字，不依赖 reka 的 SelectValue：
@@ -79,6 +82,8 @@ const groupedOptions = computed<Array<{ label: string | null; options: typeof pr
 <template>
   <SelectRoot v-model="model" :disabled="disabled">
     <SelectTrigger
+      :aria-label="attrs['aria-label']"
+      :aria-labelledby="attrs['aria-labelledby']"
       :id="id"
       class="field-shell group flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-text outline-none disabled:cursor-not-allowed disabled:opacity-55"
       :class="size === 'sm' ? 'h-8 text-[12px]' : 'h-9 text-[13px]'"

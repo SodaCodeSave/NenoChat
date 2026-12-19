@@ -5,6 +5,7 @@ import { errorText } from '@/api/error-display'
 import { useRoute, useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
+import Button from '@/components/ui/form/Button.vue'
 import WorldMapEditor from '@/components/world/WorldMapEditor.vue'
 import SaveWorldTemplate from '@/components/world/SaveWorldTemplate.vue'
 import { definitionIssues, normalizeDefinition } from '@/components/world/definition-draft'
@@ -83,36 +84,30 @@ onMounted(load)
 
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <header class="flex h-14 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
+    <header class="flex h-12 shrink-0 items-center gap-2 bg-surface px-3" data-tauri-drag-region>
       <button
         type="button"
-        class="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
+        class="press rounded-md p-1.5 text-muted transition-colors hover:bg-surface-2"
         title="返回"
         @click="router.push(`/world/${worldId}`)"
       >
         <Icon name="arrowLeft" :size="20" />
       </button>
       <div class="min-w-0 flex-1">
-        <h1 class="truncate text-[14px] font-semibold text-text-strong">
+        <h1 class="truncate text-[16px] font-semibold text-text-strong">
           {{ definition?.name ?? '编辑世界' }}
         </h1>
         <p class="truncate text-[11px]" :class="error ? 'text-danger' : 'text-muted'">{{ statusText }}</p>
       </div>
-      <button
-        type="button"
-        class="flex items-center gap-1.5 rounded-lg bg-accent px-2.5 py-1.5 text-[12px] font-medium text-accent-text transition-opacity hover:opacity-90 disabled:opacity-40"
-        :disabled="!canSave"
-        @click="save"
-      >
-        <Icon name="check" :size="14" />
+      <Button icon="check" size="sm" variant="primary" :disabled="!canSave" @click="save">
         {{ saving ? '保存中…' : '保存' }}
-      </button>
+      </Button>
     </header>
 
-    <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:overflow-hidden">
-      <div class="mx-auto flex max-w-[1180px] flex-col gap-3 lg:h-full lg:min-h-0">
-        <p v-if="loading" class="py-10 text-center text-[12px] text-muted">正在读取定义…</p>
-        <div v-else-if="!definition" class="rounded-xl bg-surface-2 px-4 py-8 text-center">
+    <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-3 lg:overflow-hidden">
+      <div class="mx-auto flex max-w-[1180px] flex-col gap-2 lg:h-full lg:min-h-0">
+        <p v-if="loading" class="py-8 text-center text-[12px] text-muted">正在读取定义…</p>
+        <div v-else-if="!definition" class="rounded-xl bg-surface-2 px-3 py-6 text-center">
           <p class="text-[13px] text-text-strong">读不到这座城</p>
           <p class="mt-1 text-[12px] text-muted"><ErrorText :error="error" fallback="它可能已经被删掉了" /></p>
         </div>

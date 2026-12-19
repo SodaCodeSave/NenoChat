@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useAttrs, watch } from 'vue'
 import Icon from '../Icon.vue'
 
 const props = withDefaults(
@@ -29,6 +29,7 @@ const props = withDefaults(
 )
 
 const model = defineModel<number | null>({ default: null })
+const attrs = useAttrs()
 const draft = ref(format(model.value))
 
 function format(value: number | null | undefined): string {
@@ -91,6 +92,7 @@ const inputClass = computed(() => [
   >
     <input
       :id="id"
+      :aria-label="(attrs['aria-label'] as string | undefined)"
       v-model="draft"
       type="text"
       inputmode="decimal"
