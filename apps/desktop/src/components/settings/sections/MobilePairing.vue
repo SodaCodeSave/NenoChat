@@ -20,6 +20,9 @@ const qrSvg = ref<string | null>(null)
 const now = ref(Date.now())
 
 let ticker: ReturnType<typeof setInterval> | null = null
+let generation = 0
+let disposed = false
+const requesting = ref(false)
 
 /** 剩余有效期（秒）：二维码过期后手机扫码会被服务端拒绝 */
 const remaining = computed(() => Math.max(0, Math.ceil((expiresAt.value - now.value) / 1000)))
@@ -31,38 +34,42 @@ const pairLink = computed(() => {
   return `nenochat://pair?${params.toString()}`
 })
 
-async function renderQr(): Promise<void> {
-  if (!pairLink.value) {
-    qrSvg.value = null
-    return
-  }
-  qrSvg.value = await QRCode.toString(pairLink.value, {
-    type: 'svg',
-    margin: 0,
-    errorCorrectionLevel: 'M',
-  })
-}
-
 async function requestCode(): Promise<void> {
+  if (requesting.value || !enabled.value || !lanUrl.value) return
+  const current = generation
+  requesting.value = true
   error.value = null
+  code.value = null
+  qrSvg.value = null
   try {
     const issued = await pairingApi.code()
+    if (disposed || current !== generation) return
     code.value = issued.code
     expiresAt.value = issued.expiresAt
     now.value = Date.now()
-    await renderQr()
+    const link = pairLink.value
+    if (!link) return
+    const svg = await QRCode.toString(link, { type: 'svg', margin: 0, errorCorrectionLevel: 'M' })
+    if (!disposed && current === generation) qrSvg.value = svg
   } catch (e) {
+    if (disposed || current !== generation) return
     code.value = null
     qrSvg.value = null
     error.value = e instanceof Error ? e : '获取配对码失败'
+  } finally {
+    if (current === generation) requesting.value = false
   }
 }
 
 async function toggle(next: boolean): Promise<void> {
+  if (busy.value) return
+  const current = ++generation
+  requesting.value = false
   busy.value = true
   error.value = null
   try {
     const info = await setLanAccess(next)
+    if (disposed || current !== generation) return
     enabled.value = info.lanEnabled
     lanUrl.value = info.lanUrl
     if (!info.lanEnabled) {
@@ -73,6 +80,7 @@ async function toggle(next: boolean): Promise<void> {
     }
     await requestCode()
   } catch (e) {
+    if (disposed || current !== generation) return
     enabled.value = false
     lanUrl.value = null
     code.value = null
@@ -84,12 +92,14 @@ async function toggle(next: boolean): Promise<void> {
 }
 
 onMounted(async () => {
+  const current = generation
   ticker = setInterval(() => {
     now.value = Date.now()
   }, 1000)
 
   try {
     const info = await localServerInfo()
+    if (disposed || current !== generation) return
     if (info?.lanEnabled && info.lanUrl) {
       enabled.value = true
       lanUrl.value = info.lanUrl
@@ -102,10 +112,12 @@ onMounted(async () => {
 
 // 配对码过期后自动续一个，避免用户对着二维码发愣
 watch(remaining, (value) => {
-  if (enabled.value && value === 0 && !busy.value) void requestCode()
+  if (enabled.value && code.value && value === 0 && !busy.value) void requestCode()
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  generation++
   if (ticker) clearInterval(ticker)
 })
 </script>
@@ -154,13 +166,14 @@ onBeforeUnmount(() => {
             </span>
             <span class="ml-2">{{ remaining }} 秒后失效</span>
           </p>
-          <Button variant="ghost" size="sm" icon="refresh" :loading="busy" @click="requestCode">
-            换一个配对码
-          </Button>
         </div>
       </div>
 
       <p v-else-if="enabled && !error" class="mt-3 text-[12px] text-muted">正在生成二维码…</p>
+      <Button v-if="enabled" class="mt-2" variant="ghost" size="sm" icon="refresh"
+        :loading="requesting" :disabled="busy || requesting || !lanUrl" @click="requestCode">
+        {{ qrSvg ? '换一个配对码' : '重试生成配对码' }}
+      </Button>
     </SettingsCard>
   </div>
 </template>
