@@ -1421,6 +1421,7 @@ export type PurchaseFailure =
   | 'not_on_sale'
   | 'sold_out'
   | 'insufficient_funds'
+  | 'price_changed'
 
 export interface PurchaseResult {
   ok: boolean
@@ -1457,6 +1458,7 @@ export async function purchaseProduct(
     handledByActorId?: string | null
     /** 场景购买只在买家实际站在店里时成交；直接使用 API 的其它购买方式不受影响。 */
     requiredLocationId?: string
+    expectedUnitPrice?: number
   },
 ): Promise<PurchaseResult> {
   const quantity = Math.max(1, Math.min(20, Math.floor(input.quantity ?? 1)))
@@ -1480,7 +1482,7 @@ export async function purchaseProduct(
         replayed: true,
         transactionId: previous.id,
         balanceAfter: previous.balance_after,
-        price: product?.price,
+        price: previous.quantity ? Math.abs(previous.amount) / previous.quantity : undefined,
         quantity: previous.quantity,
         total: Math.abs(previous.amount),
         productName: product?.name,
@@ -1521,6 +1523,26 @@ export async function purchaseProduct(
         businessName: business.name,
         detail: `${business.name}没有这个商品`,
       } satisfies PurchaseResult
+    }
+    if (input.expectedUnitPrice !== undefined) {
+      const [lockedBusiness] = await all<repo.BusinessRow>(tx, 'SELECT * FROM world_businesses WHERE id = ? FOR UPDATE', [business.id])
+      if (!lockedBusiness || lockedBusiness.world_id !== world.id) {
+        return { ok: false, reason: 'not_found', detail: '店铺已发生变化，请刷新后重试' } satisfies PurchaseResult
+      }
+      business = lockedBusiness
+    }
+    if (input.requiredLocationId && business.location_id !== input.requiredLocationId) {
+      return { ok: false, reason: 'not_found', detail: '商品不在这家店出售，请刷新后重试' } satisfies PurchaseResult
+    }
+    if (input.expectedUnitPrice !== undefined) {
+      const [lockedProduct] = await all<repo.ProductRow>(tx, 'SELECT * FROM world_products WHERE id = ? FOR UPDATE', [product.id])
+      if (!lockedProduct || lockedProduct.business_id !== business.id) {
+        return { ok: false, reason: 'not_found', detail: '商品已发生变化，请刷新后重试' } satisfies PurchaseResult
+      }
+      product = lockedProduct
+      if (product.price !== input.expectedUnitPrice) {
+        return { ok: false, reason: 'price_changed', detail: '商品价格已变化，请刷新后重新确认' } satisfies PurchaseResult
+      }
     }
     const clock = clockOf(world)
     if (!isOpenAt(business.open_minute, business.close_minute, clock.minutes)) {

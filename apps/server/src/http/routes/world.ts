@@ -440,6 +440,8 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
         productId: input.productId,
         productName: input.productName,
         quantity: input.quantity,
+        expectedUnitPrice: input.expectedUnitPrice,
+        requiredLocationId: input.requiredLocationId,
         idempotencyKey: `ui:${world.id}:${buyer.id}:${input.clientNonce}`,
       })
       return { result }

@@ -6,7 +6,7 @@ import { useWorldStore } from '@/stores/world'
 const props = defineProps<{ worldId: string; business: WorldBusinessView; currency: string; locationId: string | null; balance: number | null }>()
 const world = useWorldStore()
 const product = computed(() => props.business.products.find((item) => item.id === props.business.lastPurchaseProductId))
-const draft = ref<{ id: string; price: number; nonce: string } | null>(null)
+const draft = ref<{ id: string; price: number; locationId: string; nonce: string } | null>(null)
 const busy = ref(false)
 const feedback = ref('')
 const blocked = computed(() => {
@@ -25,7 +25,7 @@ function review(): void {
   const item = product.value
   if (item && !blocked.value && !busy.value) {
     feedback.value = ''
-    draft.value = { id: item.id, price: item.price, nonce: crypto.randomUUID() }
+    draft.value = { id: item.id, price: item.price, locationId: props.business.locationId, nonce: crypto.randomUUID() }
   }
 }
 async function confirm(): Promise<void> {
@@ -34,7 +34,7 @@ async function confirm(): Promise<void> {
   if (!purchase || busy.value || blocked.value || purchase.id !== product.value?.id || purchase.price !== product.value?.price) return
   busy.value = true
   try {
-    const result = await world.purchase(id, { productId: purchase.id, quantity: 1, clientNonce: purchase.nonce })
+    const result = await world.purchase(id, { productId: purchase.id, quantity: 1, clientNonce: purchase.nonce, expectedUnitPrice: purchase.price, requiredLocationId: purchase.locationId })
     if (id !== props.worldId) return
     if (!result) { feedback.value = '未收到结果，可确认重试，不会重复扣款。'; return }
     draft.value = null

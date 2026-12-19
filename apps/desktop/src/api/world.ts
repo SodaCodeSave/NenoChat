@@ -120,7 +120,7 @@ export const worldApi = {
     http.get<{ transactions: WorldTransactionView[] }>(p(`/world/${worldId}/transactions`)),
   purchase: (
     worldId: string,
-    body: { productId?: string; productName?: string; businessId?: string; quantity: number; clientNonce: string },
+    body: { productId?: string; productName?: string; businessId?: string; quantity: number; clientNonce: string; expectedUnitPrice?: number; requiredLocationId?: string },
   ) => http.post<{ result: PurchaseOutcome }>(p(`/world/${worldId}/purchase`), body),
   jobs: (worldId: string) => http.get<{ jobs: WorldJobView[] }>(p(`/world/${worldId}/jobs`)),
   schedule: (worldId: string, actorId?: string) =>

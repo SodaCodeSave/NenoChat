@@ -25,8 +25,14 @@ export const PurchaseSchema = z
     productName: z.string().trim().min(1).max(40).optional(),
     businessId: z.string().min(1).optional(),
     quantity: z.number().int().min(1).max(20).default(1),
+    expectedUnitPrice: z.number().int().min(0).safe().optional(),
+    requiredLocationId: z.string().min(1).optional(),
     /** 客户端幂等键：重复提交只成交一次 */
     clientNonce: z.string().min(1).max(64),
+  })
+  .refine((value) => (value.expectedUnitPrice === undefined) === (value.requiredLocationId === undefined), {
+    message: '报价和地点必须一起提供',
+    path: ['expectedUnitPrice'],
   })
   .refine((value) => !!value.productId || !!value.productName, {
     message: 'productId 与 productName 至少给一个',

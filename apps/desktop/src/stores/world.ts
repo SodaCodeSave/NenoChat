@@ -181,7 +181,7 @@ export const useWorldStore = defineStore('world', () => {
 
   async function purchase(
     worldId: string,
-    body: { productId: string; quantity: number; clientNonce: string },
+    body: { productId: string; quantity: number; clientNonce: string; expectedUnitPrice?: number; requiredLocationId?: string },
   ): Promise<PurchaseOutcome | null> {
     try {
       const result = await worldApi.purchase(worldId, body)

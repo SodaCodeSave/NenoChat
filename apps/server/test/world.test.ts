@@ -247,6 +247,53 @@ describe('聊天购物', () => {
     expect(before).toBeUndefined()
   })
 
+  it('复购报价过期或地点不匹配时不扣款，成功交易重放保留原价', async () => {
+    const map = (await api<{ map: any }>('GET', `/world/${worldId}`, { token })).json.map
+    const store = map.businesses.find((row: any) => row.id === storeBusinessId)
+    const otherLocation = map.locations.find((row: any) => row.id !== store.locationId).id
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    try {
+      await setBusinessHours(storeBusinessId, 0, 0)
+      await setWalletBalance(selfActorId, 100)
+      await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [store.locationId, selfActorId])
+      const snapshot = async () => (await client.query(`SELECT w.balance, p.stock,
+        (SELECT count(*)::int FROM world_transactions WHERE actor_id = $1) AS transactions
+        FROM world_wallets w CROSS JOIN world_products p WHERE w.actor_id = $1 AND p.id = $2`, [selfActorId, storeWaterId])).rows[0]
+      const before = await snapshot()
+      const post = (body: object) => api<{ result: any }>('POST', `/world/${worldId}/purchase`, { token, body })
+      const quote = { productId: storeWaterId, quantity: 2, expectedUnitPrice: 6, requiredLocationId: store.locationId }
+      const invalidPair = await post({ productId: storeWaterId, clientNonce: 'quote-pair', expectedUnitPrice: 6 })
+      expect(invalidPair.status).toBe(400)
+      await client.query('UPDATE world_products SET price = 9 WHERE id = $1', [storeWaterId])
+      const stalePrice = await post({ ...quote, clientNonce: 'quote-price' })
+      expect(stalePrice.json.result.reason).toBe('price_changed')
+      expect(stalePrice.json.result.detail).toContain('重新确认')
+      expect(await snapshot()).toEqual(before)
+      await client.query('UPDATE world_products SET price = 6 WHERE id = $1', [storeWaterId])
+      await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [otherLocation, selfActorId])
+      const staleLocation = await post({ ...quote, clientNonce: 'quote-location' })
+      expect(staleLocation.json.result.ok).toBe(false)
+      expect(await snapshot()).toEqual(before)
+      const wrongShop = await post({ ...quote, requiredLocationId: otherLocation, clientNonce: 'quote-shop' })
+      expect(wrongShop.json.result.ok).toBe(false)
+      expect(await snapshot()).toEqual(before)
+      await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [store.locationId, selfActorId])
+      const first = await post({ ...quote, clientNonce: 'quote-replay' })
+      expect(first.json.result.ok).toBe(true)
+      const after = await snapshot()
+      expect(after.balance).toBe(before.balance - 12)
+      await client.query('UPDATE world_products SET price = 9 WHERE id = $1', [storeWaterId])
+      await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [otherLocation, selfActorId])
+      const replay = await post({ ...quote, clientNonce: 'quote-replay' })
+      expect(replay.json.result).toMatchObject({ ok: true, replayed: true, price: 6, total: 12, transactionId: first.json.result.transactionId })
+      expect(await snapshot()).toEqual(after)
+    } finally {
+      await client.query('UPDATE world_products SET price = 6 WHERE id = $1', [storeWaterId])
+      await client.end()
+    }
+  })
+
   it('店铺没营业时拒绝', async () => {
     // 咖啡厅设成明天才会开的窗口，当前时刻必然不在营业区间
     const map = await api<{ map: any }>('GET', `/world/${worldId}`, { token })
