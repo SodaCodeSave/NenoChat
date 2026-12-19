@@ -776,6 +776,7 @@ const MAX_COMPOSER_ATTACHMENTS = 9
 let uploadId = 0
 let activeUpload: { controller: AbortController } | null = null
 let uploadScope = ''
+const uploadDrafts = new Map<string, { jobs: UploadJob[]; attachments: AttachmentRef[] }>()
 
 function currentUploadScope(): string {
   return JSON.stringify([props.conversationId, props.aiMode, auth.user?.id, getBaseUrl()])
@@ -882,9 +883,25 @@ async function handleFiles(files: File[]): Promise<void> {
   await drainUploads()
 }
 
-watch([() => props.conversationId, () => props.aiMode, () => auth.user?.id], clearUploads, {
-  flush: 'sync',
-})
+watch([() => props.conversationId, () => props.aiMode, () => auth.user?.id], () => {
+  if (uploadScope) {
+    const jobs = uploadJobs.value.map((job) => job.status === 'failed' ? job : {
+      ...job, status: 'failed' as const, error: '上传已中断，请重试',
+    })
+    if (jobs.length || pendingAttachments.value.length) {
+      uploadDrafts.set(uploadScope, { jobs, attachments: [...pendingAttachments.value] })
+    } else uploadDrafts.delete(uploadScope)
+  }
+  clearUploads()
+  const scope = currentUploadScope()
+  const draft = uploadDrafts.get(scope)
+  if (draft) {
+    uploadDrafts.delete(scope)
+    uploadScope = scope
+    uploadJobs.value = draft.jobs
+    pendingAttachments.value = draft.attachments
+  }
+}, { flush: 'sync' })
 
 function onPickFiles(event: Event): void {
   const input = event.target as HTMLInputElement

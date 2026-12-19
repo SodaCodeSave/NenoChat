@@ -152,4 +152,23 @@ describe('聊天输入框的图片上传失败', () => {
     expect(attachment).toHaveBeenCalledTimes(1)
   })
 
+  it('切回会话保留已上传图片与中断任务，重试后才恢复上传', async () => {
+    let resolve!: (value: ReturnType<typeof uploaded>) => void
+    mock.upload.mockResolvedValueOnce(uploaded('ready.png'))
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+      .mockResolvedValueOnce(uploaded('pending.png'))
+    await composer.value!.handleFiles([image('ready.png')])
+    const pending = composer.value!.handleFiles([image('pending.png')])
+    conversationId.value = 'chat-b'; await nextTick()
+    resolve(uploaded('pending.png')); await pending
+    expect(host.querySelector('img[alt="ready.png"]')).toBeNull()
+    conversationId.value = 'chat-a'; await nextTick()
+    expect(host.querySelector('img[alt="ready.png"]')).not.toBeNull()
+    expect(button('重试上传 pending.png')).not.toBeNull()
+    expect(host.textContent).toContain('上传已中断')
+    expect(mock.upload).toHaveBeenCalledTimes(2)
+    button('重试上传 pending.png')!.click()
+    await vi.waitFor(() => expect(host.querySelector('img[alt="pending.png"]')).not.toBeNull())
+  })
+
 })
