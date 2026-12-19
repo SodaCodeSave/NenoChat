@@ -214,6 +214,36 @@ export async function page(db: Executor, query: PageQuery): Promise<MessageRow[]
   return all<MessageRow>(db, `SELECT * FROM messages WHERE ${where} ORDER BY seq ${order} LIMIT ?`, params)
 }
 
+/** 仅返回有图片或文件的未删除、未替换消息；按会话序号查更早一页。 */
+export function pageAttachments(
+  db: Executor,
+  conversationId: string,
+  userId: string,
+  before: number | undefined,
+  limit: number,
+): Promise<Array<Pick<MessageRow, 'id' | 'created_at' | 'seq' | 'meta'>>> {
+  const beforeFilter = before === undefined ? '' : ' AND m.seq < ?'
+  return all<Pick<MessageRow, 'id' | 'created_at' | 'seq' | 'meta'>>(
+    db,
+    `SELECT m.id, m.created_at, m.seq, m.meta FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id AND c.deleted_at IS NULL
+       JOIN conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.left_at IS NULL
+       WHERE m.conversation_id = ? AND m.deleted_at IS NULL AND m.replaced_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM message_user_deletions d WHERE d.message_id = m.id AND d.user_id = cm.user_id)
+         AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(
+             CASE WHEN m.meta IS JSON OBJECT THEN
+               CASE WHEN jsonb_typeof(m.meta::jsonb -> 'attachments') = 'array'
+                    THEN m.meta::jsonb -> 'attachments' ELSE '[]'::jsonb END
+             ELSE '[]'::jsonb END
+           ) AS a(item)
+           WHERE a.item->>'kind' IN ('image', 'file')
+         )${beforeFilter}
+       ORDER BY m.seq DESC LIMIT ?`,
+    before === undefined ? [userId, conversationId, limit] : [userId, conversationId, before, limit],
+  )
+}
+
 export async function updateContent(
   db: Executor,
   id: string,

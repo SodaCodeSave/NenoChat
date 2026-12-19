@@ -136,6 +136,18 @@ export interface ConnectorActionMeta {
   detail?: string
 }
 
+/** 历史图片与文件目录，不包含消息正文或其它元信息。 */
+export interface ConversationAttachmentGroup {
+  messageId: string
+  createdAt: number
+  attachments: Array<Pick<AttachmentRef, 'id' | 'kind' | 'filename' | 'mime' | 'size' | 'url' | 'thumbUrl'>>
+}
+
+export interface ConversationAttachmentPage {
+  groups: ConversationAttachmentGroup[]
+  nextBefore: number | null
+}
+
 /** AI 相关元信息，仅 AI 会话的消息携带 */
 export interface AiMessageMeta {
   generationId: string

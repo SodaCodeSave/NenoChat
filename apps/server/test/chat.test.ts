@@ -179,6 +179,64 @@ describe('会话与消息', () => {
     expect((await api('POST', endpoint, { token: alice.accessToken, body: { messageIds: sent } })).status).toBe(200)
   })
 
+  it('图片与文件按会话序号翻页，忽略普通、旧分支及对当前账号不可见的消息', async () => {
+    const group = await api('POST', '/conversations', {
+      token: alice.accessToken, body: { type: 'group', name: '附件目录权限', memberIds: [bob.user.id] },
+    })
+    expect(group.status).toBe(200)
+    const id = group.json.conversation.id
+    const path = '/conversations/' + id + '/attachments'
+    const { getDb, run } = await import('../src/db')
+    const { insert } = await import('../src/db/repo/messages')
+    const db = getDb()
+    const attachment = {
+      id: 'history-image',
+      kind: 'image' as const,
+      filename: 'old.png',
+      mime: 'image/png',
+      size: 10,
+      url: '/files/history.png',
+      description: 'should not expose full metadata',
+    }
+    const put = (seq: number, kind: 'image' | 'file' | 'sticker' | null = 'image') => insert(db, {
+      conversationId: id,
+      senderId: alice.user.id,
+      type: 'text',
+      content: 'should not expose message text',
+      seq,
+      createdAt: Date.UTC(2025, 0, 1) + seq,
+      meta: kind ? { attachments: [{ ...attachment, kind }] } : null,
+    })
+    const old = await put(1)
+    for (let seq = 2; seq < 55; seq++) await put(seq, null)
+    const privateDeleted = await put(55)
+    const recalled = await put(56)
+    await run(db, 'UPDATE messages SET deleted_at = ? WHERE id = ?', [Date.now(), recalled.id])
+    const branch = await put(57)
+    await run(db, 'UPDATE messages SET replaced_at = ? WHERE id = ?', [Date.now(), branch.id])
+    const malformed = await put(58)
+    await run(db, 'UPDATE messages SET meta = ? WHERE id = ?', ['{invalid', malformed.id])
+    await put(59, 'sticker')
+    const newest = await put(60, 'file')
+    const deleted = await api('POST', '/conversations/' + id + '/messages/delete', { token: alice.accessToken, body: { messageIds: [privateDeleted.id] } })
+    expect(deleted.status).toBe(200)
+    expect((await api('GET', path)).status).toBe(401)
+    expect((await api('GET', path, { token: carol.accessToken })).status).toBe(403)
+    expect((await api('GET', path + '?before=0', { token: alice.accessToken })).status).toBe(400)
+    const first = await api('GET', path + '?limit=1', { token: alice.accessToken })
+    expect(first.status).toBe(200)
+    expect(first.json.nextBefore).toBe(60)
+    expect(first.json.groups).toMatchObject([{ messageId: newest.id, attachments: [{ kind: 'file' }] }])
+    expect(JSON.stringify(first.json)).not.toContain('should not expose')
+    const earlier = await api('GET', path + '?limit=1&before=' + first.json.nextBefore, { token: alice.accessToken })
+    expect(earlier.status).toBe(200)
+    expect(earlier.json.groups).toMatchObject([{ messageId: old.id, attachments: [{ kind: 'image' }] }])
+    expect(earlier.json.nextBefore).toBeNull()
+    const other = await api('GET', path, { token: bob.accessToken })
+    expect(other.status).toBe(200)
+    expect(other.json.groups.map((row: { messageId: string }) => row.messageId)).toEqual([newest.id, privateDeleted.id, old.id])
+  })
+
   it('发消息分配连续 seq，且相同 nonce 只落一条' , async () => {
     const conv = await api<{ conversation: { id: string } }>('POST', '/conversations', {
       token: alice.accessToken,

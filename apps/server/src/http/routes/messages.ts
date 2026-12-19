@@ -1,5 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import {
+  type AttachmentRef,
+  type ConversationAttachmentPage,
   EditMessageSchema,
   ForwardMessagesSchema,
   MarkReadSchema,
@@ -59,6 +61,30 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
       })
     },
   )
+
+  app.get<{ Params: { id: string } }>('/conversations/:id/attachments', async (request): Promise<ConversationAttachmentPage> => {
+    const userId = await requireUserId(request)
+    const { before, limit } = parse(z.object({
+      before: z.coerce.number().int().positive().optional(),
+      limit: z.coerce.number().int().min(1).max(50).default(25),
+    }), request.query)
+    await assertMember(db, request.params.id, userId)
+    const rows = await messagesRepo.pageAttachments(db, request.params.id, userId, before, limit + 1)
+    const page = rows.slice(0, limit)
+    return {
+      groups: page.flatMap((row) => {
+        const items: unknown = row.meta ? (JSON.parse(row.meta) as { attachments?: unknown }).attachments : null
+        const attachments = (Array.isArray(items) ? items : [])
+          .filter((item): item is AttachmentRef =>
+            (item?.kind === 'image' || item?.kind === 'file') &&
+            typeof item.id === 'string' && typeof item.url === 'string' && typeof item.filename === 'string',
+          )
+          .map(({ id, kind, filename, mime, size, url, thumbUrl }) => ({ id, kind, filename, mime, size, url, thumbUrl }))
+        return attachments.length > 0 ? [{ messageId: row.id, createdAt: row.created_at, attachments }] : []
+      }),
+      nextBefore: rows.length > limit ? page.at(-1)!.seq : null,
+    }
+  })
 
   app.post('/messages', async (request) => {
     const userId = await requireUserId(request)

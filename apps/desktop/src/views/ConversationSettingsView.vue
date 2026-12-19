@@ -12,6 +12,7 @@ import Icon from '@/components/ui/Icon.vue'
 import { PERSONA_SECTIONS } from '@/components/settings/persona-sections'
 import { describeChatModel } from '@/composables/conversation-model'
 import MemoryPanel from '@/components/ai/MemoryPanel.vue'
+import ConversationAttachments from '@/components/chat/ConversationAttachments.vue'
 import SchedulePanel from '@/components/ai/SchedulePanel.vue'
 import { conversationApi, userApi } from '@/api/endpoints'
 import { aiApi } from '@/api/ai'
@@ -52,6 +53,8 @@ const loading = ref(false)
 const saving = ref(false)
 const error = ref<unknown>(null)
 const notice = ref<string | null>(null)
+const attachmentsOpen = ref(false)
+watch([conversationId, () => servers.currentId], () => { attachmentsOpen.value = false })
 
 const name = ref('')
 const announcement = ref('')
@@ -284,6 +287,7 @@ async function clearConversationHistory(): Promise<void> {
   notice.value = null
   try {
     await aiApi.deleteConversationMessages(conversationId.value)
+    attachmentsOpen.value = false
     const serverId = servers.currentId
     if (alsoDeleteLocalHistory.value && serverId && hasLocalDb()) {
       await deleteLocalConversationMessages(serverId, conversationId.value)
@@ -485,6 +489,10 @@ async function leave(): Promise<void> {
 
 function displayName(member: MemberWithUser): string {
   return member.nickname || member.user?.displayName || member.userId
+}
+
+function jumpToAttachment(messageId: string): void {
+  void router.push({ name: 'conversation', params: { conversationId: conversationId.value }, query: { m: messageId } })
 }
 
 function backToChat(): void {
@@ -1012,6 +1020,26 @@ function backToChat(): void {
               </button>
             </section>
           </template>
+
+          <section class="enter-rise rounded-xl bg-surface-2">
+            <button
+              type="button"
+              :aria-expanded="attachmentsOpen"
+              class="flex w-full items-center gap-2 rounded-xl px-4 py-3 text-left text-[13px] font-medium text-text-strong hover:bg-surface-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              @click="attachmentsOpen = !attachmentsOpen"
+            >
+              <Icon name="paperclip" :size="16" class="text-muted" />
+              <span class="flex-1">图片与文件</span>
+              <Icon :name="attachmentsOpen ? 'chevronDown' : 'chevronRight'" :size="15" class="text-muted" />
+            </button>
+            <ConversationAttachments
+              v-if="attachmentsOpen"
+              :conversation-id="conversationId"
+              :server-id="servers.currentId"
+              :user-id="me?.userId"
+              @jump="jumpToAttachment"
+            />
+          </section>
 
           <!-- 通知：所有会话类型都能单独设置，AI 会话也不会因为全局开关被忽略 -->
           <section v-if="me" class="enter-rise rounded-xl bg-surface-2 p-4">

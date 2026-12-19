@@ -3,6 +3,7 @@ import {
   type ChangeRecord,
   type Contact,
   type Conversation,
+  type ConversationAttachmentPage,
   type Member,
   type Message,
   type NotificationSettings,
@@ -135,6 +136,11 @@ export const messageApi = {
   ) =>
     http.get<{ messages: Message[]; hasMore: boolean }>(p(`/conversations/${conversationId}/messages`), {
       query,
+    }),
+  attachments: (conversationId: string, before?: number, signal?: AbortSignal) =>
+    http.get<ConversationAttachmentPage>(p(`/conversations/${encodeURIComponent(conversationId)}/attachments`), {
+      query: { before },
+      signal,
     }),
   around: (conversationId: string, messageId: string) =>
     http.get<{ messages: Message[]; hasMore: boolean }>(
