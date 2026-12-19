@@ -311,7 +311,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
     </section>
 
     <!-- 右：选中那栋楼的资料 -->
-    <aside class="scroll-area flex min-h-0 flex-col gap-3 lg:overflow-y-auto">
+    <aside class="scroll-area flex min-h-0 min-w-0 flex-col gap-3 overflow-x-hidden lg:overflow-y-auto">
       <!-- 城本身 -->
       <section class="animate-rise-in rounded-xl bg-surface-2 px-3 py-2.5">
         <p class="text-[12px] font-medium text-text-strong">这座城</p>
@@ -358,10 +358,10 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                 <Select v-model="selected.kind" :options="locationKindOptions" size="sm" :disabled="disabled" />
               </Field>
               <Field label="尺寸">
-                <div class="flex items-center gap-1">
-                  <NumberInput v-model="selected.w" :min="LAYOUT.minW" :max="LAYOUT.width" :step="10" size="sm" :disabled="disabled" />
+                <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1">
+                  <NumberInput class="min-w-0" v-model="selected.w" :min="LAYOUT.minW" :max="LAYOUT.width" :step="10" size="sm" :disabled="disabled" />
                   <span class="text-[11px] text-muted">×</span>
-                  <NumberInput v-model="selected.h" :min="LAYOUT.minH" :max="LAYOUT.height" :step="10" size="sm" :disabled="disabled" />
+                  <NumberInput class="min-w-0" v-model="selected.h" :min="LAYOUT.minH" :max="LAYOUT.height" :step="10" size="sm" :disabled="disabled" />
                 </div>
               </Field>
             </div>
@@ -451,7 +451,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
             </div>
             <div class="mt-2 flex flex-col gap-1.5">
               <div v-for="product in selectedShop.products" :key="product.id ?? product.key" class="rounded-lg bg-surface px-2 py-1.5">
-                <div class="flex items-center gap-1.5">
+                <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5">
                   <TextInput v-model="product.name" size="sm" :disabled="disabled" />
                   <button
                     type="button"
@@ -463,9 +463,9 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                     <Icon name="trash" :size="12" />
                   </button>
                 </div>
-                <div class="mt-1 flex items-center gap-1.5">
+                <div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5">
                   <Select v-model="product.kind" :options="productKindOptions" size="sm" :disabled="disabled" class="w-[86px] shrink-0" />
-                  <NumberInput v-model="product.price" :min="1" :max="999" size="sm" :disabled="disabled" suffix="价" />
+                  <NumberInput class="min-w-0 flex-1 basis-20" v-model="product.price" :min="1" :max="999" size="sm" :disabled="disabled" suffix="价" />
                   <button
                     type="button"
                     class="shrink-0 rounded-md px-1.5 py-0.5 text-[10.5px] transition-colors"
@@ -496,7 +496,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
             </div>
             <div class="mt-2 flex flex-col gap-1.5">
               <div v-for="staff in selectedShop.staff" :key="staff.id ?? staff.key" class="rounded-lg bg-surface px-2 py-1.5">
-                <div class="flex items-center gap-1.5">
+                <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-1.5">
                   <TextInput v-model="staff.name" size="sm" placeholder="名字" :disabled="disabled" />
                   <TextInput v-model="staff.title" size="sm" placeholder="身份" :disabled="disabled" />
                   <button
@@ -509,7 +509,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                     <Icon name="trash" :size="12" />
                   </button>
                 </div>
-                <div class="mt-1 flex items-center gap-1.5">
+                <div class="mt-1 grid min-w-0 grid-cols-2 items-center gap-1.5">
                   <TextInput v-model="staff.speechStyle" size="sm" placeholder="说话风格" :disabled="disabled" />
                   <TextInput v-model="staff.bio" size="sm" placeholder="一句话人设" :disabled="disabled" />
                 </div>
@@ -533,9 +533,9 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
             </div>
             <div class="mt-2 flex flex-col gap-1.5">
               <div v-for="job in selectedShop.jobs" :key="job.id ?? job.key" class="rounded-lg bg-surface px-2 py-1.5">
-                <div class="flex items-center gap-1.5">
+                <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,6rem)_auto] items-center gap-1.5">
                   <TextInput v-model="job.title" size="sm" placeholder="岗位名" :disabled="disabled" />
-                  <NumberInput v-model="job.hourlyWage" :min="1" :max="999" size="sm" suffix="时薪" :disabled="disabled" />
+                  <NumberInput class="min-w-0" v-model="job.hourlyWage" :min="1" :max="999" size="sm" suffix="时薪" :disabled="disabled" />
                   <button
                     type="button"
                     class="shrink-0 rounded-md p-1 text-muted transition-colors hover:bg-danger/10 hover:text-danger"
@@ -546,8 +546,9 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                     <Icon name="trash" :size="12" />
                   </button>
                 </div>
-                <div class="mt-1 flex items-center gap-1">
+                <div class="mt-1 grid min-w-0 grid-cols-2 items-center gap-1" data-world-job-hours>
                   <TextInput
+                    aria-label="上班时间"
                     :model-value="minuteToTime(job.startMinute)"
                     type="time"
                     size="sm"
@@ -555,14 +556,17 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                     @update:model-value="(value: string) => (job.startMinute = timeToMinute(value))"
                   />
                   <TextInput
+                    aria-label="下班时间"
                     :model-value="minuteToTime(job.endMinute)"
                     type="time"
                     size="sm"
                     :disabled="disabled"
                     @update:model-value="(value: string) => (job.endMinute = timeToMinute(value))"
                   />
-                  <NumberInput v-model="job.openings" :min="1" :max="9" size="sm" :disabled="disabled" />
-                  <span class="shrink-0 text-[10.5px] text-muted">人</span>
+                </div>
+                <div class="mt-1 flex min-w-0 items-center gap-2" data-world-job-capacity>
+                  <span class="shrink-0 text-xs text-muted">人数</span>
+                  <NumberInput class="min-w-0 w-20 max-w-full" v-model="job.openings" :min="1" :max="9" size="sm" :disabled="disabled" />
                 </div>
                 <div class="mt-1 flex flex-wrap items-center gap-1">
                   <button

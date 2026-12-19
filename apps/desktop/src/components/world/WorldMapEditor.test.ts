@@ -175,6 +175,19 @@ describe('可视化城市编辑器', () => {
     expect(host.textContent).not.toContain('压在一起')
   })
 
+  it('岗位时间与人数分行，不挤出横向滚动', async () => {
+    mount()
+    const add = [...host.querySelectorAll('button')].find((row) => row.textContent?.includes('加岗位'))!
+    add.click()
+    await nextTick()
+    const hours = host.querySelector('[data-world-job-hours]')!
+    const capacity = host.querySelector('[data-world-job-capacity]')!
+    expect(hours.querySelectorAll('input[type="time"]')).toHaveLength(2)
+    expect(hours.querySelector('input[inputmode="decimal"]')).toBeNull()
+    expect(capacity.textContent).toContain('人数')
+    expect(capacity.querySelector('input[inputmode="decimal"]')).not.toBeNull()
+  })
+
   it('「整理」按网格重排，压在一起的方块被分开', async () => {
     const definition = mount()
     definition.locations[1]!.x = 40

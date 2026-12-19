@@ -112,6 +112,8 @@ describe('编辑页', () => {
     expect([...inspector.querySelectorAll('input')].some((input) => input.value === '商品11')).toBe(true)
     expect(inspector.textContent).toContain('招聘岗位')
     expect(inspector.className).toContain('lg:overflow-y-auto')
+    expect(inspector.className).toContain('min-w-0')
+    expect(inspector.className).toContain('overflow-x-hidden')
     const outer = inspector.closest('.overflow-y-auto')!
     expect(outer.className).toContain('lg:overflow-hidden')
     expect(inspector.parentElement!.className).toContain('lg:grid-rows-[minmax(0,1fr)]')
