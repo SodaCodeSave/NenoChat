@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { WorldMapView } from '@nenochat/shared'
+import WorldRepurchase from './WorldRepurchase.vue'
 
 /**
  * 城市观察面的信息栏：工作、招聘、店铺、最近事件。
@@ -23,6 +24,7 @@ const props = defineProps<{
 }>()
 
 const currency = computed(() => props.map.world.currency)
+const selfLocation = computed(() => props.map.actors.find((actor) => actor.isSelf)?.locationId ?? null)
 const vacancies = computed(() => props.jobs.filter((row) => row.hasVacancy))
 const businesses = computed(() => props.map.businesses)
 
@@ -130,6 +132,7 @@ const people = computed(() =>
           </span>
         </li>
       </ul>
+      <WorldRepurchase v-if="business.lastPurchaseProductId" :world-id="map.world.id" :business="business" :currency="currency" :location-id="selfLocation" :balance="map.wallet?.balance ?? null" />
     </section>
 
     <!-- 最近发生的事 -->

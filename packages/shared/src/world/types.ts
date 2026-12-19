@@ -65,6 +65,7 @@ export interface WorldBusinessView {
   openMinute: number
   closeMinute: number
   open: boolean
+  lastPurchaseProductId?: string | null
   products: WorldProductView[]
 }
 

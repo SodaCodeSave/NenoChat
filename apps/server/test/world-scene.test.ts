@@ -357,6 +357,11 @@ describe('@ 店员点单', () => {
       expect(await lastShopPurchase(db, worldId, selfActorId, cafe)).toBe('拿铁')
       await db.query('ROLLBACK')
 
+      const recent = await api<{ map: { businesses: Array<{ id: string; lastPurchaseProductId: string | null }> } }>('GET', '/world/' + worldId, { token })
+      expect(recent.status).toBe(200)
+      expect(recent.json.map.businesses.find((row) => row.id === cafe)?.lastPurchaseProductId).toBeTruthy()
+      expect(recent.json.map.businesses.find((row) => row.id === store)?.lastPurchaseProductId).toBeNull()
+
       const before = (await db.query('SELECT count(*)::int AS n FROM world_transactions WHERE actor_id = $1', [selfActorId])).rows[0].n
       const content = '@林夏 你好'
       const clientNonce = 'scene-regular-greeting'

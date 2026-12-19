@@ -482,6 +482,10 @@ export async function getMapView(
   }
   const selfActorId = input.viewerActorId ?? selfActor?.id ?? null
 
+  const lastPurchaseByShop = new Map((selfActor && selfActor.id === selfActorId
+    ? await all<{ business_id: string; product_id: string | null }>(db,
+      "SELECT DISTINCT ON (t.business_id) t.business_id, t.product_id FROM world_transactions t LEFT JOIN world_products p ON p.id = t.product_id WHERE t.world_id = ? AND t.actor_id = ? AND t.kind = 'purchase' AND t.business_id IS NOT NULL AND (p.id IS NULL OR p.business_id = t.business_id) ORDER BY t.business_id, t.created_at DESC, t.id DESC", [world.id, selfActor.id])
+    : []).map((row) => [row.business_id, row.product_id]))
   const businessViews: WorldBusinessView[] = businesses.map((row) => ({
     id: row.id,
     key: row.biz_key,
@@ -492,6 +496,7 @@ export async function getMapView(
     openMinute: row.open_minute,
     closeMinute: row.close_minute,
     open: isOpenAt(row.open_minute, row.close_minute, clock.minutes),
+    lastPurchaseProductId: lastPurchaseByShop.get(row.id) ?? null,
     products: products.filter((product) => product.business_id === row.id).map(productView),
   }))
 
