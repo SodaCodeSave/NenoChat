@@ -3,7 +3,7 @@ import { Client } from 'pg'
 /** 端口通过环境变量从 globalSetup 传给 worker 进程；没设置时用默认端口 */
 export const TEST_PG_PORT_ENV = 'NENOCHAT_TEST_PG_PORT'
 /** 首选端口；被无关进程占用时 globalSetup 会换备用端口并写进环境变量 */
-export const preferredPgPort = (): number => 54329
+export const preferredPgPort = (): number => Number(process.env.NENOCHAT_TEST_PG_BASE_PORT) || 54329
 
 /** 当前测试 PG 的端口：globalSetup 已解析并写入环境变量 */
 export function testPgPort(): number {

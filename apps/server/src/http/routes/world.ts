@@ -159,6 +159,13 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     }
   })
 
+  app.post('/world/:worldId/inventory/actions', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(z.object({ itemKey: z.string().min(1).max(200), quantity: z.number().int().min(1).max(100000), action: z.enum(['consume', 'give']), targetActorId: z.string().min(1).max(200).optional(), clientNonce: z.string().min(1).max(200) }), request.body)
+    return worldService.actOnInventory(db, { worldId, ownerId, ...input })
+  })
+
   app.get('/world/:worldId/inventory', async (request) => {
     const userId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }

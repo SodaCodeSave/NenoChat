@@ -1731,6 +1731,39 @@ export async function applyPurchaseIntent(
 
 /* ------------------------------ 查询视图 ------------------------------ */
 
+export async function actOnInventory(db: DB, input: { worldId: string; ownerId: string; itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string }): Promise<{ summary: string }> {
+  if (!input.itemKey || !input.clientNonce || !Number.isSafeInteger(input.quantity) || input.quantity < 1 || input.quantity > 100000 || (input.action !== 'consume' && input.action !== 'give') || (input.action === 'give' && !input.targetActorId)) throw err.validation('物品操作参数不合法')
+  return withTx(db, async (tx) => {
+    const world = await getWorld(tx, input.ownerId, input.worldId)
+    const self = await repo.findActorByUser(tx, world.id, input.ownerId)
+    if (!self) throw err.forbidden('你在这个世界没有身份')
+    // Serialize retries and operations for this owner, including opposite transfers.
+    await one(tx, 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`inventory:${world.id}:${input.ownerId}`])
+    const request = JSON.stringify([input.itemKey, input.quantity, input.action, input.targetActorId ?? null])
+    const previous = await one<{ request: string; summary: string }>(tx, 'SELECT request, summary FROM world_inventory_actions WHERE world_id = ? AND actor_id = ? AND nonce = ?', [world.id, self.id, input.clientNonce])
+    if (previous) {
+      if (previous.request !== request) throw err.conflict('操作编号已用于其他请求')
+      return { summary: previous.summary }
+    }
+    const ids = input.action === 'give' ? [self.id, input.targetActorId!] : [self.id]
+    const actors = await all<repo.ActorRow>(tx, 'SELECT * FROM world_actors WHERE world_id = ? AND id = ANY(?::text[]) ORDER BY id FOR UPDATE', [world.id, ids])
+    const from = actors.find((actor) => actor.id === self.id)
+    const target = actors.find((actor) => actor.id === input.targetActorId)
+    if (!from || from.user_id !== input.ownerId || from.activity_kind === 'gone') throw err.forbidden()
+    if (input.action === 'give' && (!target || target.id === from.id || target.activity_kind === 'gone' || !from.location_id || target.location_id !== from.location_id)) throw err.validation('只能赠送给同一地点的人')
+    const item = await one<repo.InventoryRow>(tx, 'SELECT * FROM world_inventory WHERE actor_id = ? AND item_key = ? FOR UPDATE', [from.id, input.itemKey])
+    if (!item || item.quantity < input.quantity) throw err.conflict('背包中物品数量不足')
+    if (input.action === 'consume' && item.kind !== 'food' && item.kind !== 'drink') throw err.validation('这个物品不能食用或饮用')
+    const ts = now()
+    await run(tx, 'UPDATE world_inventory SET quantity = quantity - ?, updated_at = ? WHERE actor_id = ? AND item_key = ?', [input.quantity, ts, from.id, item.item_key])
+    if (target && input.action === 'give') await repo.addInventoryItem(tx, { actorId: target.id, itemKey: item.item_key, name: item.name, kind: item.kind, quantity: input.quantity, ts })
+    const summary = input.action === 'give' ? `${from.name}把${input.quantity}份${item.name}赠送给${target!.name}。` : `${from.name}${item.kind === 'drink' ? '喝了' : '吃了'}${input.quantity}份${item.name}。`
+    await recordEvent(tx, { worldId: world.id, actorId: from.id, locationId: from.location_id, kind: input.action === 'give' ? 'item_gift' : 'item_consume', summary, witnessActorIds: [...new Set([from.id, ...(await witnessesAt(tx, world.id, from.location_id))])], ts })
+    await run(tx, 'INSERT INTO world_inventory_actions (world_id, actor_id, nonce, request, summary) VALUES (?, ?, ?, ?, ?)', [world.id, from.id, input.clientNonce, request, summary])
+    return { summary }
+  })
+}
+
 export async function listInventory(db: DB, actorId: string): Promise<WorldInventoryItemView[]> {
   const rows = await repo.listInventory(db, actorId)
   return rows.map((row) => ({ key: row.item_key, name: row.name, kind: row.kind, quantity: row.quantity }))

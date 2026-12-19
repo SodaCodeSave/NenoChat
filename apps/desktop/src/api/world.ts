@@ -94,6 +94,8 @@ export const worldApi = {
     }),
   inventory: (worldId: string) =>
     http.get<{ items: WorldInventoryItemView[] }>(p(`/world/${worldId}/inventory`)),
+  inventoryAction: (worldId: string, body: { itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string }) =>
+    http.post<{ summary: string }>(p(`/world/${worldId}/inventory/actions`), body),
   transactions: (worldId: string) =>
     http.get<{ transactions: WorldTransactionView[] }>(p(`/world/${worldId}/transactions`)),
   purchase: (

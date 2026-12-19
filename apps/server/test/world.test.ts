@@ -358,3 +358,43 @@ describe('场景接入与 @ 候选', () => {
     expect(after.json.world).toBeNull()
   })
 })
+
+
+describe('背包操作', () => {
+  it('仅消费可食用物品，赠送同地点角色，并对重放保持幂等', async () => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL })
+    await client.connect()
+    try {
+      const map = (await api<{ map: any }>('GET', `/world/${worldId}`, { token })).json.map
+      const location = map.locations[0].id
+      await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [location, selfActorId])
+      const target = map.actors.find((a: any) => a.id === baristaActorId)
+      await client.query('UPDATE world_actors SET location_id = $1 WHERE id = $2', [location, target.id])
+      await client.query("INSERT INTO world_inventory (actor_id,item_key,name,kind,quantity,updated_at) VALUES ($1,'test_food','面包','food',4,1),($1,'test_goods','礼盒','goods',1,1) ON CONFLICT (actor_id,item_key) DO UPDATE SET quantity=excluded.quantity", [selfActorId])
+      const call = (body: unknown) => api('POST', `/world/${worldId}/inventory/actions`, { token, body })
+      const consume = { itemKey: 'test_food', quantity: 1, action: 'consume', clientNonce: 'consume-test' }
+      expect((await call(consume)).status).toBe(200)
+      expect((await call(consume)).status).toBe(200)
+      expect((await call({ ...consume, quantity: 2 })).status).toBe(409)
+      expect((await call({ itemKey: 'test_goods', quantity: 1, action: 'consume', clientNonce: 'goods-test' })).status).toBe(400)
+      const gift = { itemKey: 'test_food', quantity: 2, action: 'give', targetActorId: target.id, clientNonce: 'gift-test' }
+      const results = await Promise.all([call(gift), call(gift)])
+      expect(results.map((r) => r.status)).toEqual([200, 200])
+      expect(results[0].json).toEqual(results[1].json)
+      expect((await call({ ...gift, quantity: 2, clientNonce: 'stock-test' })).status).toBe(409)
+      await client.query('UPDATE world_actors SET location_id = NULL WHERE id = $1', [target.id])
+      expect((await call({ ...gift, quantity: 1, clientNonce: 'distant-test' })).status).toBe(400)
+      expect((await call({ ...gift, targetActorId: selfActorId, quantity: 1, clientNonce: 'self-test' })).status).toBe(400)
+      expect((await call({ ...gift, targetActorId: 'unknown', quantity: 1, clientNonce: 'unknown-test' })).status).toBe(400)
+      const rows = await client.query("SELECT actor_id, quantity FROM world_inventory WHERE item_key='test_food' ORDER BY actor_id")
+      expect(Object.fromEntries(rows.rows.map((row) => [row.actor_id, row.quantity]))).toEqual({ [selfActorId]: 1, [target.id]: 2 })
+      const events = await client.query("SELECT summary FROM world_events WHERE world_id=$1 AND kind IN ('item_gift','item_consume')", [worldId])
+      expect(events.rows).toHaveLength(2)
+      expect(events.rows.map((r) => r.summary).join()).toContain('面包')
+      const other = await api<{ tokens: { accessToken: string } }>('POST', '/auth/register', { body: { username: 'inventory_other', password: 'pass12345', displayName: '其他人', device: device('inventory-other') } })
+      expect((await api('POST', `/world/${worldId}/inventory/actions`, { token: other.json.tokens.accessToken, body: consume })).status).toBe(404)
+      const forbidden = await api('POST', `/world/${worldId}/inventory/actions`, { body: consume })
+      expect(forbidden.status).toBe(401)
+    } finally { await client.end() }
+  })
+})
