@@ -6,6 +6,9 @@ import Icon from '@/components/ui/Icon.vue'
 import Avatar from '@/components/ui/Avatar.vue'
 import WorldSidePanel from '@/components/world/WorldSidePanel.vue'
 import WorldHousing from '@/components/world/WorldHousing.vue'
+import WorldRecap from '@/components/world/WorldRecap.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useServersStore } from '@/stores/servers'
 import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
@@ -17,6 +20,9 @@ import { cameraFor, cameraTransform } from './world-camera'
 const route = useRoute()
 const router = useRouter()
 const world = useWorldStore()
+const auth = useAuthStore()
+const servers = useServersStore()
+const recapSnapshot = ref<WorldMapView | null>(null)
 
 const worldId = computed(() => String(route.params.worldId ?? ''))
 const map = computed<WorldMapView | null>(() => world.mapOf(worldId.value))
@@ -108,6 +114,7 @@ async function load(): Promise<void> {
   const id = worldId.value
   const snapshot = await world.loadMap(id)
   if (id !== worldId.value) return
+  if (snapshot) recapSnapshot.value = snapshot
   await Promise.all([
     world.loadInventory(id),
     world.loadTransactions(id),
@@ -154,6 +161,7 @@ function onFocus(): void {
 
 // 从列表切到另一个世界时，同一个组件要重新取数据
 watch(worldId, async () => {
+  recapSnapshot.value = null
   loading.value = true
   try {
     await load()
@@ -343,6 +351,7 @@ watch(worldId, async () => {
         </div>
 
         <div class="scroll-area min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+          <WorldRecap :map="recapSnapshot" :server-id="servers.currentId" :user-id="auth.user?.id ?? null" />
           <WorldHousing :map="map" @changed="refresh" />
           <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
         </div>
