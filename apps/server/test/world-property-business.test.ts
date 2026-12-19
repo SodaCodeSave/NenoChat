@@ -41,6 +41,20 @@ it('charges once, restricts the proposal to the assigned actor, and opens only o
   expect(results[1]!.json().id).toBe(claimId)
   const walletAfter = await one<{ balance: number }>(db, "SELECT w.balance FROM world_wallets w JOIN world_actors a ON a.id = w.actor_id WHERE a.world_id = ? AND a.kind = 'user'", [worldId])
   expect(walletAfter!.balance).toBe(walletBefore!.balance - 10)
+  const renewalUrl = `/world/${worldId}/property-claims/${claimId}/renew`
+  const initialClaim = (await request('GET', `/world/${worldId}/properties`, token)).json().claims[0]
+  expect(initialClaim.leaseEndAt).toBeGreaterThan(Date.now() + 29 * 86400000)
+  expect((await request('POST', renewalUrl, token, { expected: { amount: 10, leaseEndAt: initialClaim.leaseEndAt } })).statusCode).toBe(400)
+  const renewal = { confirm: true, expected: { amount: 10, leaseEndAt: initialClaim.leaseEndAt } }
+  const renewed = await Promise.all([request('POST', renewalUrl, token, renewal), request('POST', renewalUrl, token, renewal)])
+  expect(renewed.map(r => r.statusCode).sort()).toEqual([200, 409])
+  expect(renewed.find(r => r.statusCode === 200)!.json().leaseEndAt).toBe(initialClaim.leaseEndAt + 30 * 86400000)
+  expect((await one<{ balance: number }>(db, "SELECT w.balance FROM world_wallets w JOIN world_actors a ON a.id = w.actor_id WHERE a.world_id = ? AND a.kind = 'user'", [worldId]))!.balance).toBe(walletBefore!.balance - 20)
+  await run(db, 'UPDATE world_property_claims SET lease_end_at = NULL WHERE id = ?', [claimId])
+  expect((await request('GET', `/world/${worldId}/properties`, token)).json().claims[0].leaseEndAt).toBeNull()
+  expect((await request('POST', renewalUrl, token, { confirm: true, expected: { amount: 11, leaseEndAt: null } })).statusCode).toBe(409)
+  expect((await request('POST', renewalUrl, token, { confirm: true, expected: { amount: 10, leaseEndAt: null } })).statusCode).toBe(200)
+  await run(db, 'UPDATE world_property_claims SET lease_end_at = 1 WHERE id = ?', [claimId])
   expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })).statusCode).toBe(409)
   const { proposeShop } = await import('../src/services/world-property-business')
   const proposal = { name: 'Tea', kind: 'cafe', openMinute: 480, closeMinute: 1200, products: [{ name: 'Tea', kind: 'drink', price: 5 }] }
@@ -48,6 +62,8 @@ it('charges once, restricts the proposal to the assigned actor, and opens only o
   await expect(proposeShop(db, worldId, owner!.owner_id, 'shop-ai', claimId, { ...proposal, products: [{ name: 'Tea', price: -1 }] })).rejects.toThrow()
   await proposeShop(db, worldId, owner!.owner_id, 'shop-ai', claimId, proposal)
   expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, {})).statusCode).toBe(400)
+  expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })).statusCode).toBe(409)
+  expect((await request('POST', renewalUrl, token, { confirm: true, expected: { amount: 10, leaseEndAt: 1 } })).statusCode).toBe(200)
   const opened = await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })
   expect(opened.statusCode).toBe(200)
   expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })).json().businessId).toBe(opened.json().businessId)

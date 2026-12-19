@@ -75,10 +75,11 @@ export interface WorldAppointment {
 
 export interface PropertyProposal { name: string; kind?: string; openMinute: number; closeMinute: number; products: Array<{ name: string; kind?: string; price: number }> }
 export interface PropertyListing { id: string; name: string; mode: string; amount: number; period: string | null }
-export interface PropertyClaim extends PropertyListing { locationId: string; actorId: string; proposal: PropertyProposal | null; businessId: string | null }
+export interface PropertyClaim extends PropertyListing { locationId: string; actorId: string; proposal: PropertyProposal | null; businessId: string | null; leaseEndAt: number | null }
 export const worldApi = {
-  properties: (id: string) => http.get<{ properties: PropertyListing[]; claims: PropertyClaim[] }>(p(`/world/${encodeURIComponent(id)}/properties`)),
+  properties: (id: string) => http.get<{ worldNow: number; properties: PropertyListing[]; claims: PropertyClaim[] }>(p(`/world/${encodeURIComponent(id)}/properties`)),
   claimProperty: (id: string, locationId: string, actorId: string, expected: Pick<PropertyListing, 'mode' | 'amount' | 'period'>) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/properties/${encodeURIComponent(locationId)}/claim`), { actorId, confirm: true, expected }),
+  renewProperty: (id: string, claimId: string, expected: { amount: number; leaseEndAt: number | null }) => http.post<{ leaseEndAt: number }>(p(`/world/${encodeURIComponent(id)}/property-claims/${encodeURIComponent(claimId)}/renew`), { confirm: true, expected }),
   openProperty: (id: string, claimId: string) => http.post<{ businessId: string }>(p(`/world/${encodeURIComponent(id)}/property-claims/${encodeURIComponent(claimId)}/open`), { confirm: true }),
   households: (id: string) => http.get<{ households: Array<{ id: string; home_location_id: string; player_actor_id: string; invited_actor_id: string; response: 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'ended' }>; items: Array<{ household_id: string; item_key: string; name: string; storage: 'decoration' | 'locker'; quantity: number }> }>(p(`/world/${encodeURIComponent(id)}/households`)),
   inviteHousehold: (id: string, body: { homeId: string; playerId: string; actorId: string }) => http.post<{ id: string; response: string }>(p(`/world/${encodeURIComponent(id)}/households`), body),

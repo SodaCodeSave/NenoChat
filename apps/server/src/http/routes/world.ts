@@ -54,6 +54,12 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const input = parse(z.object({ actorId: z.string().min(1), confirm: z.literal(true), expected: z.object({ mode: z.enum(['rent', 'buyout']), amount: z.number().int().nonnegative(), period: z.enum(['daily', 'weekly', 'monthly']).nullable() }) }), request.body)
     return propertyBusiness.claimProperty(db, worldId, ownerId, locationId, input.actorId, input.expected)
   })
+  app.post('/world/:worldId/property-claims/:claimId/renew', async request => {
+    const ownerId = await requireUserId(request)
+    const { worldId, claimId } = request.params as { worldId: string; claimId: string }
+    const input = parse(z.object({ confirm: z.literal(true), expected: z.object({ amount: z.number().int().nonnegative(), leaseEndAt: z.number().int().nullable() }).strict() }).strict(), request.body)
+    return propertyBusiness.renewProperty(db, worldId, ownerId, claimId, input.expected)
+  })
   app.post('/world/:worldId/property-claims/:claimId/open', async request => {
     const ownerId = await requireUserId(request)
     const { worldId, claimId } = request.params as { worldId: string; claimId: string }
