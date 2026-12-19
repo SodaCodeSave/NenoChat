@@ -1,12 +1,47 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { WorldChatScene, WorldChatScenePerson } from '@nenochat/shared'
+import { computed, onScopeDispose, ref, watch } from 'vue'
+import type { WorldChatScene, WorldChatScenePerson, WorldClockSnapshot } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 
-const props = defineProps<{ scene: WorldChatScene; canAddress: boolean }>()
+const props = defineProps<{ scene: WorldChatScene & { clock?: WorldClockSnapshot }; canAddress: boolean }>()
 const emit = defineEmits<{ address: [person: WorldChatScenePerson] }>()
 
 const expanded = ref(false)
+const virtualClock = computed(() => props.scene.clock?.mode === 'virtual' ? props.scene.clock : null)
+const paused = computed(() => virtualClock.value?.rate === 0)
+const elapsed = ref(0)
+let timer: ReturnType<typeof setInterval> | undefined
+
+function stopClock(): void {
+  if (timer !== undefined) clearInterval(timer)
+  timer = undefined
+}
+
+// 跳时或定期刷新拿到新快照时重新对齐；这里只推进显示，不轮询服务器。
+watch(virtualClock, (snapshot) => {
+  stopClock()
+  elapsed.value = 0
+  if (!snapshot || snapshot.rate <= 0) return
+  const receivedAt = performance.now()
+  timer = setInterval(() => { elapsed.value = Math.max(0, performance.now() - receivedAt) }, 1_000)
+}, { immediate: true })
+onScopeDispose(stopClock)
+
+const clockFormat = computed(() => {
+  const tz = virtualClock.value?.tz
+  if (!tz) return null
+  try {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  } catch {
+    return null
+  }
+})
+const worldTime = computed(() => {
+  const snapshot = virtualClock.value
+  if (!snapshot) return null
+  if (!elapsed.value || paused.value || !clockFormat.value) return snapshot.hhmm
+  return clockFormat.value.format(snapshot.worldNow + elapsed.value * snapshot.rate)
+})
 const present = computed(() => props.scene.people.filter((person) => person.present))
 const away = computed(() => props.scene.people.filter((person) => !person.present))
 function addressLabel(person: WorldChatScenePerson): string {
@@ -35,6 +70,11 @@ const atAGlance = computed(() => present.value.slice(0, 3).map((person) => perso
       <span class="min-w-0 shrink truncate font-medium text-text">{{ scene.locationName ?? '地点未知' }}</span>
       <span class="min-w-0 flex-1 truncate">
         {{ atAGlance ? `在场：${atAGlance}${present.length > 3 ? '等' : ''}` : '暂无在场人物' }}
+      </span>
+      <span v-if="worldTime" class="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap" data-world-virtual-time>
+        <span>虚拟</span>
+        <time :datetime="worldTime" class="font-medium tabular-nums text-text">{{ worldTime }}</time>
+        <span v-if="paused">暂停</span>
       </span>
       <Icon name="chevronDown" :size="14" class="shrink-0" :class="{ 'rotate-180': expanded }" />
     </button>
