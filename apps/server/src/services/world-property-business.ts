@@ -5,6 +5,7 @@ import { all, one, run, type DB } from '../db'
 import { withTx } from '../db/tx'
 import { err } from '../util/errors'
 import { lockWorldClock, snapshotWorldClock } from './world-clock'
+import { lockWorldDefinition } from './world-definition-lock'
 import type { WorldRow } from '../db/repo/world'
 
 const proposalSchema = z.object({
@@ -89,6 +90,7 @@ export async function proposeShop(db: DB, worldId: string, ownerId: string, acto
 export async function openShop(db: DB, worldId: string, ownerId: string, claimId: string) {
   return withTx(db, async tx => {
     const worldNow = await clockNow(tx, worldId, ownerId)
+    await lockWorldDefinition(tx, worldId)
     const c = await one<Claim>(tx, 'SELECT * FROM world_property_claims WHERE id = ? AND world_id = ? AND owner_id = ? FOR UPDATE', [claimId, worldId, ownerId])
     if (!c) throw err.notFound('认领不存在')
     if (c.business_id) return { businessId: c.business_id, replayed: true }
@@ -103,6 +105,7 @@ export async function openShop(db: DB, worldId: string, ownerId: string, claimId
     await run(tx, `INSERT INTO world_businesses (id, world_id, location_id, biz_key, name, kind, open_minute, close_minute, owner_actor_id, rent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`, [id, worldId, c.location_id, `claim:${c.id}`, p.name, p.kind, p.openMinute, p.closeMinute, c.actor_id])
     for (const [i, product] of p.products.entries()) await run(tx, `INSERT INTO world_products (id, world_id, business_id, prod_key, name, kind, price) VALUES (?, ?, ?, ?, ?, ?, ?)`, [randomUUID(), worldId, id, `product:${i}`, product.name, product.kind, product.price])
     await run(tx, 'UPDATE world_property_claims SET business_id = ? WHERE id = ?', [id, c.id])
+    await run(tx, 'UPDATE worlds SET definition_revision = definition_revision + 1 WHERE id = ?', [worldId])
     return { businessId: id, replayed: false }
   })
 }

@@ -28,7 +28,7 @@ function device(id: string) {
 async function api<T = any>(
   method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   url: string,
-  options: { token?: string; body?: unknown } = {},
+  options: { token?: string; body?: unknown; revision?: number } = {},
 ): Promise<{ status: number; json: T }> {
   const res = await app.inject({
     method,
@@ -36,6 +36,7 @@ async function api<T = any>(
     headers: {
       'content-type': 'application/json',
       ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      ...(options.revision !== undefined ? { 'x-world-revision': String(options.revision) } : {}),
     },
     ...(options.body !== undefined ? { payload: JSON.stringify(options.body) } : {}),
   })
@@ -70,6 +71,19 @@ afterAll(async () => {
 })
 
 describe('读回定义', () => {
+  it('拒绝过期版本，同时允许旧客户端不带版本保存', async () => {
+    const read = await api<{ definition: WorldDefinition; revision: number }>('GET', `/world/${worldId}/definition`, { token })
+    const first = structuredClone(read.json.definition)
+    first.name = '版本测试'
+    const saved = await api<{ revision: number; definition: WorldDefinition }>('PUT', `/world/${worldId}/definition`, { token, body: first, revision: read.json.revision })
+    expect(saved.status).toBe(200)
+    expect(saved.json.revision).toBe(read.json.revision + 1)
+    const stale = await api('PUT', `/world/${worldId}/definition`, { token, body: read.json.definition, revision: read.json.revision })
+    expect(stale.status).toBe(409)
+    const current = await api<{ definition: WorldDefinition }>('GET', `/world/${worldId}/definition`, { token })
+    expect(current.json.definition.name).toBe('版本测试')
+    expect((await api('PUT', `/world/${worldId}/definition`, { token, body: base })).status).toBe(200)
+  })
   it('地点、店铺、商品、店员、岗位都在，而且带 id', () => {
     expect(base.locations.length).toBeGreaterThanOrEqual(3)
     expect(base.businesses.length).toBeGreaterThanOrEqual(2)

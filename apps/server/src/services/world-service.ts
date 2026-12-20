@@ -1,3 +1,4 @@
+import { lockWorldDefinition } from './world-definition-lock'
 import { savePropertyTerms } from './world-property-terms'
 import {
   AI_CONTEXT_BUDGET,
@@ -3160,6 +3161,8 @@ export interface SaveDefinitionResult {
   definition?: WorldDefinition
   removed?: number
   added?: number
+  revision?: number
+  conflict?: boolean
 }
 
 /**
@@ -3172,7 +3175,7 @@ class DefinitionSaveRejected extends Error {
 
 export async function saveDefinition(
   db: DB,
-  input: { ownerId: string; worldId: string; definition: WorldDefinition },
+  input: { ownerId: string; worldId: string; definition: WorldDefinition; expectedRevision?: number },
 ): Promise<SaveDefinitionResult> {
   const structureErrors = validateWorldDefinition(input.definition)
   const layoutErrorList = layoutIssues(input.definition.locations)
@@ -3183,6 +3186,12 @@ export async function saveDefinition(
   const ts = now()
 
   return withTx(db, async (tx) => {
+    await lockWorldDefinition(tx, world.id)
+    const version = await one<{ definition_revision: number }>(tx, 'SELECT definition_revision FROM worlds WHERE id = ? AND owner_id = ?', [world.id, input.ownerId])
+    if (!version) throw err.notFound('世界不存在')
+    if (input.expectedRevision !== undefined && input.expectedRevision !== version.definition_revision) {
+      return { ok: false, errors: ['世界定义已被其他编辑器修改，请重新加载后再编辑'], conflict: true }
+    }
     const current = await loadDefinition(tx, input.ownerId, world.id)
     const currentLocationIds = new Set(current.locations.map((row) => row.id))
     if (input.definition.locations.some((row) => row.id && !currentLocationIds.has(row.id))) {
@@ -3552,8 +3561,9 @@ export async function saveDefinition(
     }
 
     await repo.touchWorld(tx, world.id, ts)
+    await run(tx, 'UPDATE worlds SET definition_revision = definition_revision + 1 WHERE id = ?', [world.id])
     const definition = await loadDefinition(tx, input.ownerId, world.id)
-    return { ok: true, errors: [], definition, removed, added }
+    return { ok: true, errors: [], definition, removed, added, revision: version.definition_revision + 1 }
   }).catch((error: unknown) => {
     if (error instanceof DefinitionSaveRejected) return error.result
     throw error

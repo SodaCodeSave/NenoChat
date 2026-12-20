@@ -137,12 +137,13 @@ export const worldApi = {
   /* -------------------------- 定义：编辑 / 造城 -------------------------- */
 
   /** 整份定义：编辑页读它，保存时原样写回去 */
-  definition: (worldId: string) => http.get<{ definition: WorldDefinition }>(p(`/world/${worldId}/definition`)),
+  definition: (worldId: string) => http.get<{ definition: WorldDefinition; revision?: number }>(p(`/world/${worldId}/definition`)),
   /** 保存整份定义；失败时 errors 是逐条原因，直接展示给用户 */
-  saveDefinition: (worldId: string, definition: WorldDefinition) =>
-    http.put<{ ok: boolean; definition?: WorldDefinition; errors?: string[]; added?: number; removed?: number }>(
+  saveDefinition: (worldId: string, definition: WorldDefinition, revision?: number) =>
+    http.put<{ ok: boolean; definition?: WorldDefinition; revision?: number; errors?: string[]; added?: number; removed?: number }>(
       p(`/world/${worldId}/definition`),
       definition,
+      revision === undefined ? undefined : { headers: { 'x-world-revision': String(revision) } },
     ),
   /** 一句描述造一座城：返回草稿定义与提醒，落库前可以先改 */
   generate: (body: { prompt: string; name?: string; tz?: string }) =>

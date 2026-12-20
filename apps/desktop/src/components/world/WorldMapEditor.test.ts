@@ -67,6 +67,14 @@ function pointer(type: string, x: number, y: number): MouseEvent {
 }
 
 describe('可视化城市编辑器', () => {
+  it('方向键移动选中的地点并限制在画布内', () => {
+    const definition = mount()
+    const el = tile('雾港咖啡馆')
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    expect(definition.locations[0]!.x).toBe(50)
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    expect(definition.locations[0]!.y).toBe(30)
+  })
   it('每个地点画成一块方块，店名与地点名都在图上', () => {
     mount()
     expect(host.textContent).toContain('雾港咖啡馆')

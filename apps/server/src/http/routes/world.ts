@@ -20,6 +20,7 @@ import {
 import { all, getDb, one, run } from '../../db'
 import { withTx } from '../../db/tx'
 import type { WorldRow } from '../../db/repo/world'
+import { lockWorldDefinition } from '../../services/world-definition-lock'
 import { lockWorldClock, snapshotWorldClock } from '../../services/world-clock'
 import { nextWorldClockOccurrence } from '../../services/world-clock-math'
 import { parse } from '../plugins/validate'
@@ -349,7 +350,12 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
     const world = await worldService.getWorld(db, userId, worldId)
-    return { definition: await worldService.loadDefinition(db, userId, world.id) }
+    return withTx(db, async (tx) => {
+      await lockWorldDefinition(tx, world.id)
+      const row = await one<{ definition_revision: number }>(tx, 'SELECT definition_revision FROM worlds WHERE id = ? AND owner_id = ?', [world.id, userId])
+      if (!row) throw err.notFound('世界不存在')
+      return { definition: await worldService.loadDefinition(tx, userId, world.id), revision: row.definition_revision }
+    })
   })
 
   /**
@@ -364,18 +370,23 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
       const { worldId } = request.params as { worldId: string }
       const definition = parse(WorldDefinitionSchema, request.body)
       const world = await worldService.getWorld(db, userId, worldId)
+      const rawRevision = request.headers['x-world-revision']
+      if (rawRevision !== undefined && (typeof rawRevision !== 'string' || !/^\d+$/.test(rawRevision) || !Number.isSafeInteger(Number(rawRevision)))) {
+        return reply.code(400).send({ error: { code: 'VALIDATION', message: '无效的世界定义版本' } })
+      }
       const result = await worldService.saveDefinition(db, {
         ownerId: userId,
         worldId: world.id,
         definition,
+        ...(rawRevision !== undefined ? { expectedRevision: Number(rawRevision) } : {}),
       })
       if (!result.ok) {
         const errors = result.errors
         // 前端既要逐条原因，也要一个能直接显示的一句话；顺手补成标准错误信封
-        return reply.code(400).send({
+        return reply.code(result.conflict ? 409 : 400).send({
           ok: false,
           errors,
-          error: { code: 'VALIDATION', message: errors.join('；'), details: errors },
+          error: { code: result.conflict ? 'CONFLICT' : 'VALIDATION', message: errors.join('；'), details: errors },
         })
       }
       return result
