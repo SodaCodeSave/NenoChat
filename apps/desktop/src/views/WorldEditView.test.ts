@@ -102,7 +102,7 @@ describe('编辑页', () => {
     owner.value = ['server', 'user']
     const draft = baseDefinition()
     draft.name = '恢复的城'
-    localStorage.setItem(`world-edit-draft:${JSON.stringify([owner.value, 'w1'])}`, JSON.stringify(draft))
+    localStorage.setItem(`world-edit-draft:${JSON.stringify([owner.value, 'w1'])}`, JSON.stringify({ definition: draft, base: JSON.stringify(baseDefinition()) }))
     vi.stubGlobal('confirm', vi.fn(() => true))
     await mountWith(baseDefinition())
     expect([...host.querySelectorAll('input')].some((row) => row.value === '恢复的城')).toBe(true)
@@ -115,7 +115,7 @@ describe('编辑页', () => {
     const values = [...host.querySelectorAll('input')].map((input) => (input as HTMLInputElement).value)
     expect(values).toContain('河岸小镇')
     expect(values).toContain('矿泉水')
-    expect(host.textContent).toContain('改动保存后')
+    expect(host.textContent).toContain('旧版服务端不支持版本冲突保护')
     expect(saveButton().disabled).toBe(true)
   })
 

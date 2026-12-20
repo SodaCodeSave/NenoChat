@@ -105,6 +105,7 @@ const APPOINTMENT_DRAFT_TOOL: ChatToolDef = {
 }
 
 const APPOINTMENT_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_appointment', description: '可选：对用户已确认发给你的待回应邀约接受或拒绝。仅工具成功才表示状态已更新。', parameters: { type: 'object', properties: { appointmentId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['appointmentId', 'response'] } } }
+const AGREEMENT_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_world_agreement', description: '对发给你的待回应约定自行接受或拒绝。只有工具成功才代表回应。', parameters: { type: 'object', properties: { agreementId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['agreementId', 'response'] } } }
 const HOUSEHOLD_TOOL: ChatToolDef = { type: 'function', function: { name: 'respond_to_household', description: '自行接受或拒绝发给你的同住邀请。只有调用成功才代表回应；不会移动人物。', parameters: { type: 'object', properties: { householdId: { type: 'string' }, response: { type: 'string', enum: ['accepted', 'declined'] } }, required: ['householdId', 'response'] } } }
 
 const SHOP_PROPOSAL_TOOL: ChatToolDef = { type: 'function', function: {
@@ -348,6 +349,12 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
     if (!worldRow) return '这个世界不存在了'
 
     switch (name) {
+      case 'respond_to_world_agreement': {
+        const response = str(args.response)
+        if (!options.allowAppointmentResponse || worldRow.owner_id !== ownerId || !['accepted', 'declined'].includes(response)) return '无法回应约定'
+        const updated = await one(db, `UPDATE world_relationship_agreements SET response = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND actor_id = ? AND response = 'pending' AND EXISTS (SELECT 1 FROM world_actors WHERE id = ? AND world_id = ? AND owner_id = ? AND kind = 'ai') RETURNING id`, [response, Date.now(), str(args.agreementId), ownerId, worldId, options.actorId, options.actorId, worldId, ownerId])
+        return updated ? (response === 'accepted' ? '已接受约定' : '已拒绝约定') : '无法回应约定'
+      }
       case 'respond_to_household': {
         const response = str(args.response)
         if (!options.allowAppointmentResponse || !['accepted', 'declined'].includes(response) || worldRow.owner_id !== ownerId) return '无法回应同住邀请'
@@ -666,7 +673,7 @@ export function buildWorldToolset(options: WorldToolsetOptions): WorldToolset {
 
   return {
     tools: options.companionCanLead
-      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL, HOUSEHOLD_TOOL, SHOP_PROPOSAL_TOOL] : []), ...(options.allowAppointmentDraft ? [APPOINTMENT_DRAFT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
+      ? [...TOOL_DEFS, ...(options.allowAppointmentResponse ? [APPOINTMENT_TOOL, HOUSEHOLD_TOOL, AGREEMENT_TOOL, SHOP_PROPOSAL_TOOL] : []), ...(options.allowAppointmentDraft ? [APPOINTMENT_DRAFT_TOOL] : [])].map((tool) => tool.function.name === 'move_to_location'
         ? {
           ...tool,
           function: {

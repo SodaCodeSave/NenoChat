@@ -70,7 +70,7 @@ export interface PurchaseOutcome {
 
 export interface WorldAppointment {
   id: string; title: string; targetAt: number; tz: string
-  status: 'draft' | 'confirmed'; invitedActorId: string | null; response: 'pending' | 'accepted' | 'declined' | null; due: boolean
+  status: 'draft' | 'confirmed'; invitedActorId: string | null; response: 'pending' | 'accepted' | 'declined' | null; due: boolean; completed?: boolean; expired?: boolean
 }
 
 export interface PropertyProposal { name: string; kind?: string; openMinute: number; closeMinute: number; products: Array<{ name: string; kind?: string; price: number }> }
@@ -85,10 +85,14 @@ export const worldApi = {
   inviteHousehold: (id: string, body: { homeId: string; playerId: string; actorId: string }) => http.post<{ id: string; response: string }>(p(`/world/${encodeURIComponent(id)}/households`), body),
   retireHousehold: (id: string, householdId: string, expected: 'pending' | 'accepted') => http.post<{ response: string }>(p(`/world/${encodeURIComponent(id)}/households/${encodeURIComponent(householdId)}/retire`), { confirm: true, expected }),
   householdItem: (id: string, householdId: string, body: { itemKey: string; quantity: number; storage: 'decoration' | 'locker'; direction: 'put' | 'take' }) => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/households/${encodeURIComponent(householdId)}/items`), body),
+  agreements: (id: string) => http.get<{ agreements: Array<{ id: string; actorId: string; kind: 'ritual' | 'preference'; text: string; response: 'pending' | 'accepted' | 'declined' | 'revoked' }> }>(p(`/world/${encodeURIComponent(id)}/agreements`)),
+  createAgreement: (id: string, body: { actorId: string; kind: 'ritual' | 'preference'; text: string }) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/agreements`), body),
+  revokeAgreement: (id: string, agreementId: string) => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/agreements/${encodeURIComponent(agreementId)}/revoke`), {}),
   appointments: (id: string) => http.get<{ appointments: WorldAppointment[] }>(p(`/world/${encodeURIComponent(id)}/appointments`)),
-  createAppointment: (id: string, body: { title: string; hhmm: string; invitedActorId?: string }) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/appointments`), body),
-  rescheduleAppointment: (id: string, appointmentId: string, hhmm: string) => http.patch<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}`), { hhmm }),
-  appointmentAction: (id: string, appointmentId: string, action: 'confirm' | 'cancel') => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}/${action}`), {}),
+  previewAppointment: (id: string, hhmm: string) => http.get<{ targetAt: number; worldNow: number; tz: string }>(p(`/world/${encodeURIComponent(id)}/appointments/preview`), { query: { hhmm } }),
+  createAppointment: (id: string, body: { title: string; hhmm: string; invitedActorId?: string; expectedTargetAt?: number }) => http.post<{ id: string }>(p(`/world/${encodeURIComponent(id)}/appointments`), body),
+  rescheduleAppointment: (id: string, appointmentId: string, hhmm: string, expectedTargetAt?: number) => http.patch<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}`), { hhmm, expectedTargetAt }),
+  appointmentAction: (id: string, appointmentId: string, action: 'confirm' | 'cancel' | 'complete') => http.post<{ ok: boolean }>(p(`/world/${encodeURIComponent(id)}/appointments/${encodeURIComponent(appointmentId)}/${action}`), {}),
   receiptOptions: (worldId: string, messageId: string) => http.get<{ options: Array<{ name: string; location: string }> }>(p(`/world/${encodeURIComponent(worldId)}/action-receipts/${encodeURIComponent(messageId)}/options`)),
   templates: () => http.get<{ templates: Array<{ id: string; name: string; tz: string }> }>(p('/world/templates')),
   list: () => http.get<{ worlds: WorldSummary[] }>(p('/world')),
@@ -114,7 +118,7 @@ export const worldApi = {
     }),
   inventory: (worldId: string) =>
     http.get<{ items: WorldInventoryItemView[] }>(p(`/world/${worldId}/inventory`)),
-  inventoryAction: (worldId: string, body: { itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string }) =>
+  inventoryAction: (worldId: string, body: { itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; note?: string; clientNonce: string }) =>
     http.post<{ summary: string }>(p(`/world/${worldId}/inventory/actions`), body),
   transactions: (worldId: string) =>
     http.get<{ transactions: WorldTransactionView[] }>(p(`/world/${worldId}/transactions`)),
@@ -134,12 +138,13 @@ export const worldApi = {
   /* -------------------------- 定义：编辑 / 造城 -------------------------- */
 
   /** 整份定义：编辑页读它，保存时原样写回去 */
-  definition: (worldId: string) => http.get<{ definition: WorldDefinition }>(p(`/world/${worldId}/definition`)),
+  definition: (worldId: string) => http.get<{ definition: WorldDefinition; revision?: number }>(p(`/world/${worldId}/definition`)),
   /** 保存整份定义；失败时 errors 是逐条原因，直接展示给用户 */
-  saveDefinition: (worldId: string, definition: WorldDefinition) =>
-    http.put<{ ok: boolean; definition?: WorldDefinition; errors?: string[]; added?: number; removed?: number }>(
+  saveDefinition: (worldId: string, definition: WorldDefinition, revision?: number) =>
+    http.put<{ ok: boolean; definition?: WorldDefinition; revision?: number; errors?: string[]; added?: number; removed?: number }>(
       p(`/world/${worldId}/definition`),
       definition,
+      revision === undefined ? undefined : { headers: { 'x-world-revision': String(revision) } },
     ),
   /** 一句描述造一座城：返回草稿定义与提醒，落库前可以先改 */
   generate: (body: { prompt: string; name?: string; tz?: string }) =>

@@ -15,7 +15,7 @@ let app: FastifyInstance
 beforeAll(async () => { const { buildApp } = await import('../src/app'); app = await buildApp(); await app.ready() })
 afterAll(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }) })
 it('charges once, restricts the proposal to the assigned actor, and opens only on confirmation', async () => {
-  const request = (method: 'GET' | 'POST', url: string, token?: string, payload?: unknown) => app.inject({ method, url: `/api/v1${url}`, headers: token ? { authorization: `Bearer ${token}` } : {}, payload })
+  const request = (method: 'GET' | 'POST', url: string, token?: string, payload?: unknown, headers: Record<string, string> = {}) => app.inject({ method, url: `/api/v1${url}`, headers: token ? { authorization: `Bearer ${token}`, ...headers } : headers, payload })
   const registered = await request('POST', '/auth/register', undefined, { username: 'property_owner', password: 'pass12345', displayName: 'Owner', device: { id: 'property-device', name: 'test', platform: 'win32', appVersion: '1' } })
   const token = registered.json().tokens.accessToken
   const created = await request('POST', '/world', token, {})
@@ -64,9 +64,18 @@ it('charges once, restricts the proposal to the assigned actor, and opens only o
   expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, {})).statusCode).toBe(400)
   expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })).statusCode).toBe(409)
   expect((await request('POST', renewalUrl, token, { confirm: true, expected: { amount: 10, leaseEndAt: 1 } })).statusCode).toBe(200)
+  const definitionUrl = '/world/' + worldId + '/definition'
+  const beforeOpen = (await request('GET', definitionUrl, token)).json()
   const opened = await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })
   expect(opened.statusCode).toBe(200)
   expect((await request('POST', `/world/${worldId}/property-claims/${claimId}/open`, token, { confirm: true })).json().businessId).toBe(opened.json().businessId)
+  const newKey = await one<{ biz_key: string }>(db, 'SELECT biz_key FROM world_businesses WHERE id = ?', [opened.json().businessId])
+  expect(newKey!.biz_key.length).toBeLessThanOrEqual(40)
+  await run(db, 'UPDATE world_businesses SET biz_key = ? WHERE id = ?', ['claim:' + claimId, opened.json().businessId])
+  const afterOpen = (await request('GET', definitionUrl, token)).json()
+  expect(afterOpen.revision).toBe(beforeOpen.revision + 1)
+  const rejected = await request('PUT', definitionUrl, token, afterOpen.definition, { 'x-world-revision': String(beforeOpen.revision) })
+  expect(rejected.statusCode, rejected.body).toBe(409)
   expect(await one(db, 'SELECT kind FROM world_businesses WHERE id = ?', [opened.json().businessId])).toEqual({ kind: 'cafe' })
   expect(await one(db, 'SELECT kind FROM world_locations WHERE id = ?', [place!.id])).toEqual({ kind: 'business' })
   expect(await one(db, 'SELECT kind FROM world_products WHERE business_id = ? AND price = 5', [opened.json().businessId])).toEqual({ kind: 'drink' })

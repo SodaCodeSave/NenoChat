@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import ErrorText from '@/components/ui/ErrorText.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { errorText } from '@/api/error-display'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import type { WorldDefinition } from '@nenochat/shared'
 import Icon from '@/components/ui/Icon.vue'
 import Button from '@/components/ui/form/Button.vue'
@@ -32,6 +32,8 @@ const saving = ref(false)
 const error = ref<unknown>('')
 const savedAt = ref(0)
 const needsReload = ref(false)
+const revision = ref<number | undefined>()
+let scope = 0
 const draftKey = computed(() => auth.draftOwner ? `world-edit-draft:${JSON.stringify([auth.draftOwner, worldId.value])}` : '')
 
 const dirty = computed(() => !!definition.value && JSON.stringify(definition.value) !== snapshot.value)
@@ -41,11 +43,13 @@ const canSave = computed(() => dirty.value && !saving.value && !needsReload.valu
 watch(definition, (value) => {
   if (!draftKey.value || !value || loading.value || saving.value) return
   try {
-    if (dirty.value) localStorage.setItem(draftKey.value, JSON.stringify(value))
+    if (dirty.value) localStorage.setItem(draftKey.value, JSON.stringify({ definition: value, revision: revision.value, base: snapshot.value }))
     else localStorage.removeItem(draftKey.value)
   } catch { /* storage may be unavailable */ }
 }, { deep: true })
-onBeforeRouteLeave(() => !dirty.value || window.confirm('有未保存的改动，确定离开吗？草稿会保存在本机。'))
+const canLeave = () => !dirty.value || window.confirm('有未保存的改动，确定离开吗？草稿会保存在本机。')
+onBeforeRouteLeave(canLeave)
+onBeforeRouteUpdate((to, from) => to.params.worldId === from.params.worldId || canLeave())
 
 const statusText = computed(() => {
   if (error.value) return errorText(error.value)
@@ -53,64 +57,96 @@ const statusText = computed(() => {
   if (savedAt.value > 0 && !dirty.value) return '已保存'
   if (issues.value.length > 0) return `有 ${issues.value.length} 处要改，改完才能保存`
   if (dirty.value) return '有未保存的改动'
+  if (revision.value === undefined) return '旧版服务端不支持版本冲突保护'
   return '改动保存后，聊天里的世界立刻按新设定运转'
 })
 
 async function load(): Promise<void> {
+  const turn = ++scope
+  const id = worldId.value
+  const key = draftKey.value
+  const current = () => turn === scope && id === worldId.value && key === draftKey.value
   loading.value = true
+  saving.value = false
+  needsReload.value = false
+  savedAt.value = 0
+  revision.value = undefined
+  definition.value = null
+  snapshot.value = ''
   error.value = ''
   try {
-    const { definition: loaded } = await worldApi.definition(worldId.value)
+    const { definition: loaded, revision: loadedRevision } = await worldApi.definition(id)
+    if (!current()) return
+    revision.value = loadedRevision
     const normalized = normalizeDefinition(loaded)
     definition.value = normalized
     snapshot.value = JSON.stringify(normalized)
     try {
-      const stored = draftKey.value && localStorage.getItem(draftKey.value)
-      if (stored && window.confirm('发现本机未保存的编辑草稿，是否恢复？')) definition.value = normalizeDefinition(JSON.parse(stored))
+      const stored = key && localStorage.getItem(key)
+      if (stored && window.confirm('发现本机未保存的编辑草稿，是否恢复？')) {
+        const saved = JSON.parse(stored)
+        definition.value = normalizeDefinition(saved.definition ?? saved)
+        if (saved.base !== snapshot.value || saved.revision !== loadedRevision) {
+          needsReload.value = true
+          error.value = '草稿基于不同版本，已恢复供参考；请复制需要的内容后重新进入编辑页。'
+        }
+      }
     } catch { /* ignore invalid or unavailable drafts */ }
   } catch (e) {
-    error.value = e instanceof ApiError ? e : '读不到这份定义'
+    if (current()) error.value = e instanceof ApiError ? e : '读不到这份定义'
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
 async function save(): Promise<void> {
   if (!definition.value || !canSave.value) return
+  const turn = scope
+  const id = worldId.value
+  const key = draftKey.value
+  const current = () => turn === scope && id === worldId.value && key === draftKey.value
   saving.value = true
   error.value = ''
   try {
-    const result = await worldApi.saveDefinition(worldId.value, definition.value)
+    const result = await worldApi.saveDefinition(id, definition.value, revision.value)
+    if (!current()) return
     // 新服务端直接返回已分配 ID 的定义；旧服务端需要重新读取。
     if (result?.definition) {
       definition.value = normalizeDefinition(result.definition)
+      revision.value = result.revision
       snapshot.value = JSON.stringify(definition.value)
     } else {
       try {
-        const { definition: canonical } = await worldApi.definition(worldId.value)
+        const { definition: canonical, revision: canonicalRevision } = await worldApi.definition(id)
+        if (!current()) return
         definition.value = normalizeDefinition(canonical)
+        revision.value = canonicalRevision
         snapshot.value = JSON.stringify(definition.value)
       } catch {
+        if (!current()) return
         needsReload.value = true
         error.value = '保存请求已成功，但无法读取已保存的定义。请重新进入编辑页后再修改，避免重复新增。'
         return
       }
     }
     savedAt.value = Date.now()
-    try { if (draftKey.value) localStorage.removeItem(draftKey.value) } catch { /* unavailable */ }
+    try { if (key && current()) localStorage.removeItem(key) } catch { /* unavailable */ }
     try { await world.loadWorlds(true) } catch { /* 列表刷新失败不代表保存失败 */ }
   } catch (e) {
+    if (!current()) return
+    if (e instanceof ApiError && e.status === 409) needsReload.value = true
     if (e instanceof ApiError && Array.isArray(e.details) && e.details.length > 0) {
       error.value = e.details.map((row) => String(row)).join('；')
     } else {
       error.value = e instanceof ApiError ? e : '保存失败'
     }
   } finally {
-    saving.value = false
+    if (current()) saving.value = false
   }
 }
 
-onMounted(load)
+watch([worldId, draftKey], () => void load(), { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => { scope++ })
 </script>
 
 <template>

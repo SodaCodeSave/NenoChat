@@ -10,6 +10,7 @@ const emit = defineEmits<{ changed: [] }>()
 const selected = ref<WorldInventoryItemView | null>(null)
 const action = ref<'consume' | 'give'>('consume')
 const target = ref('')
+const note = ref('')
 const quantity = ref(1)
 const pending = ref(false)
 const message = ref('')
@@ -23,6 +24,7 @@ function choose(item: WorldInventoryItemView, next: 'consume' | 'give') {
   selected.value = item
   action.value = next
   target.value = ''
+  note.value = ''
   quantity.value = 1
   nonce = crypto.randomUUID()
   message.value = ''
@@ -31,7 +33,7 @@ async function confirm() {
   if (!selected.value || pending.value || !Number.isInteger(quantity.value) || quantity.value < 1 || quantity.value > selected.value.quantity || (action.value === 'give' && !target.value)) return
   pending.value = true
   try {
-    const result = await worldApi.inventoryAction(props.worldId, { itemKey: selected.value.key, quantity: quantity.value, action: action.value, ...(action.value === 'give' ? { targetActorId: target.value } : {}), clientNonce: nonce })
+    const result = await worldApi.inventoryAction(props.worldId, { itemKey: selected.value.key, quantity: quantity.value, action: action.value, ...(action.value === 'give' ? { targetActorId: target.value, ...(note.value.trim() ? { note: note.value.trim() } : {}) } : {}), clientNonce: nonce })
     message.value = result.summary
     selected.value = null
     emit('changed')
@@ -58,6 +60,7 @@ async function confirm() {
       <p class="text-text">确认{{ action === 'give' ? '赠送' : (selected.kind === 'drink' ? '饮用' : '食用') }} {{ selected.name }}</p>
       <div class="flex items-center gap-2 text-muted"><span>数量</span> <NumberInput v-model="quantity" :min="1" :max="selected.quantity" size="sm" aria-label="数量" /></div>
       <div v-if="action === 'give'" class="flex items-center gap-2 text-muted"><span>赠送给</span> <Select v-model="target" :options="nearbyOptions" placeholder="选择同地点的人" size="sm" aria-label="赠送对象" /></div>
+      <label v-if="action === 'give'" class="flex flex-col gap-1 text-muted">附言（可选，最多 120 字）<textarea v-model="note" maxlength="120" aria-label="赠礼附言" class="rounded bg-surface px-2 py-1 text-text" /></label>
       <div class="flex items-center gap-3">
         <button type="button" :disabled="pending || (action === 'give' && !target)" class="press rounded-lg bg-accent px-3 py-1.5 font-medium text-accent-text disabled:opacity-40" @click="confirm">确认</button>
         <button type="button" :disabled="pending" class="press rounded-lg px-3 py-1.5 text-muted" @click="selected = null">取消</button>

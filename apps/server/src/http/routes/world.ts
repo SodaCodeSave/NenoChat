@@ -20,6 +20,7 @@ import {
 import { all, getDb, one, run } from '../../db'
 import { withTx } from '../../db/tx'
 import type { WorldRow } from '../../db/repo/world'
+import { lockWorldDefinition } from '../../services/world-definition-lock'
 import { lockWorldClock, snapshotWorldClock } from '../../services/world-clock'
 import { nextWorldClockOccurrence } from '../../services/world-clock-math'
 import { parse } from '../plugins/validate'
@@ -159,20 +160,56 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     return { clock: await updateOwnedClock(db, worldId, userId, input) }
   })
 
+  app.get('/world/:worldId/agreements', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    await worldService.getWorld(db, ownerId, worldId)
+    const agreements = await all(db, 'SELECT id, actor_id AS "actorId", kind, text, response, created_at AS "createdAt", updated_at AS "updatedAt" FROM world_relationship_agreements WHERE owner_id = ? AND world_id = ? ORDER BY created_at DESC LIMIT 100', [ownerId, worldId])
+    return { agreements }
+  })
+
+  app.post('/world/:worldId/agreements', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(z.object({ actorId: z.string().min(1), kind: z.enum(['ritual', 'preference']), text: z.string().trim().min(1).max(120) }).strict(), request.body)
+    await worldService.getWorld(db, ownerId, worldId)
+    const id = randomUUID(), now = Date.now()
+    const created = await one(db, `INSERT INTO world_relationship_agreements (id, owner_id, world_id, actor_id, kind, text, response, created_at, updated_at) SELECT ?, ?, ?, a.id, ?, ?, 'pending', ?, ? FROM world_actors a WHERE a.id = ? AND a.world_id = ? AND a.owner_id = ? AND a.kind = 'ai' RETURNING id`, [id, ownerId, worldId, input.kind, input.text, now, now, input.actorId, worldId, ownerId])
+    if (!created) throw err.notFound('角色不存在')
+    return { id }
+  })
+
+  app.post('/world/:worldId/agreements/:agreementId/revoke', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, agreementId } = request.params as { worldId: string; agreementId: string }
+    await worldService.getWorld(db, ownerId, worldId)
+    const updated = await one(db, "UPDATE world_relationship_agreements SET response = 'revoked', updated_at = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND response <> 'revoked' RETURNING id", [Date.now(), agreementId, ownerId, worldId])
+    if (!updated) throw err.notFound('约定不存在')
+    return { ok: true }
+  })
+
   // 个人计划只反映用户自己的确认，不代表任何角色同意或会自动赴约。
   app.get('/world/:worldId/appointments', async (request) => {
     const ownerId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
     const clock = await readOwnedClock(db, worldId, ownerId)
-    const appointments = await all<{ id: string; title: string; target_at: number; tz: string; status: string; invited_actor_id: string | null; response: string | null }>(db,
-      "SELECT id, title, target_at, tz, status, invited_actor_id, response FROM world_appointments WHERE owner_id = ? AND world_id = ? AND status <> 'cancelled' ORDER BY target_at", [ownerId, worldId])
-    return { appointments: appointments.map((a) => ({ id: a.id, title: a.title, targetAt: a.target_at, tz: a.tz, status: a.status, invitedActorId: a.invited_actor_id, response: a.response, due: a.status === 'confirmed' && (a.response === null || a.response === 'accepted') && a.target_at <= clock.worldNow })) }
+    const appointments = await all<{ id: string; title: string; target_at: number; tz: string; status: string; invited_actor_id: string | null; response: string | null; completed_at: number | null }>(db,
+      "SELECT id, title, target_at, tz, status, invited_actor_id, response, completed_at FROM world_appointments WHERE owner_id = ? AND world_id = ? AND status <> 'cancelled' ORDER BY target_at", [ownerId, worldId])
+    return { appointments: appointments.map((a) => ({ id: a.id, title: a.title, targetAt: a.target_at, tz: a.tz, status: a.status, invitedActorId: a.invited_actor_id, response: a.response, completed: a.completed_at !== null, expired: a.status === 'confirmed' && a.response === 'pending' && a.target_at <= clock.worldNow, due: a.completed_at === null && a.status === 'confirmed' && (a.response === null || a.response === 'accepted') && a.target_at <= clock.worldNow })) }
+  })
+
+  app.get('/world/:worldId/appointments/preview', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId } = request.params as { worldId: string }
+    const input = parse(z.object({ hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }), request.query)
+    const clock = await readOwnedClock(db, worldId, ownerId)
+    return { targetAt: nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm), worldNow: clock.worldNow, tz: clock.tz }
   })
 
   app.post('/world/:worldId/appointments', async (request) => {
     const ownerId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
-    const input = parse(z.object({ title: z.string().trim().min(1).max(120), hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), invitedActorId: z.string().optional() }), request.body)
+    const input = parse(z.object({ title: z.string().trim().min(1).max(120), hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), invitedActorId: z.string().optional(), expectedTargetAt: z.number().int().positive().optional() }), request.body)
     return withTx(db, async (tx) => {
       await lockWorldClock(tx, worldId)
       const world = await one<WorldRow>(tx, 'SELECT * FROM worlds WHERE id = ? AND owner_id = ?', [worldId, ownerId])
@@ -181,6 +218,7 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
       if (input.invitedActorId && !await one(tx, "SELECT id FROM world_actors WHERE id = ? AND owner_id = ? AND world_id = ? AND kind = 'ai'", [input.invitedActorId, ownerId, worldId])) throw err.notFound('角色不存在')
       const id = randomUUID()
       const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm)
+      if (input.expectedTargetAt !== undefined && input.expectedTargetAt !== targetAt) throw err.conflict('世界时间已变化，请重新预览后再保存')
       await run(tx, 'INSERT INTO world_appointments (id, owner_id, world_id, title, target_at, tz, status, created_at, invited_actor_id, response) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [id, ownerId, worldId, input.title, targetAt, clock.tz, 'draft', Date.now(), input.invitedActorId ?? null, input.invitedActorId ? 'pending' : null])
       return { id, targetAt, tz: clock.tz, status: 'draft' }
     })
@@ -189,18 +227,28 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
   app.patch('/world/:worldId/appointments/:appointmentId', async (request) => {
     const ownerId = await requireUserId(request)
     const { worldId, appointmentId } = request.params as { worldId: string; appointmentId: string }
-    const input = parse(z.object({ hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }).strict(), request.body)
+    const input = parse(z.object({ hhmm: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), expectedTargetAt: z.number().int().positive().optional() }).strict(), request.body)
     return withTx(db, async (tx) => {
       await lockWorldClock(tx, worldId)
       const world = await one<WorldRow>(tx, 'SELECT * FROM worlds WHERE id = ? AND owner_id = ?', [worldId, ownerId])
       if (!world) throw err.notFound('世界不存在')
       const clock = snapshotWorldClock(world)
       const targetAt = nextWorldClockOccurrence(clock.tz, clock.worldNow, input.hhmm)
-      const updated = await one<{ id: string }>(tx, `UPDATE world_appointments SET id = ?, target_at = ?, tz = ?, status = 'draft', response = CASE WHEN invited_actor_id IS NULL THEN NULL ELSE 'pending' END WHERE id = ? AND owner_id = ? AND world_id = ? AND status <> 'cancelled' RETURNING id`, [randomUUID(), targetAt, clock.tz, appointmentId, ownerId, worldId])
+      if (input.expectedTargetAt !== undefined && input.expectedTargetAt !== targetAt) throw err.conflict('世界时间已变化，请重新预览后再保存')
+      const updated = await one<{ id: string }>(tx, `UPDATE world_appointments SET id = ?, target_at = ?, tz = ?, status = 'draft', response = CASE WHEN invited_actor_id IS NULL THEN NULL ELSE 'pending' END WHERE id = ? AND owner_id = ? AND world_id = ? AND status <> 'cancelled' AND completed_at IS NULL RETURNING id`, [randomUUID(), targetAt, clock.tz, appointmentId, ownerId, worldId])
       if (!updated) throw err.notFound('计划不存在或状态已变更')
       // 重新发出新的邀约 ID；旧对话回合不能接受已改时的邀约。
       return { ok: true, id: updated.id }
     })
+  })
+
+  app.post('/world/:worldId/appointments/:appointmentId/complete', async (request) => {
+    const ownerId = await requireUserId(request)
+    const { worldId, appointmentId } = request.params as { worldId: string; appointmentId: string }
+    await readOwnedClock(db, worldId, ownerId)
+    const updated = await one(db, "UPDATE world_appointments SET completed_at = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND status = 'confirmed' AND completed_at IS NULL AND (response IS NULL OR response = 'accepted') RETURNING id", [Date.now(), appointmentId, ownerId, worldId])
+    if (!updated) throw err.notFound('计划不存在或状态已变更')
+    return { ok: true }
   })
 
   for (const action of ['confirm', 'cancel'] as const) {
@@ -208,7 +256,7 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
       const ownerId = await requireUserId(request)
       const { worldId, appointmentId } = request.params as { worldId: string; appointmentId: string }
       await readOwnedClock(db, worldId, ownerId)
-      const updated = await one(db, `UPDATE world_appointments SET status = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND status ${action === 'confirm' ? "= 'draft'" : "<> 'cancelled'"} RETURNING id`, [action === 'confirm' ? 'confirmed' : 'cancelled', appointmentId, ownerId, worldId])
+      const updated = await one(db, `UPDATE world_appointments SET status = ? WHERE id = ? AND owner_id = ? AND world_id = ? AND completed_at IS NULL AND status ${action === 'confirm' ? "= 'draft'" : "<> 'cancelled'"} RETURNING id`, [action === 'confirm' ? 'confirmed' : 'cancelled', appointmentId, ownerId, worldId])
       if (!updated) throw err.notFound('计划不存在或状态已变更')
       return { ok: true }
     })
@@ -272,7 +320,7 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
   app.post('/world/:worldId/inventory/actions', async (request) => {
     const ownerId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
-    const input = parse(z.object({ itemKey: z.string().min(1).max(200), quantity: z.number().int().min(1).max(100000), action: z.enum(['consume', 'give']), targetActorId: z.string().min(1).max(200).optional(), clientNonce: z.string().min(1).max(200) }), request.body)
+    const input = parse(z.object({ itemKey: z.string().min(1).max(200), quantity: z.number().int().min(1).max(100000), action: z.enum(['consume', 'give']), targetActorId: z.string().min(1).max(200).optional(), note: z.string().max(120).optional(), clientNonce: z.string().min(1).max(200) }), request.body)
     return worldService.actOnInventory(db, { worldId, ownerId, ...input })
   })
 
@@ -321,7 +369,12 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
     const userId = await requireUserId(request)
     const { worldId } = request.params as { worldId: string }
     const world = await worldService.getWorld(db, userId, worldId)
-    return { definition: await worldService.loadDefinition(db, userId, world.id) }
+    return withTx(db, async (tx) => {
+      await lockWorldDefinition(tx, world.id)
+      const row = await one<{ definition_revision: number }>(tx, 'SELECT definition_revision FROM worlds WHERE id = ? AND owner_id = ?', [world.id, userId])
+      if (!row) throw err.notFound('世界不存在')
+      return { definition: await worldService.loadDefinition(tx, userId, world.id), revision: row.definition_revision }
+    })
   })
 
   /**
@@ -336,18 +389,23 @@ export async function worldRoutes(app: FastifyInstance): Promise<void> {
       const { worldId } = request.params as { worldId: string }
       const definition = parse(WorldDefinitionSchema, request.body)
       const world = await worldService.getWorld(db, userId, worldId)
+      const rawRevision = request.headers['x-world-revision']
+      if (rawRevision !== undefined && (typeof rawRevision !== 'string' || !/^\d+$/.test(rawRevision) || !Number.isSafeInteger(Number(rawRevision)))) {
+        return reply.code(400).send({ error: { code: 'VALIDATION', message: '无效的世界定义版本' } })
+      }
       const result = await worldService.saveDefinition(db, {
         ownerId: userId,
         worldId: world.id,
         definition,
+        ...(rawRevision !== undefined ? { expectedRevision: Number(rawRevision) } : {}),
       })
       if (!result.ok) {
         const errors = result.errors
         // 前端既要逐条原因，也要一个能直接显示的一句话；顺手补成标准错误信封
-        return reply.code(400).send({
+        return reply.code(result.conflict ? 409 : 400).send({
           ok: false,
           errors,
-          error: { code: 'VALIDATION', message: errors.join('；'), details: errors },
+          error: { code: result.conflict ? 'CONFLICT' : 'VALIDATION', message: errors.join('；'), details: errors },
         })
       }
       return result

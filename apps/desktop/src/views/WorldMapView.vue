@@ -16,6 +16,7 @@ import WorldInventory from '@/components/world/WorldInventory.vue'
 import WorldHousehold from '@/components/world/WorldHousehold.vue'
 import WorldClockControls from '@/components/world/WorldClockControls.vue'
 import WorldAppointments from '@/components/world/WorldAppointments.vue'
+import WorldAgreements from '@/components/world/WorldAgreements.vue'
 import { useWorldStore } from '@/stores/world'
 import { cameraFor, cameraTransform } from './world-camera'
 import { rememberMapSelection, restoreMapSelection } from './world-map-selection'
@@ -464,6 +465,7 @@ watch([worldId, () => servers.currentId, () => auth.user?.id], ([, server, user]
             <WorldHousehold :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
             <WorldInventory :world-id="worldId" :map="map" :items="world.inventory[worldId] ?? []" @changed="refresh" />
             <WorldAppointments :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
+            <WorldAgreements :world-id="worldId" :actors="map?.actors.filter(actor => actor.kind === 'ai') ?? []" />
             <div v-if="errors.transactions || errors.jobs || errors.schedule" role="alert" class="world-info-block text-xs text-muted">{{ [errors.transactions && '交易', errors.jobs && '工作', errors.schedule && '排班'].filter(Boolean).join('、') }}读取失败 <button type="button" class="text-accent" @click="refresh">重试</button></div>
             <WorldSidePanel :map="map" :schedule="mySchedule" :sessions="mySessions" :jobs="jobs" />
           </div>

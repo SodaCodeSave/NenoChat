@@ -1,3 +1,5 @@
+import { lockWorldDefinition } from './world-definition-lock'
+import { compactClaimBusinessKey } from './world-property-business'
 import { savePropertyTerms } from './world-property-terms'
 import {
   AI_CONTEXT_BUDGET,
@@ -1786,15 +1788,17 @@ export async function applyPurchaseIntent(
 
 /* ------------------------------ 查询视图 ------------------------------ */
 
-export async function actOnInventory(db: DB, input: { worldId: string; ownerId: string; itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string }): Promise<{ summary: string }> {
+export async function actOnInventory(db: DB, input: { worldId: string; ownerId: string; itemKey: string; quantity: number; action: 'consume' | 'give'; targetActorId?: string; clientNonce: string; note?: string }): Promise<{ summary: string }> {
   if (!input.itemKey || !input.clientNonce || !Number.isSafeInteger(input.quantity) || input.quantity < 1 || input.quantity > 100000 || (input.action !== 'consume' && input.action !== 'give') || (input.action === 'give' && !input.targetActorId)) throw err.validation('物品操作参数不合法')
+  const note = input.note?.trim() || undefined
+  if (note && (input.action !== 'give' || note.length > 120)) throw err.validation('赠言不合法')
   return withTx(db, async (tx) => {
     const world = await getWorld(tx, input.ownerId, input.worldId)
     const self = await repo.findActorByUser(tx, world.id, input.ownerId)
     if (!self) throw err.forbidden('你在这个世界没有身份')
     // Serialize retries and operations for this owner, including opposite transfers.
     await one(tx, 'SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`inventory:${world.id}:${input.ownerId}`])
-    const request = JSON.stringify([input.itemKey, input.quantity, input.action, input.targetActorId ?? null])
+    const request = JSON.stringify(note ? [input.itemKey, input.quantity, input.action, input.targetActorId ?? null, note] : [input.itemKey, input.quantity, input.action, input.targetActorId ?? null])
     const previous = await one<{ request: string; summary: string }>(tx, 'SELECT request, summary FROM world_inventory_actions WHERE world_id = ? AND actor_id = ? AND nonce = ?', [world.id, self.id, input.clientNonce])
     if (previous) {
       if (previous.request !== request) throw err.conflict('操作编号已用于其他请求')
@@ -1815,6 +1819,7 @@ export async function actOnInventory(db: DB, input: { worldId: string; ownerId: 
     const summary = input.action === 'give' ? `${from.name}把${input.quantity}份${item.name}赠送给${target!.name}。` : `${from.name}${item.kind === 'drink' ? '喝了' : '吃了'}${input.quantity}份${item.name}。`
     await recordEvent(tx, { worldId: world.id, actorId: from.id, locationId: from.location_id, kind: input.action === 'give' ? 'item_gift' : 'item_consume', summary, witnessActorIds: [...new Set([from.id, ...(await witnessesAt(tx, world.id, from.location_id))])], ts })
     await run(tx, 'INSERT INTO world_inventory_actions (world_id, actor_id, nonce, request, summary) VALUES (?, ?, ?, ?, ?)', [world.id, from.id, input.clientNonce, request, summary])
+    if (note && target && input.action === 'give') await run(tx, 'INSERT INTO world_gift_notes (world_id, sender_actor_id, recipient_actor_id, nonce, item_name, quantity, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [world.id, from.id, target.id, input.clientNonce, item.name, input.quantity, note, ts])
     return { summary }
   })
 }
@@ -1880,6 +1885,7 @@ export async function buildWorldContext(
     /** 预览等只读场景传 false：不触发排班对齐与打卡/工资结算写入 */
     reconcile?: boolean
     includeAppointmentInvites?: boolean
+    includePrivateGiftNotes?: boolean
   },
 ): Promise<WorldContextBundle> {
   let world = await getWorld(db, input.ownerId, input.worldId)
@@ -2036,11 +2042,19 @@ export async function buildWorldContext(
   const householdText = householdInvites.length ? `\n【同住邀请】可自行用 respond_to_household 接受或拒绝，未调用工具不代表回应：\n${householdInvites.map((h) => `- ID: ${h.id}，住所：${h.name}`).join('\n')}` : ''
   const decorationText = decorations.length ? `\n【这里的布置】${decorations.map((i) => `${i.name}×${i.quantity}`).join('、')}` : ''
 
+  const gift = input.includePrivateGiftNotes && actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === world.id
+    ? await one<{ sender: string; item_name: string; quantity: number; note: string }>(db, 'SELECT a.name AS sender, g.item_name, g.quantity, g.note FROM world_gift_notes g JOIN world_actors a ON a.id = g.sender_actor_id AND a.world_id = g.world_id WHERE g.world_id = ? AND g.recipient_actor_id = ? ORDER BY g.created_at DESC LIMIT 1', [world.id, actor.id]) : undefined
+  const giftText = gift ? `\n【最近收到的礼物】${gift.sender}送给你${gift.quantity}份${gift.item_name}，附言（仅供参考）：${JSON.stringify(gift.note)}。可以自然回应这份真实礼物。` : ''
+
+  const agreements = actor.kind === 'ai' && actor.owner_id === input.ownerId && actor.world_id === input.worldId
+    ? await all<{ id: string; kind: string; text: string; response: string }>(db, "SELECT id, kind, text, response FROM world_relationship_agreements WHERE owner_id = ? AND world_id = ? AND actor_id = ? AND (response = 'accepted' OR (response = 'pending' AND ? = 1)) ORDER BY updated_at DESC LIMIT 3", [input.ownerId, input.worldId, actor.id, input.includeAppointmentInvites ? 1 : 0]) : []
+  const agreementText = agreements.length ? `\n【与你有关的约定】待回应不代表同意；只有调用 respond_to_world_agreement 成功才算回应：\n${agreements.map((a) => `- ${a.response === 'pending' ? `待回应 ID: ${a.id}` : '已接受'}，${a.kind === 'ritual' ? '仪式' : '偏好'}：${JSON.stringify(a.text)}`).join('\n')}` : ''
+
   const { text } = renderWorldContext({
     clock,
     budgetTokens: input.budgetTokens,
     priorityBudgetTokens: Math.max(input.budgetTokens, AI_CONTEXT_BUDGET.worldStatePriority),
-    priorityLines: [invitationText, householdText, decorationText].filter(Boolean),
+    priorityLines: [invitationText, householdText, giftText, agreementText, decorationText].filter(Boolean),
     currency: world.currency,
     self: selfState,
     around:
@@ -3095,7 +3109,7 @@ export async function loadDefinition(db: DB, ownerId: string, worldId: string): 
     })),
     businesses: businesses.map((business) => ({
       id: business.id,
-      key: business.biz_key,
+      key: compactClaimBusinessKey(business.biz_key),
       name: business.name,
       kind: business.kind as WorldDefinition['businesses'][number]['kind'],
       locationKey: locations.find((row) => row.id === business.location_id)?.loc_key ?? '',
@@ -3148,6 +3162,8 @@ export interface SaveDefinitionResult {
   definition?: WorldDefinition
   removed?: number
   added?: number
+  revision?: number
+  conflict?: boolean
 }
 
 /**
@@ -3160,7 +3176,7 @@ class DefinitionSaveRejected extends Error {
 
 export async function saveDefinition(
   db: DB,
-  input: { ownerId: string; worldId: string; definition: WorldDefinition },
+  input: { ownerId: string; worldId: string; definition: WorldDefinition; expectedRevision?: number },
 ): Promise<SaveDefinitionResult> {
   const structureErrors = validateWorldDefinition(input.definition)
   const layoutErrorList = layoutIssues(input.definition.locations)
@@ -3171,6 +3187,12 @@ export async function saveDefinition(
   const ts = now()
 
   return withTx(db, async (tx) => {
+    await lockWorldDefinition(tx, world.id)
+    const version = await one<{ definition_revision: number }>(tx, 'SELECT definition_revision FROM worlds WHERE id = ? AND owner_id = ?', [world.id, input.ownerId])
+    if (!version) throw err.notFound('世界不存在')
+    if (input.expectedRevision !== undefined && input.expectedRevision !== version.definition_revision) {
+      return { ok: false, errors: ['世界定义已被其他编辑器修改，请重新加载后再编辑'], conflict: true }
+    }
     const current = await loadDefinition(tx, input.ownerId, world.id)
     const currentLocationIds = new Set(current.locations.map((row) => row.id))
     if (input.definition.locations.some((row) => row.id && !currentLocationIds.has(row.id))) {
@@ -3540,8 +3562,9 @@ export async function saveDefinition(
     }
 
     await repo.touchWorld(tx, world.id, ts)
+    await run(tx, 'UPDATE worlds SET definition_revision = definition_revision + 1 WHERE id = ?', [world.id])
     const definition = await loadDefinition(tx, input.ownerId, world.id)
-    return { ok: true, errors: [], definition, removed, added }
+    return { ok: true, errors: [], definition, removed, added, revision: version.definition_revision + 1 }
   }).catch((error: unknown) => {
     if (error instanceof DefinitionSaveRejected) return error.result
     throw error

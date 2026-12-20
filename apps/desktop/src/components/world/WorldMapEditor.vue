@@ -135,6 +135,17 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
+function moveByKey(event: KeyboardEvent, location: WorldDefinitionLocation): void {
+  if (props.disabled) return
+  const delta: Record<string, [number, number]> = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] }
+  const step = delta[event.key]
+  if (!step) return
+  event.preventDefault()
+  selectedKey.value = location.key
+  location.x = clamp(location.x + step[0], 0, LAYOUT.width - location.w)
+  location.y = clamp(location.y + step[1], 0, LAYOUT.height - location.h)
+}
+
 function startDrag(event: PointerEvent, location: WorldDefinitionLocation, mode: 'move' | 'resize'): void {
   if (props.disabled) return
   event.preventDefault()
@@ -290,6 +301,9 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
           :class="tileClass(location)"
           :style="{ ...boxStyle(location), '--i': index }"
           @pointerdown="startDrag($event, location, 'move')"
+          @click="selectedKey = location.key"
+          @keydown="moveByKey($event, location)"
+          :aria-label="`${location.name || location.key}，方向键移动`"
         >
           <span class="w-full truncate text-[12px] font-medium">{{ location.name || location.key }}</span>
           <span class="w-full truncate text-[10px] text-muted">{{ KIND_LABEL[location.kind] }}</span>
@@ -303,7 +317,7 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
 
           <!-- 右下角拉大小 -->
           <span
-            class="absolute right-0 bottom-0 h-2.5 w-2.5 cursor-nwse-resize rounded-tl bg-accent/70 opacity-0 transition-opacity group-hover:opacity-100"
+            class="absolute right-0 bottom-0 h-8 w-8 cursor-nwse-resize rounded-tl bg-accent/70 opacity-0 transition-opacity group-hover:opacity-100"
             :class="selectedKey === location.key ? 'opacity-100' : ''"
             @pointerdown.stop="startDrag($event, location, 'resize')"
           />
@@ -376,6 +390,10 @@ function staffOptions(business: WorldDefinitionBusiness): Array<{ value: string;
                   <NumberInput class="min-w-0" v-model="selected.h" :min="LAYOUT.minH" :max="LAYOUT.height" :step="10" size="sm" :disabled="disabled" />
                 </div>
               </Field>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <Field label="横坐标"><NumberInput v-model="selected.x" :min="0" :max="LAYOUT.width - selected.w" :step="10" size="sm" :disabled="disabled" aria-label="横坐标" /></Field>
+              <Field label="纵坐标"><NumberInput v-model="selected.y" :min="0" :max="LAYOUT.height - selected.h" :step="10" size="sm" :disabled="disabled" aria-label="纵坐标" /></Field>
             </div>
             <Field label="描述">
               <TextInput v-model="selected.description" size="sm" placeholder="一句话" :disabled="disabled" />
