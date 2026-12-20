@@ -200,23 +200,26 @@ describe('路人顾客', () => {
     const db = getDb()
 
     const before = await poolBalance()
-    let sold = 0
-    let usedDay = ''
+    let saleRows: Array<{ kind: string; amount: number; memo: string }> = []
 
-    // 每个 10 分钟槽都可能没人来，往后找几个槽，直到真的卖出去
-    for (let step = 0; step < 40 && sold === 0; step += 1) {
-      const dayKey = `2026-03-${String(step + 1).padStart(2, '0')}`
-      usedDay = dayKey
-      sold = await runNpcCustomers(db, worldId, { dayKey, minutes: 12 * 60 })
+    // A sale elsewhere in town does not prove that this particular shop received one.
+    for (let step = 0; step < 40 && saleRows.length === 0; step += 1) {
+      const dayKey = new Date(Date.UTC(2026, 2, 1 + step)).toISOString().slice(0, 10)
+      await runNpcCustomers(db, worldId, { dayKey, minutes: 12 * 60 })
+      const prefix = `npc-sale:${storeBusinessId}:${dayKey}:`
+      saleRows = await sql(
+        'SELECT kind, amount, memo FROM world_business_ledger WHERE business_id = $1 AND starts_with(idempotency_key, $2)',
+        [storeBusinessId, prefix],
+      )
     }
 
-    expect(sold).toBeGreaterThan(0)
-    expect(usedDay).not.toBe('')
-    // 卖出一件的毛利至少是 1
-    expect(await poolBalance()).toBeGreaterThan(before)
-
-    const sale = await ledgerOf('sale')
-    expect(sale.some((row) => row.memo.includes('一位客人'))).toBe(true)
+    expect(saleRows).toHaveLength(2)
+    const sale = saleRows.find((row) => row.kind === 'sale')!
+    const cost = saleRows.find((row) => row.kind === 'cost')!
+    expect(sale.memo).toContain('一位客人')
+    expect(sale.amount).toBeGreaterThan(0)
+    expect(cost.amount).toBeLessThan(0)
+    expect(await poolBalance()).toBe(before + sale.amount + cost.amount)
   })
 })
 
