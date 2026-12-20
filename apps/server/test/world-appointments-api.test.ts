@@ -109,6 +109,8 @@ it('个人计划按世界时钟定日，仅本人可确认和取消', async () =
   await freezeAt('2026-06-01T23:30')
   const base = `/world/${worldId}/appointments`
   expect((await api('POST', base, { title: '散步', hhmm: '25:00' })).status).toBe(400)
+  const preview = await api('GET', `${base}/preview?hhmm=01%3A00`)
+  expect(preview.body).toMatchObject({ targetAt: Date.parse('2026-06-02T01:00:00+08:00'), tz: 'Asia/Shanghai' })
   const created = await api('POST', base, { title: '散步', hhmm: '01:00' })
   expect(created.status).toBe(200)
   expect(created.body).toMatchObject({ status: 'draft', tz: 'Asia/Shanghai', targetAt: Date.parse('2026-06-02T01:00:00+08:00') })
@@ -119,8 +121,11 @@ it('个人计划按世界时钟定日，仅本人可确认和取消', async () =
   expect((await api('POST', `${base}/${id}/confirm`, {})).status).toBe(200)
   await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-02T01:00:00+08:00'), worldId])
   expect((await api('GET', base)).body.appointments[0]).toMatchObject({ status: 'confirmed', due: true })
-  expect((await api('POST', `${base}/${id}/cancel`, {})).status).toBe(200)
-  expect((await api('GET', base)).body.appointments).toEqual([])
+  expect((await api('POST', `${base}/${id}/complete`, {}, outsiderToken)).status).toBe(404)
+  expect((await api('POST', `${base}/${id}/complete`, {})).status).toBe(200)
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ completed: true, due: false })
+  expect((await api('PATCH', `${base}/${id}`, { hhmm: '02:00' })).status).toBe(404)
+  expect((await api('POST', `${base}/${id}/complete`, {})).status).toBe(404)
 })
 
 
@@ -147,7 +152,7 @@ it('邀约只允许对应角色在用户回合回应，只有接受后才到期'
   expect(await respond('invite-ai-b')).toContain('无法')
   expect(await respond('invite-ai-a', false)).toContain('无法')
   await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-01T11:00:00+08:00'), worldId])
-  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ response: 'pending', due: false })
+  expect((await api('GET', base)).body.appointments[0]).toMatchObject({ response: 'pending', due: false, expired: true })
   expect(await respond('invite-ai-a')).toContain('无法')
   await sql('UPDATE worlds SET clock_anchor_virtual = $1 WHERE id = $2', [Date.parse('2026-06-01T10:00:00+08:00'), worldId])
   expect(await respond('invite-ai-a')).toContain('已接受')
@@ -224,4 +229,29 @@ it('约定只属于指定世界与角色，拒绝和撤回后不再进入上下�
   expect((await api('POST', `${base}/${acceptedId}/revoke`, {})).status).toBe(200)
   expect(await context('agreement-ai-a')).not.toContain('安静交谈')
   expect((await api('GET', base)).body.agreements.find((a: any) => a.id === acceptedId).response).toBe('revoked')
+})
+
+it('real clock previews the same next occurrence used by creation', async () => {
+  await newWorld()
+  const base = `/world/${worldId}/appointments`
+  const preview = await api('GET', `${base}/preview?hhmm=23%3A59`)
+  expect(preview.status).toBe(200)
+  const created = await api('POST', base, { title: '真实时间', hhmm: '23:59' })
+  expect(created.status).toBe(200)
+  expect(created.body.targetAt).toBe(preview.body.targetAt)
+})
+
+it('拒绝在有效预览跨过世界时间边界后静默改到次日', async () => {
+  await newWorld()
+  await freezeAt('2026-06-01T10:00')
+  const base = `/world/${worldId}/appointments`
+  const created = await api('POST', base, { title: '现有计划', hhmm: '12:00' })
+  expect(created.status).toBe(200)
+  const preview = await api('GET', `${base}/preview?hhmm=10%3A01`)
+  expect(preview.status).toBe(200)
+  await freezeAt('2026-06-01T10:02')
+  const payload = { hhmm: '10:01', expectedTargetAt: preview.body.targetAt }
+  expect((await api('POST', base, { ...payload, title: '不应创建' })).status).toBe(409)
+  expect((await api('PATCH', `${base}/${created.body.id}`, payload)).status).toBe(409)
+  expect((await api('GET', base)).body.appointments).toMatchObject([{ id: created.body.id, title: '现有计划', targetAt: created.body.targetAt }])
 })

@@ -36,7 +36,7 @@ it('从 0099 升级保留世界、角色、余额、库存与计划，可安全�
     await runMigrations(db)
     await runMigrations(db)
     const preserved = await db.query(`
-      SELECT w.name AS world, a.name AS actor, p.balance, i.quantity, s.title, s.status, w.definition_revision
+      SELECT w.name AS world, a.name AS actor, p.balance, i.quantity, s.title, s.status, s.completed_at, w.definition_revision
       FROM worlds w
       JOIN world_actors a ON a.world_id=w.id
       JOIN world_wallets p ON p.actor_id=a.id
@@ -46,7 +46,7 @@ it('从 0099 升级保留世界、角色、余额、库存与计划，可安全�
     `)
     expect(preserved.rows).toEqual([{
       world: '旧世界', actor: '旧玩家', balance: 123, quantity: 4, title: '旧计划', status: 'confirmed',
-      definition_revision: 0,
+      definition_revision: 0, completed_at: null,
     }])
     expect((await db.query("SELECT to_regclass('world_gift_notes') AS gift, to_regclass('world_relationship_agreements') AS agreements")).rows)
       .toEqual([{ gift: 'world_gift_notes', agreements: 'world_relationship_agreements' }])
