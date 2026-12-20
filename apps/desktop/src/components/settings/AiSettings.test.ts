@@ -136,8 +136,9 @@ describe('AiSettings', () => {
   })
 
   it('编辑态密钥留空时改用托管密钥测试连接', () => {
-    expect(source).toContain('aiApi.testProviderStored')
-    expect(source).toContain('空 Bearer 打上游必然失败')
+    expect(source).toContain('aiApi.testProviderStored(editingId')
+    expect(source).toContain('aiApi.testProviderStored(providerId, { keyId })')
+    expect(source).toContain('@click="testSavedKey(draft.id)"')
   })
 
   it('供应商表单提供 AI 列表：开关、价格与增删', () => {

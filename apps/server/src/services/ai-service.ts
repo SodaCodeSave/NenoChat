@@ -4206,17 +4206,17 @@ export async function testProvider(input: {
     })
 
     if (!response.ok) {
-      const text = await response.text()
-      throw new UpstreamStatusError(response.status, `上游返回 ${response.status}`, text.slice(0, 200))
+      throw new UpstreamStatusError(response.status, `上游返回 ${response.status}`)
     }
 
-    const payload = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>
-    }
-    const sample = payload.choices?.[0]?.message?.content ?? ''
-    return { ok: true, sample }
+    const payload = (await response.json()) as { choices?: Array<{ message?: { content?: unknown } }> } | null
+    const content = payload?.choices?.[0]?.message?.content
+    if (typeof content !== 'string' || !content.trim()) throw err.upstreamAi('上游未返回有效的对话回复')
+    // 上游可能在正文中回显请求凭据，不把任意内容返回给客户端。
+    return { ok: true, sample: '连接成功' }
   } catch (e) {
-    throw wrapUpstreamTransportError(e, '连接超时')
+    if (e instanceof AppError) throw e
+    throw err.upstreamAi(e instanceof Error && e.name === 'AbortError' ? '连接超时' : '无法连接 AI 上游')
   } finally {
     clearTimeout(timer)
   }
@@ -4236,32 +4236,26 @@ export async function testStoredProvider(
   if (!row || row.owner_id !== ownerId) throw err.notFound('服务商不存在')
 
   const model = override?.model?.trim() || row.model
-  let apiKey = ''
+  const baseUrl = override?.baseUrl?.trim() || row.base_url
   if (override?.keyId) {
     const keyRow = await aiRepo.findProviderKey(db, override.keyId)
     if (!keyRow || keyRow.provider_id !== row.id) throw err.notFound('API Key 不存在')
+    let apiKey: string
     try {
       apiKey = decryptSecret(keyRow.api_key_enc)
     } catch {
       throw err.validation('托管密钥解密失败（服务端加密密钥可能变动过），请重新保存该密钥')
     }
-  } else {
-    const [first] = await resolveProviderApiKeys(db, row, model)
-    apiKey = first?.apiKey ?? ''
-  }
-  if (!apiKey) {
-    // 有 Key 但一把都解不开：多半是 SECRET_KEY 变过，让用户重填而不是以为没配
-    const keys = await aiRepo.listProviderKeys(db, row.id)
-    if (keys.length > 0) {
-      throw err.validation('托管密钥解密失败（服务端加密密钥可能变动过），请重新保存该密钥')
-    }
-    throw err.validation('这个模型没有可用的 API Key，请先在表单里填写并保存')
+    const boundModels = aiRepo.parseKeyModels(keyRow.models_json)
+    const savedModel = boundModels.length && !boundModels.includes(row.model) ? boundModels[0]! : row.model
+    return testProvider({ baseUrl: row.base_url, apiKey, model: savedModel })
   }
 
-  return testProvider({
-    baseUrl: override?.baseUrl?.trim() || row.base_url,
-    apiKey,
-    model,
+  return withProviderKey(db, row, model, async (apiKey) => {
+    if (!apiKey && (row.api_key_enc || (await aiRepo.listProviderKeys(db, row.id)).length > 0)) {
+      throw err.validation('此模型没有可用的托管 API Key；请检查密钥启用状态、模型绑定，或重新保存密钥')
+    }
+    return testProvider({ baseUrl, apiKey, model })
   })
 }
 

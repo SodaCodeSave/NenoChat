@@ -414,25 +414,49 @@ async function saveProvider(): Promise<void> {
   }
 }
 
+async function testSavedKey(keyId: string): Promise<void> {
+  const providerId = editingProviderId.value
+  if (!providerId || testing.value) return
+  testing.value = true
+  notice.value = ''
+  errorMessage.value = ''
+  try {
+    const result = await adminApi.aiConfig.testProviderStored(providerId, { keyId })
+    if (editingProviderId.value !== providerId) return
+    notice.value = result.ok ? '指定的已保存 Key 连接成功（未切换密钥）' : '指定 Key 连接失败'
+  } catch (e) {
+    if (editingProviderId.value === providerId) errorMessage.value = e instanceof Error ? e.message : '指定 Key 连接失败'
+  } finally {
+    testing.value = false
+  }
+}
+
 async function testConnection(): Promise<void> {
   testing.value = true
   errorMessage.value = ''
   notice.value = ''
   try {
     const editingId = editingProviderId.value
-    const plainKey = providerForm.value.keys.find((key) => key.apiKey.trim())?.apiKey.trim()
-    const result =
-      editingId && !plainKey
-        ? await adminApi.aiConfig.testProviderStored(editingId, {
-            baseUrl: providerForm.value.baseUrl.trim() || undefined,
-            model: providerForm.value.model.trim() || undefined,
-          })
-        : await adminApi.aiConfig.testProvider({
-            baseUrl: providerForm.value.baseUrl.trim(),
-            apiKey: plainKey ?? '',
-            model: providerForm.value.model.trim(),
-          })
-    notice.value = result.ok ? `连接成功：${result.sample.slice(0, 40)}` : '连接失败'
+    const drafts = providerForm.value.keys.filter((key) => key.apiKey.trim())
+    if (editingId && drafts.length) throw new Error('请先保存密钥，再按已保存的模型路由测试')
+    if (!editingId && drafts.length > 1) throw new Error('请先保存服务商，再按模型路由测试多把 Key')
+    const draft = drafts[0]
+    const model = providerForm.value.model.trim()
+    if (draft && (!draft.enabled || (draft.models.length > 0 && !draft.models.includes(model)))) {
+      throw new Error('这把 Key 未启用或未绑定当前模型，请先保存配置')
+    }
+    const result = editingId
+      ? await adminApi.aiConfig.testProviderStored(editingId, {
+          model: model || undefined,
+        })
+      : await adminApi.aiConfig.testProvider({
+          baseUrl: providerForm.value.baseUrl.trim(),
+          apiKey: draft?.apiKey.trim() ?? '',
+          model,
+        })
+    notice.value = result.ok
+      ? `连接成功（${editingId ? '已保存的模型路由' : draft?.label || '无密钥端点'}）`
+      : '连接失败'
   } catch (e) {
     notice.value = ''
     errorMessage.value = e instanceof Error ? e.message : '测试失败'
@@ -791,6 +815,11 @@ onMounted(load)
                   />
                   <Button size="sm" variant="ghost" :loading="draft.fetching" @click="fetchKeyModels(draft)">
                     拉取模型并绑定
+                  </Button>
+                  <Button v-if="draft.id && draft.masked && !draft.apiKey.trim()" size="sm" variant="ghost"
+                    :disabled="testing" title="只用已保存的地址和模型测试这把 Key，不会切换到其他 Key"
+                    @click="testSavedKey(draft.id)">
+                    测试已保存的 Key
                   </Button>
                 </div>
               </div>

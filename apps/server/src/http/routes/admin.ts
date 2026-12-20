@@ -539,6 +539,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       return await aiService.testStoredProvider(db, billing.SYSTEM_AI_OWNER_ID, request.params.id, {
         baseUrl: input.baseUrl,
         model: input.model,
+        keyId: input.keyId,
       })
     },
   )

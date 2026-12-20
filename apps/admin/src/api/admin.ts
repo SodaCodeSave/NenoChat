@@ -327,7 +327,7 @@ export const adminApi = {
       ),
     testProvider: (input: { baseUrl: string; apiKey: string; model: string }) =>
       http.post<{ ok: boolean; sample: string }>('/admin/ai/providers/test', input),
-    testProviderStored: (id: string, input: { baseUrl?: string; model?: string }) =>
+    testProviderStored: (id: string, input: { baseUrl?: string; model?: string; keyId?: string }) =>
       http.post<{ ok: boolean; sample: string }>(`/admin/ai/providers/${id}/test`, input),
     providerBalance: (id: string) =>
       http.post<{ provider: AdminAiProvider }>(`/admin/ai/providers/${id}/balance`, {}),
