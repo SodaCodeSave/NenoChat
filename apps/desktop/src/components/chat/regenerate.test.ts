@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import viewSource from '../../views/ConversationView.vue?raw'
 import listSource from './MessageList.vue?raw'
 import menuSource from './MessageContextMenu.vue?raw'
+import branchSource from '../../composables/reply-branches.ts?raw'
 import aiSource from '../../stores/ai.ts?raw'
 import schemaSource from '../../../../../packages/shared/src/schemas/ai.ts?raw'
 
@@ -58,7 +59,8 @@ describe('分支切换', () => {
   })
 
   it('候选超过一条才显示切换器，切换后重新拉最近的记录', () => {
-    expect(viewSource).toContain('if (branches.length < 2) {')
+    expect(viewSource).toContain('useReplyBranches(conversationId, lastReplyId, messageApi.branches)')
+    expect(branchSource).toContain('if (request !== epoch || branches.length < 2) return')
     expect(viewSource).toContain('await messageApi.activateBranch(target)')
     expect(viewSource).toContain('await messages.loadInitial(activeConversation, { force: true })')
   })

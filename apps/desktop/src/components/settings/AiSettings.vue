@@ -1480,7 +1480,7 @@ onBeforeUnmount(() => {
               >
                 拉取模型并绑定
               </Button>
-              <Button v-if="draft.id && draft.masked && !draft.apiKey.trim()" size="sm" variant="ghost"
+              <Button v-if="draft.id && draft.masked && !draft.apiKey.trim()" icon="plug" size="sm" variant="ghost"
                 :disabled="testing" title="只用已保存的地址和模型测试这把 Key，不会切换到其他 Key"
                 @click="testSavedKey(draft.id)">
                 测试已保存的 Key

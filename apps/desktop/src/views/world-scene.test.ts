@@ -61,9 +61,9 @@ describe('场景 @ 人物', () => {
 
   it('地图页拉取排班与招聘，信息交给侧栏组件渲染', () => {
     const source = lf(mapSource)
-    expect(source).toContain('if (id !== worldId.value) return')
+    expect(source).toContain('token === request && id === worldId.value && server === servers.currentId && user === auth.user?.id')
     expect(source).toContain('world.loadSchedule(id, snapshot?.selfActorId')
-    expect(source).toContain('world.loadJobs(id)')
+    expect(source).toContain('world.loadJobs(id, current)')
     expect(source).toContain('<WorldSidePanel')
   })
 
@@ -83,7 +83,9 @@ describe('场景 @ 人物', () => {
     expect(source).toContain('columns-1 xl:columns-2')
     expect(source).toContain('scroll-area min-h-0 flex-1 overflow-y-auto')
     // 移动端上下分区，地图固定高度
-    expect(source).toContain('basis-[30vh]')
+    expect(source).toContain('basis-[45vh]')
+    expect(source).toContain(':aria-expanded="mobileDetailsOpen"')
+    expect(source).toContain('aria-controls="world-details"')
   })
 
   it('世界有独立的侧边栏页面：列表页 + 导航入口', () => {

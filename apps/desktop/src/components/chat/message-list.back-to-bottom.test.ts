@@ -20,7 +20,7 @@ describe('回到底部与 N 条新消息', () => {
   it('没贴底才累加，贴底时清零', () => {
     expect(listSource).toMatch(/if \(appended > 0 && !stickBottom\.value && !pendingJump\.value\) \{/)
     expect(listSource).toMatch(/newBelow\.value \+= appended/)
-    expect(listSource).toMatch(/if \(stickBottom\.value\) \{\s*newBelow\.value = 0/)
+    expect(listSource).toMatch(/if \(stickBottom\.value && \(!props\.highlightId \|\| completedHighlight === props\.highlightId\)\) \{\s*newBelow\.value = 0/)
   })
 
   it('点击回到底部：置贴底、清零、平滑滚到底', () => {

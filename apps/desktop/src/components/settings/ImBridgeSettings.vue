@@ -884,7 +884,7 @@ onBeforeUnmount(() => {
     >
       <div v-if="eventsError" class="flex items-center gap-2 py-2 text-[12px] text-muted" role="status">
         回复记录暂时无法读取，连接状态不受影响。
-        <Button size="sm" variant="ghost" :disabled="busy" @click="act(refreshStatus)">重试</Button>
+        <Button icon="refresh" size="sm" variant="ghost" :disabled="busy" @click="act(refreshStatus)">重试</Button>
       </div>
       <p v-else-if="!events.length" class="py-2 text-[12px] text-muted">暂无回复记录</p>
       <ul v-if="events.length" class="mt-1 divide-y divide-line text-[12px]">

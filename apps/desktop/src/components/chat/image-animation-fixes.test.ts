@@ -40,7 +40,9 @@ describe('手机长按图片与 PC 菜单一致', () => {
   })
 
   it('图片按钮走 previewImage，并把缩略图位置交给预览做生长动画', () => {
-    expect(itemSource).toContain('@click="previewImage(attachment.displayUrl, $event)"')
+    // Keep the full image off the initial timeline request; the image button opens it from the thumbnail bounds.
+    expect(itemSource).toContain('@click="previewImage(attachment.url, $event)"')
+    expect(itemSource).toContain(':src="attachment.displayUrl"')
     expect(itemSource).not.toContain('@click="emit(\'preview\', attachment.displayUrl)"')
   })
 })

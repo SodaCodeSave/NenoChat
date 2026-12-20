@@ -18,7 +18,9 @@ describe('World action errors', () => {
   })
   it('keeps appointment inputs after a failed submission', async () => {
     vi.spyOn(worldApi, 'appointments').mockResolvedValue({ appointments: [] })
-    vi.spyOn(worldApi, 'createAppointment').mockRejectedValue(new ApiError('CONFLICT', 'token=secret', 409))
+    const targetAt = Date.UTC(2026, 0, 1, 12, 30)
+    vi.spyOn(worldApi, 'previewAppointment').mockResolvedValue({ targetAt, worldNow: Date.UTC(2026, 0, 1, 10), tz: 'UTC' })
+    const create = vi.spyOn(worldApi, 'createAppointment').mockRejectedValue(new ApiError('CONFLICT', 'token=secret', 409))
     const host = document.createElement('div'); document.body.append(host)
     app = createApp(WorldAppointments, { worldId: 'world', actors: [] }); app.mount(host)
     await nextTick()
@@ -26,8 +28,10 @@ describe('World action errors', () => {
     const time = host.querySelector<HTMLInputElement>('input[aria-label="世界时间"]')!
     title.value = '约见'; title.dispatchEvent(new Event('input'))
     time.value = '12:30'; time.dispatchEvent(new Event('input'))
+    await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(false))
     host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await new Promise(resolve => setTimeout(resolve, 0)); await nextTick()
+    expect(create).toHaveBeenCalledWith('world', { title: '约见', hhmm: '12:30', invitedActorId: undefined, expectedTargetAt: targetAt })
     expect(title.value).toBe('约见'); expect(time.value).toBe('12:30')
     expect(host.textContent).toContain('操作未完成'); expect(host.textContent).not.toContain('secret')
   })
