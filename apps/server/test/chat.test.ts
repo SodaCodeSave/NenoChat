@@ -187,7 +187,7 @@ describe('会话与消息', () => {
     const id = group.json.conversation.id
     const path = '/conversations/' + id + '/attachments'
     const { getDb, run } = await import('../src/db')
-    const { insert } = await import('../src/db/repo/messages')
+    const { send } = await import('../src/services/message-service')
     const db = getDb()
     const attachment = {
       id: 'history-image',
@@ -198,15 +198,19 @@ describe('会话与消息', () => {
       url: '/files/history.png',
       description: 'should not expose full metadata',
     }
-    const put = (seq: number, kind: 'image' | 'file' | 'sticker' | null = 'image') => insert(db, {
-      conversationId: id,
-      senderId: alice.user.id,
-      type: 'text',
-      content: 'should not expose message text',
-      seq,
-      createdAt: Date.UTC(2025, 0, 1) + seq,
-      meta: kind ? { attachments: [{ ...attachment, kind }] } : null,
-    })
+    // Seed via the normal write path so these messages obey the sync-log invariant.
+    const put = async (seq: number, kind: 'image' | 'file' | 'sticker' | null = 'image') => {
+      const { message } = await send(db, {
+        conversationId: id,
+        senderId: alice.user.id,
+        clientNonce: 'attachment-page-' + seq,
+        type: 'text',
+        content: 'should not expose message text',
+        meta: kind ? { attachments: [{ ...attachment, kind }] } : null,
+      })
+      expect(message.seq).toBe(seq)
+      return message
+    }
     const old = await put(1)
     for (let seq = 2; seq < 55; seq++) await put(seq, null)
     const privateDeleted = await put(55)
