@@ -1,4 +1,5 @@
 import { lockWorldDefinition } from './world-definition-lock'
+import { compactClaimBusinessKey } from './world-property-business'
 import { savePropertyTerms } from './world-property-terms'
 import {
   AI_CONTEXT_BUDGET,
@@ -3108,7 +3109,7 @@ export async function loadDefinition(db: DB, ownerId: string, worldId: string): 
     })),
     businesses: businesses.map((business) => ({
       id: business.id,
-      key: business.biz_key,
+      key: compactClaimBusinessKey(business.biz_key),
       name: business.name,
       kind: business.kind as WorldDefinition['businesses'][number]['kind'],
       locationKey: locations.find((row) => row.id === business.location_id)?.loc_key ?? '',
